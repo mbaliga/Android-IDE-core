@@ -1,0 +1,121 @@
+name: Release (signed Play AAB)
+
+# Builds the Play-flavour bundle (appId dev.aarso) signed with the upload key.
+# Manual only (Actions -> Release -> Run workflow) or a tag like v0.13.0.
+# It never uploads to Play; you download the AAB and upload it yourself.
+#
+# HEAVY: this compiles llama.cpp and stable-diffusion.cpp for arm64. The regular CI
+# keeps that disabled because it can OOM a standard runner; this job adds swap like the
+# weekly "native-assemble" canary does. It has NOT been run. If it is killed mid-build,
+# move it to a larger runner (runs-on) rather than loosening anything else.
+#
+# Secrets (repo Settings -> Secrets and variables -> Actions):
+#   FONEBREW_UPLOAD_KEYSTORE_B64       base64 of the upload keystore, ONE line (base64 -i FILE | tr -d '\n')
+#   FONEBREW_UPLOAD_KEYSTORE_PASSWORD
+#   FONEBREW_UPLOAD_KEY_ALIAS
+#   FONEBREW_UPLOAD_KEY_PASSWORD
+# They are passed to Gradle as AARSO_KEYSTORE_FILE / _PASSWORD / _ALIAS / AARSO_KEY_PASSWORD,
+# which app/build.gradle.kts already reads.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Check signing secrets first (fail fast, before the long native build)
+        env:
+          KS_B64: ${{ secrets.FONEBREW_UPLOAD_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.FONEBREW_UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FONEBREW_UPLOAD_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.FONEBREW_UPLOAD_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$KS_B64" ]   || missing="$missing FONEBREW_UPLOAD_KEYSTORE_B64"
+          [ -n "$KS_PASS" ]  || missing="$missing FONEBREW_UPLOAD_KEYSTORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ]|| missing="$missing FONEBREW_UPLOAD_KEY_ALIAS"
+          [ -n "$KEY_PASS" ] || missing="$missing FONEBREW_UPLOAD_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Submodules resolved
+        run: |
+          test -f hyle-design-system/settings.gradle.kts || { echo "::error::hyle-design-system submodule is empty"; exit 1; }
+          test -f core-engine/src/main/cpp/llama.cpp/CMakeLists.txt || { echo "::error::llama.cpp submodule is empty"; exit 1; }
+          test -f sdengine/src/main/cpp/stable-diffusion.cpp/CMakeLists.txt || { echo "::error::stable-diffusion.cpp submodule is empty"; exit 1; }
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Set up Android SDK
+        # v4 with platform-tools only: v3 asks sdkmanager for the old 'tools' package,
+        # which the runner image no longer has (the Android CI jobs fail on that).
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install pinned NDK + CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" \
+                     "ndk;28.2.13676358" "cmake;3.31.6"
+
+      - name: Add swap space (native compile is memory-heavy)
+        run: |
+          sudo fallocate -l 12G /mnt/swapfile || sudo dd if=/dev/zero of=/mnt/swapfile bs=1M count=12288
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+
+      - name: Decode keystore
+        env:
+          KS_B64: ${{ secrets.FONEBREW_UPLOAD_KEYSTORE_B64 }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          test -s "$RUNNER_TEMP/upload.jks" || { echo "::error::keystore decoded to an empty file"; exit 1; }
+
+      - name: Build signed Play AAB
+        env:
+          AARSO_KEYSTORE_FILE: ${{ runner.temp }}/upload.jks
+          AARSO_KEYSTORE_PASSWORD: ${{ secrets.FONEBREW_UPLOAD_KEYSTORE_PASSWORD }}
+          AARSO_KEYSTORE_ALIAS: ${{ secrets.FONEBREW_UPLOAD_KEY_ALIAS }}
+          AARSO_KEY_PASSWORD: ${{ secrets.FONEBREW_UPLOAD_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:bundlePlayRelease --console=plain
+
+      - name: Verify the bundle is signed and record fingerprints
+        run: |
+          aab=$(ls app/build/outputs/bundle/playRelease/*.aab)
+          echo "AAB: $aab"
+          # No -strict: a normal upload key is self-signed and -strict rejects that.
+          jarsigner -verify "$aab" | tail -3
+          keytool -printcert -jarfile "$aab" | grep -E "Owner|SHA256"
+          sha256sum "$aab" | tee "$aab.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fonebrew-play-release
+          path: |
+            app/build/outputs/bundle/playRelease/*.aab
+            app/build/outputs/bundle/playRelease/*.sha256
+          if-no-files-found: error
+          retention-days: 14
