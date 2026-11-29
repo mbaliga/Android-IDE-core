@@ -153,6 +153,52 @@ class EmulatorSmokeTest {
         }
     }
 
+    // (d) Develop opens on the Project tab and it renders (clone form + Git access).
+    @Test
+    fun developProjectTabRenders() {
+        seedRegularWithEcho()
+        launch()
+        waitFor("Regular shell tab bar") { isPresent(tab("Develop")) }
+        compose.onAllNodesWithContentDescription("Develop").onLast().performClick()
+        waitFor("Project tab content") { isPresent(hasText("Clone a repository")) }
+        assertTrue("Git access is reachable", isPresent(hasText("Git access", substring = true)))
+        assertNoNativeEngineLoaded("after opening Develop -> Project")
+    }
+
+    // (e) The project workspace and the clean-room Git engine run on the Android runtime and its
+    // real filesystem (ART + bionic, not the host JVM): init, edit through the workspace, stage,
+    // commit, status, branches, and the editor's compare-and-set save. No network, no model.
+    @Test
+    fun projectWorkspaceAndGitRunOnAndroid() = kotlinx.coroutines.runBlocking<Unit> {
+        val reg = container.projectRegistry
+        val rec = reg.reserve("smoke", null)
+        val dir = reg.directoryOf(rec).also { it.mkdirs() }
+        try {
+            val fs = dev.fonebrew.domain.gitcore.JvmFileSystem()
+            dev.fonebrew.domain.gitcore.Repository.init(fs, dir.absolutePath, initialBranch = "main").close()
+            val ws = container.projectWorkspace(rec)
+            val who = dev.fonebrew.domain.gitcore.Identity("Smoke", "smoke@example.test")
+            assertTrue(ws.write("a.txt", "hello\n".toByteArray()) is dev.fonebrew.domain.project.WsWrite.Saved)
+
+            val git = container.projectGit
+            assertEquals(listOf("a.txt"), git.status(dir.absolutePath).files.map { it.path })
+            git.stage(dir.absolutePath, listOf("a.txt"))
+            val id = git.commit(dir.absolutePath, "first", who)
+            assertEquals(40, id.length)
+            assertTrue(git.status(dir.absolutePath).isClean)
+            assertEquals("main", git.branches(dir.absolutePath).current)
+
+            val doc = (dev.fonebrew.domain.project.DocumentSession.open(ws, "a.txt", container.draftJournal)
+                as dev.fonebrew.domain.project.DocumentSession.Companion.Opened.Ok).session
+            doc.setText("hello world\n")
+            File(dir, "a.txt").writeText("changed elsewhere\n")
+            assertTrue(doc.save() is dev.fonebrew.domain.project.SaveOutcome.Conflict)
+            assertEquals("changed elsewhere\n", File(dir, "a.txt").readText())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private companion object {
         const val ECHO_MODEL_ID = "echo-chatml"
         const val SEND_TEXT = "smokeping **render** check"

@@ -34,6 +34,17 @@ class GitAccessStore(context: Context) {
     val pendingTrust: StateFlow<PendingHostTrust?> = _pendingTrust.asStateFlow()
     fun setPendingTrust(p: PendingHostTrust?) { _pendingTrust.value = p }
 
+    // ---- commit identity (never invented: a commit with no identity is refused) ----
+
+    fun identity(): dev.fonebrew.domain.gitcore.Identity? {
+        val n = prefs.getString("id_name", null)?.takeIf { it.isNotBlank() } ?: return null
+        val e = prefs.getString("id_email", null)?.takeIf { it.isNotBlank() } ?: return null
+        return dev.fonebrew.domain.gitcore.Identity(n, e)
+    }
+    fun setIdentity(name: String, email: String) {
+        prefs.edit().putString("id_name", name.trim()).putString("id_email", email.trim()).apply()
+    }
+
     // ---- HTTPS logins ----
 
     fun saveLogin(host: String, username: String, secret: String) {
