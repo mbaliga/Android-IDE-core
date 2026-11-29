@@ -91,6 +91,7 @@ class ProjectController(
         }
         launch("Cloning ${rec.name}…") {
             val dir = registry.directoryOf(rec)
+            dir.parentFile?.mkdirs()
             try {
                 git.clone(u, dir.absolutePath, CloneOptions()).collect { ev ->
                     _progress.value = when (ev) {

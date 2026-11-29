@@ -225,8 +225,13 @@ fun TerminalFacet() {
                         screen = term.pty.screen,
                         version = screenVersion,
                         onGridMeasured = term::resize,
+                        onKey = term::sendKey,
+                        onPaste = term::paste,
+                        onMouse = term::sendMouse,
+                        modes = term.pty.modes,
                         modifier = Modifier.fillMaxWidth().height(gridHeight),
                     )
+                    TerminalHint("Tap the grid, then a hardware keyboard types straight into the program (arrows, F-keys, Ctrl-chords). Ctrl+Shift+V pastes.")
                     Spacer(Modifier.height(8.dp))
                     // ↑/↓ sit next to the field rather than in the action row below because
                     // that's where a thumb already is, and because history recall has to work

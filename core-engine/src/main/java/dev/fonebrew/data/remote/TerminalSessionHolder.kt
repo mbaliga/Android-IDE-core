@@ -372,6 +372,9 @@ class TerminalSessionHolder(
     /** Pasted text: sanitised, and bracketed when the application asked for it. */
     fun paste(text: String) { current?.paste(text) }
 
+    /** A pointer event for a program that asked for mouse reporting; false if nothing was sent. */
+    fun sendMouse(event: dev.fonebrew.domain.terminal.MouseEvent): Boolean = current?.sendMouse(event) ?: false
+
     /** /clear - wipe the grid without touching the shell. */
     fun clearScreen() {
         pty.screen.clear()
