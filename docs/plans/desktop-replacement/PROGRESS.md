@@ -148,7 +148,7 @@ Other semantic fixes: development-line files still importing `dev.aarso.hyle.*` 
 - Root gate: `:core-engine:testFullDebugUnitTest :core-engine:testPlayDebugUnitTest :core-engine:checkLicense :watch-bridge:test :watchbrew:testFullDebugUnitTest :watchbrew:testPlayDebugUnitTest` → BUILD SUCCESSFUL; 4462 tests per flavor, 11 skipped (pre-existing), 0 failures.
 - Host lane (`desktop/`, Android env unset): `:core-host:test` → BUILD SUCCESSFUL; 3223 tests, 0 failures; `check_pins`, `reconcile_tests`, `check_root_unchanged tree|history` OK.
 - `:app:assembleFullDebug :app:assemblePlayDebug` → BUILD SUCCESSFUL (native llama/sd/pty cross-compile included); both debug APKs produced.
-- CI on PR #28 head `27feb88`: Desktop host core ✓, Desktop Linux spikes ✓; main CI and emulator-smoke see the status section below.
+- CI on PR #28 (head `bdc1133`): CI ✓ (build-test), Emulator smoke ✓ (launch + Echo send on an x86_64 emulator), Desktop host core ✓, Desktop Linux spikes ✓. PR #28 merged into `desktop-replacement/integration`.
 
 **What a user can do now that they could not before.** Nothing new on a phone yet: this wave makes the base build and tests green with the development engines (Git client, editor engine, terminal engine, layout models) merged but still unwired. Wave 1 wires them.
 
