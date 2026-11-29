@@ -1,0 +1,383 @@
+package dev.fonebrew.domain.project
+
+import dev.fonebrew.domain.gitcore.Change
+import dev.fonebrew.domain.gitcore.CommitOptions
+import dev.fonebrew.domain.gitcore.FileKind
+import dev.fonebrew.domain.gitcore.FileMode
+import dev.fonebrew.domain.gitcore.FileSystemPort
+import dev.fonebrew.domain.gitcore.GitConfig
+import dev.fonebrew.domain.gitcore.GitErrorKind
+import dev.fonebrew.domain.gitcore.GitException
+import dev.fonebrew.domain.gitcore.Identity
+import dev.fonebrew.domain.gitcore.JvmFileSystem
+import dev.fonebrew.domain.gitcore.LogOptions
+import dev.fonebrew.domain.gitcore.ObjectId
+import dev.fonebrew.domain.gitcore.Repository
+import dev.fonebrew.domain.gitcore.add
+import dev.fonebrew.domain.gitcore.branches
+import dev.fonebrew.domain.gitcore.checkout
+import dev.fonebrew.domain.gitcore.checkoutNewBranch
+import dev.fonebrew.domain.gitcore.client.CloneEvent
+import dev.fonebrew.domain.gitcore.client.CloneOptions
+import dev.fonebrew.domain.gitcore.client.FetchOptions
+import dev.fonebrew.domain.gitcore.client.GitClient
+import dev.fonebrew.domain.gitcore.client.PullOutcome
+import dev.fonebrew.domain.gitcore.client.PushOptions
+import dev.fonebrew.domain.gitcore.client.PushResult
+import dev.fonebrew.domain.gitcore.client.PushSpec
+import dev.fonebrew.domain.gitcore.client.TransferEvent
+import dev.fonebrew.domain.gitcore.commit
+import dev.fonebrew.domain.gitcore.currentBranch
+import dev.fonebrew.domain.gitcore.flattenTree
+import dev.fonebrew.domain.gitcore.headCommitId
+import dev.fonebrew.domain.gitcore.log
+import dev.fonebrew.domain.gitcore.merge.AbortResult
+import dev.fonebrew.domain.gitcore.merge.ConflictFile
+import dev.fonebrew.domain.gitcore.merge.ConflictSession
+import dev.fonebrew.domain.gitcore.merge.ContinueOptions
+import dev.fonebrew.domain.gitcore.merge.MergeOptions
+import dev.fonebrew.domain.gitcore.merge.MergeOutcome
+import dev.fonebrew.domain.gitcore.merge.OperationKind
+import dev.fonebrew.domain.gitcore.merge.RegionView
+import dev.fonebrew.domain.gitcore.merge.WholeFile
+import dev.fonebrew.domain.gitcore.merge.abortMerge
+import dev.fonebrew.domain.gitcore.merge.continueMerge
+import dev.fonebrew.domain.gitcore.merge.merge
+import dev.fonebrew.domain.gitcore.merge.mergeState
+import dev.fonebrew.domain.gitcore.readIndex
+import dev.fonebrew.domain.gitcore.restoreStaged
+import dev.fonebrew.domain.gitcore.restoreWorktree
+import dev.fonebrew.domain.gitcore.status
+import dev.fonebrew.domain.gitcore.textmerge.Choice
+import dev.fonebrew.domain.gitcore.textmerge.MarkerStyle
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+
+/**
+ * The one door every project Git operation goes through — the Develop UI, the agent's Git tools and
+ * the tests all call these methods, so a human and an agent get identical guards and results.
+ *
+ * It is composition over the clean-room engine ([GitClient] for the network, `Repository.*` for the
+ * local work); it owns no state of its own. Everything a user would lose a session over lives in
+ * `.git` (the merge/rebase state files and the engine's journal), so an unfinished merge is simply
+ * *found again* by [operation] after the process was killed — nothing here is held in memory.
+ *
+ * Nested repositories: a submodule is checked out as its own ordinary repository at `<path>/.git`
+ * (the engine intentionally refuses `.git` *files*). Plain `git` still reads that layout.
+ */
+class ProjectGit(
+    private val client: GitClient,
+    private val fs: FileSystemPort = JvmFileSystem(),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val clock: () -> Long = { System.currentTimeMillis() / 1000 },
+    private val tzMinutes: () -> Int = { java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000 },
+) {
+    private fun open(path: String): Repository = Repository.open(fs, path, clock = clock, tzMinutes = tzMinutes())
+
+    private suspend fun <T> repo(path: String, body: (Repository) -> T): T = withContext(io) { open(path).use(body) }
+
+    // ------------------------------------------------------------------ clone
+
+    /**
+     * Clones [url] into [directory] (which must not exist), then — when [recurseSubmodules] — checks
+     * every submodule out at the commit the parent PINS, recursively. Cancelling removes everything
+     * the clone wrote (the engine stages it in a sibling directory).
+     */
+    fun clone(url: String, directory: String, options: CloneOptions = CloneOptions(), recurseSubmodules: Boolean = true): Flow<ProjectEvent> = flow {
+        var done = false
+        client.clone(url, directory, options).collect { ev ->
+            when (ev) {
+                is CloneEvent.Progress -> emit(ProjectEvent.Transfer(ev.event))
+                is CloneEvent.Done -> done = true
+            }
+        }
+        check(done)
+        if (recurseSubmodules) updateSubmodules(directory, url).collect { emit(it) }
+        emit(ProjectEvent.Done)
+    }.flowOn(io)
+
+    // ------------------------------------------------------------------ status
+
+    suspend fun status(path: String): ProjectStatus = repo(path) { r ->
+        val st = r.status(includeUntracked = true)
+        val branch = r.currentBranch()
+        val head = r.headCommitId()
+        var ahead = 0; var behind = 0; var upstream: String? = null
+        if (branch != null && head != null) {
+            val remote = r.config.branchRemote(branch)
+            val merge = r.config.branchMerge(branch)
+            if (remote != null && merge != null) {
+                val ref = "refs/remotes/$remote/${merge.removePrefix("refs/heads/")}"
+                val up = r.refs.resolve(ref)
+                if (up != null) {
+                    upstream = "$remote/${merge.removePrefix("refs/heads/")}"
+                    ahead = r.log(listOf(head), LogOptions(limit = 10_000, hide = listOf(up))).size
+                    behind = r.log(listOf(up), LogOptions(limit = 10_000, hide = listOf(head))).size
+                }
+            }
+        }
+        val op = operationOf(r)
+        ProjectStatus(
+            branch = branch,
+            head = head?.hex,
+            upstream = upstream,
+            ahead = ahead,
+            behind = behind,
+            files = st.entries.filter { it.unstaged != Change.IGNORED }
+                .map { FileState(it.path, it.staged, it.unstaged) },
+            operation = op,
+        )
+    }
+
+    /** The unfinished merge/cherry-pick (survives process death: it is read back from `.git`), or null. */
+    suspend fun operation(path: String): PendingOperation? = repo(path) { operationOf(it) }
+
+    private fun operationOf(r: Repository): PendingOperation? = r.mergeState()?.let {
+        PendingOperation(it.kind, it.other?.hex, it.message.lines().filter { l -> !l.startsWith("#") }.joinToString("\n").trim(), it.unresolved, it.ready)
+    }
+
+    // ------------------------------------------------------------------ index / commit
+
+    suspend fun stage(path: String, paths: List<String>) { repo(path) { it.add(paths) } }
+
+    suspend fun unstage(path: String, paths: List<String>) { repo(path) { it.restoreStaged(paths) } }
+
+    /** Throws away uncommitted edits to [paths]. Callers must have asked the user first. */
+    suspend fun discard(path: String, paths: List<String>) { repo(path) { it.restoreWorktree(paths, discardLocalChanges = true) } }
+
+    suspend fun commit(path: String, message: String, identity: Identity?, amend: Boolean = false): String =
+        repo(path) { it.commit(CommitOptions(message = message, author = identity, committer = identity, amend = amend)).hex }
+
+    // ------------------------------------------------------------------ branches
+
+    suspend fun branches(path: String): BranchList = repo(path) { r ->
+        val local = r.branches().keys.sorted()
+        val remote = r.refs.list("refs/remotes/").keys.map { it.removePrefix("refs/remotes/") }.filter { !it.endsWith("/HEAD") }.sorted()
+        BranchList(r.currentBranch(), local, remote)
+    }
+
+    /** Switches branch. Refuses (typed, nothing changed) when local edits would be overwritten. */
+    suspend fun checkout(path: String, branch: String) { repo(path) { it.checkout(branch) } }
+
+    /** Creates [name] at [startPoint] and switches to it. */
+    suspend fun createBranch(path: String, name: String, startPoint: String = "HEAD") { repo(path) { it.checkoutNewBranch(name, startPoint) } }
+
+    // ------------------------------------------------------------------ network
+
+    suspend fun fetch(path: String, remote: String = "origin", onEvent: (TransferEvent) -> Unit = {}) {
+        client.fetch(path, remote, FetchOptions(), onEvent)
+    }
+
+    /**
+     * Fetch, then bring the current branch up to its upstream. Never loses work: a fast-forward is
+     * guarded by the engine, and a *diverged* branch is merged — a clean merge makes a merge commit,
+     * a conflicting one leaves a resumable conflict state on disk ([PullResult.Conflicts]).
+     */
+    suspend fun pull(path: String, remote: String = "origin", identity: Identity? = null, onEvent: (TransferEvent) -> Unit = {}): PullResult =
+        when (val o = client.pull(path, remote, onEvent)) {
+            PullOutcome.UpToDate -> PullResult.UpToDate
+            is PullOutcome.FastForwarded -> PullResult.FastForwarded(o.to.hex)
+            is PullOutcome.NeedsMerge -> repo(path) { r ->
+                val branch = r.currentBranch() ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached")
+                val upRemote = r.config.branchRemote(branch) ?: remote
+                val mergeRef = (r.config.branchMerge(branch) ?: "refs/heads/$branch").removePrefix("refs/heads/")
+                val target = "refs/remotes/$upRemote/$mergeRef"
+                val subject = "Merge branch '$mergeRef' of $upRemote into $branch"
+                when (val m = r.merge(target, MergeOptions(message = subject, identity = identity, style = MarkerStyle.DIFF3))) {
+                    is MergeOutcome.Clean -> PullResult.Merged(m.commit?.hex ?: r.headCommitId()!!.hex)
+                    is MergeOutcome.Conflicted -> PullResult.Conflicts(m.conflicts.map { it.path }.distinct().sorted())
+                    is MergeOutcome.FastForward -> PullResult.FastForwarded(m.head.hex)
+                    MergeOutcome.UpToDate -> PullResult.UpToDate
+                    else -> PullResult.UpToDate
+                }
+            }
+        }
+
+    /** Pushes [branch] (default: the current one) to [remote], setting upstream tracking when it has none. */
+    suspend fun push(path: String, remote: String = "origin", branch: String? = null, force: Boolean = false, onEvent: (TransferEvent) -> Unit = {}): PushResult {
+        val b = branch ?: repo(path) { it.currentBranch() } ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached; check out a branch to push")
+        val res = client.push(path, remote, listOf(PushSpec.branch(b)), PushOptions(), onEvent).requireOk()
+        repo(path) { r ->
+            if (r.config.branchRemote(b) == null) {
+                r.config.set("branch", b, "remote", remote)
+                r.config.set("branch", b, "merge", "refs/heads/$b")
+                r.saveConfig()
+            }
+        }
+        return res
+    }
+
+    // ------------------------------------------------------------------ conflicts
+
+    /** A snapshot of every conflicted file, and each region's ours/theirs/base text. */
+    suspend fun conflicts(path: String): ConflictSnapshot? = repo(path) { r ->
+        if (r.mergeState() == null && r.readIndex().conflictedPaths().isEmpty()) return@repo null
+        val s = ConflictSession.open(r)
+        ConflictSnapshot(s.files.map { f ->
+            ConflictFileView(f, if (f.textual) s.regions(f.path) else emptyList())
+        })
+    }
+
+    /** Takes the same [choice] for every region of [file], writes the file and stages it. */
+    suspend fun resolveFile(path: String, file: String, choice: ResolveChoice) {
+        repo(path) { r ->
+            val s = ConflictSession.open(r)
+            when (choice) {
+                ResolveChoice.OURS -> s.resolveWith(file, WholeFile.OURS)
+                ResolveChoice.THEIRS -> s.resolveWith(file, WholeFile.THEIRS)
+                ResolveChoice.BASE -> s.resolveWith(file, WholeFile.BASE)
+                ResolveChoice.BOTH -> { s.chooseAll(file, Choice.Both(oursFirst = true)); s.markResolved(file) }
+            }
+        }
+    }
+
+    /** Per-region resolution: [choices] maps region index → choice for the whole file; every region must be covered. */
+    suspend fun resolveRegions(path: String, file: String, choices: Map<Int, ResolveChoice>) {
+        repo(path) { r ->
+            val s = ConflictSession.open(r)
+            for ((region, c) in choices) s.choose(file, region, when (c) {
+                ResolveChoice.OURS -> Choice.Ours
+                ResolveChoice.THEIRS -> Choice.Theirs
+                ResolveChoice.BASE -> Choice.Base
+                ResolveChoice.BOTH -> Choice.Both(oursFirst = true)
+            })
+            s.markResolved(file)
+        }
+    }
+
+    /** Finishes the merge once every conflict is resolved and staged. Returns the new commit id. */
+    suspend fun continueOperation(path: String, message: String? = null, identity: Identity? = null): String =
+        repo(path) { it.continueMerge(ContinueOptions(message = message, identity = identity)).hex }
+
+    /** Abandons the merge; refuses (typed) if it would destroy edits made since, unless [discardLocalChanges]. */
+    suspend fun abortOperation(path: String, discardLocalChanges: Boolean = false): AbortResult =
+        repo(path) { it.abortMerge(discardLocalChanges) }
+
+    // ------------------------------------------------------------------ submodules
+
+    /**
+     * Brings every submodule recorded in HEAD's tree to its PINNED commit, recursively. A missing
+     * one is cloned from the URL in `.gitmodules` (a relative `../x` URL resolves against
+     * [parentUrl]); an existing one is fetched if it lacks the pinned commit. The pinned commit —
+     * never the branch tip — is what ends up checked out (detached), exactly like `git submodule update`.
+     */
+    fun updateSubmodules(path: String, parentUrl: String?, depth: Int = 0): Flow<ProjectEvent> = flow {
+        if (depth > MAX_SUBMODULE_DEPTH) throw GitException(GitErrorKind.INVALID_ARGUMENT, "submodules nested deeper than $MAX_SUBMODULE_DEPTH")
+        val subs = withContext(io) { pinnedSubmodules(path) }
+        for (sm in subs) {
+            val target = "$path/${sm.path}"
+            emit(ProjectEvent.Submodule(sm.path, "checking out ${sm.commit.take(10)}"))
+            val url = resolveSubmoduleUrl(sm.url, parentUrl)
+            val present = withContext(io) { fs.stat("$target/.git")?.kind == FileKind.DIRECTORY }
+            if (!present) {
+                withContext(io) { fs.stat(target)?.let { if (fs.list(target).isEmpty()) fs.delete(target) } }
+                client.clone(url, target, CloneOptions()).collect { ev -> if (ev is CloneEvent.Progress) emit(ProjectEvent.Transfer(ev.event)) }
+            }
+            val has = withContext(io) { hasObject(target, sm.commit) }
+            if (!has) client.fetch(target, "origin", FetchOptions()) { }
+            withContext(io) {
+                open(target).use { r ->
+                    if (!hasObjectIn(r, sm.commit)) throw GitException(GitErrorKind.NOT_FOUND, "submodule '${sm.path}' does not contain its pinned commit ${sm.commit.take(10)}")
+                    r.checkout(sm.commit, force = false)
+                }
+            }
+            emit(ProjectEvent.Submodule(sm.path, "at ${sm.commit.take(10)}"))
+            updateSubmodules(target, url, depth + 1).collect { emit(it) }
+        }
+    }.flowOn(io)
+
+    /** The submodules recorded in HEAD: a gitlink entry in the tree joined with its `.gitmodules` url. */
+    fun pinnedSubmodules(path: String): List<PinnedSubmodule> = open(path).use { r ->
+        val head = r.headCommitId() ?: return emptyList()
+        val flat = r.db.flattenTree(r.db.readCommit(head).tree)
+        val links = flat.filter { FileMode.isGitlink(it.value.mode) }
+        if (links.isEmpty()) return emptyList()
+        val gm = flat[".gitmodules"] ?: throw GitException(GitErrorKind.NOT_FOUND, "the repository has submodules but no .gitmodules")
+        val cfg = GitConfig.parseText(String(r.db.readRaw(gm.id)?.data ?: ByteArray(0), Charsets.UTF_8))
+        val byPath = HashMap<String, String>()
+        for (name in submoduleNames(cfg)) {
+            val p = cfg.get("submodule", name, "path") ?: continue
+            val u = cfg.get("submodule", name, "url") ?: continue
+            byPath[p] = u
+        }
+        links.keys.sorted().map { p ->
+            PinnedSubmodule(p, byPath[p] ?: throw GitException(GitErrorKind.NOT_FOUND, "submodule '$p' has no url in .gitmodules"), links.getValue(p).id.hex)
+        }
+    }
+
+    private fun submoduleNames(cfg: GitConfig): List<String> =
+        Regex("""^\s*\[submodule\s+"((?:[^"\\]|\\.)*)"\s*]""", RegexOption.MULTILINE).findAll(cfg.toText()).map { it.groupValues[1].replace("\\\"", "\"") }.distinct().toList()
+
+    private fun hasObject(path: String, hex: String): Boolean = try { open(path).use { hasObjectIn(it, hex) } } catch (_: GitException) { false }
+
+    private fun hasObjectIn(r: Repository, hex: String): Boolean {
+        val id = ObjectId.fromHexOrNull(hex, r.algorithm) ?: return false
+        return r.db.peek(id) != null
+    }
+
+    companion object {
+        const val MAX_SUBMODULE_DEPTH = 4
+
+        /**
+         * `.gitmodules` URL → clone URL. Absolute http(s)/ssh URLs pass through; `./x` and `../x`
+         * resolve against the parent's own URL (git's rule). Anything else (a local path, `git://`,
+         * `file://`) is refused by the engine's URL parser at clone time.
+         */
+        fun resolveSubmoduleUrl(url: String, parent: String?): String {
+            if (!(url.startsWith("./") || url.startsWith("../"))) return url
+            val base = parent ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "relative submodule url '$url' needs the parent repository's url")
+            var b = base.trimEnd('/').removeSuffix(".git")
+            var rel = url
+            while (true) {
+                when {
+                    rel.startsWith("./") -> rel = rel.removePrefix("./")
+                    rel.startsWith("../") -> { rel = rel.removePrefix("../"); b = b.substringBeforeLast('/') }
+                    else -> break
+                }
+            }
+            return "$b/$rel"
+        }
+    }
+}
+
+sealed interface ProjectEvent {
+    data class Transfer(val event: TransferEvent) : ProjectEvent
+    data class Submodule(val path: String, val note: String) : ProjectEvent
+    object Done : ProjectEvent
+}
+
+data class FileState(val path: String, val staged: Change?, val unstaged: Change?)
+
+data class PendingOperation(val kind: OperationKind, val other: String?, val message: String, val unresolved: List<String>, val ready: Boolean)
+
+data class ProjectStatus(
+    val branch: String?,
+    val head: String?,
+    val upstream: String?,
+    val ahead: Int,
+    val behind: Int,
+    val files: List<FileState>,
+    val operation: PendingOperation?,
+) {
+    val isClean: Boolean get() = files.none { it.staged != null || (it.unstaged != null && it.unstaged != Change.UNTRACKED) }
+}
+
+data class BranchList(val current: String?, val local: List<String>, val remote: List<String>)
+
+sealed interface PullResult {
+    object UpToDate : PullResult
+    data class FastForwarded(val head: String) : PullResult
+    data class Merged(val head: String) : PullResult
+    data class Conflicts(val paths: List<String>) : PullResult
+}
+
+enum class ResolveChoice { OURS, THEIRS, BASE, BOTH }
+
+class ConflictFileView(val file: ConflictFile, val regions: List<RegionView>)
+class ConflictSnapshot(val files: List<ConflictFileView>)
+
+data class PinnedSubmodule(val path: String, val url: String, val commit: String)
