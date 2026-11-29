@@ -51,8 +51,7 @@ class ThemePackTest {
 
     /** The packs we SHIP must all be valid — a typo in a bundled asset fails the build, not the user. */
     @Test fun `every bundled theme pack is valid, uniquely identified and Apache-2_0`() {
-        val dir = File("src/main/assets/extensions/themes")
-        assertTrue("bundled themes dir missing: ${dir.absolutePath}", dir.isDirectory)
+        val dir = bundledThemesDir()
         val docs = dir.listFiles { f -> f.name.endsWith(".theme.json") }!!.associate { it.name to it.readText() }
         assertTrue(docs.size >= 5)
         val loaded = ThemePackCatalog.load(docs)
@@ -61,5 +60,19 @@ class ThemePackTest {
         assertTrue(loaded.packs.all { it.manifest.license == "Apache-2.0" })
         // the Fonebrew violet ships as a pack too (ThemePicker presets call it the Fonebrew violet)
         assertTrue(loaded.packs.any { it.manifest.id == "dev.fonebrew.theme.fonebrew" && it.accent.equals("#8E7BFF", true) })
+    }
+
+    /** Gradle runs the Android unit tests from `core-engine/` but the isolated desktop host lane runs
+     *  them from `desktop/core-host/`; hunt upward for the real asset directory so both read the real
+     *  bundled themes rather than skipping or faking them. */
+    private fun bundledThemesDir(): File {
+        val relative = "src/main/assets/extensions/themes"
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        repeat(6) {
+            val d = dir ?: return@repeat
+            listOf(File(d, relative), File(d, "core-engine/$relative")).firstOrNull { it.isDirectory }?.let { return it }
+            dir = d.parentFile
+        }
+        throw AssertionError("bundled themes dir missing, searched upward from '${System.getProperty("user.dir")}'")
     }
 }
