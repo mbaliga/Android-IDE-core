@@ -12,7 +12,7 @@
       "owner": "Android-IDE-core",
       "kind": "integration",
       "priority": "P0",
-      "status": "planned",
+      "status": "owner_verified",
       "target_paths": [
         "docs/plans/desktop-replacement/branch-inventory.json",
         "docs/plans/desktop-replacement/BRANCH_AUDIT.md"
@@ -32,7 +32,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "owner_verified",
       "target_paths": [
         ".gitmodules",
         ".github/workflows/ci.yml",
@@ -54,7 +54,7 @@
       "owner": "Android-IDE-core",
       "kind": "integration",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/data/remote/NativePty.kt",
         "core-engine/src/main/java/dev/fonebrew/data/remote/PtyShellSession.kt",
@@ -1096,7 +1096,7 @@
         "docs/DEVICE_GATE_CHECKLIST.md",
         "docs/plans/desktop-replacement/VALIDATION.md"
       ],
-      "implementation": "Close the complete firmware\u2192DFU\u2192firmware lifecycle. Rediscover identity and permission after every disconnect, persist operation evidence and prevent automatic retries after uncertain writes. Correct the old checklist claim that permission persists across disconnects. Run the repository repeated-cycle requirement on a reference Flipper and controlled interruption tests at explicitly safe stages; flash-destructive testing needs the owner device session.",
+      "implementation": "Close the complete firmware→DFU→firmware lifecycle. Rediscover identity and permission after every disconnect, persist operation evidence and prevent automatic retries after uncertain writes. Correct the old checklist claim that permission persists across disconnects. Run the repository repeated-cycle requirement on a reference Flipper and controlled interruption tests at explicitly safe stages; flash-destructive testing needs the owner device session.",
       "validation": "Twenty clean reference recovery cycles plus staged disconnect/reconnect/error cases, wrong-device rejection and post-boot function/version checks. Record exact firmware/bootloader/cable/phone versions and anomalies; no percentage substitutes for the gate.",
       "acceptance": "Every supported recovery case ends verified or accurately failed/unknown, and the owner can recover the device without a PC. This is mandatory for complete M1 Flipper independence.",
       "scope": "required-reference-scope"
@@ -1415,7 +1415,7 @@
         "core-engine/src/main/java/dev/fonebrew/domain/runtime/"
       ],
       "implementation": "Choose small pinned CLI-based reference tasks: a document/report export, an image/audio/video transform and a numerical analysis with saved output. Add a parametric CAD export only after a compatible engine passes its own probe. Reuse existing applications/providers instead of building a new office suite or file manager. Avoid claiming GPU acceleration, codec coverage or proprietary application compatibility without evidence.",
-      "validation": "Known fixture input\u2192expected output properties, successful save/export/reopen via Fylz, offline repeat after provisioning, failure handling and bounded resource use on phone.",
+      "validation": "Known fixture input→expected output properties, successful save/export/reopen via Fylz, offline repeat after provisioning, failure handling and bounded resource use on phone.",
       "acceptance": "Each declared category contains at least one complete evidence-backed workflow and clearly lists untested formats/features.",
       "scope": "required-reference-scope"
     },
@@ -1439,7 +1439,7 @@
         "core-engine/src/main/java/dev/fonebrew/data/AgentRepoRunner.kt",
         "core-engine/src/main/java/dev/fonebrew/ui/loops/"
       ],
-      "implementation": "Reuse development tool-capable Loops and agent runners while preserving main live progress. Define one bounded Flipper build\u2192retrieve\u2192validate\u2192deploy\u2192inspect recipe using typed artifact and device handles. Require authority at every side-effect boundary and explicit destructive confirmation. Persist idempotency and receipts; retry only safe stages and stop on unknown target state. Models may suggest actions but cannot invent capability or verification.",
+      "implementation": "Reuse development tool-capable Loops and agent runners while preserving main live progress. Define one bounded Flipper build→retrieve→validate→deploy→inspect recipe using typed artifact and device handles. Require authority at every side-effect boundary and explicit destructive confirmation. Persist idempotency and receipts; retry only safe stages and stop on unknown target state. Models may suggest actions but cannot invent capability or verification.",
       "validation": "End-to-end fixture and physical flow with build failure, rejected approval, stale artifact, unplug, retry and process death. Ensure no duplicate flash/publish and all steps retain one evidence chain.",
       "acceptance": "Automation executes the same proven primitives as manual UI and remains observable, interruptible and honest about uncertainty.",
       "scope": "required-reference-scope"

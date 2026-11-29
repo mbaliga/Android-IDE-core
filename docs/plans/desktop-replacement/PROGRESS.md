@@ -115,3 +115,53 @@ After each implementation session, append a dated entry containing:
 Maintain a per-donor-commit ledger during `F02/F03`; do not replace the immutable branch snapshot. Record subsequent remote changes as a dated delta. Never mark a physical gate passed based on host tests or write an “all done” summary while mandatory rows remain pending.
 
 `R04` records completed assessments even for partial milestones. It may publish a partial report without converting blocked tasks into passed tasks. Keep sensitive data out of public progress records and store evidence artifacts through the defined Fylz path.
+
+---
+
+## Session 2026-11-29 (main lane) — Wave 0
+
+Brief: `EXECUTION_BRIEF.md` (supersedes `CODEX_BRIEF.md` where they differ). Status vocabulary from here: `implemented_unverified`, `owner_verified`, `blocked`.
+
+**Branches.** `desktop-replacement/integration` created from `codex/desktop-replacement-plan` (`20fb47d`) plus the brief commit. Wave 0 topic branch `desktop-replacement/wave-0` → PR #28 into integration.
+
+**F00 (baseline).** After `git fetch --prune`: `main` = `03eca8dc` (unchanged since the plan snapshot, so no rebase needed), development donor = `e1c6d1bc`, execution-fabric donor = `753bf5b0`; no movement. Baseline failures (from the audit's logs, then reproduced here): recursive checkout died on the `.git` submodule URLs; `ThemePackTest` could not find bundled themes from `desktop/core-host`.
+
+**F01.**
+- `.gitmodules`: Hyle and Shared-Libraries use their real GitHub URLs (taken from development); pins unchanged. Fresh recursive init succeeds locally.
+- `ThemePackTest`: the bundled-themes lookup searches upward from the working directory (same approach as the loop-asset tests), so it reads the real `core-engine/src/main/assets/extensions/themes/*.theme.json` in both the Android unit-test lane and the isolated host lane. Assertions unchanged.
+- Root and desktop-lane edits are in separate commits; `check_root_unchanged` passes (tree and history).
+
+**F02 (development merge) — conflict resolutions only (per brief B; no per-commit ledger).** 95 commits merged ordinarily. The 12 conflicts:
+
+| File(s) | Resolution |
+|---|---|
+| `NativePty.kt`, `PtyShellSession.kt` | Development's `NativePtyBackend`-based session (`PtyShellSession` is now a thin wrapper) with main's `libfonebrew_pty` / `fonebrew-pty` names. |
+| `LlamaCppEngine.kt`, `SdImageEngine.kt` | Development's `CpuFeatureCheck` / `SdNativeLoader` guards loading `fonebrew_llama` / `fonebrew_sd`. Same rename in `EmbedNative`, `CpuFeatureCheck` docs, CMake (`llama_embed_jni` target), `core-engine`/`app` build comments, the emulator-smoke test and workflow (its "no `libaarso_*`" check would otherwise have passed vacuously), and docs. |
+| `GraphRunner.kt`, `LoopRunDriver.kt`, `LoopRoom.kt` | Main's live `RunProgress` stream (RunStarted/NodeEntered/Gateway/Edge/Step*/RunFinished, StepDelta coalescing) plus development's tool nodes, `RunConfirmation` run-start gate, call-time host re-check and gateway-decision records (type renamed `GatewayRecord`; `RunView.GatewayDecision` stays the event-fold type). Tool steps also emit StepStarted/Completed/Failed so the live view shows them. `run(...)` takes both `onEvent` and `confirmation`. |
+| `DevelopRoom.kt` | Development's version (facets split into `AgentFacet`, etc.); main only changed Hyle package names in this file. |
+| `RegularShell.kt`, `RegularShellPresenter.kt`, `RegularShellPresenterTest.kt` | Development's search landing API, widget-highlight source and focus-aware `RegularSearchShortcut`; main's `BackAction` precedence (one `BackHandler` per action). Both test sets retained; main's `landingFor` enum API dropped as redundant with development's `landingFor*`. |
+| `docs/STATE.md` | Development's text with `com.asystemofcells` coordinates. Full truth-up is Wave 5. |
+
+Other semantic fixes: development-line files still importing `dev.aarso.hyle.*` / `dev.aarso.interactionmode` / `dev.aarso:interaction-mode` renamed to `com.asystemofcells.*`. No `dev.aarso` source tree reappears (remaining mentions are historical docs, the `prototypes/` snapshot that already existed on main, and comments about the retired coordinate).
+
+**Commands and results (container, JDK 17, SDK 36, NDK 28.2.13676358, CMake 3.31.6).**
+- Root gate: `:core-engine:testFullDebugUnitTest :core-engine:testPlayDebugUnitTest :core-engine:checkLicense :watch-bridge:test :watchbrew:testFullDebugUnitTest :watchbrew:testPlayDebugUnitTest` → BUILD SUCCESSFUL; 4462 tests per flavor, 11 skipped (pre-existing), 0 failures.
+- Host lane (`desktop/`, Android env unset): `:core-host:test` → BUILD SUCCESSFUL; 3223 tests, 0 failures; `check_pins`, `reconcile_tests`, `check_root_unchanged tree|history` OK.
+- `:app:assembleFullDebug :app:assemblePlayDebug` → BUILD SUCCESSFUL (native llama/sd/pty cross-compile included); both debug APKs produced.
+- CI on PR #28 head `27feb88`: Desktop host core ✓, Desktop Linux spikes ✓; main CI and emulator-smoke see the status section below.
+
+**What a user can do now that they could not before.** Nothing new on a phone yet: this wave makes the base build and tests green with the development engines (Git client, editor engine, terminal engine, layout models) merged but still unwired. Wave 1 wires them.
+
+**Not done / not claimed.** No on-device run. `R01` is only partly addressed (both flavors compile, JVM/license and host lanes pass, debug APKs assemble); new integration/migration coverage lands with the waves that add code.
+
+**Owner check — Wave 0** (debug APK `app-full-debug.apk` from CI/local build; mark `implemented_unverified` until reported):
+1. Install the debug APK over USB/`adb install`; launch. Expect the normal Chat screen, no crash screen.
+2. Send a message with the Echo engine. Expect a reply streamed in.
+3. Open Develop → Terminal ("This phone"). Run `echo hi; tty`. Expect `hi` and a `/dev/pts/N` line (real pty).
+4. Open Loops, run any saved Loop. Expect the live per-step view (active node highlight, step output streaming).
+5. Switch to Regular mode: press Back from Settings → returns to Chat; open search from the Chats tab → overlay opens; Back closes it first.
+6. With a hardware keyboard, Ctrl+K toggles search outside text fields and types normally inside them.
+7. Home-screen widgets (if added) open the right destination.
+8. Settings → About: version line reads `0.4.1`.
+
+**Next ready tasks.** Wave 1: `ProjectWorkspace` port + private adapter, I04, I02, I03, S03, agent tools.
