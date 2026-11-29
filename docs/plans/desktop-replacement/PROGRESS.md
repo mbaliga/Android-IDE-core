@@ -165,3 +165,49 @@ Other semantic fixes: development-line files still importing `dev.aarso.hyle.*` 
 8. Settings → About: version line reads `0.4.1`.
 
 **Next ready tasks.** Wave 1: `ProjectWorkspace` port + private adapter, I04, I02, I03, S03, agent tools.
+
+---
+
+## Session 2026-11-29 (main lane) — Wave 1: editor and Git on the phone
+
+Branch `desktop-replacement/wave-1` (from integration after PR #28 merged), PR into `desktop-replacement/integration`. Status of every item below: **`implemented_unverified`** until the owner reports back on a phone.
+
+**Tasks.** `ProjectWorkspace` port + private adapter (replaces `F04` for now, per brief A; `F04` itself stays planned/backlog), `I04`, `I02`, `I03`, `S03`, agent tools for read/edit/Git (brief E). Not touched: `I01` (backlog), `F05`/`F06` (Wave 2).
+
+**What a user can do now that they could not before** (all through Develop → Project, the new first Develop tab):
+1. Clone an HTTPS/SSH repository onto the phone, submodules included (each checked out at the commit the parent pins).
+2. Browse files, edit with undo/redo, save with Ctrl+S or the button; an edit made behind the editor's back (terminal, pull, agent) is detected, never overwritten without a choice; unsaved text survives a crash.
+3. See changed files, stage/unstage, discard (confirmed), commit (identity required), switch/create branches, fetch, pull, push.
+4. Pull a diverged branch: clean merges commit; conflicts open a resolver (mine/theirs/ancestor per region, whole-file choices), continue or abort, and the unfinished merge is still there after the app is killed.
+5. Save HTTPS tokens (per exact host) and SSH keys encrypted; unknown/changed SSH host keys are shown with their fingerprints and nothing is sent until the user trusts them.
+6. Ask the agent about the project: it reads the working tree, proposes hunks for review, applied through the editor's own save path; its `git_*` tools ask before every write or network call.
+7. Type into the terminal with a hardware keyboard (arrows, F-keys, Ctrl-chords), paste with Ctrl+Shift+V, and see wide characters/emoji/combining marks drawn as whole graphemes.
+
+**Design decisions worth knowing.**
+- `ProjectWorkspace` (new, ~100 lines) rather than the older heavy `WorkspaceProvider` contract: that one has no containment guard, rename or delete and recomputes digests by reading whole files. Revisions are SHA-256 of content, saves are compare-and-set, `.git` is protected, symlink escapes refused.
+- Submodules are nested ordinary repos (`<path>/.git` directory) because the engine refuses `.git` files; the engine treats gitlinks as inert placeholders so the parent's status stays clean. Relative `.gitmodules` URLs resolve against the parent URL.
+- A diverged pull uses diff3 markers so the ancestor text is available in the resolver.
+- Host-key trust reuses `RemoteHostStore`'s pinned known hosts (one trust record for SSH terminals and Git). The transport refuses an unknown/changed key and the policy records it for the UI.
+- Where the audit's rows were concerned: "GitClient is DI-created with no production UI caller", "pull returns NeedsMerge", "SSH defaults to NONE and unpersisted trust", "no UI use of the editor engine", "renderer reads Cell.char", "input encoders have no UI consumers" are each addressed above. Not addressed (later waves): history restoration vs surviving terminal process, docked layout panes.
+- Android-dependent mapper (`AndroidKeyMap`) lives under `data/`, and tests that need `data/` live under `test/.../data/`, so the JDK-only host lane (which maps `domain/`) stays green.
+
+**Commands and results (container).**
+- Root gate + `:app:assembleFullDebug :app:assemblePlayDebug :app:compileFullDebugAndroidTestKotlin`: BUILD SUCCESSFUL; 4513 tests per flavor (+51 over Wave 0), 0 failures, 11 skipped (pre-existing).
+- Host lane (`desktop/`, Android env unset): `:core-host:test` BUILD SUCCESSFUL; 3230 tests, 0 failures; `check_pins`, `check_root_unchanged tree|history` OK.
+- New tests: `ProjectGitFlowTest` (real `git http-backend` + git CLI oracle: clone→edit→commit→push→divergent pull→conflict→resolve→continue→push, process-death reopen, abort, clean merge, fast-forward protection, branches, recursive pinned submodule), `PrivateProjectWorkspaceTest`, `DocumentSessionTest`, `ProjectAgentTest`, `GitAccessTest`, `ProjectRegistryTest`, `TerminalRowLayoutTest`, `AndroidKeyMapTest`. Emulator smoke gains the Project-tab render and a workspace+Git-on-Android-runtime test (compiled here; runs in CI).
+
+**Honest gaps.** Nothing ran on a phone. The acceptance flow ran on the JVM against a real git server, not as an instrumentation test (the emulator has no git server to clone from); emulator smoke covers rendering and the engine on the Android runtime. Large-repository performance, IME behaviour in the editor field, TalkBack, real GitHub/SSH hosts are unverified. The agent's consent prompt is a simple per-call dialog; authority/receipt logging for these tool calls arrives with `F05`.
+
+**Owner check — Wave 1** (debug APK; needs a Git remote you can push to — a scratch repo is ideal. ≤15 min):
+1. Develop → Project → "Git access": set name and email; save an HTTPS token for your host (or an SSH key). Expect it listed (token never shown again).
+2. Clone a small repo you own (try one with a submodule if you have one). Expect progress text, then the project opens on its branch with ↑0 ↓0.
+3. Files → open a file, type a change. Expect a ● next to the name; Undo/Redo work; Save → "Saved." and ● disappears.
+4. Changes → the file appears under "Not staged"; Stage it; write a message; Commit. Expect "Committed …" and ↑1.
+5. Push. Expect "Pushed." and ↑0. Check the commit on your host.
+6. On another machine (or the host's web UI) change the SAME line of the same file and push. On the phone, edit that line, commit, then Pull. Expect "Merge stopped: 1 file(s) conflict".
+7. Force-quit the app and reopen it → Project: expect the conflict screen again. Choose "Both" (or any) for the region → Apply; then Continue. Expect "Merge committed"; Push.
+8. Edit a file in the Terminal (`echo x >> file`, in the project directory shown under Files if you can reach it) while it is open in the editor, then return to the editor. Expect a "changed outside the editor" banner, not a silent overwrite.
+9. Project → Agent: ask "summarise this repo and add a line to the README". Expect hunks to review; Apply; the README shows as changed. Ask it to commit: expect an Allow/Refuse prompt before the commit.
+10. Terminal tab with a hardware keyboard: tap the grid, press ↑ and Ctrl+C in a running command; run `echo 漢字 😀`. Expect arrow/Ctrl handling and aligned wide characters. Report any misaligned columns.
+
+**Next ready tasks.** Wave 2: `F03` (port execution-fabric by value), `F05`, `F06`, `L04/L05`, `L01/L02`, `L03`, `I05`, `L07–L09`.

@@ -224,7 +224,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/gitcore/client/GitClient.kt",
         "core-engine/src/main/java/dev/fonebrew/data/gitcore/GitTransports.kt",
@@ -248,7 +248,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/gitcore/client/GitClient.kt",
         "core-engine/src/main/java/dev/fonebrew/domain/gitcore/merge/",
@@ -271,7 +271,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/editor/",
         "core-engine/src/main/java/dev/fonebrew/domain/workspace/DocumentBufferMachine.kt",
@@ -1283,7 +1283,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/ui/remote/TerminalView.kt",
         "core-engine/src/main/java/dev/fonebrew/domain/remote/term/",
