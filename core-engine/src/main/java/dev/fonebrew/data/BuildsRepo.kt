@@ -3,8 +3,11 @@ package dev.fonebrew.data
 import dev.fonebrew.domain.builds.Build
 import dev.fonebrew.domain.builds.BuildsApi
 import dev.fonebrew.domain.builds.ChecksSummary
+import dev.fonebrew.domain.builds.FileCiRunJournal
+import dev.fonebrew.domain.execution.CiActionsExecutionProvider
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
+import java.io.File
 
 /**
  * Data-layer facade over [BuildsApi]: fetches app-distribution artefacts from the
@@ -34,6 +37,14 @@ class BuildsRepo(
      */
     constructor(transport: GitTransport, hostStore: GitHostStore) :
         this(transport, hostStore::token)
+
+    /** Use the application's private files directory so reconnect survives process death. */
+    fun ciExecutionProvider(host: GitHost, appFilesDir: File): CiActionsExecutionProvider? {
+        val token = tokenProvider(host.id) ?: return null
+        return CiActionsExecutionProvider(
+            host, token, transport, journal = FileCiRunJournal(File(appFilesDir, "ci-runs")),
+        )
+    }
 
     /**
      * List all APK builds visible on [host] under the current token.

@@ -1,4 +1,5 @@
 name: CI
+run-name: ${{ inputs.fonebrew_nonce && format('Fonebrew {0} {1}', inputs.fonebrew_nonce, inputs.source_sha) || '' }}
 
 # Machine verification for every push / PR. The build container has the SDK/NDK
 # and compiles everything, but has NO device or emulator — runtime behaviour
@@ -9,7 +10,16 @@ on:
   push:
     branches: ["**"]
   pull_request:
-  workflow_dispatch: # allow manual re-runs (e.g. after a transient registry 403)
+  workflow_dispatch: # allow manual re-runs and exact-source Fonebrew builds
+    inputs:
+      fonebrew_nonce:
+        description: Fonebrew request nonce
+        type: string
+        required: false
+      source_sha:
+        description: Full commit SHA to build
+        type: string
+        required: false
   schedule:
     - cron: "17 6 * * 1" # weekly native-assemble canary (Mon 06:17 UTC)
 
@@ -22,8 +32,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      - name: Validate Fonebrew dispatch inputs
+        if: inputs.fonebrew_nonce != '' || inputs.source_sha != ''
+        env:
+          FONEBREW_NONCE: ${{ inputs.fonebrew_nonce }}
+          FONEBREW_SOURCE: ${{ inputs.source_sha }}
+        run: |
+          [[ "$FONEBREW_NONCE" =~ ^[a-f0-9]{32}$ && "$FONEBREW_SOURCE" =~ ^[a-f0-9]{40}$ ]]
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
           # Native llama.cpp / stable-diffusion.cpp sources for assembleFullDebug, plus the
           # hyle-design-system and shared-libraries includeBuild submodules. The latter two are
           # private repos, so actions/checkout's default GITHUB_TOKEN (scoped to this repo only)
@@ -146,8 +165,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
+      - name: Validate Fonebrew dispatch inputs
+        if: inputs.fonebrew_nonce != '' || inputs.source_sha != ''
+        env:
+          FONEBREW_NONCE: ${{ inputs.fonebrew_nonce }}
+          FONEBREW_SOURCE: ${{ inputs.source_sha }}
+        run: |
+          [[ "$FONEBREW_NONCE" =~ ^[a-f0-9]{32}$ && "$FONEBREW_SOURCE" =~ ^[a-f0-9]{40}$ ]]
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          persist-credentials: false
           submodules: recursive
           token: ${{ secrets.CORE_SUBMODULE_TOKEN || github.token }}
       - name: Set up JDK 17
