@@ -36,7 +36,6 @@ import dev.aarso.hyle.cells.HyleDropdownField
 import dev.aarso.hyle.cells.HyleField
 import dev.aarso.hyle.cells.HyleSegmentedToggle
 import dev.aarso.hyle.cells.HyleTitle
-import dev.aarso.hyle.component.HyleField as DesktopHyleField
 import dev.aarso.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.Participant
@@ -69,7 +68,7 @@ import java.util.UUID
  * branches with a summary** (unchanged; only the UI entry point moved).
  *
  * Per-member Name/Instructions/Long-term memory fields use the desktop-class kit's
- * [DesktopHyleField] (dev-line kit adoption, kept per reunification policy) rather than the
+ * [HyleField] rather than the
  * plain [HyleField] cell; the search-and-add field above the roster is new with this screen's
  * redesign and stays on the plain cell.
  */
@@ -208,15 +207,13 @@ fun ParticipantsScreen(
                         HyleButton("Remove", onClick = { rows.removeAt(i) })
                     }
                     Spacer(Modifier.height(6.dp))
-                    DesktopHyleField(
+                    HyleField(
                         value = p.name, onValueChange = { rows[i] = p.copy(name = it) },
-                        label = "Name", singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    )
+                        label = "Name", singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))
-                    DesktopHyleField(
+                    HyleField(
                         value = p.instructions, onValueChange = { rows[i] = p.copy(instructions = it) },
-                        label = "Instructions", singleLine = false, modifier = Modifier.fillMaxWidth(),
-                    )
+                        label = "Instructions", singleLine = false, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))
                     HyleDropdownField(
                         value = labelFor(p.modelId),
@@ -226,10 +223,9 @@ fun ParticipantsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(6.dp))
-                    DesktopHyleField(
+                    HyleField(
                         value = p.memory, onValueChange = { rows[i] = p.copy(memory = it) },
-                        label = "Long-term memory", singleLine = false, modifier = Modifier.fillMaxWidth(),
-                    )
+                        label = "Long-term memory", singleLine = false, modifier = Modifier.fillMaxWidth())
                     Text(
                         "Files: soon — attaching documents to a member needs file→context plumbing the engines don't have yet.",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

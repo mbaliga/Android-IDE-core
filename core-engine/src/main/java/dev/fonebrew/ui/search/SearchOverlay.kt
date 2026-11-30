@@ -74,7 +74,6 @@ import dev.aarso.hyle.cells.HyleButton
 import dev.aarso.hyle.cells.HyleChip
 import dev.aarso.hyle.cells.HyleField
 import dev.aarso.hyle.cells.HyleTitle
-import dev.aarso.hyle.component.HyleField as DesktopHyleField
 import dev.aarso.hyle.theme.LocalHyleColors
 import kotlinx.coroutines.launch
 
@@ -243,13 +242,14 @@ fun SearchOverlay(
 
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        DesktopHyleField(
+                        HyleField(
                             value = state.queryText,
                             onValueChange = viewModel::onQueryChange,
                             // Plain, not a syntax demo. The operators are one tap away at the
                             // trailing edge, and autocomplete offers them while you type.
                             placeholder = "Search conversations",
                             modifier = Modifier.weight(1f),
+                            label = "",
                         )
                         OperatorsToggle(
                             expanded = state.operatorsExpanded,

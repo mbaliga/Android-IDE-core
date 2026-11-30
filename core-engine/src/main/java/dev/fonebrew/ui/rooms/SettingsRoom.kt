@@ -78,7 +78,7 @@ import dev.fonebrew.data.Object3dProviderConfig
 import dev.fonebrew.domain.object3d.Object3dCloudProvider
 import dev.fonebrew.flavor.InvocationFeatures
 import dev.fonebrew.ui.SettingsViewModel
-import dev.aarso.hyle.component.HyleField as DesktopHyleField
+import dev.aarso.hyle.cells.HyleField
 import dev.aarso.hyle.cells.HyleButton
 import dev.aarso.hyle.cells.HyleCard
 import dev.aarso.hyle.cells.HyleChip
@@ -1014,13 +1014,12 @@ private fun ProviderPricingSection(viewModel: SettingsViewModel, providers: List
     var currencyDraft by remember(currencyCode) { mutableStateOf(currencyCode) }
     val currencyPlausible = dev.fonebrew.domain.cost.CurrencyPref.isValid(currencyDraft)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DesktopHyleField(
+        HyleField(
             value = currencyDraft,
             onValueChange = { currencyDraft = it.take(3) },
             label = "Display currency (ISO-4217)",
-            isError = currencyDraft.isNotBlank() && !currencyPlausible,
-            supportingText = if (currencyDraft.isNotBlank() && !currencyPlausible) "Not a recognised code" else null,
             modifier = Modifier.width(180.dp),
+            error = if (currencyDraft.isNotBlank() && !currencyPlausible) "Not a recognised code" else null,
         )
         HyleButton(
             "Set",
@@ -1128,23 +1127,21 @@ private fun PricingRowEditor(
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DesktopHyleField(
+            HyleField(
                 value = inputDraft,
                 onValueChange = { inputDraft = it },
                 label = "In · per 1k",
-                isError = inputField.error != null,
-                supportingText = inputField.error,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
+                error = inputField.error,
             )
-            DesktopHyleField(
+            HyleField(
                 value = outputDraft,
                 onValueChange = { outputDraft = it },
                 label = "Out · per 1k",
-                isError = outputField.error != null,
-                supportingText = outputField.error,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
+                error = outputField.error,
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -1182,23 +1179,21 @@ private fun FallbackPricingEditor(
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DesktopHyleField(
+            HyleField(
                 value = inputDraft,
                 onValueChange = { inputDraft = it },
                 label = "In · per 1k",
-                isError = inputField.error != null,
-                supportingText = inputField.error,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
+                error = inputField.error,
             )
-            DesktopHyleField(
+            HyleField(
                 value = outputDraft,
                 onValueChange = { outputDraft = it },
                 label = "Out · per 1k",
-                isError = outputField.error != null,
-                supportingText = outputField.error,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
+                error = outputField.error,
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -1295,20 +1290,18 @@ private fun Object3dProviderForm(
             label = "Type",
             modifier = Modifier.fillMaxWidth(),
         )
-        DesktopHyleField(name, { name = it }, label = "Display name", modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(
+        HyleField(name, { name = it }, label = "Display name", modifier = Modifier.fillMaxWidth())
+        HyleField(
             baseUrl, { baseUrl = it },
             label = "Base URL",
             mandatory = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DesktopHyleField(
+            modifier = Modifier.fillMaxWidth())
+        HyleField(
             apiKey, { apiKey = it },
             label = "API key (encrypted on-device)",
             mandatory = true,
             visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-        )
+            modifier = Modifier.fillMaxWidth())
         HyleButton(
             "Save 3D provider",
             onClick = { onSave(kind, name, baseUrl, apiKey); name = ""; apiKey = "" },
@@ -1927,20 +1920,18 @@ private fun GitConnectForm(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (kind.needsBaseUrl) {
-                    DesktopHyleField(
+                    HyleField(
                         baseUrl, { baseUrl = it },
                         label = "Instance URL", mandatory = true,
                         placeholder = "https://gitea.example.com",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                        modifier = Modifier.fillMaxWidth())
                 }
-                DesktopHyleField(
+                HyleField(
                     token, { token = it },
                     label = "Access token (PAT, encrypted on-device)", mandatory = true,
                     placeholder = "paste your personal access token",
                     visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                    modifier = Modifier.fillMaxWidth())
                 if (connecting) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 connectErr?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
@@ -1983,7 +1974,7 @@ private fun GitConnectForm(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                DesktopHyleField(repoSearch, { repoSearch = it }, label = "Search repos", modifier = Modifier.fillMaxWidth())
+                HyleField(repoSearch, { repoSearch = it }, label = "Search repos", modifier = Modifier.fillMaxWidth())
                 val filtered = repoList.filter {
                     repoSearch.isBlank() || it.fullName.contains(repoSearch, ignoreCase = true)
                 }
@@ -2018,11 +2009,10 @@ private fun GitConnectForm(
                     }
                 }
                 if (user.email.isBlank()) {
-                    DesktopHyleField(
+                    HyleField(
                         authorEmail, { authorEmail = it },
                         label = "Git email", mandatory = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                        modifier = Modifier.fillMaxWidth())
                 }
                 HyleButton(
                     "Save",
@@ -2094,16 +2084,15 @@ private fun ImageProviderForm(
             label = "Type",
             modifier = Modifier.fillMaxWidth(),
         )
-        DesktopHyleField(name, { name = it }, label = "Display name", modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(baseUrl, { baseUrl = it }, label = "Base URL", mandatory = true, modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(model, { model = it }, label = "Model id", mandatory = true, modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(
+        HyleField(name, { name = it }, label = "Display name", modifier = Modifier.fillMaxWidth())
+        HyleField(baseUrl, { baseUrl = it }, label = "Base URL", mandatory = true, modifier = Modifier.fillMaxWidth())
+        HyleField(model, { model = it }, label = "Model id", mandatory = true, modifier = Modifier.fillMaxWidth())
+        HyleField(
             apiKey, { apiKey = it },
             label = "API key (encrypted on-device)",
             mandatory = true,
             visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-        )
+            modifier = Modifier.fillMaxWidth())
         HyleButton(
             "Save image provider",
             onClick = { onSave(kind, name, baseUrl, model, apiKey); name = ""; apiKey = "" },
@@ -2166,21 +2155,19 @@ private fun ProviderForm(
             label = "Type",
             modifier = Modifier.fillMaxWidth(),
         )
-        DesktopHyleField(name, { name = it }, label = "Display name", modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(baseUrl, { baseUrl = it }, label = "Base URL", mandatory = true, modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(
+        HyleField(name, { name = it }, label = "Display name", modifier = Modifier.fillMaxWidth())
+        HyleField(baseUrl, { baseUrl = it }, label = "Base URL", mandatory = true, modifier = Modifier.fillMaxWidth())
+        HyleField(
             model, { model = it },
             label = "Model id",
             placeholder = "gpt-4o · claude-opus-4-8 · deepseek-chat",
             mandatory = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DesktopHyleField(
+            modifier = Modifier.fillMaxWidth())
+        HyleField(
             contextWindow, { contextWindow = it.filter(Char::isDigit) },
             label = "Context window (tokens)",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
-        )
+            modifier = Modifier.fillMaxWidth())
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2189,13 +2176,12 @@ private fun ProviderForm(
             Text("Model understands images", style = MaterialTheme.typography.bodyMedium)
             HyleOnOffToggle(checked = supportsVision, onCheckedChange = { supportsVision = it })
         }
-        DesktopHyleField(
+        HyleField(
             apiKey, { apiKey = it },
             label = if (editing == null) "API key (encrypted on-device)" else "API key (blank = keep stored)",
             mandatory = editing == null,
             visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-        )
+            modifier = Modifier.fillMaxWidth())
         HyleButton(
             if (editing == null) "Save provider" else "Save changes",
             onClick = {

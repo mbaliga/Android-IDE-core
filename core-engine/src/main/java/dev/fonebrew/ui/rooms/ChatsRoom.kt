@@ -76,7 +76,7 @@ import dev.fonebrew.domain.tree.TreeFork
 import dev.fonebrew.ui.ChatViewModel
 import dev.fonebrew.domain.library.Conversations as LibConversations
 import dev.aarso.hyle.component.HyleContextMenu
-import dev.aarso.hyle.component.HyleField
+import dev.aarso.hyle.cells.HyleField
 import dev.aarso.hyle.cells.HyleButton
 import dev.aarso.hyle.cells.HyleCard
 import dev.aarso.hyle.cells.HyleChip
