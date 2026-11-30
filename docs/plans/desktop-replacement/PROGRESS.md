@@ -165,3 +165,19 @@ Other semantic fixes: development-line files still importing `dev.aarso.hyle.*` 
 8. Settings → About: version line reads `0.4.1`.
 
 **Next ready tasks.** Wave 1: `ProjectWorkspace` port + private adapter, I04, I02, I03, S03, agent tools.
+
+## Session 2026-11-30 (parallel lane) — I06
+
+- Branch `desktop-replacement/i06-ci-correlation`, implementation commit `a3eb9ab4f85f9f707e16b4a2942587aff23b2ad4`, [PR #33](https://github.com/mbaliga/Android-IDE-core/pull/33). I06 is `implemented_unverified`.
+- GitHub dispatch and observation bind the run to its nonce, actor, repository, workflow, branch and source. Exact-run cancellation and the app-private reconnect journal distinguish accepted cancellation from confirmed termination.
+- Four focused JVM fixture tests passed. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Section 7 hosted gates were started. Live disposable dispatch and phone checks remain pending.
+- The main lane must route Settings dispatch and RunSessionDriver through the durable BuildsRepo factory. MockWebServer requires a Gradle dependency outside lane scope.
+- Next task is I07.
+
+### Owner check — I06
+
+Use a full debug APK with the durable Actions route wired and a GitHub test repository containing the correlated workflow. Use test credentials authorized to run and cancel Actions.
+
+1. Request builds for two known revisions in quick succession. Expect distinct run IDs and the intended source SHA for each.
+2. Request a third build while changing the dispatch branch and with an older successful run visible. Expect the requested SHA or an explicit unknown state. No artifact should become available while the run is unknown.
+3. Relaunch during a build, reconnect, and request cancellation. Expect the same run ID, followed by a stopped state only after GitHub confirms it.
