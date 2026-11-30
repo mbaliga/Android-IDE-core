@@ -3,21 +3,6 @@ package dev.fonebrew.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-
-import dev.fonebrew.domain.builds.ArtifactDownloadException
-import dev.fonebrew.domain.builds.ArtifactVerificationException
-import dev.fonebrew.domain.builds.Build
-import dev.fonebrew.domain.builds.BuildArtifactActions
-import dev.fonebrew.domain.builds.BuildArtifactRequest
-import dev.fonebrew.domain.builds.BuildArtifactStore
-import dev.fonebrew.domain.builds.BuildsApi
-import dev.fonebrew.domain.builds.ChecksSummary
-import dev.fonebrew.domain.builds.StoredBuildArtifact
-import dev.fonebrew.domain.builds.StoredBuildArtifacts
-import dev.fonebrew.domain.git.GitContentsApi
-import dev.fonebrew.domain.git.GitHost
-import dev.fonebrew.domain.git.GitHostKind
-import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -25,6 +10,21 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+import dev.fonebrew.domain.builds.ArtifactDownloadException
+import dev.fonebrew.domain.builds.ArtifactVerificationException
+import dev.fonebrew.domain.builds.BuildArtifactActions
+import dev.fonebrew.domain.builds.BuildArtifactRequest
+import dev.fonebrew.domain.builds.BuildArtifactStore
+import dev.fonebrew.domain.builds.StoredBuildArtifact
+import dev.fonebrew.domain.builds.StoredBuildArtifacts
+import dev.fonebrew.domain.git.GitHostKind
+
+import dev.fonebrew.domain.builds.Build
+import dev.fonebrew.domain.builds.BuildsApi
+import dev.fonebrew.domain.builds.ChecksSummary
+import dev.fonebrew.domain.git.GitContentsApi
+import dev.fonebrew.domain.git.GitHost
 
 /**
  * Data-layer facade over [BuildsApi]: fetches app-distribution artefacts from the
@@ -113,7 +113,7 @@ class BuildsRepo(
     ): StoredBuildArtifacts = retrieveArtifact(context.filesDir, host, request, ARTIFACT_HTTP)
 
     internal suspend fun retrieveArtifact(
-        appFilesDir: File,
+        appFilesDir: java.io.File,
         host: GitHost,
         request: BuildArtifactRequest,
         client: OkHttpClient,
@@ -138,7 +138,7 @@ class BuildsRepo(
             BuildArtifactActions.checkStatus(response.code)
             val body = response.body ?: throw ArtifactVerificationException("Artifact response was empty")
             body.byteStream().use { bytes ->
-                BuildArtifactStore(File(appFilesDir, "build-artifacts")).receive(
+                BuildArtifactStore(appFilesDir.resolve("build-artifacts")).receive(
                     request, bytes, archive.size, archive.sha256, scope::ensureActive,
                 )
             }
