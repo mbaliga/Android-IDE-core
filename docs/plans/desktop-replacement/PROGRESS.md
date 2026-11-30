@@ -165,3 +165,21 @@ Other semantic fixes: development-line files still importing `dev.aarso.hyle.*` 
 8. Settings → About: version line reads `0.4.1`.
 
 **Next ready tasks.** Wave 1: `ProjectWorkspace` port + private adapter, I04, I02, I03, S03, agent tools.
+
+## Session 2026-11-30 (parallel lane) — H01
+
+- Branch `desktop-replacement/h01-usb-transport`, implementation commit `403826f904402c2da063473f1a90ed77ef3db95a`, [PR #30](https://github.com/mbaliga/Android-IDE-core/pull/30) into integration. H01 is `implemented_unverified` for physical USB.
+- The existing Develop → Hardware AVR USB path now preserves CDC packet tails, checks USB setup and control transfers, bounds stalled writes, and closes its link after detach, cancellation, or normal completion. USB permission is checked per attachment, with replies bound to the specific request and device.
+- `git diff --check` and `check_root_unchanged.sh history|tree` passed. Root and isolated host section 7 Gradle gates were started under JDK 17. Final CI evidence will be recorded on the PR. No Android phone or USB accessory was available.
+- Next task is H03. Flipper console and UI wiring remain main-lane work.
+
+### Owner check — H01
+
+Use the full debug APK, a USB OTG cable, and a supported optiboot AVR board such as a genuine Uno R3. Choose a harmless Blink image built for that board. H01 does not require Flipper firmware.
+
+1. In Develop → Hardware → This phone USB, connect the board and rescan. Expect the attached USB device to be listed.
+2. Choose the image and deny the USB permission prompt. Expect a denial message and no upload.
+3. Try again and grant permission. Expect signature identification before programming, followed by completion and the Blink behavior.
+4. Start another upload and unplug the cable during sync or upload. Expect an error without a success message, and the panel to become usable again.
+5. Reconnect and rescan. Expect the new attachment to request permission again. Grant it and confirm the same image can upload.
+6. Force-stop and relaunch with the board disconnected. Expect an empty rescan, followed by normal discovery and permission checks after reconnecting.
