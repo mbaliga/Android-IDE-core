@@ -1,0 +1,9 @@
+App(
+    appid="fonebrew_reference",
+    name="Fonebrew Reference",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="fonebrew_reference_app",
+    requires=["gui"],
+    stack_size=1024,
+    fap_category="Tools",
+)
