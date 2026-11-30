@@ -165,3 +165,19 @@ Other semantic fixes: development-line files still importing `dev.aarso.hyle.*` 
 8. Settings → About: version line reads `0.4.1`.
 
 **Next ready tasks.** Wave 1: `ProjectWorkspace` port + private adapter, I04, I02, I03, S03, agent tools.
+
+## Session 2026-11-30 (parallel lane) — I08
+
+- Branch `desktop-replacement/i08-artifact-transfer`, implementation commit `67c91facc5fcd997928cee63c7e133a1eb431714`, [PR #35](https://github.com/mbaliga/Android-IDE-core/pull/35). I08 is `implemented_unverified`.
+- BuildsRepo can retrieve a typed Actions artifact, revalidate the correlated run, verify its manifest and bytes, publish the complete files in private app storage, and hand off a selected file to the system document picker. Publisher authenticity remains unverified.
+- Five focused JVM tests passed for publication, retry, size, hash and SDK mismatch, unsafe paths, redirects, expired artifacts and denied credentials. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Section 7 hosted checks and a live Actions retrieval were started. No Android phone was available.
+- The main lane must wire the picker and pass the I06 correlation record and selected recipe. HTTP tests use the JDK server because MockWebServer would require a dependency change outside lane scope. These are the final tasks in the parallel lane.
+
+### Owner check — I08
+
+Use the full debug APK after the Builds UI is wired and an Actions token with permission to read artifacts. Use the I07 reference FAP build on firmware 1.5.1 if checking Flipper compatibility.
+
+1. Open the successful correlated run and retrieve its output. Expect typed, verified files under the run with the selected source SHA.
+2. Export the reference FAP through the system picker to a folder of your choice. Expect a file matching the size and SHA-256 in the manifest.
+3. Interrupt a larger transfer, then retry it. Expect no incomplete file to appear as usable and a fresh download to succeed.
+4. Try an expired artifact and a build with incompatible metadata. Expect a specific error and no verified artifact or install action.
