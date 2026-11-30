@@ -165,3 +165,18 @@ Other semantic fixes: development-line files still importing `dev.aarso.hyle.*` 
 8. Settings → About: version line reads `0.4.1`.
 
 **Next ready tasks.** Wave 1: `ProjectWorkspace` port + private adapter, I04, I02, I03, S03, agent tools.
+
+## Session 2026-11-30 (parallel lane) — H03
+
+- Branch `desktop-replacement/h03-flipper-identity`, implementation commit `8d56e15c0c2469da7408fab46373812eb366300a`, [PR #31](https://github.com/mbaliga/Android-IDE-core/pull/31). H03 is `implemented_unverified`.
+- Android descriptor mapping and the read-only device-info probe are available for the Hardware flow. The probe binds firmware, RPC and app API compatibility to the live USB attachment and omits hardware serials. Shared STM32 DFU stays ambiguous.
+- `git diff --check` and the root-unchanged history check passed. Section 7 Gradle jobs were started. No phone or Flipper was available. The main lane must connect the Hardware view to the H01 lease and supply attachment freshness before the owner can run this check.
+- Next task is H04.
+
+### Owner check — H03
+
+Use the full debug APK after the Hardware view is wired, a USB OTG cable, and a Flipper Zero on official firmware 1.5.1. Use a separate generic CDC or STM32 DFU board for the comparison if available.
+
+1. Connect the Flipper in normal mode and approve USB access. Expect verified device-info fields with firmware 1.5.1, RPC 0.25 and app API 88.2.
+2. Unplug and reconnect. Expect the old identity to become unavailable and the new attachment to require fresh permission and device info.
+3. Connect the comparison board or put the Flipper into its bootloader without applying a firmware update. Expect no Flipper app operations. A shared DFU interface should be shown as ambiguous.
