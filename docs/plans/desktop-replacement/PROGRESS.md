@@ -165,3 +165,19 @@ Other semantic fixes: development-line files still importing `dev.aarso.hyle.*` 
 8. Settings → About: version line reads `0.4.1`.
 
 **Next ready tasks.** Wave 1: `ProjectWorkspace` port + private adapter, I04, I02, I03, S03, agent tools.
+
+## Session 2026-11-30 (parallel lane) — H04
+
+- Branch `desktop-replacement/h04-flipper-rpc`, implementation commit `fb938c570113c31a9f95367ee5972217fbdabcaf`, [PR #32](https://github.com/mbaliga/Android-IDE-core/pull/32). H04 is `implemented_unverified`.
+- The RPC adapter can enter and leave the pinned protobuf session over a leased CDC link, negotiate the version and validate ping and device-info responses. Continued device info is assembled without publishing raw device identifiers.
+- Four focused JUnit tests passed against golden frames generated from protobuf 0.25. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Section 7 hosted gates were started. No phone or Flipper was available. The main lane must connect the Hardware entry point to the H01 lease and H03 capability.
+- Next task is I06.
+
+### Owner check — H04
+
+Use the full debug APK after Hardware RPC is wired, a USB OTG cable, and a Flipper Zero on official firmware 1.5.1 (protobuf 0.25).
+
+1. Open the Flipper connection in Develop → Hardware and approve USB access. Expect the RPC version to read 0.25.
+2. Run a ping with a short value and open device info. Expect the matching echo and one assembled firmware/API record.
+3. Unplug during a request. Expect a connection error without a successful result. Reconnect and repeat the ping. Expect a fresh negotiation and matching echo.
+4. Close the connection, then open its serial console. Expect the CLI prompt to return.
