@@ -165,3 +165,19 @@ Other semantic fixes: development-line files still importing `dev.aarso.hyle.*` 
 8. Settings → About: version line reads `0.4.1`.
 
 **Next ready tasks.** Wave 1: `ProjectWorkspace` port + private adapter, I04, I02, I03, S03, agent tools.
+
+## Session 2026-11-30 (parallel lane) — I07
+
+- Branch `desktop-replacement/i07-flipper-build`, implementation commit `2c5c78d40b7a6ee72d2bd6709f5da9924665f556`, [PR #34](https://github.com/mbaliga/Android-IDE-core/pull/34). I07 is `implemented_unverified`.
+- The Flipper workflow accepts a selected source SHA, builds a benign reference app with pinned uFBT, and separately offers the pinned full fbt update recipe. It emits typed files, the log, and a run-bound manifest with SHA-256 digests.
+- Both local manifest tests passed. The downloaded f7 SDK matched the official 1.5.1 SHA-256. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Hosted runs verify the Linux artifacts. No phone or Flipper was available.
+- The main lane owns choosing the cloud recipe from the phone. Next task is I08.
+
+### Owner check — I07
+
+Use the full debug APK with the correlated Builds UI, a connected GitHub test repository, and a Flipper on official firmware 1.5.1 for the final optional install check.
+
+1. Choose the Flipper reference build and a known commit. Expect an Actions run matched to that SHA.
+2. Open the result after it succeeds. Expect a reference FAP, build log, target f7 and SDK API 88.2, with file digests in the manifest.
+3. Select the firmware recipe explicitly. Expect a separate run with the full update package and ELF symbols.
+4. After the deploy UI is available, install the reference FAP on the matching Flipper. Expect the Fonebrew reference screen and Back to exit.
