@@ -171,7 +171,7 @@ Other semantic fixes: development-line files still importing `dev.aarso.hyle.*` 
 - Branch `desktop-replacement/i08-artifact-transfer`, implementation commit `67c91facc5fcd997928cee63c7e133a1eb431714`, [PR #35](https://github.com/mbaliga/Android-IDE-core/pull/35). I08 is `implemented_unverified`.
 - BuildsRepo can retrieve a typed Actions artifact, revalidate the correlated run, verify its manifest and bytes, publish the complete files in private app storage, and hand off a selected file to the system document picker. Publisher authenticity remains unverified.
 - Five focused JVM tests passed for publication, retry, size, hash and SDK mismatch, unsafe paths, redirects, expired artifacts and denied credentials. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Section 7 hosted checks and a live Actions retrieval were started. No Android phone was available.
-- The main lane must wire the picker and pass the I06 correlation record and selected recipe. HTTP tests use the JDK server because MockWebServer would require a dependency change outside lane scope. These are the final tasks in the parallel lane.
+- The main lane must wire the picker and pass the I06 correlation record and selected recipe. HTTP tests use a loopback socket because MockWebServer would require a dependency change outside lane scope. The first Android gate rejected the JDK HTTP server module during test compilation. The socket fixture uses classes available on the Android test classpath. These are the final tasks in the parallel lane.
 
 ### Owner check — I08
 

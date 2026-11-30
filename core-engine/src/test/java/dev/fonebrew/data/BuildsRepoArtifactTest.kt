@@ -1,7 +1,5 @@
 package dev.fonebrew.data
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
 import dev.fonebrew.domain.builds.ArtifactDownloadException
 import dev.fonebrew.domain.builds.ArtifactVerificationException
 import dev.fonebrew.domain.builds.BuildArtifactStoreTest.Companion.REQUEST
@@ -20,7 +18,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -60,25 +61,36 @@ class BuildsRepoArtifactTest {
 
     private class Fixture(private val mode: String = "valid") : AutoCloseable {
         private val bytes = archive()
-        private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         val downloads = AtomicInteger()
         val apiCredential = AtomicReference<String?>()
         val signedUrlCredential = AtomicReference<String?>()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val original = chain.request()
-            val local = original.url.newBuilder().scheme("http").host("127.0.0.1").port(server.address.port).build()
+            val local = original.url.newBuilder().scheme("http").host("127.0.0.1").port(server.localPort).build()
             chain.proceed(original.newBuilder().url(local).build())
         }.build()
 
-        init {
-            server.createContext("/") { request ->
-                request.use { serve(it) }
+        private val worker = Thread {
+            while (!server.isClosed) {
+                try {
+                    server.accept().use { serve(it) }
+                } catch (failure: SocketException) {
+                    if (!server.isClosed) throw failure
+                }
             }
-            server.start()
+        }.apply {
+            isDaemon = true
+            start()
         }
 
-        private fun serve(request: HttpExchange) {
-            when (request.requestURI.path) {
+        private fun serve(socket: Socket) {
+            socket.soTimeout = 3_000
+            val input = socket.getInputStream().bufferedReader(Charsets.US_ASCII)
+            val target = input.readLine()?.split(' ')?.getOrNull(1)?.substringBefore('?') ?: return
+            val headers = generateSequence(input::readLine).takeWhile { it.isNotEmpty() }
+                .map { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }.toMap()
+            when (target) {
                 "/repos/owner/repo/actions/runs/42" -> {
                     val result = JSONObject().put("id", 42).put("workflow_id", 91)
                         .put("path", ".github/workflows/flipper-build.yml@main")
@@ -88,40 +100,55 @@ class BuildsRepoArtifactTest {
                         .put("display_title", "Fonebrew ${REQUEST.nonce} ${REQUEST.sourceSha}")
                         .put("event", "workflow_dispatch").put("run_attempt", 1)
                         .put("status", "completed").put("conclusion", "success")
-                    request.respond(200, result.toString().encodeToByteArray())
+                    socket.respond(200, result.toString().encodeToByteArray())
                 }
                 "/repos/owner/repo/actions/runs/42/artifacts" -> {
                     val artifact = JSONObject().put("id", 7).put("size_in_bytes", bytes.size)
                         .put("expired", mode == "expired").put("digest", "sha256:${digest(bytes)}")
                         .put("workflow_run", JSONObject().put("id", 42))
-                    request.respond(200, JSONObject().put("artifacts", JSONArray().put(artifact)).toString().encodeToByteArray())
+                    socket.respond(200, JSONObject().put("artifacts", JSONArray().put(artifact)).toString().encodeToByteArray())
                 }
                 "/repos/owner/repo/actions/artifacts/7/zip" -> {
                     downloads.incrementAndGet()
-                    apiCredential.set(request.requestHeaders.getFirst("Authorization"))
+                    apiCredential.set(headers["authorization"])
                     if (mode == "denied") {
-                        request.sendResponseHeaders(403, -1)
+                        socket.respond(403)
                     } else {
-                        request.responseHeaders.set("Location", "http://localhost:${server.address.port}/signed")
-                        request.sendResponseHeaders(302, -1)
+                        socket.respond(302, location = "http://localhost:${server.localPort}/signed")
                     }
                 }
                 "/signed" -> {
-                    signedUrlCredential.set(request.requestHeaders.getFirst("Authorization"))
-                    request.respond(200, bytes)
+                    signedUrlCredential.set(headers["authorization"])
+                    socket.respond(200, bytes)
                 }
-                else -> request.sendResponseHeaders(404, -1)
+                else -> socket.respond(404)
             }
         }
 
-        private fun HttpExchange.respond(status: Int, body: ByteArray) {
-            sendResponseHeaders(status, body.size.toLong())
-            responseBody.use { it.write(body) }
+        private fun Socket.respond(status: Int, body: ByteArray = ByteArray(0), location: String? = null) {
+            val reason = when (status) {
+                200 -> "OK"
+                302 -> "Found"
+                403 -> "Forbidden"
+                else -> "Not Found"
+            }
+            val headers = buildString {
+                append("HTTP/1.1 $status $reason\r\n")
+                append("Content-Length: ${body.size}\r\nConnection: close\r\n")
+                location?.let { append("Location: $it\r\n") }
+                append("\r\n")
+            }
+            getOutputStream().buffered().apply {
+                write(headers.toByteArray(Charsets.US_ASCII))
+                write(body)
+                flush()
+            }
         }
 
         override fun close() {
             client.connectionPool.evictAll()
-            server.stop(0)
+            server.close()
+            worker.join(3_000)
         }
     }
 }
