@@ -4,7 +4,8 @@
   always-on overlay bubble and screen-capture OCR. The play flavor ships
   without these permissions, services, or the ML Kit dependency.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- §7: the always-reachable floating bubble (fallback summon). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -23,6 +24,33 @@
          module's namespace (dev.fonebrew.core_engine) doesn't match the moved classes' real
          package (dev.fonebrew.*), so relative names would resolve wrong. -->
     <application>
+        <activity
+            android:name="dev.fonebrew.ui.workdeck.WorkdeckProjectionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- The full flavor adds mediaProjection to the shared declaration (manifest merger: replace). -->
+        <service
+            android:name="dev.fonebrew.service.WorkdeckService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProjection"
+            tools:replace="android:foregroundServiceType" />
+
+        <!-- Generic app control by a paired Kindle: sideload (full) flavor ONLY; Play policy forbids it. -->
+        <service
+            android:name="dev.fonebrew.service.WorkdeckAccessibilityService"
+            android:exported="true"
+            android:label="Fonebrew Workdeck input"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/workdeck_accessibility_service" />
+        </service>
         <service
             android:name="dev.fonebrew.service.OverlayService"
             android:exported="false"

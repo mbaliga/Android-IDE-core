@@ -158,4 +158,5 @@
     <string name="widget_preview_pad_new_chat">+\nNew chat</string>
     <string name="widget_preview_pad_tasks">✓\nTasks</string>
     <string name="widget_preview_pad_agent">‹›\nAgent</string>
+    <string name="workdeck_accessibility_description">Routes explicitly paired Kindle Workdeck touch and text into the app currently shown on this phone. Enable only when generic app control is wanted.</string>
 </resources>
