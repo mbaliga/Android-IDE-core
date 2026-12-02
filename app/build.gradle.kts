@@ -151,5 +151,5 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     // InteractionMode appears in InteractionModeBridge.setMode's signature; core-engine keeps it
     // `implementation`, so the test names it itself.
-    androidTestImplementation("dev.aarso:interaction-mode:0.1.0")
+    androidTestImplementation("com.asystemofcells:interaction-mode:0.1.0")
 }

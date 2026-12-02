@@ -14,7 +14,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.aarso.interactionmode.InteractionMode
+import com.asystemofcells.interactionmode.InteractionMode
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.di.AppContainer
 import dev.fonebrew.ui.MainActivity

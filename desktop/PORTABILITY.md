@@ -18,8 +18,8 @@ The same file set Gradle compiles in `desktop/core-host` (single source: `deskto
 
 | | files |
 |---|--:|
-| mapped **main** (`domain/` + `contracts/kotlin`) | 271 |
-| mapped **test** (`domain/` tests) | 214 |
+| mapped **main** (`domain/` + `contracts/kotlin`) | 281 |
+| mapped **test** (`domain/` tests) | 219 |
 
 Roots: `core-engine/src/main/java/dev/fonebrew/domain`, `contracts/kotlin`, `core-engine/src/test/java/dev/fonebrew/domain`.
 
@@ -66,9 +66,10 @@ the stable unit. `-` means zero.
 | domain/diff | 3 | - | - | - | - | - | - |
 | domain/disclosure | 1 | - | - | - | - | - | - |
 | domain/execution | 8 | - | 5 / 6 | - | - | 1 / 1 | - |
+| domain/extension | 2 | 2 / 4 | - | - | - | - | - |
 | domain/format | 2 | - | 1 / 4 | 1 / 4 | - | - | - |
 | domain/gesture | 2 | - | - | - | - | - | - |
-| domain/git | 4 | 3 / 5 | - | - | - | - | 1 / 2 |
+| domain/git | 9 | 7 / 10 | - | - | - | - | 1 / 2 |
 | domain/guide | 1 | - | - | - | - | - | - |
 | domain/ide | 4 | 1 / 1 | - | - | - | - | - |
 | domain/image | 2 | - | - | - | - | - | - |
@@ -78,7 +79,7 @@ the stable unit. `-` means zero.
 | domain/language | 5 | - | - | - | - | - | - |
 | domain/ledger | 5 | - | 1 / 3 | - | - | - | - |
 | domain/library | 5 | - | - | 1 / 1 | - | - | - |
-| domain/loop | 28 | 1 / 3 | 4 / 4 | 1 / 1 | - | - | - |
+| domain/loop | 31 | 2 / 5 | 4 / 4 | 1 / 1 | - | - | - |
 | domain/markdown | 2 | - | - | - | - | - | - |
 | domain/material | 1 | - | - | - | - | - | - |
 | domain/mirror | 4 | 1 / 1 | - | - | - | - | - |
@@ -99,7 +100,7 @@ the stable unit. `-` means zero.
 | domain/thread | 17 | 3 / 5 | 5 / 5 | - | - | - | - |
 | domain/tree | 10 | 2 / 4 | - | - | - | - | - |
 | domain/workspace | 5 | - | 2 / 2 | - | 1 / 11 | - | - |
-| **total** | **271** | **33 / 55** | **51 / 61** | **5 / 11** | **1 / 11** | **1 / 1** | **2 / 4** |
+| **total** | **281** | **40 / 66** | **51 / 61** | **5 / 11** | **1 / 11** | **1 / 1** | **2 / 4** |
 
 ## 2. Test sources (`domain/` tests) — per package
 
@@ -124,9 +125,10 @@ IOS-1 moves tests to `commonTest` "where they can"; this is what stands in the w
 | domain/diff | 4 | - | - | - | - | - | - |
 | domain/disclosure | 1 | - | - | - | - | - | - |
 | domain/execution | 8 | - | 4 / 4 | - | - | - | - |
+| domain/extension | 2 | - | - | - | - | - | - |
 | domain/format | 2 | - | 1 / 2 | - | - | - | - |
 | domain/gesture | 2 | - | - | - | - | - | - |
-| domain/git | 2 | 2 / 2 | - | - | - | - | 1 / 2 |
+| domain/git | 4 | 3 / 3 | - | - | - | - | 1 / 2 |
 | domain/guide | 1 | - | - | - | - | - | - |
 | domain/ide | 4 | 1 / 1 | - | - | - | - | 1 / 2 |
 | domain/inspect | 1 | - | - | - | - | - | - |
@@ -135,7 +137,7 @@ IOS-1 moves tests to `commonTest` "where they can"; this is what stands in the w
 | domain/language | 6 | - | - | - | - | - | - |
 | domain/ledger | 3 | - | - | - | - | - | - |
 | domain/library | 4 | - | - | - | - | - | - |
-| domain/loop | 27 | 2 / 18 | 1 / 1 | - | - | - | - |
+| domain/loop | 28 | 2 / 18 | 1 / 1 | - | - | - | - |
 | domain/markdown | 2 | - | - | - | - | - | - |
 | domain/material | 1 | - | - | - | - | - | - |
 | domain/mirror | 2 | 1 / 1 | - | - | - | - | - |
@@ -156,13 +158,13 @@ IOS-1 moves tests to `commonTest` "where they can"; this is what stands in the w
 | domain/thread | 13 | 4 / 4 | 8 / 8 | - | - | - | - |
 | domain/tree | 9 | - | - | - | - | - | - |
 | domain/workspace | 5 | - | 2 / 2 | - | - | - | - |
-| **total** | **214** | **20 / 38** | **33 / 35** | **-** | **-** | **-** | **2 / 4** |
+| **total** | **219** | **21 / 39** | **33 / 35** | **-** | **-** | **-** | **2 / 4** |
 
 ## 3. Work list: main files per API
 
 These are the files IOS-1 has to touch for each API. (Expand a row.)
 
-<details><summary><b>org.json</b> -- 33 files</summary>
+<details><summary><b>org.json</b> -- 40 files</summary>
 
 | file | refs |
 |---|--:|
@@ -180,13 +182,20 @@ These are the files IOS-1 has to touch for each API. (Expand a row.)
 | `core-engine/src/main/java/dev/fonebrew/domain/cost/PricingBook.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/cost/ProviderUsage.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/curation/CompactionReceiptCodec.kt` | 2 |
+| `core-engine/src/main/java/dev/fonebrew/domain/extension/ExtensionManifest.kt` | 3 |
+| `core-engine/src/main/java/dev/fonebrew/domain/extension/ThemePack.kt` | 1 |
+| `core-engine/src/main/java/dev/fonebrew/domain/git/GitActionsApi.kt` | 2 |
+| `core-engine/src/main/java/dev/fonebrew/domain/git/GitBranchApi.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/git/GitContentsApi.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/git/GitLookupApi.kt` | 2 |
+| `core-engine/src/main/java/dev/fonebrew/domain/git/GitPublishModels.kt` | 1 |
+| `core-engine/src/main/java/dev/fonebrew/domain/git/GitPullRequestApi.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/git/GitTreeApi.kt` | 2 |
 | `core-engine/src/main/java/dev/fonebrew/domain/ide/ScaffoldPublishApi.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/integrations/CsAppImportLane.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/integrations/SarifResults.kt` | 2 |
 | `core-engine/src/main/java/dev/fonebrew/domain/loop/LoopPackageCodec.kt` | 3 |
+| `core-engine/src/main/java/dev/fonebrew/domain/loop/RunProgressCodec.kt` | 2 |
 | `core-engine/src/main/java/dev/fonebrew/domain/mirror/AarsoEventLog.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/object3d/CloudObject3dContracts.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/object3d/Object3dJob.kt` | 1 |
@@ -345,8 +354,8 @@ some `java.util` types) and several are not (`java.util.concurrent`, `java.io`, 
 |---|--:|--:|
 | `java.time` | 33 | 35 |
 | `java.util` | 5 | 5 |
+| `java.io` | 2 | 2 |
 | `java.nio.charset` | 2 | 2 |
-| `java.io` | 1 | 1 |
 | `java.nio.file` | 1 | 1 |
 | `java.security` | 1 | 1 |
 
