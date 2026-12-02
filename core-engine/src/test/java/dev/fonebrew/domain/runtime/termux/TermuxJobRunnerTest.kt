@@ -55,6 +55,8 @@ class TermuxJobRunnerTest {
 
     private fun withHome(block: () -> Unit) = block()
 
+    // The observer is the shell's own printf builtin on purpose: an external printf is not
+    // portable under `--` (newer coreutils implementations treat it as end-of-options and drop it).
     @Test fun `hostile arguments reach the program byte for byte`() = withHome {
         val nasty = listOf(
             "plain", "with space", "tab\there", "new\nline", "two\n\nlines\n", "\$HOME", "\${PREFIX}/bin", "\$(echo pwned)", "`echo pwned`",
@@ -64,7 +66,7 @@ class TermuxJobRunnerTest {
         val rnd = Random(7)
         val random = (1..60).map { String(CharArray(1 + rnd.nextInt(24)) { "\$'\"`\\ \t;&|<>(){}*?[]#~!%^=+,:/@§abc01".random(kotlin.random.Random(rnd.nextLong())) }) }
         for (arg in nasty + random) {
-            val id = newJob(TermuxJobSpec(listOf("printf", "%s", arg), workDir = null))
+            val id = newJob(TermuxJobSpec(listOf("sh", "-c", "printf %s \"\$1\"", "sh", arg), workDir = null))
             val d = drain(id)
             assertEquals("exit for <$arg>", 0, d.exit)
             assertEquals("arg <$arg> must arrive unchanged", arg, String(d.out, Charsets.UTF_8))
