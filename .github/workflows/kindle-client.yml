@@ -45,10 +45,9 @@ jobs:
         run: |
           make -C kindle-client clean
           # The Makefile compiles with CFLAGS only, so point the cross gcc at the zlib prefix via
-          # its environment search paths instead of editing the donor Makefile.
+          # C_INCLUDE_PATH (headers) and an explicit -L (library) instead of editing the donor Makefile.
           export C_INCLUDE_PATH="$RUNNER_TEMP/zlib-armhf/include"
-          export LIBRARY_PATH="$RUNNER_TEMP/zlib-armhf/lib"
-          make -C kindle-client CC=arm-linux-gnueabihf-gcc LDFLAGS=-static
+          make -C kindle-client CC=arm-linux-gnueabihf-gcc LDFLAGS="-static -L$RUNNER_TEMP/zlib-armhf/lib"
           arm-linux-gnueabihf-strip kindle-client/build/workdeck-client
           file kindle-client/build/workdeck-client
       - name: Generate fail-closed client manifest
