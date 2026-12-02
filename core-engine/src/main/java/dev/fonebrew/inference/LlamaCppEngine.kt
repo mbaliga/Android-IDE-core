@@ -134,7 +134,7 @@ class LlamaCppEngine : InferenceEngine {
             // CPU lacking one of those would die with SIGILL the moment the library runs. Refuse
             // to load it instead; EngineProvider surfaces the same reason to the UI.
             CpuFeatureCheck.ofThisDevice().requireSupported()
-            System.loadLibrary("aarso_llama")
+            System.loadLibrary("fonebrew_llama")
         }
     }
 }

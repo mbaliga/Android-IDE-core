@@ -3,7 +3,7 @@ package dev.fonebrew.inference
 import java.io.File
 
 /**
- * Decides whether this CPU can run libaarso_llama.so.
+ * Decides whether this CPU can run libfonebrew_llama.so.
  *
  * core-engine/src/main/cpp/CMakeLists.txt compiles with `-march=armv8.2-a+dotprod+i8mm+fp16` and
  * `GGML_NATIVE=OFF`: no runtime dispatch, so an arm64 CPU missing any of those extensions would

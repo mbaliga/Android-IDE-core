@@ -53,7 +53,7 @@ the dependency direction sinks toward the routing engine.
 | Component | What it is | Source | Status |
 |---|---|---|---|
 | **Aarso / Workbench** (main app) | The computing environment: chat, models, loops, tree, agentic IDE | **Open core** (this repo, `mbaliga/mobile-llm`) | Shipping (v0.4.1 / 32; the v0.13.0 label is the pre-reset dev-line number) |
-| **Hyle** | The render-side **design system** (tokens + contract; later the Compose atoms) | **Open** | **Done** — its own repo `mbaliga/Hyle-Design-System`, single source of `dev.aarso:hyle:0.2.0`, consumed here via git submodule + includeBuild (vendored copy deleted; `0.1.0` retired) |
+| **Hyle** | The render-side **design system** (tokens + contract; later the Compose atoms) | **Open** | **Done** — its own repo `mbaliga/Hyle-Design-System`, single source of `com.asystemofcells:hyle:0.2.0`, consumed here via git submodule + includeBuild (vendored copy deleted; `0.1.0` retired) |
 | **PM + authoring** | A companion project-management surface | not in this repo | New repo pending owner; code mostly lives in main today, to be carved out |
 | **Sound & haptics authoring** | A companion authoring app | **Open** | Not started here |
 
@@ -115,7 +115,7 @@ owner-verified only.**
   crash's trace; the next launch shows a minimal **Recovery screen** (Continue / Share report /
   Reset data) instead of bricking — stock Material only, can't re-trigger a theming crash.
 - **Hyle** design-system module: pure tokens (`Finish`/`Pulse`/`RadiantHues`), JVM-tested,
-  published as `dev.aarso:hyle:0.1.0` at the time, since superseded by 0.2.0 in its own repo
+  published as `com.asystemofcells:hyle:0.1.0` at the time, since superseded by 0.2.0 in its own repo
   (see §2); `:hyle-probe` render harness.
 - **Build**: two flavors (full sideload / play policy-safe), `arm64-v8a`, NDK r28; CI runs the JVM
   unit-test gate (the native APK assemble is disabled to avoid runner OOM — **CI never launches
@@ -214,7 +214,7 @@ to 0.1.0 on 2026-07-16 and is now **0.4.1 (32)**).
 ## 4. What's PENDING
 ### Tracked as owner-blocked (need an owner action)
 - ~~**Hyle repo split** (task #2)~~ **DONE (2026-07-02):** Hyle lives in its own repo
-  `mbaliga/Hyle-Design-System` (`dev.aarso:hyle:0.2.0`); core consumes it via git submodule
+  `mbaliga/Hyle-Design-System` (`com.asystemofcells:hyle:0.2.0`); core consumes it via git submodule
   (`hyle-design-system/`) + `includeBuild`, and the vendored `:hyle` module is deleted.
 - **PM/authoring repo**: owner creates the closed repo → carve the Studio layer (Project room,
   Develop→Launch pipeline, playbooks) out of main.
@@ -224,8 +224,10 @@ to 0.1.0 on 2026-07-16 and is now **0.4.1 (32)**).
 ### Engineering follow-ups (no owner action needed)
 - **Chat §B4 remainders**: per-member **files** (needs multimodal/file→context plumbing);
   optionally a unified model-per-member surface.
-- **Live per-step streaming in the graph Loop run** (`GraphRunner` needs a progress callback, like
-  the simple `WorkflowRunner` already has).
+- ~~**Live per-step streaming in the graph Loop run**~~ — **built 2026-11-28** on `claude/live-run-progress`
+  (JVM-tested; on-device feel owner-verified): `GraphRunner.run(onEvent)`, `RunViewReducer`,
+  `RunProgressCodec`, `RunLivePanel`; canvas nodes light up live. Still open: edge highlighting, parallel
+  branches, external-agent rows, compaction event — see `docs/design/platforms.md` §6.
 - **Video / 3D engines** (Settings tabs exist as honest "planned"; no engine wired).
 - **AI-assisted configuration** (fill/automate any config via a model) — parked at owner request.
 - **Drag-a-wire connect** for the Loop editor (current = tap-to-connect; layer this on after the
@@ -250,7 +252,10 @@ to 0.1.0 on 2026-07-16 and is now **0.4.1 (32)**).
   app being closed.
 
 ### Owner-blocked product backlog (from `CLAUDE.md`)
-- §5c self-observation + §5b drift metric — **blocked on Issue #2** (binding rule 4).
+- §5c self-observation + §5b drift metric — **partly unblocked 2026-11-28**: the owner decided the *shape*
+  (rolling self-vs-self baseline; stylometric + LLM-register + edit-behaviour + absorbed-phrases; features
+  with no single score; opt-in sync to a private git repo) — see `docs/design/aarso-drift.md`. Window sizes,
+  feature list, LLM-register reference and phrase source are **still owner input** (binding rule 4). No metric code exists.
 - Real on-device embedder (replace `PlaceholderEmbedder`).
 - Acceleration (Vulkan/NPU) — an on-device empirical decision, benchmark on the target device.
 - Google Play publication mechanics (AAB, signing, data-safety, content rating, screenshots).
@@ -318,12 +323,12 @@ to 0.1.0 on 2026-07-16 and is now **0.4.1 (32)**).
   ide, remote, theme, aeon, spatial, **search/**), `service/`, `security/`.
   Search's SQL schema lives at `core-engine/src/main/sqldelight/…/data/search/Search.sq` — the second,
   FTS5-capable database, separate from Room's.
-- `hyle-design-system/` submodule (Hyle, `dev.aarso:hyle:0.2.0`; the in-repo `hyle/` module is gone) · `hyle-probe/` render harness · `sdengine/` Stable-Diffusion module.
+- `hyle-design-system/` submodule (Hyle, `com.asystemofcells:hyle:0.2.0`; the in-repo `hyle/` module is gone) · `hyle-probe/` render harness · `sdengine/` Stable-Diffusion module.
 - `watch-bridge/` WatchBrew wire contract (pure Kotlin) · `watchbrew/` the Wear OS app · phone relay in
   `core-engine/.../data/watch/` — section 12.
 - `docs/` — `design/` (per-surface specs incl. `agentic-ide.md`, `information-architecture.md`),
   `handoff/hyle-extraction.md`, **this file**.
-- `apk-dist` branch — the installable `fonebrew-sd.apk` (the older `aarso-sd.apk` name above is the
+- `apk-dist` branch — the installable `fonebrew-sd.apk` (the older `fonebrew-sd.apk` name above is the
   pre-rename file) and, once published, `fonebrew-watch.apk`; the two are always rebuilt together from
   one container so the debug signatures match (section 12, "The signing trap").
 
@@ -451,7 +456,7 @@ ProtoLayout) and the complication actually render; and battery over a day.
   tagged `via=watchbrew` at insert time; nothing is written retroactively.
 
 **The signing trap.** The Data Layer delivers only between a phone app and a watch app with the same
-applicationId **and** the same signing key (`full` = `dev.aarso.full`, `play` = `dev.aarso`). Debug builds
+applicationId **and** the same signing key (`full` = `dev.fonebrew.full`, `play` = `dev.fonebrew`). Debug builds
 are signed by the building machine's debug keystore, so `fonebrew-watch.apk` and `fonebrew-sd.apk` must be
 rebuilt together from one container in one session and published to `apk-dist` together; one refreshed
 alone (or one from CI and one from a laptop) installs cleanly and then never talks. Check with
