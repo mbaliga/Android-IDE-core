@@ -218,6 +218,11 @@ class AppContainer(context: Context) {
         )
     }
 
+    /** For the agent and Loops: runs a command under THEIR principal (never the user's), through the same guarded launcher. */
+    val commandService: dev.fonebrew.data.execution.ProjectCommandService by lazy {
+        dev.fonebrew.data.execution.ProjectCommandService(projectRegistry, ::projectWorkspace, projectRunner)
+    }
+
     /** Runs a command IN a project (this phone: its directory; Termux: a mirrored per-run copy), only ever through the guarded launcher. */
     val projectRunner: dev.fonebrew.domain.execution.ProjectRunner by lazy {
         dev.fonebrew.domain.execution.ProjectRunner(

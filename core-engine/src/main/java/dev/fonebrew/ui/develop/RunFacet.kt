@@ -170,6 +170,12 @@ fun RunPanel() {
     if (!termuxInstalled) Hint("Termux is not installed, so only this phone's shell (toybox) is available locally. Install Termux for compilers and interpreters.")
     target?.let { Spacer(Modifier.height(4.dp)); ProvenanceBadge(it.provenance) }
     if (usesProject) {
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            WireButton("Allow the agent here", onClick = { target?.let { driver.grant(it, LaunchSource.AGENT); status = "The agent may now ask to run commands on ${it.label} (it still asks you before each one)." } })
+            WireButton("Allow Loops here", onClick = { target?.let { driver.grant(it, LaunchSource.LOOP); status = "Loops with a Run command step may now run on ${it.label} once you confirm the run." } })
+        }
+        Hint("The agent and Loops are separate from you: your own permission never covers them.")
         Spacer(Modifier.height(6.dp))
         Text("Project", style = MaterialTheme.typography.labelMedium)
         if (projects.isEmpty()) Hint("No project yet - clone one under Develop → Project, then run commands in it.")

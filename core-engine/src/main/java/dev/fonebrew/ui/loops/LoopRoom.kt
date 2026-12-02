@@ -704,6 +704,7 @@ fun LoopRoom(
                                 .search(dev.fonebrew.domain.search.query.QueryParser.parse(q, now), now, limit)
                                 .map { WorkspaceHit(it.doc.kind.name.lowercase(), it.doc.title, it.doc.snippet) }
                         },
+                        commands = container.commandService,
                     ),
                     // Money: on-device = zero; a cloud step is priced from provider-reported usage via
                     // the user's explicit PricingBook price, else Unknown (which stops a money-budgeted run).
