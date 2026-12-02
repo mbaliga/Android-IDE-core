@@ -184,20 +184,27 @@ class TermuxJobRunner(
         val CANCEL = s(
             """
             d="§1"
-            if [ -f "§d/exit" ]; then echo "cancel=already_exited"; exit 0; fi
+            if { [ -f "§d/exit" ] || [ ! -d "§d" ]; }; then echo "cancel=already_exited"; exit 0; fi
+            # leave a note the job honours even if it has not started its command yet
+            : > "§d/cancel" 2>/dev/null
             child="§(cat "§d/child" 2>/dev/null)"
-            if [ -z "§child" ]; then echo "cancel=unconfirmed"; exit 0; fi
-            kill -TERM -- "-§child" 2>/dev/null || kill -TERM "§child" 2>/dev/null
+            if [ -z "§child" ]; then
+              i=0
+              while [ "§i" -lt "§2" ] && [ ! -f "§d/exit" ] && [ -d "§d" ]; do sleep 1; i=§((i + 1)); done
+              if { [ -f "§d/exit" ] || [ ! -d "§d" ]; }; then echo "cancel=confirmed"; else echo "cancel=unconfirmed"; fi
+              exit 0
+            fi
+            kill -TERM "-§child" 2>/dev/null || kill -TERM "§child" 2>/dev/null
             i=0
             while [ "§i" -lt "§2" ]; do
-              if [ -f "§d/exit" ]; then echo "cancel=confirmed"; exit 0; fi
+              if { [ -f "§d/exit" ] || [ ! -d "§d" ]; }; then echo "cancel=confirmed"; exit 0; fi
               sleep 1; i=§((i + 1))
             done
-            if [ -f "§d/exit" ]; then echo "cancel=confirmed"; exit 0; fi
-            kill -KILL -- "-§child" 2>/dev/null || kill -KILL "§child" 2>/dev/null
+            if { [ -f "§d/exit" ] || [ ! -d "§d" ]; }; then echo "cancel=confirmed"; exit 0; fi
+            kill -KILL "-§child" 2>/dev/null || kill -KILL "§child" 2>/dev/null
             i=0
             while [ "§i" -lt 3 ]; do
-              if [ -f "§d/exit" ]; then echo "cancel=confirmed_killed"; exit 0; fi
+              if { [ -f "§d/exit" ] || [ ! -d "§d" ]; }; then echo "cancel=confirmed_killed"; exit 0; fi
               sleep 1; i=§((i + 1))
             done
             echo "cancel=unconfirmed"
@@ -241,6 +248,7 @@ class TermuxJobRunner(
                   echo 126 > "§d/exit.tmp"; mv "§d/exit.tmp" "§d/exit"; exit 0
                 fi
                 @ENV@
+                if [ -f "§d/cancel" ]; then echo 143 > "§d/exit.tmp"; mv "§d/exit.tmp" "§d/exit"; exit 0; fi
                 if command -v setsid >/dev/null 2>&1; then
                   setsid @ARGV@ >"§d/out" 2>"§d/err" </dev/null &
                 else
@@ -248,7 +256,8 @@ class TermuxJobRunner(
                 fi
                 child=§!
                 echo "§child" > "§d/child"
-                trap 'kill -TERM -- "-§child" 2>/dev/null || kill -TERM "§child" 2>/dev/null' TERM INT
+                trap 'kill -TERM "-§child" 2>/dev/null || kill -TERM "§child" 2>/dev/null' TERM INT
+                if [ -f "§d/cancel" ]; then kill -TERM "-§child" 2>/dev/null || kill -TERM "§child" 2>/dev/null; fi
                 while :; do
                   wait "§child"; rc=§?
                   kill -0 "§child" 2>/dev/null || break
