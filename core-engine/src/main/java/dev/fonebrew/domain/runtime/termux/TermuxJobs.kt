@@ -171,7 +171,7 @@ class TermuxJobRunner(
             if [ -f "§d/exit" ]; then
               echo "state=exited"; echo "exit=§(cat "§d/exit" 2>/dev/null)"
             elif [ "§alive" = 1 ]; then echo "state=running"
-            elif [ ! -f "§d/pid" ]; then echo "state=starting"
+            elif [ -z "§pid" ]; then echo "state=starting"
             else echo "state=lost"; fi
             osz=§(wc -c < "§d/out" 2>/dev/null | tr -d ' '); esz=§(wc -c < "§d/err" 2>/dev/null | tr -d ' ')
             echo "outsize=§{osz:-0}"; echo "errsize=§{esz:-0}"
@@ -242,7 +242,7 @@ class TermuxJobRunner(
                 """
                 #!/bin/sh
                 d=@DIR@
-                echo "§§" > "§d/pid"
+                echo "§§" > "§d/pid.tmp"; mv "§d/pid.tmp" "§d/pid"
                 if ! cd @CWD@ 2>/dev/null; then
                   echo "cannot enter working directory" > "§d/err"
                   echo 126 > "§d/exit.tmp"; mv "§d/exit.tmp" "§d/exit"; exit 0
@@ -255,7 +255,7 @@ class TermuxJobRunner(
                   @ARGV@ >"§d/out" 2>"§d/err" </dev/null &
                 fi
                 child=§!
-                echo "§child" > "§d/child"
+                echo "§child" > "§d/child.tmp"; mv "§d/child.tmp" "§d/child"
                 trap 'kill -TERM "-§child" 2>/dev/null || kill -TERM "§child" 2>/dev/null' TERM INT
                 if [ -f "§d/cancel" ]; then kill -TERM "-§child" 2>/dev/null || kill -TERM "§child" 2>/dev/null; fi
                 while :; do

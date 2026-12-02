@@ -148,6 +148,23 @@ class TermuxJobRunnerTest {
         assertEquals(JobState.STARTING, (runBlocking { runner.poll(starting, 0, 0) } as PollOutcome.Polled).poll.state)
     }
 
+    /** Regression: STATUS used to read the pid file, then test whether it existed; a job that started in between was reported LOST (and the run UNKNOWN). */
+    @Test fun `a job polled while it is starting is never reported lost`() = withHome {
+        repeat(150) {
+            val id = newJob(TermuxJobSpec(listOf("true"), workDir = null))
+            runBlocking {
+                var finished = false
+                val end = System.currentTimeMillis() + 15_000
+                while (!finished && System.currentTimeMillis() < end) {
+                    val st = ((runner.poll(id, 0, 0) as PollOutcome.Polled).poll).state
+                    assertTrue("a freshly started job was reported $st", st != JobState.LOST && st != JobState.MISSING)
+                    finished = st == JobState.EXITED
+                }
+                assertTrue(finished)
+            }
+        }
+    }
+
     @Test fun `an unreachable Termux is reported as unreachable, never as a result`() = withHome {
         transport.unreachable = "Termux not installed"
         val o = runBlocking { runner.poll(TermuxCorrelation.newId(), 0, 0) }

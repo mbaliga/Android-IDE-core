@@ -211,3 +211,47 @@ Branch `desktop-replacement/wave-1` (from integration after PR #28 merged), PR i
 10. Terminal tab with a hardware keyboard: tap the grid, press ↑ and Ctrl+C in a running command; run `echo 漢字 😀`. Expect arrow/Ctrl handling and aligned wide characters. Report any misaligned columns.
 
 **Next ready tasks.** Wave 2: `F03` (port execution-fabric by value), `F05`, `F06`, `L04/L05`, `L01/L02`, `L03`, `I05`, `L07–L09`.
+
+---
+
+## Session 2026-12-02 (main lane) — Wave 2: run things
+
+Branch `desktop-replacement/wave-2` (from integration after PR #29 merged). Status of every item: **`implemented_unverified`**. Wave 1 (PR #29) was merged first at the owner's request.
+
+**Tasks.** `F03`, `F05`, `F06` (new state only), `L01`, `L02`, `L03`, `L04`, `L05`, `I05`, `L07`, `L08`, `L09`. Not touched: `L06` (toolchain pinning), `L10–L17`, `I10`.
+
+**What a user can do now that they could not before.**
+1. Develop → Audit → Run: pick **This phone** (system shell) or **Termux**, pick a project, run a command in the project's files with live output, **Stop** it, and see which files came back. Close the app mid-run and **Reattach** from "Recent runs": a Termux job still running is found again, a finished one shows its result, one whose contact was lost says so.
+2. Run saved **recipes** in Termux — Python (virtualenv + a native package), TypeScript (build, test, serve + in-app preview of the localhost page), C, Rust — starting from an "Create example project" button.
+3. Let the **agent** run commands (`run_command`, asks before each call) and let **Loops** have a `Run command` step — only after separate "Allow the agent here" / "Allow Loops here" grants; watched targets still need your own confirmation, which neither can give.
+
+**Design decisions worth knowing.**
+- **Termux as a supervised job, not a blocking call.** The old bridge waited for the RUN_COMMAND callback (so cancel was impossible, output arrived at the end, and a timeout was labelled failure while the command ran). The job protocol keeps all state in files inside Termux; the provider polls them. Plugin success (`err == RESULT_OK(-1)`) and the command's exit status stay separate channels, as the brief requires.
+- **Honest states.** Unreachable Termux → `TARGET_STATE_UNKNOWN` (and back to running when it answers); wall-clock overrun → `FAILED_SAFE` only after the stop is observed; `CANCELLED` only when the exit is seen; a local run in flight when the app died → unknown after restart; a vanished job → unknown, never success.
+- **Authority at dispatch.** `GuardedLauncher` takes no grant id; the agent and loop principals are distinct from the user's; a grant for **This phone** does not cover **Termux** (own target id).
+- **Mirror not SAF.** Per brief A, the donor's SAF workspace mirror was replaced by `WorkspaceMirror` over `ProjectWorkspace`. Termux cannot read this app's private storage, so files travel as checksummed, bounded base64 chunks of one tar archive; write-back is compare-and-set on content digests, new files never overwrite, deletes only if asked and unchanged.
+- **Real-shell tests found real bugs**, now fixed with regression tests: `kill -TERM -- -pid` is illegal in dash (group kill silently fell back and orphaned children); a cancel raced the supervisor's cleanup and reported "unconfirmed"; the status script could report a freshly started job as `lost` because it read the pid file and then tested whether it existed (a time-of-check race; ~1 in 400 jobs).
+- **Dropped from the donor** (recorded, not hidden): SAF mirror, Fylz workspace handoff + coordinator + intent filter (I01, backlog), Windows-compat bridge (its probe printed availability before a successful run — backlog S07), browser harness (L15, backlog), `documentfile` dependency. Kindle/Workdeck are compile-only; the Workdeck accessibility service is declared in the **full** flavor only.
+- **F06 scope.** New persisted state (run journal, project list, drafts) is versioned JSON with tolerant readers and tests; Room is unchanged (v11 on main and on the merge), so there is no migration. The PR #9 chat draft/partial-reply recovery (`d3e7b54`) is **not** ported (off the critical path of the target list; still a candidate).
+
+**Commands and results (container: JDK 17, SDK 36, NDK 28.2).**
+- Root gate + `:app:assembleFullDebug :app:assemblePlayDebug :app:compileFullDebugAndroidTestKotlin`: BUILD SUCCESSFUL; 4622 tests per flavor (+109 over Wave 1), 0 failures, 11 skipped (pre-existing).
+- Host lane (`desktop/`, Android env unset): BUILD SUCCESSFUL; 3306 tests, 0 failures (the real-shell Termux tests run there too); `check_pins`, `check_root_unchanged` OK. `make -C kindle-client test` passes.
+- All compile errors from run 36165842318 are gone in both flavors (see commit "port execution-fabric by value").
+- Tests of note: `TermuxJobRunnerTest` (hostile argv byte-for-byte over ~100 inputs, env, 40 000-line output, live output, cancel with KILL escalation, lost/missing/starting, 150-job start race), `TermuxExecutionProviderTest` (kill-and-relaunch reattach), `LocalProcessHardeningTest` (100 000 lines through a pipe, argv safety, confirmed cancel, limits, symlink-proof working directory), `WorkspaceMirrorTest`, `GuardedLauncherTest`, `ProjectRunnerTest`, `ProjectCommandServiceTest`, `RecipeEndToEndTest` (all four recipes run for real with the host's python/node/clang/cargo standing in for Termux's, including `pip install` and an HTTP server that is fetched and then cancelled), `NoUnguardedLaunchTest`.
+
+**Honest gaps.** Nothing ran in a real Termux or on a phone. Not verified: that Termux's RUN_COMMAND delivers results to the non-exported result service as designed, that a `nohup`ed job survives Termux's own process management and Android's phantom-process killer (the state machine reports `lost`/unknown if not), `pkg`-provided toolchains, pip building a C extension on bionic, WebView rendering of the localhost preview, TalkBack, thermal/battery behaviour. Authority grants are in memory (as before): after an app restart you re-allow targets. The Loop `Run command` node has a describe-only entry for imported loops but its run-start sheet wording is the generic tool line.
+
+**Owner check — Wave 2** (debug APK; install Termux from F-Droid and set `allow-external-apps=true` in `~/.termux/termux.properties`; in Termux run `pkg install python clang nodejs rust git` once; grant Fonebrew the "Run commands in Termux environment" permission. ≤15 min):
+1. Develop → Project: clone or open a small repo. Develop → Audit → Run: choose **This phone**, command `ls -la && echo done`. Expect "Allow this phone?" once, then live output and ✓ succeeded.
+2. Same, command `sleep 100`, tap **■ Stop**. Expect "cancelled" within a few seconds (not "unknown").
+3. Choose **Termux**, command `uname -a && python --version`. Expect output from Termux and a receipt.
+4. Termux, command `for i in 1 2 3 4 5 6 7 8; do echo tick $i; sleep 2; done`. While it runs, leave the app (Home) and come back after ~20 s. Expect all lines, or **Reattach** under Recent runs showing the finished result.
+5. Start the command from step 4 again and **force-stop Fonebrew** mid-run, reopen, Run → Recent runs → **Reattach**. Expect the live output to continue (or the finished result) — not a failure. Report what you see.
+6. Recipes → C → **Create example project**, select it under Project, then C → Build, Run the test, Run. Expect `Hello, Fonebrew!` and a `build/` folder appearing in the project.
+7. Recipes → TypeScript → Install TypeScript, Build, Run the test, then Serve + **Open preview**. Expect the greeting page in the in-app preview; Stop the serve.
+8. Recipes → Python → Set up (installs MarkupSafe; first time takes a while), Run the tests, Run the app. Expect `native speedups: True` and an escaped HTML line.
+9. In a Termux run that writes a file, edit that same file in Develop → Project meanwhile. Expect the run's result NOT to overwrite your edit ("1 NOT written because you changed them meanwhile").
+10. Develop → Project → Agent: ask it to "run the tests". Expect a refusal mentioning "allowed the agent" until you tap **Allow the agent here** in Run; afterwards each run asks you first.
+
+**Next ready tasks.** Wave 3 (cloud builds): `I06`, `I08`, `I09` (Codex lane: `I06`, `I07`, `I08`; `H01` first). Then Wave 5's `S02`, `S10`, `L14`. `L06` (toolchain recipes pinning) if recipes need reproducibility.
