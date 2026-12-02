@@ -63,6 +63,13 @@ object RunSupervision {
             override val cause get() = TerminationCause.NORMAL
             override val reason get() = "stopped after exceeding the $limitSeconds second limit; the command was confirmed stopped"
         }
+        /** A limit other than time (output size) was exceeded; the stop was observed. */
+        data class LimitExceeded(val what: String) : Conclusion {
+            override val state get() = ExecutionState.FAILED_SAFE
+            override val exit get() = ExecutionExitState.FAILED_SAFE
+            override val cause get() = TerminationCause.NORMAL
+            override val reason get() = "$what; the command was confirmed stopped"
+        }
         /** Contact or evidence was lost: nothing is claimed about whether it ran, finished or is still running. */
         data class Unknown(override val reason: String, override val cause: TerminationCause = TerminationCause.RECONNECT_UNKNOWN) : Conclusion {
             override val state get() = ExecutionState.TARGET_STATE_UNKNOWN

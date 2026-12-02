@@ -106,7 +106,7 @@ class TermuxJobRunner(
         }
     }
 
-    suspend fun poll(id: String, outOffset: Long, errOffset: Long, maxChunk: Int = 48 * 1024): PollOutcome {
+    suspend fun poll(id: String, outOffset: Long, errOffset: Long, maxChunk: Int = 24 * 1024): PollOutcome {
         require(outOffset >= 0 && errOffset >= 0 && maxChunk in 1..256 * 1024)
         val r = transport.run(TermuxRun(sh, listOf("-c", STATUS, "_", jobDir(id), outOffset.toString(), errOffset.toString(), maxChunk.toString()), timeoutMs = 30_000))
         if (r.unreachable != null) return PollOutcome.Unreachable(r.unreachable)

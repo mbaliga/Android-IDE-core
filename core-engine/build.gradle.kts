@@ -200,8 +200,6 @@ dependencies {
     // subset); AiCoreEngine/AiCoreAvailability gate and fail closed everywhere else.
     implementation("com.google.ai.edge.aicore:aicore:0.0.1-exp01")
     implementation(libs.androidx.core.ktx)
-    // Termux workspace mirror reads/writes SAF trees (Apache-2.0; on config/allowed-licenses.json).
-    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
 

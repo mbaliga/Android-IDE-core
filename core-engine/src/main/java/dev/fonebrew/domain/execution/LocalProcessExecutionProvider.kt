@@ -7,52 +7,60 @@ import dev.fonebrew.contracts.execution.CancelMode
 import dev.fonebrew.contracts.execution.CancelResult
 import dev.fonebrew.contracts.execution.CancellationMode
 import dev.fonebrew.contracts.execution.ExecutionEvent
-import dev.fonebrew.contracts.execution.ExecutionExitState
 import dev.fonebrew.contracts.execution.ExecutionHandle
-import dev.fonebrew.contracts.execution.ExecutionLogs
 import dev.fonebrew.contracts.execution.ExecutionProvider
 import dev.fonebrew.contracts.execution.ExecutionProviderDescriptor
-import dev.fonebrew.contracts.execution.ExecutionProvenance
 import dev.fonebrew.contracts.execution.ExecutionReceipt
 import dev.fonebrew.contracts.execution.ExecutionRequest
 import dev.fonebrew.contracts.execution.ExecutionState
 import dev.fonebrew.contracts.execution.ExecutionTargetType
-import dev.fonebrew.contracts.execution.Heartbeat
 import dev.fonebrew.contracts.execution.PreparedExecution
-import dev.fonebrew.contracts.execution.ReceiptVerification
-import dev.fonebrew.contracts.execution.ReconnectOutcome
-import dev.fonebrew.contracts.execution.ReconnectToken
 import dev.fonebrew.contracts.execution.ReconnectTokenHandle
-import dev.fonebrew.contracts.execution.TargetSnapshot
-import dev.fonebrew.contracts.execution.TargetTrust
 import dev.fonebrew.contracts.execution.TerminationCause
-import dev.fonebrew.contracts.execution.Timings
-import dev.fonebrew.contracts.execution.VerificationState
 import dev.fonebrew.domain.contracts.Digest
 import dev.fonebrew.domain.contracts.IdGenerator
-import kotlinx.coroutines.channels.awaitClose
+import dev.fonebrew.domain.runtime.OutputSpool
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transformWhile
 import java.io.File
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * The `LOCAL_ANDROID` [ExecutionProvider] (WP-4). "Process supervisor semantics JVM-mocked where
- * Android-bound" per the brief: real Android local execution is bounded by the W^X SELinux
- * restriction (`docs/ratified/EXECUTION_CONTRACT.md` §3.1 -- no download-and-exec-a-binary path
- * exists), so a real on-device implementation could only ever invoke an already-installed,
- * package-signed executable/interpreter, never an arbitrary `ProcessBuilder` command. This class
- * is that provider's real supervisor LOGIC (lifecycle, heartbeat, cancellation, reconnect,
- * receipt emission), exercised in this JVM gate against `/bin/sh -c` (a real process, safe to
- * spawn in a plain JVM sandbox even though it would not be a legal `LOCAL_ANDROID` command on a
- * real device) -- the same "test the real mechanism against a real JVM-native equivalent" pattern
- * `LocalWorkspaceProvider` already established for the workspace domain (WP-3).
+ * Runs a command with THIS app's own authority, in a directory it is allowed to touch (the
+ * `LOCAL_ANDROID` target). On a phone that means the system shell (`/system/bin/sh`) and whatever
+ * the OS ships — it is not a Linux userland (that is the Termux provider's job), and W^X means no
+ * downloaded binary can run from app storage.
+ *
+ * What changed from the first version, each item an audit row:
+ *  - the shell is chosen by [shell] (`/system/bin/sh` on Android; the old `/bin/sh` does not exist there);
+ *  - output is DRAINED WHILE THE PROCESS RUNS by a reader thread into a bounded [OutputSpool] — waiting
+ *    for exit before reading deadlocks as soon as the pipe fills, and reading it all into a string is
+ *    not a memory bound;
+ *  - arguments travel as argv (`"$@"`), never joined into a shell line; a lone command string is the
+ *    user's own shell line and runs as one;
+ *  - cancellation sends TERM (then KILL for FORCEFUL, or if TERM is ignored) and is reported
+ *    `CANCELLED` only if the exit was OBSERVED, else `TARGET_STATE_UNKNOWN`;
+ *  - a wall-clock overrun or output-limit overrun stops the process and ends `FAILED_SAFE` only once the
+ *    stop is observed;
+ *  - supervision runs on its own thread from [start] (state does not depend on anyone calling [observe]),
+ *    a late [observe] replays, and [reconnect] reports the CURRENT state. A run that was in flight when the
+ *    app process died cannot be re-attached (its process died with the app): with a [journal] that is
+ *    reported as `TARGET_STATE_UNKNOWN`, honestly, instead of success or failure.
+ * [allowedRoots] confines the working directory (canonical paths, so a symlink cannot escape); empty = unconfined (tests).
  */
 class LocalProcessExecutionProvider(
     private val idGenerator: () -> String = { "exec_" + IdGenerator.generate() },
     private val now: () -> Instant = Instant::now,
+    private val shell: String = defaultShell(),
+    private val allowedRoots: List<File> = emptyList(),
+    private val journal: RunJournal? = null,
+    private val spillDir: File? = null,
 ) : ExecutionProvider {
 
     override val descriptor = ExecutionProviderDescriptor(
@@ -62,168 +70,173 @@ class LocalProcessExecutionProvider(
             manifestId = "cap_local-process-provider",
             subjectKind = CapabilitySubjectKind.EXECUTION,
             supportedOperations = listOf("ONE_SHOT_COMMAND"),
-            limits = emptyMap(),
-            versions = CapabilityVersions(subjectVersion = "1.0.0")
-        )
+            limits = mapOf("shell" to shell, "output" to "drained live; bounded excerpt", "cancel" to "confirmed by observed exit"),
+            versions = CapabilityVersions(subjectVersion = "2.0.0"),
+        ),
     )
 
     private class Run(
-        val requestId: String,
-        val targetId: String,
-        val handleId: String,
-        val process: Process,
-        val queuedAtUtc: Instant,
-        val startedAtUtc: Instant,
-        val reconnectToken: String,
-        @Volatile var state: ExecutionState = ExecutionState.RUNNING,
-        @Volatile var lastHeartbeatUtc: Instant = Instant.EPOCH,
-    )
+        val handleId: String, val request: ExecutionRequest, val process: Process, val token: String,
+        val queuedAt: Instant, val startedAt: Instant, val spool: OutputSpool, val command: String,
+    ) {
+        val events = MutableSharedFlow<ExecutionEvent>(replay = 256, extraBufferCapacity = 256, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+        @Volatile var state: ExecutionState = ExecutionState.RUNNING
+        @Volatile var reason: String? = null
+        @Volatile var since: Instant = startedAt
+        @Volatile var cancelRequested = false
+        @Volatile var overrun: String? = null
+        @Volatile var receipt: ExecutionReceipt? = null
+    }
 
-    private val preparedRequests = ConcurrentHashMap<String, ExecutionRequest>()
-    private val runsByHandle = ConcurrentHashMap<String, Run>()
-    private val handleByReconnectToken = ConcurrentHashMap<String, String>()
+    private val prepared = ConcurrentHashMap<String, ExecutionRequest>()
+    private val runs = ConcurrentHashMap<String, Run>()
+    private val byToken = ConcurrentHashMap<String, String>()
 
     override suspend fun prepare(request: ExecutionRequest): PreparedExecution {
         require(request.operation.command.isNotBlank()) { "LocalProcessExecutionProvider.prepare: empty command." }
-        preparedRequests[request.id] = request
+        require(request.secretHandles.isEmpty()) { "The local process provider cannot inject secrets." }
+        request.operation.workingDirectory?.let { dir ->
+            val f = File(dir)
+            require(f.isDirectory) { "working directory does not exist: $dir" }
+            require(allowedRoots.isEmpty() || allowedRoots.any { within(f, it) }) { "working directory is outside the directories this app may run commands in" }
+        }
+        request.environment.envVars.keys.forEach { require(Regex("[A-Za-z_][A-Za-z0-9_]{0,63}").matches(it)) { "invalid environment variable name" } }
+        prepared[request.id] = request
         return PreparedExecution(requestId = request.id, targetId = request.targetId, preparedAtUtc = now())
     }
 
     override suspend fun start(prepared: PreparedExecution): ExecutionHandle {
-        val request = preparedRequests[prepared.requestId]
-            ?: error("LocalProcessExecutionProvider.start: no prepare()d request for id '${prepared.requestId}' -- prepare() must run first.")
-
-        val handleId = idGenerator()
-        val queuedAt = prepared.preparedAtUtc
+        val request = this.prepared.remove(prepared.requestId) ?: error("LocalProcessExecutionProvider.start: no prepare()d request for id '${prepared.requestId}' -- prepare() must run first.")
         val op = request.operation
-        val fullCommand = if (op.args.isEmpty()) op.command else op.command + " " + op.args.joinToString(" ")
-        val builder = ProcessBuilder(listOf("/bin/sh", "-c", fullCommand)).redirectErrorStream(true)
-        op.workingDirectory?.let { builder.directory(File(it)) }
-        builder.environment().putAll(request.environment.envVars)
-
-        val process = builder.start()
-        val reconnectTok = "rt_" + IdGenerator.generate()
+        val argv = if (op.args.isEmpty()) listOf(shell, "-c", WRAP, "fb", shell, "-c", op.command) else listOf(shell, "-c", WRAP, "fb", op.command) + op.args
+        val pb = ProcessBuilder(argv).redirectErrorStream(true)
+        op.workingDirectory?.let { pb.directory(File(it)) }
+        pb.environment().putAll(request.environment.envVars)
         val startedAt = now()
-        val run = Run(
-            requestId = request.id, targetId = request.targetId, handleId = handleId, process = process,
-            queuedAtUtc = queuedAt, startedAtUtc = startedAt, reconnectToken = reconnectTok, lastHeartbeatUtc = startedAt
-        )
-        runsByHandle[handleId] = run
-        handleByReconnectToken[reconnectTok] = handleId
-
-        return ExecutionHandle(
-            handleId = handleId, requestId = request.id, targetId = request.targetId, state = ExecutionState.RUNNING,
-            enteredStateAtUtc = startedAt,
-            heartbeat = Heartbeat(heartbeatIntervalSeconds = 2, lastHeartbeatUtc = startedAt, missedConsecutive = 0),
-            cancellationMode = CancellationMode.COOPERATIVE,
-            reconnectToken = ReconnectToken(token = reconnectTok, issuedAtUtc = startedAt)
-        )
+        val process = pb.start()
+        process.outputStream.close()          // no stdin: a command that reads input sees EOF instead of hanging
+        val handleId = idGenerator()
+        val spillFile = spillDir?.let { it.mkdirs(); File(it, "$handleId.log") }
+        val spool = OutputSpool(spill = spillFile?.outputStream()?.buffered(), spillLimit = 8L * 1024 * 1024)
+        val run = Run(handleId, request, process, "rt_" + IdGenerator.generate(), prepared.preparedAtUtc, startedAt, spool, (if (op.args.isEmpty()) op.command else op.command + " " + op.args.joinToString(" ")).take(200))
+        runs[handleId] = run; byToken[run.token] = handleId
+        journal?.put(entry(run))
+        startReader(run); startSupervisor(run)
+        return handleOf(run, reconnected = false)
     }
 
-    /**
-     * Polls the process every 100ms on a daemon thread (real background work, matching
-     * [dev.fonebrew.domain.workspace.LocalWorkspaceProvider.watch]'s pattern) and emits a
-     * [ExecutionEvent.StateChanged] the moment it exits, followed by
-     * [ExecutionEvent.ReceiptReady] once the terminal [ExecutionReceipt] is built.
-     */
-    override fun observe(handle: ExecutionHandle): Flow<ExecutionEvent> = callbackFlow {
-        val run = runsByHandle[handle.handleId]
-            ?: run { close(); return@callbackFlow }
-
-        val thread = Thread {
-            try {
-                while (run.process.isAlive) {
-                    run.lastHeartbeatUtc = now()
-                    trySend(ExecutionEvent.HeartbeatReceived(handle.handleId, run.lastHeartbeatUtc))
-                    Thread.sleep(100)
+    private fun startReader(run: Run) = Thread({
+        val buf = ByteArray(8192)
+        try {
+            run.process.inputStream.use { ins ->
+                while (true) {
+                    val n = ins.read(buf); if (n < 0) break
+                    run.spool.append(buf, 0, n)
+                    run.events.tryEmit(ExecutionEvent.OutputChunk(run.handleId, now(), String(buf, 0, n, Charsets.UTF_8)))
+                    val max = run.request.budget.maxOutputBytes
+                    if (max != null && run.spool.totalBytes > max && run.overrun == null) { run.overrun = "printed more than the $max byte output limit"; run.process.destroy() }
                 }
-                val exitCode = run.process.waitFor()
-                val finishedAt = now()
-                val exitState = if (exitCode == 0) ExecutionExitState.SUCCEEDED_UNVERIFIED else ExecutionExitState.FAILED_SAFE
-                run.state = if (exitCode == 0) ExecutionState.SUCCEEDED_UNVERIFIED else ExecutionState.FAILED_SAFE
-                trySend(ExecutionEvent.StateChanged(handle.handleId, finishedAt, run.state, "process exited with code $exitCode"))
+            }
+        } catch (_: java.io.IOException) { /* process gone */ }
+    }, "local-run-reader-${run.handleId}").apply { isDaemon = true }.also { it.start() }.also { readers[run.handleId] = it }
 
-                val output = run.process.inputStream.bufferedReader().readText()
-                val receipt = buildReceipt(run, exitState, exitCode, output, finishedAt)
-                trySend(ExecutionEvent.ReceiptReady(handle.handleId, finishedAt, receipt))
-                close()
-            } catch (_: InterruptedException) {
-                close()
+    private val readers = ConcurrentHashMap<String, Thread>()
+
+    private fun startSupervisor(run: Run) = Thread({
+        val limit = run.request.budget.wallClockSeconds
+        var timedOut = false
+        while (true) {
+            val wait = if (limit == null || timedOut) 250L else (limit * 1000 - Duration.between(run.startedAt, now()).toMillis()).coerceIn(1L, 250L)
+            if (run.process.waitFor(wait, TimeUnit.MILLISECONDS)) break
+            run.events.tryEmit(ExecutionEvent.HeartbeatReceived(run.handleId, now()))
+            if (limit != null && !timedOut && Duration.between(run.startedAt, now()).seconds >= limit) {
+                timedOut = true; run.overrun = "stopped after exceeding the $limit second limit"
+                run.process.destroy()
+                if (!run.process.waitFor(2, TimeUnit.SECONDS)) run.process.destroyForcibly()
             }
         }
-        thread.isDaemon = true
-        thread.start()
-        awaitClose { thread.interrupt() }
+        readers[run.handleId]?.join(2_000)        // let the reader finish draining what the process printed
+        val code = run.process.exitValue()
+        val c: RunSupervision.Conclusion = when {
+            run.overrun != null -> overrunConclusion(run, limit)
+            run.cancelRequested -> RunSupervision.Conclusion.Cancelled(code)
+            else -> RunSupervision.Conclusion.Exited(code, signalled = code in 129..159)
+        }
+        conclude(run, c)
+    }, "local-run-supervisor-${run.handleId}").apply { isDaemon = true }.start()
+
+    private fun overrunConclusion(run: Run, limit: Long?): RunSupervision.Conclusion =
+        if (limit != null && run.overrun!!.contains("second limit")) RunSupervision.Conclusion.TimedOut(limit) else RunSupervision.Conclusion.LimitExceeded(run.overrun!!)
+
+    private fun conclude(run: Run, c: RunSupervision.Conclusion) {
+        if (run.receipt != null) return
+        val finished = now()
+        val receipt = RunSupervision.receipt(
+            run.request, run.request.id, run.handleId, run.request.targetId, "This phone (app sandbox)", System.getProperty("os.arch") ?: "unknown", c,
+            run.spool.excerpt(4096), run.queuedAt, run.startedAt, finished, "local-process", run.request.authorityGrant.grantId, run.command,
+        )
+        run.receipt = receipt; run.state = c.state; run.reason = c.reason; run.since = finished
+        journal?.put(entry(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048)))
+        run.events.tryEmit(ExecutionEvent.StateChanged(run.handleId, finished, c.state, c.reason))
+        run.events.tryEmit(ExecutionEvent.ReceiptReady(run.handleId, finished, receipt))
+    }
+
+    override fun observe(handle: ExecutionHandle): Flow<ExecutionEvent> = flow {
+        val run = runs[handle.handleId] ?: return@flow
+        emit(ExecutionEvent.StateChanged(run.handleId, run.since, run.state, run.reason))
+        run.receipt?.let { emit(ExecutionEvent.ReceiptReady(run.handleId, run.since, it)); return@flow }
+        emitAll(run.events.transformWhile { emit(it); it !is ExecutionEvent.ReceiptReady })
     }
 
     override suspend fun cancel(handle: ExecutionHandle, mode: CancelMode): CancelResult {
-        val run = runsByHandle[handle.handleId]
-            ?: return CancelResult(accepted = false, knownStoppedDescription = "no such handle", resultingState = ExecutionState.TARGET_STATE_UNKNOWN)
-
-        when (mode) {
-            CancelMode.COOPERATIVE -> run.process.destroy()
-            CancelMode.FORCEFUL -> run.process.destroyForcibly()
-        }
-        val stopped = run.process.waitFor(2, TimeUnit.SECONDS)
-        run.state = ExecutionState.CANCELLED
-        return CancelResult(
-            accepted = true,
-            knownStoppedDescription = if (stopped) "process confirmed stopped (mode=$mode)" else "signal sent, exit not yet confirmed within 2s (mode=$mode)",
-            resultingState = ExecutionState.CANCELLED
-        )
+        val run = runs[handle.handleId] ?: return CancelResult(false, "no such run", ExecutionState.TARGET_STATE_UNKNOWN)
+        if (run.receipt != null) return CancelResult(false, "the run had already finished (${run.state})", run.state)
+        run.cancelRequested = true
+        if (mode == CancelMode.FORCEFUL) run.process.destroyForcibly() else run.process.destroy()
+        var stopped = run.process.waitFor(2, TimeUnit.SECONDS)
+        if (!stopped && mode == CancelMode.COOPERATIVE) { run.process.destroyForcibly(); stopped = run.process.waitFor(2, TimeUnit.SECONDS) }
+        return if (stopped) {
+            // let the supervisor conclude so the receipt exists before we answer
+            val end = System.currentTimeMillis() + 2_000
+            while (run.receipt == null && System.currentTimeMillis() < end) Thread.sleep(10)
+            CancelResult(true, "the process was signalled and its exit was observed (mode=$mode)", ExecutionState.CANCELLED)
+        } else CancelResult(true, "the stop signal was sent but the process has not been seen to exit; its state is unconfirmed", ExecutionState.TARGET_STATE_UNKNOWN)
     }
 
-    /**
-     * FB-RAT-EXE-004: a handleId this provider never issued (or already forgot) resolves to
-     * `null` -- distinct from "the handle exists but its state is unknown," which is never this
-     * provider's outcome for a still-tracked run (a local `Process` always answers `isAlive()`
-     * truthfully within this JVM; the *_UNKNOWN family exists for providers that can genuinely
-     * lose contact with a remote target, which this one, by construction, cannot).
-     */
     override suspend fun reconnect(token: ReconnectTokenHandle): ExecutionHandle? {
-        val handleId = handleByReconnectToken[token.token] ?: return null
-        val run = runsByHandle[handleId] ?: return null
-        return ExecutionHandle(
-            handleId = run.handleId, requestId = run.requestId, targetId = run.targetId, state = run.state,
-            enteredStateAtUtc = run.lastHeartbeatUtc,
-            heartbeat = Heartbeat(heartbeatIntervalSeconds = 2, lastHeartbeatUtc = run.lastHeartbeatUtc, missedConsecutive = 0),
-            cancellationMode = CancellationMode.COOPERATIVE,
-            reconnectToken = ReconnectToken(token = run.reconnectToken, issuedAtUtc = run.startedAtUtc),
-            reconnectAttempt = dev.fonebrew.contracts.execution.ReconnectAttempt(attemptedAtUtc = now(), outcome = ReconnectOutcome.ESTABLISHED),
-            stateReason = if (run.state in setOf(ExecutionState.CANCELLED, ExecutionState.FAILED_SAFE)) "resumed handle after reconnect" else null
-        )
+        byToken[token.token]?.let { runs[it] }?.let { return handleOf(it, reconnected = true) }
+        val e = journal?.byToken(token.token) ?: return null
+        val at = Instant.ofEpochMilli(e.finishedAtMs ?: e.startedAtMs)
+        val (state, reason) = when (val fs = e.finalState) {
+            null -> ExecutionState.TARGET_STATE_UNKNOWN to "the app was restarted while this command was running; a command started from the app does not survive that, and its outcome was not recorded"
+            else -> (runCatching { ExecutionState.valueOf(fs) }.getOrDefault(ExecutionState.TARGET_STATE_UNKNOWN)) to e.finalReason
+        }
+        if (e.finalState == null) journal.put(e.copy(finalState = state.name, finalReason = reason, finishedAtMs = now().toEpochMilli()))
+        return RunSupervision.handle(e.handleId, null, e.requestId, e.targetId, state, reason, at, at, e.reconnectToken, Instant.ofEpochMilli(e.startedAtMs), CancellationMode.COOPERATIVE, true, now())
     }
 
-    private fun buildReceipt(run: Run, exitState: ExecutionExitState, exitCode: Int, output: String, finishedAt: Instant): ExecutionReceipt {
-        val request = preparedRequests[run.requestId]
-        val capsuleDigest = Digest.ofUtf8("${request?.operation?.command}|${request?.operation?.args?.joinToString(",")}")
-        val excerpt = output.take(4096)
-        return ExecutionReceipt(
-            receiptId = "rcpt_" + IdGenerator.generate(),
-            requestId = run.requestId,
-            handleId = run.handleId,
-            targetSnapshot = TargetSnapshot(
-                id = run.targetId, type = ExecutionTargetType.LOCAL_ANDROID, displayName = "local-process",
-                trust = TargetTrust.TRUSTED, arch = System.getProperty("os.arch") ?: "unknown"
-            ),
-            revision = null,
-            capsuleDigest = capsuleDigest,
-            timings = Timings(queuedAtUtc = run.queuedAtUtc, finishedAtUtc = finishedAt, startedAtUtc = run.startedAtUtc),
-            exitState = exitState,
-            logs = ExecutionLogs(redactionApplied = false, excerpt = excerpt),
-            resourceSummary = dev.fonebrew.contracts.execution.ResourceSummary(),
-            outputs = emptyList(),
-            sideEffects = emptyList(),
-            verification = ReceiptVerification(state = VerificationState.NOT_PERFORMED),
-            provenance = ExecutionProvenance(
-                sourceLocation = "local-process-execution-provider",
-                projectRevision = request?.workingRevision ?: "unknown",
-                initiatingPrincipal = request?.authorityGrant?.grantId ?: "unknown"
-            ),
-            // A clean process exit (any exit code) is NORMAL termination -- SIGKILL_SUSPECTED/
-            // PROCESS_DEATH_UNSPECIFIED are reserved for the TARGET_STATE_UNKNOWN path this
-            // provider takes via reconnect(), never via a normal observe()-driven exit.
-            terminationCause = TerminationCause.NORMAL
-        )
+    private fun handleOf(run: Run, reconnected: Boolean) = RunSupervision.handle(
+        run.handleId, run.request, run.request.id, run.request.targetId, run.state, run.reason, run.since, now(), run.token, run.startedAt, CancellationMode.COOPERATIVE, reconnected, now(),
+    )
+
+    private fun entry(run: Run) = RunJournalEntry(
+        run.handleId, run.request.id, run.request.targetId, run.token, run.handleId, run.queuedAt.toEpochMilli(), run.startedAt.toEpochMilli(),
+        run.request.budget.wallClockSeconds, run.request.authorityGrant.grantId, Digest.ofUtf8(run.command).digestHex, run.command,
+    )
+
+    companion object {
+        /**
+         * Runs its arguments as a background child and forwards TERM/INT to it, so cancelling the
+         * wrapper stops the command (and the wrapper reports the command's own exit status).
+         */
+        const val WRAP = "\"\$@\" & c=\$!; trap 'kill -TERM \"\$c\" 2>/dev/null' TERM INT; while :; do wait \"\$c\"; rc=\$?; kill -0 \"\$c\" 2>/dev/null || break; done; exit \"\$rc\""
+
+        /** Android ships the system shell at `/system/bin/sh`; hosts have `/bin/sh`. */
+        fun defaultShell(): String = listOf("/system/bin/sh", "/bin/sh").firstOrNull { File(it).canExecute() } ?: "/system/bin/sh"
+
+        private fun within(dir: File, root: File): Boolean = try {
+            val d = dir.canonicalFile; val r = root.canonicalFile
+            d == r || d.path.startsWith(r.path + File.separator)
+        } catch (_: java.io.IOException) { false }
     }
 }
