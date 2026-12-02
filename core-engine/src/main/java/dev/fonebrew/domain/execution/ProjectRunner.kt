@@ -73,7 +73,9 @@ class ProjectRunner(
         val mirrored = try { m.upload(project.workspace) } catch (e: WorkspaceMirror.MirrorException) { return ProjectLaunch.Unavailable(e.message ?: "could not copy the project to Termux") }
         // 3. launch (authority is evaluated again here; the preflight above is not a permit)
         val state = MutableStateFlow<WriteBackState>(WriteBackState.Pending)
-        return when (val l = launcher(base.copy(workDir = mirrored.scratchDir), confirmation)) {
+        // a per-project directory that outlives the run, for toolchain state (virtualenv, cargo target, npm prefix)
+        val withEnv = base.copy(workDir = mirrored.scratchDir, env = base.env + ("FONEBREW_ENV" to m.envDir(project.workspace.projectId)))
+        return when (val l = launcher(withEnv, confirmation)) {
             is Launch.Started -> {
                 scope.launch { supervise(project, m, mirrored, l, state) }
                 ProjectLaunch.Started(l, state.asStateFlow())

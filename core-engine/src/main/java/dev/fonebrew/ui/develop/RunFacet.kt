@@ -186,6 +186,8 @@ fun RunPanel() {
     }
     Spacer(Modifier.height(8.dp))
     com.asystemofcells.hyle.cells.HyleField(command, { command = it }, label = if (target is RunTarget.Ci) "Workflow file (e.g. ci.yml)" else "Command", modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(4.dp))
+    RecipesSection(termuxReady = target is RunTarget.Termux, onRunStep = { command = it }, onMessage = { status = it })
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         WireButton(if (busy) "Running…" else "Run", enabled = !busy && target != null && command.isNotBlank() && (!usesProject || project != null), onClick = { begin() })

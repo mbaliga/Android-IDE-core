@@ -50,6 +50,9 @@ class WorkspaceMirror(
         val conflicts: List<String>, val skipped: List<Skip>,
     ) { val clean: Boolean get() = conflicts.isEmpty() && skipped.none { it.reason.startsWith("failed") } }
 
+    /** A directory per project that survives between runs (virtualenvs, cargo targets, npm prefixes): the project itself is re-mirrored for every run. */
+    fun envDir(projectId: String): String = "$home/.fonebrew/env/" + sha256(projectId.toByteArray()).take(32)
+
     fun scratchDir(runId: String): String { require(TermuxCorrelation.isValidId(runId)) { "bad run id" }; return "$home/.fonebrew/work/$runId" }
 
     // ------------------------------------------------------------------ upload
