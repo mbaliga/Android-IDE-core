@@ -510,3 +510,45 @@ storage also OFF). Hidden rows read "Task (title hidden here)" / "Loop run (name
 carry due words, state glyphs, counts and spend. Chat-derived task titles stay hidden regardless. The six
 widgets are **OWNER-UNVERIFIED on a device or launcher**, including the new switches (do they flip a placed
 widget at once; do hidden rows read sensibly at 2x1).
+
+---
+
+## 14. Desktop replacement — Wave 1: editor and Git on the phone (2026-11-29)
+
+Plan of record: `docs/plans/desktop-replacement/` (brief: `EXECUTION_BRIEF.md`; ledger: `PROGRESS.md`).
+Status of everything below: **implemented_unverified** — JVM, real-`git http-backend` and emulator-compile
+evidence only; nothing here has been used on a phone.
+
+**What exists now (Develop → Project, the first Develop tab):**
+- **Projects** are Git working trees in app-private storage (`filesDir/projects/trees/<generated-dir>`),
+  listed by `ProjectRegistry`. All file access goes through the small `ProjectWorkspace` port
+  (`domain/project`, adapter `data/project/PrivateProjectWorkspace`): relative paths only, content-digest
+  compare-and-set saves, `.git` protected, symlink escape refused. It is not a file manager and there is no
+  all-files access; a Fylz-backed adapter is backlog.
+- **Git** (`ProjectGit`, over the clean-room engine; no JGit): clone with recursive pinned submodules
+  (checked out as nested `.git` directories — the engine refuses `.git` files), status with ahead/behind,
+  stage/unstage/discard, commit (never under an invented identity), branches, fetch/pull/push. A pull that
+  **diverges merges**: clean → merge commit; conflicting → a conflict state in `.git` (ours/theirs/base per
+  region, whole-file or per-region choices, continue, abort) that survives process death.
+- **Access** (`GitAccessStore`, Keystore-encrypted): HTTPS logins per exact host, SSH private keys (paste;
+  optionally bound to hosts), commit identity. SSH host keys are trusted only when pinned in the existing
+  known-hosts record; an unknown or **changed** key is refused and shown with its fingerprint(s) for the user
+  to decide — no credential is sent before that.
+- **Editor**: `DocumentSession` on the existing editor engine (rope buffer, encoding/BOM/line endings
+  preserved, undo/redo). One save path: compare-and-set against the revision the buffer started from;
+  external changes (terminal, pull, agent) are detected on resume and on save, never overwritten silently;
+  unsaved text is journaled (`FileDraftJournal`) and offered back after a crash. Ctrl+S saves.
+- **Agent**: the same agent loop over the project (`ProjectAgentRepo`), hunks applied through the same
+  buffer/save path (`ProjectEditApplier`), and `git_status/stage/commit/pull/push` registered into the same
+  tool registry, so the per-class consent policy asks before every write or network call. Discard,
+  force-push and abort are not offered to the agent. (Dispatch-time authority/receipts for these calls is F05,
+  Wave 2.)
+- **Terminal (S03)**: the grid draws whole graphemes and wide characters once (`TerminalRowLayout`), a
+  focused grid takes hardware keys through `KeyEncoder` (Ctrl+K stays with the app, Ctrl+Shift+V pastes), and
+  mouse events are reported only while the program asked for them.
+
+**Evidence:** `ProjectGitFlowTest` runs clone → edit → stage → commit → push → remote divergence → pull →
+conflict → resolve → continue → push against a real `git http-backend` with the git CLI as oracle (`fsck`,
+server-side parents and content), plus abort, clean merge, fast-forward protection, branches and a pinned
+submodule. Emulator smoke additionally renders the Project tab and runs the workspace + Git engine on the
+Android runtime. **Not verified:** touch feel, IME, real network/SSH hosts, TalkBack, large repositories.

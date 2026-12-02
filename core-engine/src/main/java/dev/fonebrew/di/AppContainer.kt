@@ -359,17 +359,42 @@ class AppContainer(context: Context) {
     val gitTransport: dev.fonebrew.data.GitTransport = dev.fonebrew.data.GitTransport()
     val gitBackup: dev.fonebrew.data.GitBackup by lazy { dev.fonebrew.data.GitBackup(repository, gitTransport) }
     val gitBrowse: dev.fonebrew.data.GitBrowse = dev.fonebrew.data.GitBrowse(gitTransport)
-    /** The real git engine's network facade (clone/fetch/pull/push; docs/design/git-transport.md). Tokens stay
-     *  in [gitHostStore] and are handed over per host, only after a 401. SSH has no key store yet (a later
-     *  package), so ssh:// remotes are refused until one is wired. Runtime is owner-verified. */
+    /** HTTPS logins, SSH keys and the pending host-key decision for project Git (Keystore-encrypted). */
+    val gitAccessStore: dev.fonebrew.data.project.GitAccessStore by lazy { dev.fonebrew.data.project.GitAccessStore(context) }
+
+    /** The real git engine's network facade (clone/fetch/pull/push; docs/design/git-transport.md).
+     *  HTTPS credentials come ONLY after a 401, per exact host: first the connected Git hosts' tokens
+     *  ([gitHostStore]), then the saved logins ([gitAccessStore]). SSH uses the saved keys, and a host
+     *  key is trusted only when pinned in [remoteHostStore]'s known hosts (the same record SSH terminals
+     *  use); an unknown or CHANGED key is refused and surfaced through [gitAccessStore.pendingTrust] for
+     *  the user to decide. Runtime is owner-verified. */
     val gitClient: dev.fonebrew.domain.gitcore.client.GitClient by lazy {
         dev.fonebrew.domain.gitcore.client.GitClient(
             dev.fonebrew.domain.gitcore.JvmFileSystem(),
             dev.fonebrew.data.gitcore.GitTransports(
-                dev.fonebrew.data.gitcore.GitHostCredentialProvider({ gitHostStore.hosts.value }, { gitHostStore.token(it) }),
+                credentials = dev.fonebrew.domain.project.ChainedCredentialProvider(
+                    dev.fonebrew.data.gitcore.GitHostCredentialProvider({ gitHostStore.hosts.value }, { gitHostStore.token(it) }),
+                    dev.fonebrew.domain.project.SavedHttpsCredentialProvider({ gitAccessStore.logins.value }, { gitAccessStore.loginSecret(it) }),
+                ),
+                sshKeys = dev.fonebrew.domain.project.SavedSshKeyProvider({ gitAccessStore.keys.value }, { gitAccessStore.keyMaterial(it) }),
+                knownHosts = { remoteHostStore.knownHosts.value },
+                hostKeyPolicy = dev.fonebrew.domain.project.PromptingHostKeyPolicy { gitAccessStore.setPendingTrust(it) },
             ),
         )
     }
+
+    /** Projects: Git working trees in app-private storage (not shared storage; see ProjectWorkspace). */
+    val projectRegistry: dev.fonebrew.data.project.ProjectRegistry by lazy {
+        dev.fonebrew.data.project.ProjectRegistry(java.io.File(context.applicationContext.filesDir, "projects"))
+    }
+    /** Crash journal for unsaved editor buffers; lives beside, never inside, the working trees. */
+    val draftJournal: dev.fonebrew.data.project.FileDraftJournal by lazy {
+        dev.fonebrew.data.project.FileDraftJournal(java.io.File(context.applicationContext.filesDir, "projects/drafts"))
+    }
+    /** The single door for project Git: Develop → Project and the agent's git_* tools both call this. */
+    val projectGit: dev.fonebrew.domain.project.ProjectGit by lazy { dev.fonebrew.domain.project.ProjectGit(gitClient) }
+    fun projectWorkspace(p: dev.fonebrew.data.project.ProjectRecord): dev.fonebrew.domain.project.ProjectWorkspace =
+        dev.fonebrew.data.project.PrivateProjectWorkspace(p.id, projectRegistry.directoryOf(p))
     val buildsRepo: BuildsRepo = BuildsRepo(gitTransport, gitHostStore)
     /** Push/pull loop .bpmn files to the user's Git host (P6 made real). */
     val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo =

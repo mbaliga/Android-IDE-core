@@ -43,7 +43,13 @@ import dev.fonebrew.FonebrewApp
 import kotlinx.coroutines.launch
 
 /** The Agent tab's index in [DevelopRoom]'s tab row (Hardware / Agent / Terminal / Audit). */
-const val DEVELOP_TAB_AGENT: Int = 1
+/** Develop's tab order. Project leads: it is the daily loop (clone, edit, commit, pull, push). */
+const val DEVELOP_TAB_PROJECT: Int = 0
+const val DEVELOP_TAB_HARDWARE: Int = 1
+const val DEVELOP_TAB_AGENT: Int = 2
+const val DEVELOP_TAB_TERMINAL: Int = 3
+const val DEVELOP_TAB_AUDIT: Int = 4
+private const val DEVELOP_CORE_TABS: Int = 5
 
 /**
  * The "develop on your repo" room — reskinned to Hyle. The header/tabs call
@@ -101,6 +107,7 @@ fun DevelopRoom(
     // any Studio-contributed tab past those four gets a neutral diamond so this room never needs to
     // know Studio's icon set.
     val tabSpecs = listOf(
+        com.asystemofcells.hyle.cells.HyleTabSpec("Project") { tint -> filesTabGlyph(tint) },
         com.asystemofcells.hyle.cells.HyleTabSpec("Hardware") { tint -> hardwareTabGlyph(tint) },
         // Shipping-copy fix (asoc-reachability audit item 3, 2026-09-15): this tab shows the
         // agentic repo-review flow — labelling it "Files" read as a plain file browser. Content
@@ -118,15 +125,16 @@ fun DevelopRoom(
     }
     val contentBlock: @Composable () -> Unit = {
         when {
-            tab == 0 -> HardwareFacet(onOpenTerminal = { tab = 2 })
-            tab == 1 -> AgentFacet()
-            tab == 2 -> TerminalFacet()
-            tab == 3 -> AuditFacet(onRunPrompt = { prompt ->
+            tab == DEVELOP_TAB_PROJECT -> dev.fonebrew.ui.develop.project.ProjectFacet()
+            tab == DEVELOP_TAB_HARDWARE -> HardwareFacet(onOpenTerminal = { tab = DEVELOP_TAB_TERMINAL })
+            tab == DEVELOP_TAB_AGENT -> AgentFacet()
+            tab == DEVELOP_TAB_TERMINAL -> TerminalFacet()
+            tab == DEVELOP_TAB_AUDIT -> AuditFacet(onRunPrompt = { prompt ->
                 // Audit is a to-do list: "Run" fires the check as a prompt in Chat (§7.4).
                 container.sharedIntake.offer(dev.fonebrew.data.Intake(text = prompt, source = "audit"))
                 onClose()
             })
-            else -> studioTabs[tab - 4].content()
+            else -> studioTabs[tab - DEVELOP_CORE_TABS].content()
         }
     }
 

@@ -188,15 +188,35 @@ class AgentRepoRunner(
         gate: ConsentGate = ConsentGate.DENY_ALL,
     ): Result<Proposal> = runCatching {
         val (host, token) = hostAndToken() ?: error("no Git host selected - choose which host the agent targets")
+        runAgentOn(AgentContentsRepo(transport, host, token), objective, picks, modelId, budgets, cancel, observer, gate).getOrThrow()
+    }
+
+    /**
+     * The same agent over ANY [repo] (the phone project's workspace, for instance), with [extraTools]
+     * registered into the same [ToolRegistry] — so the per-class consent policy and [gate] govern them
+     * exactly like the built-in tools. Nothing is written by the run itself: it returns a [Proposal].
+     */
+    suspend fun runAgentOn(
+        repo: dev.fonebrew.domain.agent.AgentRepo,
+        objective: String,
+        picks: List<ContextPick>,
+        modelId: String,
+        budgets: AgentBudgets = AgentBudgets(),
+        cancel: CancelToken = CancelToken(),
+        observer: AgentObserver = object : AgentObserver {},
+        gate: ConsentGate = ConsentGate.DENY_ALL,
+        extraTools: (dev.fonebrew.domain.agent.ToolRegistry) -> Unit = {},
+    ): Result<Proposal> = runCatching {
         val spec = registry.byId(modelId) ?: error("model not found")
         val engine = engines.engineFor(spec) ?: error("model not runnable")
         engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
-        val ws = AgentWorkspace(AgentContentsRepo(transport, host, token), budgets)
+        val ws = AgentWorkspace(repo, budgets)
         val seed = AgentSeed.build(ws, picks)
         val turns = AgentEngineTurnSource(
             engine, spec, cancel, clock, idGen, appendLedger, priceFor, recordFreeTier,
         )
-        val outcome = AgentSession(BuiltinTools.registry(ws), turns, budgets, gate = gate, cancel = cancel, observer = observer)
+        val tools = BuiltinTools.registry(ws).also(extraTools)
+        val outcome = AgentSession(tools, turns, budgets, gate = gate, cancel = cancel, observer = observer)
             .run(objective, seed.files, ws)
         val log = AgentRunLog(EngineBadge(spec.displayName, cloud = !spec.isOnDevice), objective, seed.notes, outcome)
         Proposal(outcome.changeSet, outcome.filesRead, outcome.summary.orEmpty(), log)

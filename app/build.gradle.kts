@@ -149,6 +149,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.kotlinx.coroutines.core)
     // InteractionMode appears in InteractionModeBridge.setMode's signature; core-engine keeps it
     // `implementation`, so the test names it itself.
     androidTestImplementation("com.asystemofcells:interaction-mode:0.1.0")
