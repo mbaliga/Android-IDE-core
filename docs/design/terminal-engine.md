@@ -79,11 +79,14 @@ and wide characters will render wrongly (the unchanged UI draws a space for the 
 - OSC 52 write: event only. OSC 52 read: ignored.
 - Paste: `PasteEncoder` removes every ESC, C1 control and C0 control except TAB/CR/LF, so a paste
   cannot contain the bracketed-paste end marker, an escape sequence or a Ctrl-C.
-- Child environment is an allow-list (HOME, PATH, TMPDIR, LANG, TERM, COLORTERM, ENV, SHELL,
-  USER-less); nothing from the app process environment (which can hold ART/linker/loader
-  variables) is forwarded except `ANDROID_ROOT`, `ANDROID_DATA`, `ANDROID_STORAGE`,
+- Child environment is an allow-list built from nothing (`TerminalEnvironment`): HOME, PATH
+  (`/system/bin:/system/xbin:<app bin>`), TMPDIR, LANG=C.UTF-8, TERM, COLORTERM, ENV, SHELL, plus
+  - only if present in the app process - `ANDROID_ROOT`, `ANDROID_DATA`, `ANDROID_STORAGE`,
   `ANDROID_RUNTIME_ROOT`, `ANDROID_ART_ROOT`, `ANDROID_I18N_ROOT`, `ANDROID_TZDATA_ROOT`,
-  `EXTERNAL_STORAGE`, `BOOTCLASSPATH`-free. No API keys are ever placed in it.
+  `ANDROID_ASSETS`, `EXTERNAL_STORAGE`, `BOOTCLASSPATH`. Nothing else is forwarded (loader
+  variables, proxies, anything a library exported); no API key is ever placed in it. The native
+  child also resets signal dispositions/mask and closes every inherited descriptor above stderr.
+  Whether the pass-through set is enough for every Android tool is owner-verified.
 - Signals go only to the pty's foreground process group as reported by the kernel for **our**
   pty (`tcgetpgrp(master)`), refused if that group is <= 1 or our own group, whitelisted to
   INT/TSTP/QUIT/HUP. Ctrl-C through the line discipline (writing 0x03) stays the primary path;
@@ -104,6 +107,27 @@ and wide characters will render wrongly (the unchanged UI draws a space for the 
   without it, no crash.
 - Snapshot write fails (disk full): ignored with a flagged status; never blocks the session.
 
+## Shape of the code
+- `domain/remote/term`: `ScreenBuffer` (grid of `Row`s, `LineRing` scrollback, reflow),
+  `VtParser`, `PtyChannel`, `TerminalModes`/`TerminalMetadata`/events/replies, `WcWidth`.
+- `domain/terminal` (pure): `KeyEncoder`, `PasteEncoder`, `MouseEncoder`, `Utf8StreamDecoder`,
+  `TerminalEnvironment`, `SessionRegistry` (state machine), `ServiceKeeper`, `TerminalHistory`.
+- `data/terminal`: `TerminalSessionManager`/`TerminalSession` over the `SessionBackend` seam
+  (fakes in tests), `NativePtyBackend`, `ProcInspector` (/proc), `TerminalHistoryStore`,
+  `TerminalFiles`, `TerminalPlatform` (Android seams). `service/TerminalSessionService`.
+- `TerminalSessionHolder` keeps one stable `PtyChannel` and drives one manager session at a time
+  for the existing screens; a shell that exits on its own reads as "closed" (so the existing
+  Reconnect screen shows). A local shell now starts in `<filesDir>/terminal/home`.
+- Exit and restart write a visible marker line into the transcript (`[session exited with
+  status N]`, `[session restarted]`) so a saved history can never look like a live shell.
+- The foreground indicator: `tcgetpgrp(master)`; if the shell's own group is in front it also
+  looks for children in /proc (a background job counts as busy), and reports Unknown when /proc
+  will not say. If the shell runs without job control, a foreground command shares the shell's
+  group and only the child scan can see it - owner-verified.
+- Persistence: `persistSnapshots` is called on app-background (activity lifecycle hook), on task
+  removal (service) and on session end/close; slots are per run and session, so repeated saves
+  overwrite; at most 20 files are kept.
+
 ## Flavors and the service type
 EXECUTION_CONTRACT 3.2: terminals have no standard FGS type and need `specialUse` with a
 justification string and Play review. The service is therefore declared **only in the `full`
@@ -118,3 +142,20 @@ phantom-process killing; `tcgetpgrp` on a pty master and `/proc/<pgid>/comm` rea
 real Android; hardware- and soft-keyboard delivery of Ctrl/Alt/Esc/arrows (UI); vim, tmux, htop,
 less actually rendering correctly; mouse reporting feel; arm64 behaviour of the new JNI code
 (it is only compiled here, once, near the end).
+
+## Verification status (what was and was not machine-checked)
+- JVM gate green (full and play flavors, watch-bridge, watchbrew, checkLicense): core-engine 3772
+  tests per flavor (9 skipped), up from 3080. Includes parser golden transcripts (vim-like,
+  less-like, htop-like), key/paste/mouse tables, UTF-8 split fuzz at every split point, ring bounds,
+  reflow, registry, manager with a fake backend, history cap, service keeper, and one test that
+  pipes real shell output from a host pty (`script`) through the parser (skipped where `script` is
+  missing). A host pty is not Android's pty: that stays owner-verified.
+- Native: `pty_exec.cpp` was compiled for arm64-v8a / android-31 with the NDK 28.2 toolchain and the
+  same two CMake statements the module uses (`add_library(aarso_pty SHARED pty_exec.cpp)` +
+  `log`), clean with -Wall -Wextra; all eight `Java_dev_fonebrew_data_remote_NativePty_*` symbols are
+  exported. AGP exposes only whole-ABI CMake tasks (`buildCMakeDebug[arm64-v8a]`, which also builds
+  llama.cpp, and the submodule is not checked out in lane worktrees), so the Gradle-driven native
+  build was not run; nothing was executed on a device.
+- Not covered by a JVM test: `TerminalSessionHolder` (needs Main dispatcher and host store; it was
+  compiled and its old surface kept), `TerminalSessionService`, `AndroidTerminalPlatform`,
+  `NativePtyBackend` (JNI).

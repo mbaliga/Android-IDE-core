@@ -18,8 +18,8 @@ The same file set Gradle compiles in `desktop/core-host` (single source: `deskto
 
 | | files |
 |---|--:|
-| mapped **main** (`domain/` + `contracts/kotlin`) | 281 |
-| mapped **test** (`domain/` tests) | 219 |
+| mapped **main** (`domain/` + `contracts/kotlin`) | 449 |
+| mapped **test** (`domain/` tests) | 308 |
 
 Roots: `core-engine/src/main/java/dev/fonebrew/domain`, `contracts/kotlin`, `core-engine/src/test/java/dev/fonebrew/domain`.
 
@@ -50,8 +50,10 @@ the stable unit. `-` means zero.
 | contracts | 16 | - | 15 / 15 | - | - | - | - |
 | domain (root files) | 6 | - | - | - | - | - | - |
 | domain/a11y | 1 | - | - | - | - | - | - |
+| domain/agent | 11 | - | - | - | - | - | - |
 | domain/audit | 1 | - | - | - | - | - | - |
 | domain/authority | 4 | - | 1 / 1 | - | - | - | - |
+| domain/benchmark | 9 | 2 / 3 | - | - | - | - | - |
 | domain/bpmn | 2 | - | - | - | - | - | - |
 | domain/bridge | 3 | 1 / 2 | - | - | - | - | - |
 | domain/builds | 3 | 2 / 3 | - | - | - | - | - |
@@ -65,11 +67,13 @@ the stable unit. `-` means zero.
 | domain/device | 16 | - | 2 / 2 | - | - | - | - |
 | domain/diff | 3 | - | - | - | - | - | - |
 | domain/disclosure | 1 | - | - | - | - | - | - |
+| domain/editor | 25 | - | - | - | - | - | - |
 | domain/execution | 8 | - | 5 / 6 | - | - | 1 / 1 | - |
 | domain/extension | 2 | 2 / 4 | - | - | - | - | - |
 | domain/format | 2 | - | 1 / 4 | 1 / 4 | - | - | - |
 | domain/gesture | 2 | - | - | - | - | - | - |
 | domain/git | 9 | 7 / 10 | - | - | - | - | 1 / 2 |
+| domain/gitcore | 62 | - | 1 / 1 | - | - | - | - |
 | domain/guide | 1 | - | - | - | - | - | - |
 | domain/ide | 4 | 1 / 1 | - | - | - | - | - |
 | domain/image | 2 | - | - | - | - | - | - |
@@ -77,9 +81,10 @@ the stable unit. `-` means zero.
 | domain/instrument | 3 | - | - | - | - | - | - |
 | domain/integrations | 4 | 2 / 3 | 3 / 3 | - | - | - | - |
 | domain/language | 5 | - | - | - | - | - | - |
+| domain/layout | 6 | 2 / 3 | - | - | - | - | - |
 | domain/ledger | 5 | - | 1 / 3 | - | - | - | - |
 | domain/library | 5 | - | - | 1 / 1 | - | - | - |
-| domain/loop | 31 | 2 / 5 | 4 / 4 | 1 / 1 | - | - | - |
+| domain/loop | 37 | 2 / 5 | 4 / 4 | 1 / 1 | - | - | - |
 | domain/markdown | 2 | - | - | - | - | - | - |
 | domain/material | 1 | - | - | - | - | - | - |
 | domain/mirror | 4 | 1 / 1 | - | - | - | - | - |
@@ -90,17 +95,18 @@ the stable unit. `-` means zero.
 | domain/pm | 2 | 1 / 2 | - | - | - | - | - |
 | domain/prompt | 1 | - | - | - | - | - | - |
 | domain/provenance | 2 | - | - | - | - | - | - |
-| domain/remote | 9 | - | - | - | - | - | - |
+| domain/remote | 13 | - | - | - | - | - | 1 / 1 |
 | domain/scope | 5 | - | - | - | - | - | - |
-| domain/search | 18 | - | 5 / 9 | 2 / 5 | - | - | - |
+| domain/search | 25 | - | 5 / 9 | 2 / 5 | - | - | - |
 | domain/state | 1 | - | - | - | - | - | - |
 | domain/sync | 3 | 2 / 2 | - | - | - | - | 1 / 2 |
 | domain/tasks | 5 | - | - | - | - | - | - |
 | domain/template | 1 | - | - | - | - | - | - |
+| domain/terminal | 8 | - | - | - | - | - | - |
 | domain/thread | 17 | 3 / 5 | 5 / 5 | - | - | - | - |
 | domain/tree | 10 | 2 / 4 | - | - | - | - | - |
-| domain/workspace | 5 | - | 2 / 2 | - | 1 / 11 | - | - |
-| **total** | **281** | **40 / 66** | **51 / 61** | **5 / 11** | **1 / 11** | **1 / 1** | **2 / 4** |
+| domain/workspace | 35 | 2 / 4 | 4 / 4 | - | 2 / 21 | - | - |
+| **total** | **449** | **46 / 76** | **54 / 64** | **5 / 11** | **2 / 21** | **1 / 1** | **3 / 5** |
 
 ## 2. Test sources (`domain/` tests) — per package
 
@@ -110,8 +116,10 @@ IOS-1 moves tests to `commonTest` "where they can"; this is what stands in the w
 |---|--:|--:|--:|--:|--:|--:|--:|
 | domain (root files) | 1 | - | - | - | - | - | - |
 | domain/a11y | 1 | - | - | - | - | - | - |
+| domain/agent | 7 | - | - | - | - | - | - |
 | domain/audit | 1 | - | - | - | - | - | - |
 | domain/authority | 2 | - | 1 / 1 | - | - | - | - |
+| domain/benchmark | 5 | 1 / 2 | - | - | - | - | - |
 | domain/bpmn | 1 | - | - | - | - | - | - |
 | domain/bridge | 3 | 1 / 1 | - | - | - | - | - |
 | domain/builds | 2 | - | - | - | - | - | - |
@@ -124,20 +132,23 @@ IOS-1 moves tests to `commonTest` "where they can"; this is what stands in the w
 | domain/device | 16 | - | 2 / 2 | - | - | - | - |
 | domain/diff | 4 | - | - | - | - | - | - |
 | domain/disclosure | 1 | - | - | - | - | - | - |
+| domain/editor | 10 | - | - | - | - | - | - |
 | domain/execution | 8 | - | 4 / 4 | - | - | - | - |
 | domain/extension | 2 | - | - | - | - | - | - |
 | domain/format | 2 | - | 1 / 2 | - | - | - | - |
 | domain/gesture | 2 | - | - | - | - | - | - |
 | domain/git | 4 | 3 / 3 | - | - | - | - | 1 / 2 |
+| domain/gitcore | 26 | - | - | - | - | 7 / 11 | 1 / 2 |
 | domain/guide | 1 | - | - | - | - | - | - |
 | domain/ide | 4 | 1 / 1 | - | - | - | - | 1 / 2 |
 | domain/inspect | 1 | - | - | - | - | - | - |
 | domain/instrument | 2 | - | - | - | - | - | - |
 | domain/integrations | 4 | 2 / 2 | 3 / 3 | - | - | - | - |
 | domain/language | 6 | - | - | - | - | - | - |
+| domain/layout | 5 | 1 / 1 | - | - | - | - | - |
 | domain/ledger | 3 | - | - | - | - | - | - |
 | domain/library | 4 | - | - | - | - | - | - |
-| domain/loop | 28 | 2 / 18 | 1 / 1 | - | - | - | - |
+| domain/loop | 37 | 2 / 18 | 1 / 1 | - | - | - | - |
 | domain/markdown | 2 | - | - | - | - | - | - |
 | domain/material | 1 | - | - | - | - | - | - |
 | domain/mirror | 2 | 1 / 1 | - | - | - | - | - |
@@ -148,26 +159,29 @@ IOS-1 moves tests to `commonTest` "where they can"; this is what stands in the w
 | domain/pm | 1 | 1 / 2 | - | - | - | - | - |
 | domain/prompt | 1 | - | - | - | - | - | - |
 | domain/provenance | 2 | - | - | - | - | - | - |
-| domain/remote | 7 | - | - | - | - | - | - |
+| domain/remote | 14 | - | - | - | - | 1 / 1 | - |
 | domain/scope | 4 | - | 1 / 1 | - | - | - | - |
-| domain/search | 15 | - | 5 / 6 | - | - | - | - |
+| domain/search | 21 | - | 5 / 6 | - | - | - | - |
 | domain/state | 1 | - | - | - | - | - | - |
 | domain/sync | 2 | - | - | - | - | - | - |
 | domain/tasks | 3 | - | - | - | - | - | - |
 | domain/template | 1 | - | - | - | - | - | - |
+| domain/terminal | 7 | - | - | - | - | - | - |
 | domain/thread | 13 | 4 / 4 | 8 / 8 | - | - | - | - |
 | domain/tree | 9 | - | - | - | - | - | - |
-| domain/workspace | 5 | - | 2 / 2 | - | - | - | - |
-| **total** | **219** | **21 / 39** | **33 / 35** | **-** | **-** | **-** | **2 / 4** |
+| domain/workspace | 12 | - | 2 / 2 | - | 1 / 1 | 1 / 2 | - |
+| **total** | **308** | **23 / 42** | **33 / 35** | **-** | **1 / 1** | **9 / 14** | **3 / 6** |
 
 ## 3. Work list: main files per API
 
 These are the files IOS-1 has to touch for each API. (Expand a row.)
 
-<details><summary><b>org.json</b> -- 40 files</summary>
+<details><summary><b>org.json</b> -- 46 files</summary>
 
 | file | refs |
 |---|--:|
+| `core-engine/src/main/java/dev/fonebrew/domain/benchmark/BenchmarkJson.kt` | 2 |
+| `core-engine/src/main/java/dev/fonebrew/domain/benchmark/BenchmarkTextExport.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/bridge/BridgeCodec.kt` | 2 |
 | `core-engine/src/main/java/dev/fonebrew/domain/builds/BuildsApi.kt` | 2 |
 | `core-engine/src/main/java/dev/fonebrew/domain/builds/CiTrigger.kt` | 1 |
@@ -194,6 +208,8 @@ These are the files IOS-1 has to touch for each API. (Expand a row.)
 | `core-engine/src/main/java/dev/fonebrew/domain/ide/ScaffoldPublishApi.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/integrations/CsAppImportLane.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/integrations/SarifResults.kt` | 2 |
+| `core-engine/src/main/java/dev/fonebrew/domain/layout/LayoutPersistence.kt` | 2 |
+| `core-engine/src/main/java/dev/fonebrew/domain/layout/Shortcuts.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/loop/LoopPackageCodec.kt` | 3 |
 | `core-engine/src/main/java/dev/fonebrew/domain/loop/RunProgressCodec.kt` | 2 |
 | `core-engine/src/main/java/dev/fonebrew/domain/mirror/AarsoEventLog.kt` | 1 |
@@ -208,10 +224,12 @@ These are the files IOS-1 has to touch for each API. (Expand a row.)
 | `core-engine/src/main/java/dev/fonebrew/domain/thread/ThreadGraphJson.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/tree/Attachments.kt` | 2 |
 | `core-engine/src/main/java/dev/fonebrew/domain/tree/Sources.kt` | 2 |
+| `core-engine/src/main/java/dev/fonebrew/domain/workspace/files/Trash.kt` | 1 |
+| `core-engine/src/main/java/dev/fonebrew/domain/workspace/roots/WorkspaceCodec.kt` | 3 |
 
 </details>
 
-<details><summary><b>java.time</b> -- 51 files</summary>
+<details><summary><b>java.time</b> -- 54 files</summary>
 
 | file | refs |
 |---|--:|
@@ -245,6 +263,7 @@ These are the files IOS-1 has to touch for each API. (Expand a row.)
 | `core-engine/src/main/java/dev/fonebrew/domain/execution/RunRequestFactory.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/execution/SshExecutionProvider.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/format/LocaleFormat.kt` | 4 |
+| `core-engine/src/main/java/dev/fonebrew/domain/gitcore/FileSystemPort.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/integrations/AssayImportLane.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/integrations/CsAppImportLane.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/integrations/ImportReceiptBuilder.kt` | 1 |
@@ -266,6 +285,8 @@ These are the files IOS-1 has to touch for each API. (Expand a row.)
 | `core-engine/src/main/java/dev/fonebrew/domain/thread/ThreadGraphProjector.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/workspace/AgentEditJournalAdapter.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/workspace/LocalWorkspaceProvider.kt` | 1 |
+| `core-engine/src/main/java/dev/fonebrew/domain/workspace/files/OpenDocuments.kt` | 1 |
+| `core-engine/src/main/java/dev/fonebrew/domain/workspace/roots/LocalFileProvider.kt` | 1 |
 
 </details>
 
@@ -281,11 +302,12 @@ These are the files IOS-1 has to touch for each API. (Expand a row.)
 
 </details>
 
-<details><summary><b>WatchService</b> -- 1 files</summary>
+<details><summary><b>WatchService</b> -- 2 files</summary>
 
 | file | refs |
 |---|--:|
 | `core-engine/src/main/java/dev/fonebrew/domain/workspace/LocalWorkspaceProvider.kt` | 11 |
+| `core-engine/src/main/java/dev/fonebrew/domain/workspace/tree/DirectoryWatcher.kt` | 10 |
 
 </details>
 
@@ -297,11 +319,12 @@ These are the files IOS-1 has to touch for each API. (Expand a row.)
 
 </details>
 
-<details><summary><b>Base64 (java.util / android.util)</b> -- 2 files</summary>
+<details><summary><b>Base64 (java.util / android.util)</b> -- 3 files</summary>
 
 | file | refs |
 |---|--:|
 | `core-engine/src/main/java/dev/fonebrew/domain/git/GitContentsApi.kt` | 2 |
+| `core-engine/src/main/java/dev/fonebrew/domain/remote/term/VtParser.kt` | 1 |
 | `core-engine/src/main/java/dev/fonebrew/domain/sync/TreeArchive.kt` | 2 |
 
 </details>
@@ -332,18 +355,22 @@ some `java.util` types) and several are not (`java.util.concurrent`, `java.io`, 
 
 | imported package | files | import lines |
 |---|--:|--:|
-| `java.time` | 50 | 56 |
-| `java.util` | 9 | 10 |
-| `java.net` | 6 | 7 |
+| `java.time` | 52 | 58 |
+| `java.io` | 30 | 44 |
+| `java.util` | 16 | 17 |
+| `java.nio.file` | 12 | 53 |
+| `java.net` | 7 | 8 |
+| `java.nio.charset` | 6 | 9 |
+| `java.nio.file.attribute` | 5 | 5 |
+| `java.util.zip` | 5 | 10 |
+| `java.security` | 4 | 4 |
 | `java.text` | 4 | 5 |
-| `java.nio.charset` | 3 | 3 |
-| `java.util.concurrent` | 3 | 4 |
-| `java.io` | 2 | 2 |
-| `java.security` | 2 | 2 |
+| `java.util.concurrent` | 4 | 5 |
+| `java.nio` | 3 | 4 |
+| `java.util.concurrent.atomic` | 3 | 3 |
 | `java.time.format` | 2 | 3 |
+| `java.util.regex` | 2 | 5 |
 | `java.math` | 1 | 2 |
-| `java.nio` | 1 | 2 |
-| `java.nio.file` | 1 | 5 |
 | `java.time.temporal` | 1 | 1 |
 | `javax.xml.parsers` | 1 | 1 |
 | `org.w3c.dom` | 1 | 1 |
@@ -353,11 +380,15 @@ some `java.util` types) and several are not (`java.util.concurrent`, `java.io`, 
 | imported package | files | import lines |
 |---|--:|--:|
 | `java.time` | 33 | 35 |
-| `java.util` | 5 | 5 |
-| `java.io` | 2 | 2 |
+| `java.io` | 25 | 34 |
+| `java.util` | 14 | 14 |
+| `java.nio.file` | 9 | 12 |
 | `java.nio.charset` | 2 | 2 |
-| `java.nio.file` | 1 | 1 |
-| `java.security` | 1 | 1 |
+| `java.security` | 2 | 2 |
+| `java.util.concurrent` | 2 | 2 |
+| `java.net` | 1 | 3 |
+| `java.nio.file.attribute` | 1 | 1 |
+| `javax.net.ssl` | 1 | 1 |
 
 ## What this inventory cannot tell you
 
