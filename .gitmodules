@@ -6,7 +6,7 @@
 	url = https://github.com/leejet/stable-diffusion.cpp.git
 [submodule "hyle-design-system"]
 	path = hyle-design-system
-	url = .git
+	url = https://github.com/mbaliga/Hyle-Design-System.git
 [submodule "shared-libraries"]
 	path = shared-libraries
-	url = .git
+	url = https://github.com/mbaliga/Shared-Libraries-asoc.git
