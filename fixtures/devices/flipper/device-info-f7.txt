@@ -1,0 +1,12 @@
+device_info
+device_info_major             : 2
+device_info_minor             : 4
+hardware_model                : Flipper Zero
+hardware_uid                  : TEST_SERIAL_NOT_REAL
+hardware_target               : 7
+firmware_version              : 1.5.1
+firmware_target               : 7
+firmware_api_major            : 88
+firmware_api_minor            : 2
+protobuf_version_major        : 0
+protobuf_version_minor        : 25
