@@ -255,3 +255,19 @@ Branch `desktop-replacement/wave-2` (from integration after PR #29 merged). Stat
 10. Develop → Project → Agent: ask it to "run the tests". Expect a refusal mentioning "allowed the agent" until you tap **Allow the agent here** in Run; afterwards each run asks you first.
 
 **Next ready tasks.** Wave 3 (cloud builds): `I06`, `I08`, `I09` (Codex lane: `I06`, `I07`, `I08`; `H01` first). Then Wave 5's `S02`, `S10`, `L14`. `L06` (toolchain recipes pinning) if recipes need reproducibility.
+
+## Session 2026-11-30 (parallel lane) — I06
+
+- Branch `desktop-replacement/i06-ci-correlation`, implementation commit `a3eb9ab4f85f9f707e16b4a2942587aff23b2ad4`, [PR #33](https://github.com/mbaliga/Android-IDE-core/pull/33). I06 is `implemented_unverified`.
+- GitHub dispatch and observation bind the run to its nonce, actor, repository, workflow, branch and source. Exact-run cancellation and the app-private reconnect journal distinguish accepted cancellation from confirmed termination.
+- Four focused JVM fixture tests passed. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Section 7 hosted gates were started. Live disposable dispatch and phone checks remain pending.
+- The main lane must route Settings dispatch and RunSessionDriver through the durable BuildsRepo factory. MockWebServer requires a Gradle dependency outside lane scope.
+- Next task is I07.
+
+### Owner check — I06
+
+Use a full debug APK with the durable Actions route wired and a GitHub test repository containing the correlated workflow. Use test credentials authorized to run and cancel Actions.
+
+1. Request builds for two known revisions in quick succession. Expect distinct run IDs and the intended source SHA for each.
+2. Request a third build while changing the dispatch branch and with an older successful run visible. Expect the requested SHA or an explicit unknown state. No artifact should become available while the run is unknown.
+3. Relaunch during a build, reconnect, and request cancellation. Expect the same run ID, followed by a stopped state only after GitHub confirms it.
