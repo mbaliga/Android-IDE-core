@@ -271,3 +271,19 @@ Use a full debug APK with the durable Actions route wired and a GitHub test repo
 1. Request builds for two known revisions in quick succession. Expect distinct run IDs and the intended source SHA for each.
 2. Request a third build while changing the dispatch branch and with an older successful run visible. Expect the requested SHA or an explicit unknown state. No artifact should become available while the run is unknown.
 3. Relaunch during a build, reconnect, and request cancellation. Expect the same run ID, followed by a stopped state only after GitHub confirms it.
+
+## Session 2026-11-30 (parallel lane) — I08
+
+- Branch `desktop-replacement/i08-artifact-transfer`, implementation commit `67c91facc5fcd997928cee63c7e133a1eb431714`, [PR #35](https://github.com/mbaliga/Android-IDE-core/pull/35). I08 is `implemented_unverified`.
+- BuildsRepo can retrieve a typed Actions artifact, revalidate the correlated run, verify its manifest and bytes, publish the complete files in private app storage, and hand off a selected file to the system document picker. Publisher authenticity remains unverified.
+- Five focused JVM tests passed for publication, retry, size, hash and SDK mismatch, unsafe paths, redirects, expired artifacts and denied credentials. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Section 7 hosted checks and a live Actions retrieval were started. No Android phone was available.
+- The main lane must wire the picker and pass the I06 correlation record and selected recipe. HTTP tests use a loopback socket because MockWebServer would require a dependency change outside lane scope. The first Android gate rejected the JDK HTTP server module during test compilation. The socket fixture uses classes available on the Android test classpath. These are the final tasks in the parallel lane.
+
+### Owner check — I08
+
+Use the full debug APK after the Builds UI is wired and an Actions token with permission to read artifacts. Use the I07 reference FAP build on firmware 1.5.1 if checking Flipper compatibility.
+
+1. Open the successful correlated run and retrieve its output. Expect typed, verified files under the run with the selected source SHA.
+2. Export the reference FAP through the system picker to a folder of your choice. Expect a file matching the size and SHA-256 in the manifest.
+3. Interrupt a larger transfer, then retry it. Expect no incomplete file to appear as usable and a fresh download to succeed.
+4. Try an expired artifact and a build with incompatible metadata. Expect a specific error and no verified artifact or install action.
