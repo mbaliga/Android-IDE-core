@@ -1,5 +1,7 @@
 package dev.fonebrew.domain.device.usb
 
+import kotlinx.coroutines.CancellationException
+
 /**
  * A byte pipe to a board's serial port — the seam between the pure [Stk500] protocol and the
  * device-gated USB transport (`usb-serial-for-android`, wired on the phone, owner-verified). Pure
@@ -89,8 +91,15 @@ class Stk500(
         repeat(retries) {
             // Clear anything the pre-reset sketch left in the pipe before each attempt: a stale
             // byte read as the INSYNC reply desynchronises every frame after it.
-            runCatching { link.drain() }
-            try { getSync(); return } catch (e: Throwable) { lastError = e }
+            link.drain()
+            try {
+                getSync()
+                return
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                lastError = e
+            }
         }
         throw ProtocolException("no sync after $retries tries: ${lastError?.message}")
     }
