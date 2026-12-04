@@ -513,7 +513,17 @@ class AppContainer(context: Context) {
             newTransport = ::newSshTransport,
             onLiveCount = terminalKeeper::onLiveCount,
             platform = dev.fonebrew.data.terminal.AndroidTerminalPlatform(context.applicationContext as android.app.Application),
+            flipperLauncher = dev.fonebrew.data.terminal.SessionLauncher { _, io ->
+                flipperDevice.openConsole(flipperScope, io)
+            },
         )
+    }
+
+    private val flipperScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    /** H02/H06/H07: the one device lease and USB glue for a Flipper. Lazy: nothing touches USB until used. */
+    internal val flipperDevice: dev.fonebrew.data.device.FlipperDeviceService by lazy {
+        dev.fonebrew.data.device.FlipperDeviceService(context.applicationContext)
     }
 
     /** Mirrors the live terminal-session count onto the keep-alive foreground service (full flavor). */

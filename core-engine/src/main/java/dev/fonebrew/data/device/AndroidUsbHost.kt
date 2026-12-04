@@ -23,6 +23,9 @@ internal class AndroidUsbHost(context: Context) {
 
     fun attached(): List<UsbDevice> = manager?.deviceList?.values?.toList().orEmpty()
 
+    /** True while this exact attachment (name, id, VID/PID) is still the one the system reports. */
+    fun isStillAttached(device: UsbDevice): Boolean = manager?.let { isAttached(it, device) } == true
+
     fun hasPermission(device: UsbDevice): Boolean =
         manager?.let { mgr -> isAttached(mgr, device) && mgr.hasPermission(device) } == true
 
