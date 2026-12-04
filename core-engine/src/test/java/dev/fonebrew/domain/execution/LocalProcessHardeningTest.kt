@@ -127,6 +127,19 @@ class LocalProcessHardeningTest {
         assertEquals("not the RUNNING state the handle was issued with", ExecutionState.SUCCEEDED_UNVERIFIED, back.state)
     }
 
+    @Test fun `a run observed only after it finished still delivers what it printed`() {
+        // Regression: observe() used to emit just the receipt for a finished run, so a fast command attached late
+        // looked like it printed nothing. The first observe waits for the run to end, so the second one is
+        // guaranteed to be a LATE observer of a finished run, whatever the scheduler does.
+        val p = LocalProcessExecutionProvider(shell = "/bin/sh")
+        val h = go(p, req("printf %s \"\$FB_X\"", env = mapOf("FB_X" to "v a l")))
+        finish(p, h, 10_000)
+        val (late, receipt) = finish(p, h, 5_000)
+        assertEquals("v a l", late.filterIsInstance<ExecutionEvent.OutputChunk>().joinToString("") { it.text })
+        assertEquals(ExecutionExitState.SUCCEEDED_UNVERIFIED, receipt.exitState)
+        assertEquals(1, late.filterIsInstance<ExecutionEvent.ReceiptReady>().size)
+    }
+
     @Test fun `after an app restart a run that was in flight is UNKNOWN - never success or failure - and a finished one keeps its result`() {
         val journal = MemoryRunJournal()
         val before = LocalProcessExecutionProvider(shell = "/bin/sh", journal = journal)

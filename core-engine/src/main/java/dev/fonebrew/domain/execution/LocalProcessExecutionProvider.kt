@@ -184,7 +184,14 @@ class LocalProcessExecutionProvider(
     override fun observe(handle: ExecutionHandle): Flow<ExecutionEvent> = flow {
         val run = runs[handle.handleId] ?: return@flow
         emit(ExecutionEvent.StateChanged(run.handleId, run.since, run.state, run.reason))
-        run.receipt?.let { emit(ExecutionEvent.ReceiptReady(run.handleId, run.since, it)); return@flow }
+        run.receipt?.let {
+            // A run that finished before anyone attached still owes the observer what it printed: the output was
+            // drained into the replay buffer (the reader is joined before the receipt exists, so nothing is in
+            // flight). Without this a fast command observed late reported success with an empty log. A very
+            // large output has lost its oldest chunks to the bounded buffer; the receipt excerpt says so.
+            run.events.replayCache.filterIsInstance<ExecutionEvent.OutputChunk>().forEach { chunk -> emit(chunk) }
+            emit(ExecutionEvent.ReceiptReady(run.handleId, run.since, it)); return@flow
+        }
         emitAll(run.events.transformWhile { emit(it); it !is ExecutionEvent.ReceiptReady })
     }
 
