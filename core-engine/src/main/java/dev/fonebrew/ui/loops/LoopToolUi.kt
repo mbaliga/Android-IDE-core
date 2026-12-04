@@ -88,6 +88,7 @@ internal fun ToolNodeDialog(
                         "${effect.glyph} ${effect.label.replaceFirstChar { it.uppercase() }}" + when (effect) {
                             ToolSideEffect.NETWORK -> " — contacts the host in the URL. https only, GET/POST, no credentials, 15 s, 256 KB. The response is untrusted data."
                             ToolSideEffect.READ_LOCAL -> " — reads your on-device index only. Nothing leaves the device from this step."
+                            ToolSideEffect.EXECUTE -> " — runs the command in a project on this phone or in Termux. Needs you to allow Loops on that target (Develop → Audit → Run) and your confirmation when the run starts."
                         },
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

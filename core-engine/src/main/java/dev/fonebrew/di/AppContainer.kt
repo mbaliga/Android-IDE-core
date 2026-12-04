@@ -139,6 +139,16 @@ class AppContainer(context: Context) {
      *  every grant [dev.fonebrew.ui.develop.RunFacet] issues is scoped to this id. Seeded once,
      *  in-memory (matches [grantStore]/[principalStore] themselves -- no persistence need yet,
      *  same "no consumer wired in yet" pattern this file used before something needed it). */
+    /** The agent and Loops are not "you": a grant the user gave themselves never covers them. */
+    val agentPrincipal: dev.fonebrew.contracts.authority.Principal = dev.fonebrew.contracts.authority.Principal(
+        principalId = "agent.local", kind = dev.fonebrew.contracts.authority.PrincipalKind.LOCAL_AGENT_PERSONA, displayName = "The agent",
+        parentPrincipalId = "user.local", status = dev.fonebrew.contracts.authority.PrincipalStatus.ACTIVE, createdAtUtc = java.time.Instant.now(),
+    ).also { principalStore.add(it) }
+    val loopPrincipal: dev.fonebrew.contracts.authority.Principal = dev.fonebrew.contracts.authority.Principal(
+        principalId = "loop.local", kind = dev.fonebrew.contracts.authority.PrincipalKind.LOOP_RUN, displayName = "Loops",
+        parentPrincipalId = "user.local", status = dev.fonebrew.contracts.authority.PrincipalStatus.ACTIVE, createdAtUtc = java.time.Instant.now(),
+    ).also { principalStore.add(it) }
+
     val localUserPrincipal: dev.fonebrew.contracts.authority.Principal = dev.fonebrew.contracts.authority.Principal(
         principalId = "user.local",
         kind = dev.fonebrew.contracts.authority.PrincipalKind.USER,
@@ -170,8 +180,55 @@ class AppContainer(context: Context) {
      *  singleton (stateless besides its own run bookkeeping); SSH/CI providers are per-target by
      *  construction (a distinct host each), so [runSessionDriver] builds those itself rather than
      *  this file baking in one host. */
-    val localExecutionProvider: dev.fonebrew.domain.execution.LocalProcessExecutionProvider =
-        dev.fonebrew.domain.execution.LocalProcessExecutionProvider()
+    val localExecutionProvider: dev.fonebrew.domain.execution.LocalProcessExecutionProvider by lazy {
+        dev.fonebrew.domain.execution.LocalProcessExecutionProvider(
+            // commands from the app may only run inside project trees and the terminal home (canonical-path checked)
+            allowedRoots = listOf(java.io.File(context.applicationContext.filesDir, "projects/trees"), java.io.File(context.applicationContext.filesDir, "terminal/home")),
+            journal = runJournal,
+            spillDir = java.io.File(context.applicationContext.filesDir, "runs/logs"),
+        )
+    }
+
+    /** Durable memory of started runs: what lets a relaunched app say what a job is REALLY doing. */
+    val runJournal: dev.fonebrew.data.execution.FileRunJournal by lazy {
+        dev.fonebrew.data.execution.FileRunJournal(java.io.File(context.applicationContext.filesDir, "runs/journal"))
+    }
+
+    /** The one RUN_COMMAND hop into the user's Termux (correlated, nonce-checked; runtime owner-verified). */
+    val termuxTransport: dev.fonebrew.data.runtime.AndroidTermuxTransport by lazy { dev.fonebrew.data.runtime.AndroidTermuxTransport(context.applicationContext) }
+    val termuxJobRunner: dev.fonebrew.domain.runtime.termux.TermuxJobRunner by lazy { dev.fonebrew.domain.runtime.termux.TermuxJobRunner(termuxTransport) }
+    val termuxExecutionProvider: dev.fonebrew.domain.execution.TermuxExecutionProvider by lazy {
+        dev.fonebrew.domain.execution.TermuxExecutionProvider(
+            runner = termuxJobRunner, readiness = termuxTransport::readiness, journal = runJournal,
+            architecture = { runtimeProfiles.termuxReceipt.value?.architecture ?: "aarch64" },
+        )
+    }
+    val workspaceMirror: dev.fonebrew.domain.runtime.termux.WorkspaceMirror by lazy { dev.fonebrew.domain.runtime.termux.WorkspaceMirror(termuxTransport) }
+
+    /** What Termux can actually do, as last observed (fresh for 30 minutes; every capability earned by its own check). */
+    val runtimeProfiles: dev.fonebrew.domain.runtime.RuntimeProfileRegistry by lazy {
+        val health = dev.fonebrew.data.runtime.AndroidRuntimeHealthProbe(context.applicationContext)
+        dev.fonebrew.domain.runtime.RuntimeProfileRegistry(
+            readinessHint = { (termuxTransport.readiness() as? dev.fonebrew.domain.execution.TermuxExecutionProvider.Readiness.NotReady)?.why },
+            probe = {
+                val r = termuxTransport.run(dev.fonebrew.domain.runtime.termux.TermuxRun(dev.fonebrew.domain.runtime.termux.TermuxPaths.SH, listOf("-c", dev.fonebrew.domain.runtime.termux.TermuxProbe.SCRIPT), timeoutMs = 120_000))
+                if (r.ok) dev.fonebrew.domain.runtime.termux.TermuxProbe.parse(r.stdout) else null
+            },
+            health = { health.inspect().let { dev.fonebrew.domain.runtime.RuntimeProfileRegistry.RuntimeHealth(it.batteryPercent, it.charging, it.thermalState) } },
+        )
+    }
+
+    /** For the agent and Loops: runs a command under THEIR principal (never the user's), through the same guarded launcher. */
+    val commandService: dev.fonebrew.data.execution.ProjectCommandService by lazy {
+        dev.fonebrew.data.execution.ProjectCommandService(projectRegistry, ::projectWorkspace, projectRunner)
+    }
+
+    /** Runs a command IN a project (this phone: its directory; Termux: a mirrored per-run copy), only ever through the guarded launcher. */
+    val projectRunner: dev.fonebrew.domain.execution.ProjectRunner by lazy {
+        dev.fonebrew.domain.execution.ProjectRunner(
+            launcher = { req, c -> runSessionDriver.launch(req, c) }, preflight = { req -> runSessionDriver.preflight(req) }, mirror = workspaceMirror,
+        )
+    }
 
     // Placeholder until the Phase 2 local embedder lands (§5b). Cold-start
     // logging is live regardless (§5c).
@@ -431,9 +488,12 @@ class AppContainer(context: Context) {
         dev.fonebrew.data.execution.RunSessionDriver(
             authorityEngine = authorityEngine,
             principalId = localUserPrincipal.principalId,
+            agentPrincipalId = agentPrincipal.principalId,
+            loopPrincipalId = loopPrincipal.principalId,
             grantStore = grantStore,
             receiptStore = receiptStore,
             localProvider = localExecutionProvider,
+            termuxProvider = { termuxExecutionProvider },
             remoteHostStore = remoteHostStore,
             newSshTransport = ::newSshTransport,
             gitHostStore = gitHostStore,

@@ -100,6 +100,16 @@ class ProjectGit(
         emit(ProjectEvent.Done)
     }.flowOn(io)
 
+    // ------------------------------------------------------------------ init
+
+    /** Turns an existing directory into a repository with one initial commit of everything in it (used for fixture/starter projects). */
+    suspend fun initWithCommit(path: String, message: String, identity: Identity, branch: String = "main"): String = withContext(io) {
+        Repository.init(fs, path, initialBranch = branch, clock = clock, tzMinutes = tzMinutes()).use { r ->
+            r.add(listOf("."))
+            r.commit(CommitOptions(message = message, author = identity, committer = identity)).hex
+        }
+    }
+
     // ------------------------------------------------------------------ status
 
     suspend fun status(path: String): ProjectStatus = repo(path) { r ->

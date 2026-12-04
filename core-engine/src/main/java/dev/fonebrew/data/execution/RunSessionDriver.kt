@@ -4,7 +4,6 @@ import dev.fonebrew.contracts.authority.ResourceKind
 import dev.fonebrew.contracts.authority.ResourceScope
 import dev.fonebrew.contracts.common.ContractEnvelope
 import dev.fonebrew.contracts.common.ProducerRef
-import dev.fonebrew.contracts.execution.ExecutionEvent
 import dev.fonebrew.contracts.execution.ExecutionProvider
 import dev.fonebrew.contracts.execution.ExecutionReceipt
 import dev.fonebrew.data.GitHostStore
@@ -17,39 +16,43 @@ import dev.fonebrew.domain.contracts.ExecutionCodec
 import dev.fonebrew.domain.contracts.IdGenerator
 import dev.fonebrew.domain.execution.CiActionsExecutionProvider
 import dev.fonebrew.domain.execution.LocalProcessExecutionProvider
-import dev.fonebrew.domain.execution.RunAuthorityGate
-import dev.fonebrew.domain.execution.RunAuthorityUiState
+import dev.fonebrew.domain.execution.Confirmation
+import dev.fonebrew.domain.execution.GuardedLauncher
+import dev.fonebrew.domain.execution.Launch
+import dev.fonebrew.domain.execution.LaunchAuthority
+import dev.fonebrew.domain.execution.LaunchRequest
+import dev.fonebrew.domain.execution.LaunchSource
+import dev.fonebrew.domain.execution.Preflight
+import dev.fonebrew.domain.execution.ProviderResolver
+import dev.fonebrew.domain.execution.ReceiptSink
 import dev.fonebrew.domain.execution.RunGrants
-import dev.fonebrew.domain.execution.RunRequestFactory
 import dev.fonebrew.domain.execution.RunTarget
 import dev.fonebrew.domain.execution.SshExecutionProvider
 import dev.fonebrew.domain.remote.Identity
 import dev.fonebrew.domain.remote.RemoteTransport
 import dev.fonebrew.domain.remote.Trust
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import java.time.Instant
 
 /**
- * The Develop -> Run panel's execution glue -- the first real consumer of the WP-4 Execution
- * Contract + Authority engine and the WP-5 SSH/CI providers (`di/AppContainer.kt`'s own
- * "No consumer wired in yet" notes on both, now resolved here). Every run is [evaluate]d through
- * [authorityEngine] before a single [ExecutionProvider] method is called -- there is no path in
- * this class that reaches [execute] without a matched grant id, mirroring the architecture spine
- * ("execution goes THROUGH authority") rather than treating that as a UI-layer suggestion.
+ * Android glue for the ONE guarded launch path ([GuardedLauncher]): the audited authority engine
+ * behind [LaunchAuthority], the real providers behind [ProviderResolver], and the append-only
+ * [ReceiptStore] behind [ReceiptSink]. The Develop Run panel, the terminal's run command, the agent's
+ * `run_command` tool and Loop steps all call [launch] — there is no method here that accepts a grant
+ * id, so authority is always the live answer at the moment of dispatch.
  *
- * No new secret handling: SSH auth resolves through [remoteHostStore]'s existing Keystore-backed
- * refs (the same lookup [dev.fonebrew.ui.develop.HardwareFacet] already does), CI auth through
- * [gitHostStore]'s existing Keystore-backed token (the same lookup [dev.fonebrew.data.BuildsRepo]
- * already does) -- this class stores no credential of its own.
+ * No new secret handling: SSH auth resolves through [remoteHostStore]'s Keystore-backed refs, CI auth
+ * through [gitHostStore]'s token; this class stores no credential of its own.
  */
 class RunSessionDriver(
     private val authorityEngine: AuditedAuthorityEngine,
     private val principalId: String,
+    /** Agent steps and Loop runs are DIFFERENT principals: the user's grant never covers them. */
+    private val agentPrincipalId: String,
+    private val loopPrincipalId: String,
     private val grantStore: InMemoryGrantStore,
     private val receiptStore: ReceiptStore,
     private val localProvider: LocalProcessExecutionProvider,
+    private val termuxProvider: () -> ExecutionProvider?,
     private val remoteHostStore: RemoteHostStore,
     private val newSshTransport: () -> RemoteTransport,
     private val gitHostStore: GitHostStore,
@@ -57,70 +60,49 @@ class RunSessionDriver(
     private val producer: ProducerRef,
     private val now: () -> Instant = Instant::now,
 ) {
-
-    /** Step 1 of every run, never skippable from the UI: ask authority for this target's own
-     *  capability, scoped to this target's own [ResourceScope]. */
-    suspend fun evaluate(target: RunTarget): RunAuthorityUiState {
-        val decision = authorityEngine.evaluate(
-            requestObjectId = "run_req_" + IdGenerator.generate(),
-            principalId = principalId,
-            capabilityId = target.capabilityId,
-            resourceScope = ResourceScope(ResourceKind.EXECUTION_TARGET, target.targetId),
-            purpose = RunGrants.PURPOSE,
+    val launcher: GuardedLauncher by lazy {
+        GuardedLauncher(
+            authority = LaunchAuthority { objectId, target, source ->
+                authorityEngine.evaluate(
+                    requestObjectId = objectId, principalId = principalFor(source), capabilityId = target.capabilityId,
+                    resourceScope = ResourceScope(ResourceKind.EXECUTION_TARGET, target.targetId), purpose = RunGrants.PURPOSE,
+                )
+            },
+            providers = ProviderResolver(::providerFor),
+            receipts = ReceiptSink(::persistReceipt),
+            now = now,
         )
-        return RunAuthorityGate.classify(decision)
     }
 
-    /** Step 1b, reached only from [RunAuthorityUiState.NeedsGrant]: the user's explicit,
-     *  target-scoped consent, then a real re-evaluation against the new grant -- never an
-     *  assumption that granting implies allowing (a watched target's grant still demands its own
-     *  per-run confirm; see [RunGrants]'s doc comment). */
-    suspend fun grantAndReevaluate(target: RunTarget): RunAuthorityUiState {
-        grantStore.add(RunGrants.defaultGrantFor(target, principalId, now()))
-        return evaluate(target)
+    suspend fun preflight(req: LaunchRequest): Preflight = launcher.preflight(req)
+
+    suspend fun launch(req: LaunchRequest, confirmation: Confirmation? = null): Launch = launcher.launch(req, confirmation)
+
+    private fun principalFor(source: LaunchSource): String = when (source) {
+        LaunchSource.RUN_PANEL, LaunchSource.TERMINAL -> principalId
+        LaunchSource.AGENT -> agentPrincipalId
+        LaunchSource.LOOP -> loopPrincipalId
     }
 
-    /**
-     * Step 2: prepare -> start -> observe the real provider for [target], authority already
-     * cleared (an `Allowed` grantId, or the grantId a `NeedsConfirmation` prompt named after the
-     * user confirmed). Null means this target has no reachable provider right now -- e.g. a CI
-     * host with no stored token -- surfaced honestly rather than a silent no-op.
-     */
-    fun execute(target: RunTarget, command: String, grantId: String): Flow<ExecutionEvent>? {
-        val provider = providerFor(target) ?: return null
-        val request = RunRequestFactory.build(target, command, grantId, now = now)
-        return flow {
-            val prepared = provider.prepare(request)
-            val handle = provider.start(prepared)
-            emitAll(provider.observe(handle))
-        }
+    /** The user's explicit, target-scoped consent (never blanket). Launching still re-checks authority. */
+    fun grant(target: RunTarget, forSource: LaunchSource = LaunchSource.RUN_PANEL) {
+        grantStore.add(RunGrants.defaultGrantFor(target, principalFor(forSource), now()))
     }
 
-    /** Appends the terminal [ExecutionReceipt] to [receiptStore] -- the exact append-only sink
-     *  WP-2 left for this (`AppContainer`'s own comment: "later work packages (execution
-     *  receipts, ...) call ReceiptStore.append"). */
+    /** Appends the terminal [ExecutionReceipt] to the append-only receipt store. */
     suspend fun persistReceipt(receipt: ExecutionReceipt) {
-        val envelope = ContractEnvelope(
-            schemaVersion = "1.0.0",
-            objectId = receipt.receiptId,
-            createdAtUtc = now(),
-            producer = producer,
-            payload = receipt,
-        )
+        val envelope = ContractEnvelope(schemaVersion = "1.0.0", objectId = receipt.receiptId, createdAtUtc = now(), producer = producer, payload = receipt)
         receiptStore.append("execution-receipt", envelope, ExecutionCodec::encodeExecutionReceipt)
     }
 
     private fun providerFor(target: RunTarget): ExecutionProvider? = when (target) {
         is RunTarget.Local -> localProvider
+        is RunTarget.Termux -> termuxProvider()
         is RunTarget.Ssh -> sshProviderFor(target)
         is RunTarget.Ci -> ciProviderFor(target)
     }
 
-    /** One provider per call, matching [dev.fonebrew.data.DeviceRepo.exec]'s own "fresh
-     *  connection per request, not a shared pool" precedent for this same SSH spine. Trust is
-     *  never prompted from inside a Run -- [dev.fonebrew.data.DeviceRepo]'s own gate, "proceed
-     *  only on an already-vetted host"; pinning a new/changed host key stays the Remote screen's
-     *  job. */
+    /** One provider per call (fresh connection per request). Trust is never prompted from inside a run: only an already-vetted host proceeds. */
     private fun sshProviderFor(target: RunTarget.Ssh): SshExecutionProvider = SshExecutionProvider(
         transportFactory = newSshTransport,
         hostResolver = { target.host },

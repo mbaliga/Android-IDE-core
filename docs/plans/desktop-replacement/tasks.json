@@ -78,7 +78,7 @@
       "owner": "Android-IDE-core",
       "kind": "integration",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/aarso/data/runtime/",
         "core-engine/src/main/java/dev/aarso/domain/runtime/",
@@ -128,7 +128,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/runtime/RuntimeBroker.kt",
         "core-engine/src/main/java/dev/fonebrew/data/execution/RunSessionDriver.kt",
@@ -154,7 +154,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/data/AppDatabase.kt",
         "core-engine/src/main/java/dev/fonebrew/data/runtime/TermuxResultStore.kt",
@@ -300,7 +300,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/ui/develop/TerminalFacet.kt",
         "core-engine/src/main/java/dev/fonebrew/ui/develop/",
@@ -491,7 +491,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/runtime/RuntimeProfileRegistry.kt",
         "core-engine/src/main/java/dev/fonebrew/data/runtime/TermuxRunCommandBridge.kt",
@@ -515,7 +515,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/data/runtime/TermuxRunCommandBridge.kt",
         "core-engine/src/main/java/dev/fonebrew/data/runtime/TermuxResultService.kt",
@@ -538,7 +538,7 @@
       "owner": "Android-IDE-core + Fyl-Manager",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/data/runtime/SafTermuxWorkspaceMirror.kt",
         "core-engine/src/main/java/dev/fonebrew/domain/runtime/LocalWorkspaceExecutionCoordinator.kt",
@@ -560,7 +560,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/execution/LocalProcessExecutionProvider.kt",
         "core-engine/src/main/java/dev/fonebrew/data/remote/LocalExec.kt",
@@ -584,7 +584,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/execution/LocalProcessExecutionProvider.kt",
         "core-engine/src/main/java/dev/fonebrew/data/runtime/TermuxResultStore.kt",
@@ -631,7 +631,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P1",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "fixtures/reference-projects/python/ (new)",
         "core-engine/src/main/java/dev/fonebrew/domain/language/"
@@ -652,7 +652,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P1",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "fixtures/reference-projects/typescript-web/ (new)",
         "core-engine/src/main/java/dev/fonebrew/domain/language/",
@@ -674,7 +674,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P1",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "fixtures/reference-projects/native/ (new)",
         "fixtures/reference-projects/rust/ (new)",

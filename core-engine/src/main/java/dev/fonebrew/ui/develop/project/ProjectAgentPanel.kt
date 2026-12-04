@@ -97,7 +97,10 @@ fun ProjectAgentPanel(c: ProjectController, project: ProjectRecord, ws: ProjectW
                             override fun onStep(step: AgentStep, totals: dev.fonebrew.domain.agent.RunTotals) { steps += "step ${step.number}: ${step.calls.joinToString { it.tool ?: "?" }}" }
                         },
                         gate,
-                    ) { reg -> ProjectGitTools.register(reg, container.projectGit, c.path(project)) { container.gitAccessStore.identity() } }
+                    ) { reg ->
+                        ProjectGitTools.register(reg, container.projectGit, c.path(project)) { container.gitAccessStore.identity() }
+                        dev.fonebrew.domain.project.ProjectRunTools.register(reg, container.commandService)
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) { busy = false; throw e }
                 result.fold(
                     { p -> proposal = p; status = "done - ${p.changeSet.effective.size} change(s) proposed"; c.refresh() },

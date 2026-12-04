@@ -552,3 +552,19 @@ conflict → resolve → continue → push against a real `git http-backend` wit
 server-side parents and content), plus abort, clean merge, fast-forward protection, branches and a pinned
 submodule. Emulator smoke additionally renders the Project tab and runs the workspace + Git engine on the
 Android runtime. **Not verified:** touch feel, IME, real network/SSH hosts, TalkBack, large repositories.
+
+
+---
+
+## 15. Desktop replacement — Wave 2: run things (2026-12-02)
+
+Status of everything below: **implemented_unverified** (JVM with a real POSIX shell, real `git`/`tar`/compilers, and CI; nothing has run on a phone or in a real Termux).
+
+- **Termux layer** (`domain/runtime/termux`): paths normalised against the known Termux prefix (no `eval`, `$PREFIX`/`~` expanded by us), argv-safe job protocol, collision-proof correlation (128-bit ids + nonce, PendingIntent made unique by data URI and counter), the plugin's `err` channel (Activity.RESULT_OK == -1 means the plugin ran) kept separate from the command's exit status.
+- **Providers**: `TermuxExecutionProvider` (live output, confirmed cancel, unknown-not-failed, reattach after app restart via `RunJournal`) and a rewritten `LocalProcessExecutionProvider` (Android shell, drain-while-running, bounded spool, confirmed cancel).
+- **One guarded launch path** (`GuardedLauncher`): authority is evaluated at every dispatch under the caller's own principal; agent and Loops are separate from the user; watched targets start only with a confirmation for the exact prompt just issued; receipts are persisted by the launcher. A source-scan test keeps screens from starting Termux or providers directly.
+- **Develop → Audit → Run** (`RunPanel`): pick This phone / Termux / SSH / CI, pick a project, run in its files, live output, stop, write-back summary, reattach to recent runs. `Allow the agent here` / `Allow Loops here` are explicit and per target.
+- **Agent/Loop**: `run_command` as an agent tool (per-call consent + the agent's own grant) and as a Loop tool (`ToolSideEffect.EXECUTE`: listed on the run-start sheet, needs the Loops grant). Command output is delimited as untrusted data.
+- **Recipes**: Python (venv + native package), TypeScript (build/test/serve + in-app loopback preview), C, Rust — with fixture projects under `assets/recipes/`; toolchain state lives in a per-project directory (`$FONEBREW_ENV`) that survives re-mirroring.
+- **Persisted state**: run journal, drafts and project list are versioned JSON files with tolerant readers; Room is unchanged (v11 on main and on the merge), so there is no migration in this wave.
+- **Ported compile-only** (no new work): Kindle setup, Workdeck. Dropped from the donor and recorded in PROGRESS: SAF mirror, workspace handoff/coordinator, Windows-compat bridge, browser harness.

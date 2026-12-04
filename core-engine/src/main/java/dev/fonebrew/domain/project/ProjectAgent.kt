@@ -116,6 +116,28 @@ class ProjectEditApplier(
  * WRITE_LOCAL (asks per call), pull/push are NETWORK (asks per call). Deliberately NOT offered:
  * discard, force push, abort/reset, branch deletion — destructive operations stay human-only.
  */
+/**
+ * `run_command` for the agent. It is a WRITE_LOCAL tool, so the agent loop asks the person before every
+ * call (the per-call consent gate); on top of that the guarded launcher asks the authority engine as the
+ * AGENT principal, which only passes if the user has separately allowed the agent on that target.
+ */
+object ProjectRunTools {
+    fun register(registry: ToolRegistry, commands: dev.fonebrew.domain.execution.CommandPort): ToolRegistry = registry.register(
+        ToolSpec(
+            "run_command", SideEffect.WRITE_LOCAL,
+            "run a shell command in the project (target 'phone' = this phone's shell, 'termux' = the user's Termux); the command line is the body, optional wait in seconds",
+            params = listOf(ParamSpec("target", required = false), ParamSpec("project", required = false), ParamSpec("wait", dev.fonebrew.domain.agent.ParamType.INT, required = false)),
+            takesBody = true,
+        ) { a ->
+            val cmd = a.body.orEmpty().trim()
+            if (cmd.isEmpty()) return@ToolSpec ToolResult.error("run_command: empty command")
+            if (cmd.length > 4096) return@ToolSpec ToolResult.error("run_command: command too long")
+            val o = commands.run(dev.fonebrew.domain.execution.LaunchSource.AGENT, cmd, a.text("target").ifBlank { "phone" }, a.text("project").ifBlank { null }, (a.int("wait") ?: 120).coerceIn(1, 600))
+            if (o.ok) ToolResult.ok("ran: ${cmd.take(60)}", o.text) else ToolResult.error("${o.kind.name.lowercase().replace('_', ' ')}: ${o.text}")
+        },
+    )
+}
+
 object ProjectGitTools {
     fun register(registry: ToolRegistry, git: ProjectGit, projectPath: String, identity: () -> Identity?): ToolRegistry {
         registry.register(ToolSpec("git_status", SideEffect.READ_LOCAL, "show the branch, ahead/behind, changed files and any unfinished merge") { _ ->
