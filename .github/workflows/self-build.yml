@@ -1,0 +1,131 @@
+name: Self-build
+
+# I09: build, test and sign this app (phone + watch, both flavors) on disposable compute, for a run the
+# phone itself dispatched. The phone sends exactly two inputs; the run name carries them back so the app
+# can tell THIS run from every other (I06 correlation: "Fonebrew <nonce> <source sha>").
+#
+# Three things this workflow refuses to do:
+#  1. Sign with a key it minted. The keystore comes from repository secrets; without them the run FAILS.
+#     A fresh debug key per runner would make every build a different app to Android.
+#  2. Build anything but the requested commit. The checkout is pinned to inputs.source_sha.
+#  3. Publish. It only uploads an Actions artifact; store publication is a separate, explicit operation.
+#
+# Needs secrets (owner action, see docs/plans/desktop-replacement/PROGRESS.md, Wave 3 checklist):
+#   FONEBREW_KEYSTORE_BASE64, FONEBREW_KEYSTORE_PASSWORD, FONEBREW_KEYSTORE_ALIAS, FONEBREW_KEY_PASSWORD
+#   CORE_SUBMODULE_TOKEN (optional, same fallback as ci.yml)
+run-name: ${{ format('Fonebrew {0} {1}', inputs.fonebrew_nonce, inputs.source_sha) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      fonebrew_nonce:
+        description: Fonebrew request nonce
+        type: string
+        required: true
+      source_sha:
+        description: Full commit SHA to build
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-build-${{ inputs.source_sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      FONEBREW_NONCE: ${{ inputs.fonebrew_nonce }}
+      FONEBREW_SOURCE: ${{ inputs.source_sha }}
+    steps:
+      - name: Validate dispatch inputs
+        run: |
+          [[ "$FONEBREW_NONCE" =~ ^[a-f0-9]{32}$ && "$FONEBREW_SOURCE" =~ ^[a-f0-9]{40}$ ]] \
+            || { echo "::error::inputs are not a 32-hex nonce and a 40-hex commit"; exit 1; }
+      - name: Require the stable signing identity (never fall back to a runner-minted key)
+        env:
+          KS_B64: ${{ secrets.FONEBREW_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.FONEBREW_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.FONEBREW_KEYSTORE_ALIAS }}
+          KEY_PASS: ${{ secrets.FONEBREW_KEY_PASSWORD }}
+        run: |
+          for v in KS_B64 KS_PASS KS_ALIAS KEY_PASS; do
+            [ -n "${!v}" ] || { echo "::error::signing secret for $v is not set. Refusing to build with a debug key a runner would mint: every build would be a different app to Android."; exit 1; }
+          done
+          umask 077
+          printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/fonebrew.keystore"
+          {
+            echo "FONEBREW_KEYSTORE_FILE=$RUNNER_TEMP/fonebrew.keystore"
+            echo "FONEBREW_KEYSTORE_PASSWORD=$KS_PASS"
+            echo "FONEBREW_KEYSTORE_ALIAS=$KS_ALIAS"
+            echo "FONEBREW_KEY_PASSWORD=$KEY_PASS"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+          submodules: recursive
+          token: ${{ secrets.CORE_SUBMODULE_TOKEN || github.token }}
+      - name: Checked-out commit is the requested one
+        run: |
+          [ "$(git rev-parse HEAD)" = "$FONEBREW_SOURCE" ] \
+            || { echo "::error::checkout is $(git rev-parse HEAD), not the requested $FONEBREW_SOURCE"; exit 1; }
+      - name: Manifest script self-test
+        run: python3 -I scripts/self-build/test_manifest.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install pinned SDK, build-tools, NDK, CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.31.6"
+      - name: Add swap (native cross-compile is memory-heavy)
+        run: |
+          TARGET=/mnt
+          AVAIL_MNT=$(df --output=avail -k /mnt 2>/dev/null | tail -1 || echo 0)
+          AVAIL_ROOT=$(df --output=avail -k / | tail -1)
+          if [ "${AVAIL_ROOT:-0}" -gt "${AVAIL_MNT:-0}" ]; then TARGET=/; fi
+          AVAIL_K=$(df --output=avail -k "$TARGET" | tail -1)
+          WANT_K=$(( AVAIL_K - 4*1024*1024 ))
+          MAX_K=$(( 12*1024*1024 ))
+          [ "$WANT_K" -gt "$MAX_K" ] && WANT_K=$MAX_K
+          if [ "$WANT_K" -lt $(( 2*1024*1024 )) ]; then
+            echo "::warning::only ${AVAIL_K}K free on $TARGET; continuing without extra swap"; exit 0
+          fi
+          SWAPFILE="${TARGET%/}/swapfile"
+          sudo fallocate -l "${WANT_K}K" "$SWAPFILE" || sudo dd if=/dev/zero of="$SWAPFILE" bs=1M count=$(( WANT_K / 1024 ))
+          sudo chmod 600 "$SWAPFILE"; sudo mkswap "$SWAPFILE"; sudo swapon "$SWAPFILE"
+      - name: Test (the JVM gate; fails the run, never skipped)
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon :core-engine:testFullDebugUnitTest :core-engine:testPlayDebugUnitTest \
+            :core-engine:checkLicense :watch-bridge:test :watchbrew:testFullDebugUnitTest :watchbrew:testPlayDebugUnitTest \
+            2>&1 | tee "$RUNNER_TEMP/self-build-tests.log"
+      - name: Assemble phone and watch, both flavors, stable signing
+        run: |
+          ./gradlew --no-daemon -Pfonebrew.stableSigning=true \
+            :app:assembleFullDebug :app:assemblePlayDebug :watchbrew:assembleFullDebug :watchbrew:assemblePlayDebug
+      - name: Identify every APK and require ONE signing certificate
+        env:
+          TEST_LOG: ${{ runner.temp }}/self-build-tests.log
+        run: |
+          python3 -I scripts/self-build/manifest.py "$RUNNER_TEMP/out" "$ANDROID_HOME/build-tools/36.0.0"
+          cat "$RUNNER_TEMP/out/manifest.json"
+      - name: Upload (an Actions artifact only; this workflow never publishes)
+        uses: actions/upload-artifact@v4
+        with:
+          name: fonebrew-self-build
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          retention-days: 7
