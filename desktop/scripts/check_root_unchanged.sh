@@ -38,7 +38,10 @@ case "$cmd" in
         range="${base}..HEAD"
       fi
     fi
-    bad=0; checked=0; lane_commits=0
+    bad=0; checked=0; lane_commits=0; allowed=0
+    allowfile="$(dirname "$0")/root_unchanged_allowlist.txt"
+    allow=""
+    [ -f "$allowfile" ] && allow="$(grep -Eo '^[0-9a-f]{40}' "$allowfile" || true)"
     for c in $(git rev-list --no-merges --reverse "$range"); do
       checked=$((checked + 1))
       # --no-renames: a rename shows as delete(old) + add(new), so moving an existing file into
@@ -49,13 +52,18 @@ case "$cmd" in
       lane_commits=$((lane_commits + 1))
       # Offenders: a non-Add status (M, D, T, ...) on a path outside the lane.
       offenders="$(printf '%s\n' "$changes" | awk -F'\t' -v re="$LANE_RE" '$1 !~ /^A/ && $2 !~ re {print $1 "\t" $2}')"
+      if [ -n "$offenders" ] && printf '%s\n' "$allow" | grep -qx "$c"; then
+        allowed=$((allowed + 1))
+        echo "NOTE: $(git log -1 --format='%h %s' "$c") edits root files but is owner-allowlisted (root_unchanged_allowlist.txt)." >&2
+        offenders=""
+      fi
       if [ -n "$offenders" ]; then
         bad=1
         echo "ROOT-EDIT in $(git log -1 --format='%h %s' "$c"):" >&2
         printf '%s\n' "$offenders" | sed 's/^/    /' >&2
       fi
     done
-    echo "history check: scanned $checked commit(s) in '$range'; $lane_commits touched the desktop lane."
+    echo "history check: scanned $checked commit(s) in '$range'; $lane_commits touched the desktop lane; $allowed allowlisted."
     if [ "$bad" -ne 0 ]; then
       echo "FAIL: a desktop-lane commit edits or deletes an existing file outside desktop/ and .github/workflows/desktop-*.yml." >&2
       exit 1
