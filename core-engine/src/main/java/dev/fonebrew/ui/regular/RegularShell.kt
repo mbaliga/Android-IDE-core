@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -35,6 +37,7 @@ import com.asystemofcells.hyle.cells.HyleTabSpec
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.ui.ChatScreen
 import dev.fonebrew.ui.ChatViewModel
+import dev.fonebrew.ui.develop.DEVELOP_TAB_AGENT
 import dev.fonebrew.ui.develop.DevelopRoom
 import dev.fonebrew.ui.loops.LoopRoom
 import dev.fonebrew.ui.rooms.ChatsRoom
@@ -44,6 +47,7 @@ import dev.fonebrew.ui.rooms.TreeRoom
 import dev.fonebrew.ui.search.SearchOverlay
 import dev.fonebrew.ui.search.SearchViewModel
 import dev.fonebrew.ui.spatial.ProjectRoomSlot
+import dev.fonebrew.widget.WidgetDestination
 
 /**
  * The Regular shell (bifurcation wave 1, lane R; owner ruling 2026-09-15): a conventional
@@ -91,8 +95,40 @@ fun RegularShell() {
     var pendingFind by remember { mutableStateOf<String?>(null) }
     var pendingLoopId by remember { mutableStateOf<String?>(null) }
     var pendingTaskId by remember { mutableStateOf<String?>(null) }
-    val rootFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { rootFocusRequester.requestFocus() }
+
+    // Home-screen widget taps (docs/widgets.md): the same destinations SpatialRoot handles, mapped
+    // onto this shell's tabs and overlays. Consumed once.
+    var composerRequest by remember { mutableStateOf(false) }
+    var developTabRequest by remember { mutableStateOf<Int?>(null) }
+    var highlightTaskId by remember { mutableStateOf<String?>(null) }
+    val widgetRoute by container.widgetRoutes.pending.collectAsState()
+    LaunchedEffect(widgetRoute) {
+        val route = container.widgetRoutes.consume() ?: return@LaunchedEffect
+        showTree = false
+        showLoops = false
+        when (route.destination) {
+            WidgetDestination.NEW_CHAT -> {
+                chatViewModel.newChat()
+                destination = RegularDestination.CHAT
+                composerRequest = true
+            }
+            WidgetDestination.CHAT -> {
+                destination = RegularDestination.CHAT
+                composerRequest = true
+            }
+            WidgetDestination.CHATS -> destination = RegularDestination.CHATS
+            WidgetDestination.TASKS -> {
+                highlightTaskId = route.taskId
+                destination = RegularDestination.PROJECTS
+            }
+            WidgetDestination.AGENT_REVIEW -> {
+                developTabRequest = DEVELOP_TAB_AGENT
+                destination = RegularDestination.DEVELOP
+            }
+            WidgetDestination.LOOPS -> showLoops = true
+            WidgetDestination.MODELS -> destination = RegularDestination.SETTINGS
+        }
+    }
 
     // Back precedence is decided by RegularShellPresenter.backAction (JVM-tested); one
     // BackHandler per action, enabled only when it is THE action, so they never contend.
@@ -106,21 +142,31 @@ fun RegularShell() {
         destination = RegularDestination.CHAT
     }
 
+    // Hardware Ctrl+K toggles the same SearchOverlay (SpatialRoot's one intercepted chord).
+    // The root is a focus target; "a descendant has focus" (a text field) means the keystroke is
+    // that field's, so the shortcut stands down — see RegularSearchShortcut.
+    val rootFocus = remember { FocusRequester() }
+    var rootIsFocused by remember { mutableStateOf(false) }
+    var rootHasFocus by remember { mutableStateOf(false) }
+    // Initial focus, and again after the overlay closes (its field held focus until it left).
+    LaunchedEffect(searchOpen) { if (!searchOpen) runCatching { rootFocus.requestFocus() } }
+
     Box(
         Modifier
             .fillMaxSize()
-            .focusRequester(rootFocusRequester)
+            .onFocusChanged { rootIsFocused = it.isFocused; rootHasFocus = it.hasFocus }
+            .focusRequester(rootFocus)
             .focusTarget()
-            // Same single global shortcut SpatialRoot intercepts (§11.1): Ctrl+K toggles search;
-            // every other key is left unconsumed so it still reaches a focused text field.
-            // Hardware-keyboard behaviour is owner-verified only (no device in this build env).
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.K) {
-                    searchOpen = !searchOpen
-                    true
-                } else {
-                    false
-                }
+                val action = RegularSearchShortcut.decide(
+                    isKeyDown = event.type == KeyEventType.KeyDown,
+                    ctrl = event.isCtrlPressed,
+                    isK = event.key == Key.K,
+                    repeatCount = event.nativeKeyEvent.repeatCount,
+                    descendantHasFocus = rootHasFocus && !rootIsFocused,
+                )
+                if (action == RegularSearchShortcut.Action.ToggleSearch) searchOpen = !searchOpen
+                RegularSearchShortcut.consumes(action)
             },
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -139,6 +185,8 @@ fun RegularShell() {
                             searchOpen = true
                         },
                         atHome = true,
+                        composerRequest = composerRequest,
+                        onComposerRequestConsumed = { composerRequest = false },
                     )
                     RegularDestination.CHATS -> ChatsRoom(
                         viewModel = chatViewModel,
@@ -154,8 +202,9 @@ fun RegularShell() {
                         ProjectRoomSlot.content ?: { onClose ->
                             ProductRoomFree(
                                 onClose,
-                                highlightTaskId = pendingTaskId,
-                                onHighlightConsumed = { pendingTaskId = null },
+                                // Two sources, one highlight: a search hit (pendingTaskId) or a widget tap.
+                                highlightTaskId = pendingTaskId ?: highlightTaskId,
+                                onHighlightConsumed = { pendingTaskId = null; highlightTaskId = null },
                             )
                         }
                     )(
@@ -164,6 +213,8 @@ fun RegularShell() {
                     RegularDestination.DEVELOP -> DevelopRoom(
                         onClose = { destination = RegularDestination.CHAT },
                         onOpenLoops = { showLoops = true },
+                        tabRequest = developTabRequest,
+                        onTabRequestConsumed = { developTabRequest = null },
                     )
                     RegularDestination.SETTINGS -> SettingsRoom(
                         onShowSpatialMap = { container.sessionStore.setSpatialMapSeen(false) },

@@ -51,7 +51,12 @@ class ThemePackTest {
 
     /** The packs we SHIP must all be valid — a typo in a bundled asset fails the build, not the user. */
     @Test fun `every bundled theme pack is valid, uniquely identified and Apache-2_0`() {
-        val dir = File("src/main/assets/extensions/themes")
+        // Gradle runs core-engine tests from core-engine/; the desktop host lane runs them from
+        // desktop/core-host. Hunt upward for the real asset dir so both lanes read the same files.
+        val rel = "src/main/assets/extensions/themes"
+        val dir = generateSequence(File("").absoluteFile) { it.parentFile }
+            .flatMap { sequenceOf(File(it, rel), File(it, "core-engine/$rel")) }
+            .firstOrNull { it.isDirectory } ?: File(rel)
         assertTrue("bundled themes dir missing: ${dir.absolutePath}", dir.isDirectory)
         val docs = dir.listFiles { f -> f.name.endsWith(".theme.json") }!!.associate { it.name to it.readText() }
         assertTrue(docs.size >= 5)

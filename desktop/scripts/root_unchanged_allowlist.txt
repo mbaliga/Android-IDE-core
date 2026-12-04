@@ -1,0 +1,6 @@
+# Commits the root-unchanged history check does not flag. Owner-approved, by full SHA, one per line:
+#   <40-hex sha> # why
+# A SHA here exempts that ONE commit only. It exists for commits that already landed and cannot be
+# rewritten; new mixed commits still fail. Add an entry only with the owner's explicit approval.
+10fbb4cd6d306190ef20b64321f005f8cb5569c6 # merge fix: refreshed desktop/PORTABILITY.md together with root edits (pin bump, androidTest coordinate); owner approved 2026-12-04
+135cc3c13752eeb65855fb1cbd7fd3260355d750 # main's Fonebrew rename: touches desktop/ and root by design; owner approved 2026-12-04
