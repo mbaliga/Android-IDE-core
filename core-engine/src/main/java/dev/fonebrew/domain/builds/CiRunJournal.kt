@@ -38,6 +38,9 @@ data class CiRunRecord(
 interface CiRunJournal {
     fun find(token: String): CiRunRecord?
     fun save(record: CiRunRecord)
+
+    /** Every saved run, newest dispatch first. Default empty so a minimal journal need not implement it. */
+    fun records(): List<CiRunRecord> = emptyList()
 }
 
 class MemoryCiRunJournal : CiRunJournal {
@@ -48,6 +51,8 @@ class MemoryCiRunJournal : CiRunJournal {
     override fun save(record: CiRunRecord) {
         records[record.reconnectToken] = record
     }
+
+    override fun records(): List<CiRunRecord> = records.values.sortedByDescending { it.dispatchedAt }
 }
 
 /** Journal for app-private storage. Authentication stays in the host credential store. */
@@ -72,6 +77,11 @@ class FileCiRunJournal(private val directory: File) : CiRunJournal {
             )
         }.getOrNull()
     }
+
+    override fun records(): List<CiRunRecord> =
+        (directory.listFiles { f -> f.isFile && f.name.endsWith(".json") }.orEmpty())
+            .mapNotNull { find(it.name.removeSuffix(".json")) }
+            .sortedByDescending { it.dispatchedAt }
 
     override fun save(record: CiRunRecord) {
         require(TOKEN.matches(record.reconnectToken))

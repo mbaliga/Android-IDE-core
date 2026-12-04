@@ -70,6 +70,8 @@ data class BuildArtifactEntry(
     val type: BuildArtifactType,
     val size: Long,
     val sha256: String,
+    /** I09: what the manifest says about an APK. A claim only; the installer reads the file itself. */
+    val apk: ApkClaim? = null,
 )
 
 class StoredBuildArtifact internal constructor(
@@ -231,7 +233,7 @@ private fun readManifest(bytes: ByteArray, request: BuildArtifactRequest): List<
         if (size !in 1..MAX_EXPANDED || !SHA256.matches(digest)) fail("Invalid artifact size or SHA-256")
         total += size
         if (total > MAX_EXPANDED) fail("Artifact bundle is too large")
-        BuildArtifactEntry(name, type, size, digest)
+        BuildArtifactEntry(name, type, size, digest, if (type == BuildArtifactType.APK) readApkClaim(value) else null)
     }
     if (request.target == "f7") {
         val expected = if (request.recipe == "fap") BuildArtifactType.FLIPPER_APP else BuildArtifactType.FIRMWARE_UPDATE
@@ -241,6 +243,23 @@ private fun readManifest(bytes: ByteArray, request: BuildArtifactRequest): List<
         }
     }
     return entries
+}
+
+private val APK_CLAIM_KEYS = listOf("application_id", "version_code", "signer_sha256", "flavor", "role")
+
+/** All five fields or none: a half-described APK is a malformed manifest, not a weaker claim. */
+private fun readApkClaim(value: JSONObject): ApkClaim? {
+    val present = APK_CLAIM_KEYS.count { value.has(it) }
+    if (present == 0) return null
+    if (present != APK_CLAIM_KEYS.size) fail("APK manifest entry is missing some of its identity fields")
+    val role = AppRole.entries.singleOrNull { it.name.equals(value.optString("role"), ignoreCase = true) }
+        ?: fail("APK manifest entry has an unknown role")
+    val versionCode = value.optLong("version_code", -1)
+    val signer = value.optString("signer_sha256")
+    if (versionCode < 1 || !SHA256.matches(signer) || value.optString("application_id").isBlank() ||
+        value.optString("flavor").isBlank()
+    ) fail("APK manifest entry has invalid identity fields")
+    return ApkClaim(value.optString("application_id"), versionCode, signer, value.optString("flavor"), role)
 }
 
 private fun checkSignature(file: File, type: BuildArtifactType) {

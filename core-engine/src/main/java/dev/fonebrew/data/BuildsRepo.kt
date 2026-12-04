@@ -156,6 +156,25 @@ class BuildsRepo(
         }
     }
 
+    /**
+     * I09: the retrieval request for a self-build run this phone dispatched ([record] comes from the durable
+     * journal). Fetches only the run's artifact list; [retrieveArtifact] then revalidates the whole run.
+     */
+    suspend fun selfBuildRequest(host: GitHost, record: dev.fonebrew.domain.builds.CiRunRecord): BuildArtifactRequest =
+        withContext(Dispatchers.IO) {
+            require(host.kind == GitHostKind.GITHUB && record.hostId == host.id) { "This run belongs to a different host" }
+            val token = tokenProvider(host.id)
+                ?: throw ArtifactDownloadException(401, "GitHub credentials are required for artifact retrieval")
+            val runId = record.runId ?: throw ArtifactVerificationException("This run has no confirmed run ID yet; nothing can be fetched")
+            val listed = transport.execute(BuildArtifactActions.list(host, token, runId))
+            BuildArtifactActions.checkStatus(listed.code)
+            dev.fonebrew.domain.builds.SelfBuild.artifactRequest(record, listed.body)
+        }
+
+    /** Every CI run this phone dispatched and journaled, newest first. */
+    fun journaledRuns(appFilesDir: File): List<dev.fonebrew.domain.builds.CiRunRecord> =
+        FileCiRunJournal(File(appFilesDir, "ci-runs")).records()
+
     /** Launch the system picker with this intent and pass its selected URI to [exportArtifact]. */
     fun artifactExportIntent(artifact: StoredBuildArtifact): Intent =
         Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
