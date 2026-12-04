@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -151,6 +152,31 @@ class LocalProcessHardeningTest {
         assertEquals(ExecutionState.SUCCEEDED_UNVERIFIED, b.state)
         assertEquals(null, runBlocking { fresh.reconnect(ReconnectTokenHandle("rt_unknown")) })
         runBlocking { before.cancel(running, CancelMode.FORCEFUL) }
+    }
+
+    @Test fun `a run is not reported finished until its final state is durable in the journal`() {
+        // Regression: the receipt used to be published before the journal was written, so an observer that saw it
+        // could reconnect through a fresh provider and find the run still "in flight" (reported as restarted/unknown).
+        val reached = java.util.concurrent.CountDownLatch(1); val release = java.util.concurrent.CountDownLatch(1)
+        val inner = MemoryRunJournal()
+        val gated = object : RunJournal by inner {
+            override fun put(entry: RunJournalEntry) {
+                if (entry.finalState != null) { reached.countDown(); release.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+                inner.put(entry)
+            }
+        }
+        val p = LocalProcessExecutionProvider(shell = "/bin/sh", journal = gated)
+        val h = go(p, req("echo ok"))
+        assertTrue("the run concluded", reached.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        val seen = java.util.concurrent.atomic.AtomicBoolean(false)
+        val observer = Thread { runCatching { finish(p, h, 10_000) }; seen.set(true) }.also { it.start() }
+        Thread.sleep(400)
+        assertFalse("an observer was told the run finished before the journal held its result", seen.get())
+        release.countDown(); observer.join(10_000)
+        assertTrue(seen.get())
+        val fresh = LocalProcessExecutionProvider(shell = "/bin/sh", journal = inner)
+        val back = runBlocking { fresh.reconnect(ReconnectTokenHandle(h.reconnectToken!!.token)) }!!
+        assertEquals(ExecutionState.SUCCEEDED_UNVERIFIED, back.state)
     }
 
     @Test fun `the default shell is the Android one when it exists`() {

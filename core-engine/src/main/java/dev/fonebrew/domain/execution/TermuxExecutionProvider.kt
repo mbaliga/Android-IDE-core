@@ -258,9 +258,11 @@ class TermuxExecutionProvider(
             run.request, run.requestId, run.handleId, run.targetId, "Termux Linux userspace", architecture(), c,
             run.spool.excerpt(4096), run.queuedAt, run.startedAt, finished, "termux-job", run.grantId, run.command,
         )
-        run.receipt = receipt
         run.state = c.state; run.reason = c.reason ?: run.reason; run.since = finished
         journal.put(entryOf(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code ?: (c as? RunSupervision.Conclusion.Cancelled)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048)))
+        // Publish the receipt LAST: an observer that sees it may reconnect through a fresh provider at once, and must
+        // find the final state already durable in the journal (otherwise a finished run reads as 'restarted').
+        run.receipt = receipt
         run.events.tryEmit(ExecutionEvent.StateChanged(run.handleId, finished, c.state, c.reason))
         run.events.tryEmit(ExecutionEvent.ReceiptReady(run.handleId, finished, receipt))
         // output is drained and the receipt is written: only now is the job directory safe to delete
