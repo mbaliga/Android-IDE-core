@@ -65,6 +65,7 @@ class FlipperAttachment(
             FlipperOperation.RPC_INSPECTION -> knownRpc
             FlipperOperation.APP_DEPLOYMENT -> knownRpc && info.appApi == SDK_VERSION &&
                 api != null && api.major == info.appApi.major && api.minor in 0..info.appApi.minor
+            FlipperOperation.FIRMWARE_UPDATE -> knownRpc
             FlipperOperation.DFU_RECOVERY -> false
         }
     }
@@ -122,7 +123,7 @@ class FlipperAttachment(
     }
 }
 
-enum class FlipperOperation { SERIAL_CONSOLE, RPC_INSPECTION, APP_DEPLOYMENT, DFU_RECOVERY }
+enum class FlipperOperation { SERIAL_CONSOLE, RPC_INSPECTION, APP_DEPLOYMENT, FIRMWARE_UPDATE, DFU_RECOVERY }
 
 data class FlipperVersion(val major: Int, val minor: Int)
 

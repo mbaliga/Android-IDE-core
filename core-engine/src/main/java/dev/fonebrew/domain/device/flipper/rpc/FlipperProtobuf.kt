@@ -63,10 +63,14 @@ internal fun List<ProtoField>.payload(tag: Int): ByteArray? {
     return field.bytes ?: throw IOException("Expected protobuf payload field $tag")
 }
 
-internal fun requestFrame(commandId: UInt, commandTag: Int, payload: ByteArray): ByteArray {
+internal fun requestFrame(commandId: UInt, commandTag: Int, payload: ByteArray, hasNext: Boolean = false): ByteArray {
     val envelope = ByteArrayOutputStream().apply {
         writeVarint(8)
         writeVarint(commandId.toLong())
+        if (hasNext) {
+            writeVarint(24) // field 3 (has_next), varint
+            writeVarint(1)
+        }
         writeField(commandTag, payload)
     }.toByteArray()
     require(envelope.size <= MAX_RPC_FRAME)
@@ -78,6 +82,18 @@ internal fun requestFrame(commandId: UInt, commandTag: Int, payload: ByteArray):
 
 internal fun encodeBytes(tag: Int, bytes: ByteArray): ByteArray =
     ByteArrayOutputStream().apply { writeField(tag, bytes) }.toByteArray()
+
+/** Proto3 omits default values, so a zero/false/empty field encodes to nothing. Fields are emitted in the caller's (ascending) order. */
+internal fun encodeString(tag: Int, value: String): ByteArray =
+    if (value.isEmpty()) ByteArray(0) else encodeBytes(tag, value.encodeToByteArray())
+
+internal fun encodeBool(tag: Int, value: Boolean): ByteArray =
+    if (!value) ByteArray(0) else ByteArrayOutputStream().apply { writeVarint(tag.toLong() shl 3); writeVarint(1) }.toByteArray()
+
+/** A nested message is always emitted, even when empty (it is a oneof member or a set sub-message). */
+internal fun encodeMessage(tag: Int, message: ByteArray): ByteArray = encodeBytes(tag, message)
+
+internal fun concat(vararg parts: ByteArray): ByteArray = ByteArrayOutputStream().apply { parts.forEach(::write) }.toByteArray()
 
 private fun ByteArrayOutputStream.writeField(tag: Int, bytes: ByteArray) {
     writeVarint((tag.toLong() shl 3) or 2)
