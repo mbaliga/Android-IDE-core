@@ -1,0 +1,135 @@
+name: Flipper build
+run-name: ${{ inputs.fonebrew_nonce && format('Fonebrew {0} {1}', inputs.fonebrew_nonce, inputs.source_sha) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      fonebrew_nonce:
+        description: Fonebrew request nonce
+        type: string
+        required: false
+      source_sha:
+        description: Full commit SHA of the selected source
+        type: string
+        required: true
+      recipe:
+        description: Target to build
+        type: choice
+        options: [fap, firmware]
+        default: fap
+  pull_request:
+    paths:
+      - .github/workflows/flipper-build.yml
+      - fixtures/flipper/recipe/**
+      - fixtures/flipper/reference-app/**
+
+permissions:
+  contents: read
+
+env:
+  FIRMWARE_SHA: 9e810dc399e027e48ce07751df72168abbb19065
+  FBT_TOOLCHAIN_VERSION: "39"
+  SDK_URL: https://update.flipperzero.one/builds/firmware/1.5.1/flipper-z-f7-sdk-1.5.1.zip
+  SDK_SHA256: dfde39df32ba8a9789b26afc1d702579ad8399a1c285770637cfe3287b2e2ffe
+  SELECTED_SHA: ${{ inputs.source_sha || github.sha }}
+  FONEBREW_NONCE: ${{ inputs.fonebrew_nonce }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: ${{ fromJSON(github.event_name == 'pull_request' && '["fap","firmware"]' || format('["{0}"]', inputs.recipe)) }}
+    steps:
+      - name: Validate source and nonce
+        run: |
+          [[ "$SELECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ -z "$FONEBREW_NONCE" || "$FONEBREW_NONCE" =~ ^[a-f0-9]{32}$ ]]
+      - name: Check out the workflow recipe
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: recipe
+          sparse-checkout: fixtures/flipper/recipe
+          persist-credentials: false
+      - name: Check out the selected Fonebrew source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ env.SELECTED_SHA }}
+          path: source
+          sparse-checkout: fixtures/flipper/reference-app
+          persist-credentials: false
+      - name: Verify source checkout
+        run: test "$(git -C source rev-parse HEAD)" = "$SELECTED_SHA"
+      - name: Check out the pinned firmware and submodules
+        if: matrix.recipe == 'firmware'
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: flipperdevices/flipperzero-firmware
+          ref: ${{ env.FIRMWARE_SHA }}
+          path: firmware
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: 3.12.10
+      - name: Test artifact manifest
+        working-directory: recipe/fixtures/flipper/recipe
+        run: python -m unittest -v
+      - name: Compile app with the pinned SDK
+        if: matrix.recipe == 'fap'
+        working-directory: source/fixtures/flipper/reference-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/flipper-artifacts"
+          export UFBT_HOME="$RUNNER_TEMP/ufbt"
+          python -m pip install --only-binary=:all: --require-hashes             -r "$GITHUB_WORKSPACE/recipe/fixtures/flipper/recipe/requirements.txt"
+          sdk="$RUNNER_TEMP/flipper-sdk.zip"
+          curl --fail --location --retry 2 --output "$sdk" "$SDK_URL"
+          printf '%s  %s\n' "$SDK_SHA256" "$sdk" | sha256sum --check
+          ufbt update --hw-target=f7 --local="$sdk" 2>&1 | tee "$RUNNER_TEMP/flipper-artifacts/build.log"
+          ufbt 2>&1 | tee -a "$RUNNER_TEMP/flipper-artifacts/build.log"
+          cp dist/fonebrew_reference.fap "$RUNNER_TEMP/flipper-artifacts/"
+      - name: Verify broken application sources fail
+        if: matrix.recipe == 'fap' && github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          broken="$RUNNER_TEMP/broken-reference"
+          mkdir -p "$broken"
+          cp source/fixtures/flipper/reference-app/{application.fam,fonebrew_reference.c} "$broken/"
+          printf '\n#error FONEBREW_TEST_BROKEN_SOURCE\n' >> "$broken/fonebrew_reference.c"
+          export UFBT_HOME="$RUNNER_TEMP/ufbt"
+          cd "$broken"
+          if ufbt > "$RUNNER_TEMP/broken-source.log" 2>&1; then
+            cat "$RUNNER_TEMP/broken-source.log"
+            exit 1
+          fi
+          grep -F FONEBREW_TEST_BROKEN_SOURCE "$RUNNER_TEMP/broken-source.log"
+      - name: Build the full update package
+        if: matrix.recipe == 'firmware'
+        working-directory: firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$FIRMWARE_SHA"
+          mkdir -p "$RUNNER_TEMP/flipper-artifacts"
+          env FBT_NO_SYNC=1 ./fbt COMPACT=1 DEBUG=0 updater_package 2>&1 | tee "$RUNNER_TEMP/flipper-artifacts/build.log"
+          mapfile -t packages < <(find dist -type f -name 'flipper-z-f7-update-*.tgz')
+          mapfile -t symbols < <(find dist -type f -name 'flipper-z-f7-firmware-*.elf')
+          [[ "${#packages[@]}" -eq 1 && "${#symbols[@]}" -eq 1 ]]
+          cp "${packages[0]}" "$RUNNER_TEMP/flipper-artifacts/flipper-f7-update.tgz"
+          cp "${symbols[0]}" "$RUNNER_TEMP/flipper-artifacts/flipper-f7-firmware.elf"
+      - name: Generate artifact manifest
+        env:
+          RECIPE: ${{ matrix.recipe }}
+        run: python recipe/fixtures/flipper/recipe/manifest.py "$RUNNER_TEMP/flipper-artifacts" "$RECIPE" "$SELECTED_SHA"
+      - name: Upload the verified build outputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: flipper-f7-${{ matrix.recipe }}
+          path: ${{ runner.temp }}/flipper-artifacts/
+          if-no-files-found: error
