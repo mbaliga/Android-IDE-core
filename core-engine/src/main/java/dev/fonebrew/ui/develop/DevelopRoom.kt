@@ -319,6 +319,7 @@ internal fun BuildsFacet() {
             }
         }
     }
+    SelfBuildSection(host)
 }
 
 /**

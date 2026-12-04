@@ -499,6 +499,7 @@ class AppContainer(context: Context) {
             gitHostStore = gitHostStore,
             gitTransport = gitTransport,
             producer = dev.fonebrew.contracts.common.ProducerRef(name = "core-engine", version = "1.0.0"),
+            ciJournal = dev.fonebrew.domain.builds.FileCiRunJournal(java.io.File(context.filesDir, "ci-runs")),
         )
     }
 

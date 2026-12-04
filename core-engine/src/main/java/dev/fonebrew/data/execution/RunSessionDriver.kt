@@ -59,6 +59,9 @@ class RunSessionDriver(
     private val gitTransport: GitTransport,
     private val producer: ProducerRef,
     private val now: () -> Instant = Instant::now,
+    /** Where a CI run's reconnect state lives. Production passes a file-backed journal so a relaunched app
+     *  reattaches to the same run id; the default is in-memory (tests only). */
+    private val ciJournal: dev.fonebrew.domain.builds.CiRunJournal = dev.fonebrew.domain.builds.MemoryCiRunJournal(),
 ) {
     val launcher: GuardedLauncher by lazy {
         GuardedLauncher(
@@ -122,6 +125,6 @@ class RunSessionDriver(
 
     private fun ciProviderFor(target: RunTarget.Ci): CiActionsExecutionProvider? {
         val token = gitHostStore.token(target.host.id) ?: return null
-        return CiActionsExecutionProvider(host = target.host, token = token, transport = gitTransport)
+        return CiActionsExecutionProvider(host = target.host, token = token, transport = gitTransport, journal = ciJournal)
     }
 }

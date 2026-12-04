@@ -26,7 +26,10 @@ import java.util.concurrent.TimeUnit
  *
  * Runtime behaviour is owner-verified — there is no device in CI.
  */
-class ApkInstaller(private val context: Context) {
+class ApkInstaller(
+    private val context: Context,
+    private val inspector: dev.fonebrew.domain.builds.ApkInspector = dev.fonebrew.data.builds.AndroidApkInspector(context),
+) {
 
     data class Progress(
         val downloadedBytes: Long,
@@ -122,9 +125,16 @@ class ApkInstaller(private val context: Context) {
                     }
 
                     if (part.renameTo(target)) {
+                        // I09: the installer is never launched without a verdict read from the file itself.
+                        val decision = verify(target)
                         withContext(Dispatchers.Main) {
-                            onProgress(Progress(downloaded, total, done = true))
-                            launchInstall(target)
+                            if (decision.mayLaunch) {
+                                onProgress(Progress(downloaded, total, done = true))
+                                launchInstall(target)
+                            } else {
+                                target.delete()
+                                onProgress(Progress(downloaded, total, error = decision.message))
+                            }
                         }
                     } else {
                         withContext(Dispatchers.Main) {
@@ -141,8 +151,21 @@ class ApkInstaller(private val context: Context) {
         }
     }
 
-    /** Fire the system install intent for an already-downloaded APK file. */
-    fun launchInstall(apkFile: File) {
+    /** What the install gate says about [apkFile], without launching anything. */
+    fun verify(apkFile: File, claim: dev.fonebrew.domain.builds.ApkClaim? = null): dev.fonebrew.domain.builds.InstallDecision =
+        dev.fonebrew.domain.builds.InstallGate.decide(inspector, apkFile, context.packageName, claim)
+
+    /**
+     * Fire the system install intent for an already-downloaded APK file, but only when [verify] allows it.
+     * The one place in the app that starts the system installer (a source-scan test pins that).
+     */
+    fun launchInstall(apkFile: File, claim: dev.fonebrew.domain.builds.ApkClaim? = null): dev.fonebrew.domain.builds.InstallDecision {
+        val decision = verify(apkFile, claim)
+        if (decision.mayLaunch) startSystemInstaller(apkFile)
+        return decision
+    }
+
+    private fun startSystemInstaller(apkFile: File) {
         val uri: Uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",

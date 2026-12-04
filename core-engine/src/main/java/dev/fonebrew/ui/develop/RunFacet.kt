@@ -186,6 +186,14 @@ fun RunPanel() {
     }
     Spacer(Modifier.height(8.dp))
     com.asystemofcells.hyle.cells.HyleField(command, { command = it }, label = if (target is RunTarget.Ci) "Workflow file (e.g. ci.yml)" else "Command", modifier = Modifier.fillMaxWidth())
+    if (target is RunTarget.Ci) {
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            WireButton("CI: ci.yml", selected = command == RunCommandPresets.DEFAULT_CI_WORKFLOW, enabled = !busy, onClick = { command = RunCommandPresets.DEFAULT_CI_WORKFLOW })
+            WireButton("Self-build (phone + watch)", selected = command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW, enabled = !busy, onClick = { command = dev.fonebrew.domain.builds.SelfBuild.WORKFLOW })
+        }
+        if (command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW) Hint("Builds, tests and signs this app on the host's CI at the latest commit of ${(target as RunTarget.Ci).host.branch}. It never publishes. Results appear under Builds → Self-build once the run finishes.")
+    }
     Spacer(Modifier.height(4.dp))
     RecipesSection(termuxReady = target is RunTarget.Termux, onRunStep = { command = it }, onMessage = { status = it })
     Spacer(Modifier.height(8.dp))

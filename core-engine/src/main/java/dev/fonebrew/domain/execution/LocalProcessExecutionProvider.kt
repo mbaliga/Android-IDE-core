@@ -175,8 +175,11 @@ class LocalProcessExecutionProvider(
             run.request, run.request.id, run.handleId, run.request.targetId, "This phone (app sandbox)", System.getProperty("os.arch") ?: "unknown", c,
             run.spool.excerpt(4096), run.queuedAt, run.startedAt, finished, "local-process", run.request.authorityGrant.grantId, run.command,
         )
-        run.receipt = receipt; run.state = c.state; run.reason = c.reason; run.since = finished
+        run.state = c.state; run.reason = c.reason; run.since = finished
         journal?.put(entry(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048)))
+        // Publish the receipt LAST: an observer that sees it may reconnect through a fresh provider at once, and must
+        // find the final state already durable in the journal (otherwise a finished run reads as 'restarted').
+        run.receipt = receipt
         run.events.tryEmit(ExecutionEvent.StateChanged(run.handleId, finished, c.state, c.reason))
         run.events.tryEmit(ExecutionEvent.ReceiptReady(run.handleId, finished, receipt))
     }
@@ -184,7 +187,14 @@ class LocalProcessExecutionProvider(
     override fun observe(handle: ExecutionHandle): Flow<ExecutionEvent> = flow {
         val run = runs[handle.handleId] ?: return@flow
         emit(ExecutionEvent.StateChanged(run.handleId, run.since, run.state, run.reason))
-        run.receipt?.let { emit(ExecutionEvent.ReceiptReady(run.handleId, run.since, it)); return@flow }
+        run.receipt?.let {
+            // A run that finished before anyone attached still owes the observer what it printed: the output was
+            // drained into the replay buffer (the reader is joined before the receipt exists, so nothing is in
+            // flight). Without this a fast command observed late reported success with an empty log. A very
+            // large output has lost its oldest chunks to the bounded buffer; the receipt excerpt says so.
+            run.events.replayCache.filterIsInstance<ExecutionEvent.OutputChunk>().forEach { chunk -> emit(chunk) }
+            emit(ExecutionEvent.ReceiptReady(run.handleId, run.since, it)); return@flow
+        }
         emitAll(run.events.transformWhile { emit(it); it !is ExecutionEvent.ReceiptReady })
     }
 

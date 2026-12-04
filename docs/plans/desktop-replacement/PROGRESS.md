@@ -255,3 +255,78 @@ Branch `desktop-replacement/wave-2` (from integration after PR #29 merged). Stat
 10. Develop → Project → Agent: ask it to "run the tests". Expect a refusal mentioning "allowed the agent" until you tap **Allow the agent here** in Run; afterwards each run asks you first.
 
 **Next ready tasks.** Wave 3 (cloud builds): `I06`, `I08`, `I09` (Codex lane: `I06`, `I07`, `I08`; `H01` first). Then Wave 5's `S02`, `S10`, `L14`. `L06` (toolchain recipes pinning) if recipes need reproducibility.
+
+## Session 2026-11-30 (parallel lane) — I06
+
+- Branch `desktop-replacement/i06-ci-correlation`, implementation commit `a3eb9ab4f85f9f707e16b4a2942587aff23b2ad4`, [PR #33](https://github.com/mbaliga/Android-IDE-core/pull/33). I06 is `implemented_unverified`.
+- GitHub dispatch and observation bind the run to its nonce, actor, repository, workflow, branch and source. Exact-run cancellation and the app-private reconnect journal distinguish accepted cancellation from confirmed termination.
+- Four focused JVM fixture tests passed. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Section 7 hosted gates were started. Live disposable dispatch and phone checks remain pending.
+- The main lane must route Settings dispatch and RunSessionDriver through the durable BuildsRepo factory. MockWebServer requires a Gradle dependency outside lane scope.
+- Next task is I07.
+
+### Owner check — I06
+
+Use a full debug APK with the durable Actions route wired and a GitHub test repository containing the correlated workflow. Use test credentials authorized to run and cancel Actions.
+
+1. Request builds for two known revisions in quick succession. Expect distinct run IDs and the intended source SHA for each.
+2. Request a third build while changing the dispatch branch and with an older successful run visible. Expect the requested SHA or an explicit unknown state. No artifact should become available while the run is unknown.
+3. Relaunch during a build, reconnect, and request cancellation. Expect the same run ID, followed by a stopped state only after GitHub confirms it.
+
+## Session 2026-11-30 (parallel lane) — I08
+
+- Branch `desktop-replacement/i08-artifact-transfer`, implementation commit `67c91facc5fcd997928cee63c7e133a1eb431714`, [PR #35](https://github.com/mbaliga/Android-IDE-core/pull/35). I08 is `implemented_unverified`.
+- BuildsRepo can retrieve a typed Actions artifact, revalidate the correlated run, verify its manifest and bytes, publish the complete files in private app storage, and hand off a selected file to the system document picker. Publisher authenticity remains unverified.
+- Five focused JVM tests passed for publication, retry, size, hash and SDK mismatch, unsafe paths, redirects, expired artifacts and denied credentials. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Section 7 hosted checks and a live Actions retrieval were started. No Android phone was available.
+- The main lane must wire the picker and pass the I06 correlation record and selected recipe. HTTP tests use a loopback socket because MockWebServer would require a dependency change outside lane scope. The first Android gate rejected the JDK HTTP server module during test compilation. The socket fixture uses classes available on the Android test classpath. These are the final tasks in the parallel lane.
+
+### Owner check — I08
+
+Use the full debug APK after the Builds UI is wired and an Actions token with permission to read artifacts. Use the I07 reference FAP build on firmware 1.5.1 if checking Flipper compatibility.
+
+1. Open the successful correlated run and retrieve its output. Expect typed, verified files under the run with the selected source SHA.
+2. Export the reference FAP through the system picker to a folder of your choice. Expect a file matching the size and SHA-256 in the manifest.
+3. Interrupt a larger transfer, then retry it. Expect no incomplete file to appear as usable and a fresh download to succeed.
+4. Try an expired artifact and a build with incompatible metadata. Expect a specific error and no verified artifact or install action.
+
+## Session 2026-12-04 (main lane) — Wave 3: cloud builds and self-maintenance
+
+Branch `desktop-replacement/wave-3` (from integration after PR #36 merged at the owner's request). Status: **`I06`, `I08`, `I09` are `implemented_unverified`**. Nothing here has run on a phone or against a real Actions run.
+
+**What came from where.** `I06` ([PR #33](https://github.com/mbaliga/Android-IDE-core/pull/33)) and `I08` ([PR #35](https://github.com/mbaliga/Android-IDE-core/pull/35)) were already built by the parallel lane; their branches were merged here unchanged (only PROGRESS.md conflicted) so `I09` could build on them. Those two PRs stay open and become merged-by-content when this one lands. `I07`, `H01`, `H03`, `H04` (PRs #30–#32, #34) are Wave 4 and were **not** merged.
+
+**Main-lane wiring the parallel lane asked for.** `RunSessionDriver` now uses the durable `FileCiRunJournal` (it used an in-memory one, so a relaunched app lost its CI run). A journaled run is turned into I08's retrieval request from the journal record alone (`SelfBuild.artifactRequest`): the host is only asked *which* artifact of that run, and there must be exactly one, unexpired, named `fonebrew-self-build`. Builds → Self-build fetches, judges and exports through the system picker.
+
+**I09 — what it does.**
+1. **Verify before install.** `InstallGate` reads package, version code and signer digests from the APK file itself (platform parse), never from a name or manifest. Upgrade = same package + identical signer set + newer version. Fresh install is labelled fresh, never "upgrade". Signer mismatch, downgrade, same version, wrong package, unsigned, manifest-vs-file disagreement and key-rotation lineage are all blocked, with guidance that never offers "uninstall" as the fix (it destroys the app's data). Another Fonebrew flavor is refused outright. The system installer is launched from exactly one place (`ApkInstaller.startSystemInstaller`) and a source-scan test pins that.
+2. **Phone/watch pair.** `SelfBuild.checkPair` requires the same application ID and signing key (the Data Layer rule) and the right roles/flavor, and the Builds screen shows the verdict per flavor.
+3. **Stable signing.** `-Pfonebrew.stableSigning=true` signs debug variants of `:app` and `:watchbrew` with the `FONEBREW_KEYSTORE_*` key and **fails if it is missing** — never a runner-minted debug key.
+4. **`self-build.yml`.** Dispatched with the I06 nonce + source SHA; pinned checkout; runs the JVM gate; assembles phone and watch in both flavors; `scripts/self-build/manifest.py` (unit-tested) requires ONE signing certificate across all four APKs and writes the I08 manifest with per-APK identity claims; uploads an Actions artifact. It never publishes. Build/test, install and store publication remain three separate operations (`SelfBuildOperation`); nothing starts the third.
+
+**Two real bugs found by the gate and fixed (both mine, from Wave 2).** Each has a test that fails on the old code:
+- `LocalProcessExecutionProvider.observe` emitted only the receipt for a run that had already finished, so a fast command attached late reported success with an empty log.
+- `conclude()` (local and Termux providers) published the receipt before writing the final state to the journal, so an observer that saw the receipt could reconnect through a fresh provider and find the run "restarted/unknown".
+
+**Commands and results (container: JDK 17, SDK 36, NDK 28.2).**
+- Host lane (`desktop/`, Android env unset): BUILD SUCCESSFUL, 3333 tests, 0 failures. `check_root_unchanged history|tree` OK. `make -C kindle-client test` and the manifest script's tests pass.
+- Root gate: Full flavor green; the **Play flavor failed once per full run on a different test each time**: the first two were the two real bugs above (fixed). The third, `GitCheckIgnoreInteropTest > matcher agrees with git check-ignore on randomised trees`, failed because `git init` exited **137 (SIGKILL)** inside the 120-tree loop. It passes 3/3 run alone and in two bisected groups (all Termux tests + it; all local-process/project-runner/recipe tests + it), so it needs more of the full suite to appear. **Cause not established**; I have not claimed it is an environment fault. See "Open" below. CI's `build-test` on the same head is the independent check.
+- Not run here: `:app:assemble*Debug` after the I09 Gradle edits, and nothing exercises `self-build.yml` (it needs the signing secrets and a real dispatch).
+
+**Open.** (1) The unexplained SIGKILL of `git init` in the full local Play run (see above). (2) `I09` "done when" items that need a real run: both flavor gates from the phone, certificate check on a real APK, in-place upgrade without data loss, pair identity, failed build, wrong signature, cancelled install, rollback wording. (3) The Settings → CI "Trigger" button still sends an uncorrelated dispatch; it only lists runs and never feeds an install, so it was left alone.
+
+**Owner actions before the checklist can work.**
+- Add repository secrets `FONEBREW_KEYSTORE_BASE64` (base64 of the keystore), `FONEBREW_KEYSTORE_PASSWORD`, `FONEBREW_KEYSTORE_ALIAS`, `FONEBREW_KEY_PASSWORD` (the same names the local signing contract already uses). `CORE_SUBMODULE_TOKEN` is reused if you have it.
+- **One-time reinstall.** Existing sideloads were signed with whatever debug key their machine had. Android will not update in place across keys, so the first install of a stable-signed build replaces the app and **its data is lost unless exported first**. Export before switching; after that, upgrades keep data.
+
+**Owner check — Wave 3** (debug APK built the usual way, a GitHub host with an Actions token connected, the secrets above set, a spare test repo or this one; ≤15 min plus build time ~1–2 h on CI):
+1. Develop → Run → choose the **CI** target → **Self-build (phone + watch)** → Run. Expect a watched-object confirmation, then a correlated run id appears under Builds → Self-build ("run 1234…", the commit you dispatched).
+2. Quickly start a second self-build after pushing a new commit. Expect two rows with distinct run ids and their own commit SHAs; neither shows the other's results.
+3. Force-stop Fonebrew while a run is in progress and reopen. Expect the same run still listed with the same id.
+4. Remove one signing secret and dispatch. Expect the run to **fail at the signing step** with "Refusing to build with a debug key" (and no artifact). Restore it.
+5. After a successful run: **Fetch and verify results**. Expect four APKs (phone and watch, full and play) plus a test log, listed with sizes, "SHA-256 verified", and for each APK a verdict line. The watch/phone pair line should say "same application ID and signing key".
+6. On the full-flavor phone APK whose version is higher than the installed one and signed with the stable key: expect "Upgrade in place (N → N+1)" and **Install** enabled; install it and confirm your data is still there. (If your installed app was signed with an older key, expect "Blocked: … different key" and guidance that does NOT say uninstall.)
+7. Try Install on the **play** flavor APK from the full-flavor app. Expect it refused ("different application ID").
+8. Tap Install, then cancel in the system installer. Expect nothing changed and no error loop.
+9. **Export…** an APK through the system picker to a folder you choose; compare its SHA-256 with the manifest (`sha256sum`). Expect equal.
+10. Try Fetch on an old run whose artifact has expired (retention is 7 days). Expect "Artifact has expired" and nothing stored as usable.
+
+**Next ready tasks.** Wave 4 (Flipper) — the parallel lane's PRs #30–#32 and #34 are waiting; `H02`, `H06`, `H07` and the Loop recipe are main-lane after Wave 2. Then Wave 5's `S02`, `S10`, `L14`.
