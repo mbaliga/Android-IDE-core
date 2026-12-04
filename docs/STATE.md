@@ -568,3 +568,11 @@ Status of everything below: **implemented_unverified** (JVM with a real POSIX sh
 - **Recipes**: Python (venv + native package), TypeScript (build/test/serve + in-app loopback preview), C, Rust — with fixture projects under `assets/recipes/`; toolchain state lives in a per-project directory (`$FONEBREW_ENV`) that survives re-mirroring.
 - **Persisted state**: run journal, drafts and project list are versioned JSON files with tolerant readers; Room is unchanged (v11 on main and on the merge), so there is no migration in this wave.
 - **Ported compile-only** (no new work): Kindle setup, Workdeck. Dropped from the donor and recorded in PROGRESS: SAF mirror, workspace handoff/coordinator, Windows-compat bridge, browser harness.
+
+## 16. Desktop replacement — Wave 3: cloud builds and self-maintenance (2026-12-04)
+
+Status of everything below: **implemented_unverified** (JVM tests and CI; nothing has run on a phone or against a real Actions run).
+
+- **I06 + I08** (built by the parallel lane, merged here): Actions dispatch correlated to the exact request (nonce, actor, workflow, ref, source SHA), durable reconnect journal, typed and hash-verified artifact retrieval into app-private storage with system-picker export. Publisher authenticity is **not** verified; integrity and compatibility are.
+- **I09**: `InstallGate`/`SelfBuild` judge an APK from the file itself before the one system-installer launch point; upgrade only for same package + same signing key + newer version; a phone/watch pair must share application ID and key; `-Pfonebrew.stableSigning=true` signs with the stable key and never falls back; `self-build.yml` builds, tests and signs phone + watch for both flavors from a phone-dispatched, correlated run and never publishes.
+- **Honest gaps**: the first stable-signed install replaces an app signed with another key (data lost unless exported); the workflow needs four signing secrets; none of it has run for real. One local full-suite run failed once on `GitCheckIgnoreInteropTest` (`git init` killed, exit 137); cause not established, passes in isolation (see PROGRESS.md).

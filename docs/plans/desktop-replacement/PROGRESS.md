@@ -322,7 +322,7 @@ Branch `desktop-replacement/wave-3` (from integration after PR #36 merged at the
 2. Quickly start a second self-build after pushing a new commit. Expect two rows with distinct run ids and their own commit SHAs; neither shows the other's results.
 3. Force-stop Fonebrew while a run is in progress and reopen. Expect the same run still listed with the same id.
 4. Remove one signing secret and dispatch. Expect the run to **fail at the signing step** with "Refusing to build with a debug key" (and no artifact). Restore it.
-5. After a successful run: **Fetch and verify results**. Expect up to five files per flavor listed with sizes, "SHA-256 verified", and for each APK a verdict line. The watch/phone pair line should say "same application ID and signing key".
+5. After a successful run: **Fetch and verify results**. Expect four APKs (phone and watch, full and play) plus a test log, listed with sizes, "SHA-256 verified", and for each APK a verdict line. The watch/phone pair line should say "same application ID and signing key".
 6. On the full-flavor phone APK whose version is higher than the installed one and signed with the stable key: expect "Upgrade in place (N → N+1)" and **Install** enabled; install it and confirm your data is still there. (If your installed app was signed with an older key, expect "Blocked: … different key" and guidance that does NOT say uninstall.)
 7. Try Install on the **play** flavor APK from the full-flavor app. Expect it refused ("different application ID").
 8. Tap Install, then cancel in the system installer. Expect nothing changed and no error loop.
