@@ -49,7 +49,9 @@ const val DEVELOP_TAB_HARDWARE: Int = 1
 const val DEVELOP_TAB_AGENT: Int = 2
 const val DEVELOP_TAB_TERMINAL: Int = 3
 const val DEVELOP_TAB_AUDIT: Int = 4
-private const val DEVELOP_CORE_TABS: Int = 5
+const val DEVELOP_TAB_WORKBENCH: Int = 5
+const val DEVELOP_TAB_STATUS: Int = 6
+private const val DEVELOP_CORE_TABS: Int = 7
 
 /**
  * The "develop on your repo" room — reskinned to Hyle. The header/tabs call
@@ -115,6 +117,8 @@ fun DevelopRoom(
         com.asystemofcells.hyle.cells.HyleTabSpec("Agent") { tint -> filesTabGlyph(tint) },
         com.asystemofcells.hyle.cells.HyleTabSpec("Terminal") { tint -> terminalTabGlyph(tint) },
         com.asystemofcells.hyle.cells.HyleTabSpec("Audit") { tint -> auditTabGlyph(tint) },
+        com.asystemofcells.hyle.cells.HyleTabSpec("Workbench") { tint -> genericTabGlyph(tint) },
+        com.asystemofcells.hyle.cells.HyleTabSpec("Status") { tint -> genericTabGlyph(tint) },
     ) + studioTabs.map { st -> com.asystemofcells.hyle.cells.HyleTabSpec(st.label) { tint -> genericTabGlyph(tint) } }
 
     val universalTabBarPosition by container.sessionStore.tabBarPosition.collectAsState()
@@ -134,6 +138,8 @@ fun DevelopRoom(
                 container.sharedIntake.offer(dev.fonebrew.data.Intake(text = prompt, source = "audit"))
                 onClose()
             })
+            tab == DEVELOP_TAB_WORKBENCH -> WorkbenchFacet()
+            tab == DEVELOP_TAB_STATUS -> CapabilitiesFacet()
             else -> studioTabs[tab - DEVELOP_CORE_TABS].content()
         }
     }
@@ -142,7 +148,8 @@ fun DevelopRoom(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
+            // The workbench docks its own panes (each scrolls itself), so the room must not scroll around it.
+            .then(if (tab == DEVELOP_TAB_WORKBENCH) Modifier else Modifier.verticalScroll(rememberScrollState()))
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -156,14 +163,15 @@ fun DevelopRoom(
         }
         Spacer(Modifier.height(12.dp))
 
+        val docked = tab == DEVELOP_TAB_WORKBENCH
         if (tabBarPosition == "BOTTOM") {
-            contentBlock()
+            if (docked) Box(Modifier.weight(1f)) { contentBlock() } else contentBlock()
             Spacer(Modifier.height(16.dp))
             tabBarBlock()
         } else {
             tabBarBlock()
             Spacer(Modifier.height(16.dp))
-            contentBlock()
+            if (docked) Box(Modifier.weight(1f)) { contentBlock() } else contentBlock()
         }
     }
 }

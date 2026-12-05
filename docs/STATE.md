@@ -367,7 +367,7 @@ one of these up, update its KDoc (drop the PARKED line) instead of leaving it st
 - `domain.integrations` — fully parked (`AssayImportLane`, `CsAppImportLane`, `SarifResults`,
   `ImportReceiptBuilder`). Zero consumers anywhere in this repo, not just no UI. Awaits an
   import-pipeline UI (validate → preview → import) for an Assay/CSApp source.
-- `domain.language` — fully parked (`DapSessionMachine`, `DiagnosticsOwnership`,
+- `domain.language` — **no longer fully parked (Wave 5, §18):** `LspSessionMachine`, `DiagnosticsOwnership`, `LanguageUriMapper` now have a consumer (`LspClient`); `DapSessionMachine` and `ToolchainDeliveryLegality` remain parked. Original note: (`DapSessionMachine`, `DiagnosticsOwnership`,
   `LanguageUriMapper`, `LspSessionMachine`, `ToolchainDeliveryLegality`). Awaits an owner decision
   on which LSP host to run against on a phone.
 - `domain.workspace` — parked (see the Workspace Kernel seams above); its members only
@@ -585,3 +585,11 @@ Status of everything below: **implemented_unverified** (JVM tests and CI; no Fli
 - **Main lane:** Storage/App/Update RPC with vectors from the pinned schemas; a Flipper serial console on the existing terminal (one device lease: console, RPC and update never share the link); `.fap` deploy with temp-write, MD5 compare, replace, launch/stop that report only what was observed, and a device-error read; firmware update that unpacks the `.tgz` on the phone, stages and MD5-checks each file, requests the update and verifies it only by a **new** attachment reporting the expected firmware; `FlipperLoopRecipe` (build → fetch → validate → deploy → launch) over injected ports.
 - **Honest gaps:** the full Loop has no UI entry point yet; the console is Flipper-only (no generic serial console); five protocol assumptions that need a real device are listed in PROGRESS.md (app start by path, remote exit support, update layout, idle-vs-detach wording, MD5 as the device's only digest). Integrity checks do not establish who published an app or firmware.
 
+## 18. Desktop replacement — Wave 5: panes, display access, language server, status (2026-12-05)
+
+Status: **implemented_unverified** (JVM tests and CI; no phone, external display, keyboard, TalkBack or language-server install was available).
+
+- **S02 docked panes.** `domain/layout/Workbench` is one controller over the existing `PaneLayout` model (editor, terminal, problems) with resize, split, close, maximise, focus, undo and per-display persistence; the Develop → **Workbench** tab renders it (`ui/layout/DockedWorkbench`). The terminal pane is the same live session as the Terminal tab. PR #22 was a porting-plan doc plus `PointerLayoutMachine`; nothing from it was kept as a second layout machine.
+- **S10 (phone + external display only).** Keyboard shortcuts, focus routing, context menus, TalkBack labels and per-display layouts live in the Workbench UI; the layout is stored per display fingerprint so attach/detach restores the right one. Kindle/Workdeck were not touched.
+- **L14 language server.** `LspClient` (framing, handshake, versioned full-text sync, pushed diagnostics with stale-drop, completion call, crash detection, restart with document replay) over a transport; `ProcessLspTransport` runs a command the user types in the project folder; Develop → Workbench → Problems pane shows diagnostics. **No server ships.** How `pylsp` or `typescript-language-server` gets onto the phone (Termux, bundled runtime) is undecided. Tested against an in-memory fake and a real stdio Python stub, not a real server. No completion UI; the debugger is backlog.
+- **Status tab.** Develop → **Status** lists what works, where it runs and how far it was checked (`domain/layout/Capabilities`). Nothing is marked device-verified. S01/R03 are only partly covered: the list is hand-written, not a versioned evidence matrix that downgrades stale evidence.

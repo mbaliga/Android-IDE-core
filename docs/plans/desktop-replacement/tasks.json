@@ -787,7 +787,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P1",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/language/",
         "core-engine/src/main/java/dev/fonebrew/domain/editor/",
@@ -1259,7 +1259,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P1",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/layout/",
         "core-engine/src/main/java/dev/fonebrew/ui/layout/",
@@ -1456,7 +1456,7 @@
       "owner": "Android-IDE-core; Hyle only if needed",
       "kind": "implementation",
       "priority": "P1",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/ui/regular/",
         "core-engine/src/main/java/dev/fonebrew/ui/spatial/",
