@@ -91,6 +91,8 @@ fun InChatFindBar(
                 statusText,
                 style = MaterialTheme.typography.labelSmall,
                 color = c.textMid,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = 6.dp),
             )
         }

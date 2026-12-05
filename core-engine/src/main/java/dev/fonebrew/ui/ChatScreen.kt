@@ -827,9 +827,9 @@ fun ChatScreen(
             }
 
             if (slashMatches.isNotEmpty()) {
-                SlashCommandPopup(slashMatches) { cmd -> cmd.run(); input = "" }
+                SlashCommandPopup(slashMatches, typed = input) { cmd -> cmd.run(); input = "" }
             } else if (mentionMatches.isNotEmpty()) {
-                MentionPopup(mentionMatches) { target -> input = applyMention(input, target) }
+                MentionPopup(mentionMatches, typed = input) { target -> input = applyMention(input, target) }
             }
 
             // W2 (web search): a globe chip near the "+", opt-in per turn, default off (cloud

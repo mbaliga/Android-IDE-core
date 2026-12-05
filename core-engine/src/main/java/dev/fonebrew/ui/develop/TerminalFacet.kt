@@ -298,7 +298,7 @@ fun TerminalFacet() {
                     }
                     if (slashMatches.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
-                        SlashCommandPopup(slashMatches) { cmd -> cmd.run(); term.setInput("") }
+                        SlashCommandPopup(slashMatches, typed = input) { cmd -> cmd.run(); term.setInput("") }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
