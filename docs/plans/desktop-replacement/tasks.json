@@ -346,7 +346,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         ".github/workflows/flipper-build.yml (new)",
         "core-engine/src/main/java/dev/fonebrew/domain/builds/",
@@ -886,7 +886,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/data/device/CdcUsbSerialLink.kt",
         "core-engine/src/main/java/dev/fonebrew/data/device/UsbFlasher.kt",
@@ -909,7 +909,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/ui/develop/HardwareFacet.kt (new)",
         "core-engine/src/main/java/dev/fonebrew/ui/remote/TerminalView.kt",
@@ -931,7 +931,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/device/DeviceSpec.kt",
         "core-engine/src/main/java/dev/fonebrew/domain/device/broker/",
@@ -954,7 +954,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/device/flipper/rpc/ (new)",
         "core-engine/src/main/java/dev/fonebrew/data/device/flipper/ (new)",
@@ -998,7 +998,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P0",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/device/flipper/ (new)",
         "core-engine/src/main/java/dev/fonebrew/ui/develop/HardwareFacet.kt (new)",
@@ -1021,7 +1021,7 @@
       "owner": "Android-IDE-core",
       "kind": "implementation",
       "priority": "P1",
-      "status": "planned",
+      "status": "implemented_unverified",
       "target_paths": [
         "core-engine/src/main/java/dev/fonebrew/domain/device/flipper/update/ (new)",
         "core-engine/src/main/java/dev/fonebrew/data/device/flipper/ (new)",

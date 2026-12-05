@@ -71,10 +71,13 @@ class TerminalSessionHolder(
     // shell callbacks already hop threads internally; state writes stay on main.
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** H02: opens the Flipper's serial console, or null where there is no USB host to open one on. */
+    private val flipperLauncher: SessionLauncher? = null,
 ) {
     companion object {
         const val PHONE = "phone"
         const val REMOTE = "remote"
+        const val FLIPPER = "flipper"
 
         /** How many past command lines up/down can walk back through. Bounded because this is held
          *  for the life of the process and nothing prunes it otherwise. */
@@ -269,6 +272,15 @@ class TerminalSessionHolder(
     private fun openPhone() =
         start("This phone", PhoneShellLauncher(files) { platform.processEnvironment() }, "couldn't open a shell")
 
+    private fun openFlipper() {
+        val launcher = flipperLauncher
+        if (launcher == null) {
+            _connectError.value = "No USB host is available for the Flipper console."
+            return
+        }
+        start("Flipper", launcher, "couldn't open the Flipper console - is it plugged in, unlocked and permitted?")
+    }
+
     private fun openRemote(alias: String) {
         val host = hostStore.hosts.value.firstOrNull { it.alias == alias }
         if (host == null) {
@@ -307,6 +319,7 @@ class TerminalSessionHolder(
         _closedByUser.value = false
         when {
             _mode.value == PHONE -> openPhone()
+            _mode.value == FLIPPER -> openFlipper()
             _mode.value == REMOTE && _remoteAlias.value != null -> openRemote(_remoteAlias.value!!)
         }
     }
@@ -337,6 +350,7 @@ class TerminalSessionHolder(
         if (_shell.value != null || _connecting.value || _closedByUser.value) return
         when {
             _mode.value == PHONE -> openPhone()
+            _mode.value == FLIPPER -> openFlipper()
             _mode.value == REMOTE && _remoteAlias.value != null -> openRemote(_remoteAlias.value!!)
         }
     }

@@ -47,7 +47,7 @@ All packages below are planned. `optional-extension` means outside the required 
 | `I04` | M1 | required-reference-scope | planned | — |
 | `I05` | M1 | required-reference-scope | planned | — |
 | `I06` | M1 | required-reference-scope | planned | — |
-| `I07` | M1 | required-reference-scope | planned | — |
+| `I07` | M1 | required-reference-scope | implemented_unverified | — |
 | `I08` | M1 | required-reference-scope | planned | — |
 | `I09` | M1 | required-reference-scope | planned | — |
 | `I10` | M1 | required-reference-scope | planned | — |
@@ -70,13 +70,13 @@ All packages below are planned. `optional-extension` means outside the required 
 | `L15` | M2 | required-reference-scope | planned | — |
 | `L16` | M2 | required-reference-scope | planned | — |
 | `L17` | M2 | required-reference-scope | planned | — |
-| `H01` | M3 | required-reference-scope | planned | — |
-| `H02` | M3 | required-reference-scope | planned | — |
-| `H03` | M3 | required-reference-scope | planned | — |
-| `H04` | M3 | required-reference-scope | planned | — |
+| `H01` | M3 | required-reference-scope | implemented_unverified | — |
+| `H02` | M3 | required-reference-scope | implemented_unverified | — |
+| `H03` | M3 | required-reference-scope | implemented_unverified | — |
+| `H04` | M3 | required-reference-scope | implemented_unverified | — |
 | `H05` | M3 | required-reference-scope | planned | — |
-| `H06` | M3 | required-reference-scope | planned | — |
-| `H07` | M3 | required-reference-scope | planned | — |
+| `H06` | M3 | required-reference-scope | implemented_unverified | — |
+| `H07` | M3 | required-reference-scope | implemented_unverified | — |
 | `H08` | M3 | required-reference-scope | planned | — |
 | `H09` | M3 | required-reference-scope | planned | — |
 | `H10` | M3 | required-reference-scope | planned | — |
@@ -330,3 +330,107 @@ Branch `desktop-replacement/wave-3` (from integration after PR #36 merged at the
 10. Try Fetch on an old run whose artifact has expired (retention is 7 days). Expect "Artifact has expired" and nothing stored as usable.
 
 **Next ready tasks.** Wave 4 (Flipper) — the parallel lane's PRs #30–#32 and #34 are waiting; `H02`, `H06`, `H07` and the Loop recipe are main-lane after Wave 2. Then Wave 5's `S02`, `S10`, `L14`.
+
+## Session 2026-12-04 (main lane) — Wave 4: the Flipper loop
+
+Branch `desktop-replacement/wave-4` (from integration after PR #37). Status: **`H01`, `H03`, `H04`, `I07` (parallel lane, merged here by content) and `H02`, `H06`, `H07` (this lane) are `implemented_unverified`.** Nothing here has touched a Flipper, a USB port or a real Actions run. PRs #30–#32 and #34 become merged-by-content when this lands.
+
+**Firmware this is written against (pinned, nothing else is claimed):** official firmware **1.5.1**, RPC protocol **0.25**, app SDK API **88.2**, hardware target f7. Any other version is refused for RPC, deploy and update; the serial console works on any verified normal-mode Flipper.
+
+**What the main lane added**
+- **Storage, App and Update RPC** on the lane's `FlipperRpcSession`: stat, mkdir, streamed write (one command ID, `has_next` frames of 512 bytes), md5, delete, rename; app start, lock status, exit, get-error; system update. Tags and field numbers come from the pinned `flipperzero-protobuf` commit `1c84fa4…` (see `fixtures/devices/flipper/rpc/README.md`); the 30 new golden vectors were generated from those `.proto` files with `grpcio-tools` 1.76.0, and the original twelve regenerate byte-identically.
+- **H02 serial console.** `FlipperConsole` is a `ShellSession`, so the existing terminal renders it (Terminal → **Flipper** chip or `/flipper`). It needs a verified, still-attached normal-mode Flipper and the **one device lease** (`FlipperLease`): while the console, an RPC session or an update holds the link, a second claimant is refused by name. Scope gap: this is the **Flipper CLI only**; a generic "any CDC serial device" console is not built.
+- **H06 deploy.** `FlipperDeployer`: compatibility check (firmware, SDK API, known RPC, same attachment), stage to `<app>.fap.fbstage`, compare the device's MD5 with what was sent, only then replace the app; launch refuses if another app holds the device and reports **Running only after the lock is observed**; stop reports **Stopped only after the lock is seen to clear** and says plainly when an app ignores remote exit; read-errors returns the device's own code and text. The `.fap` comes from I08's verified artifact (`FlipperAppPackage.fromVerified` re-hashes it).
+- **H07 update.** `FlipperUpdatePackage` unpacks the firmware recipe's `.tgz` on the phone with a strict tar reader (regular files only; no links, absolute or `..` paths; one top directory; size and count caps; `update.fuf` required). `FlipperUpdater` writes `/ext/update/<dir>/…`, MD5-checks every file, asks the device to apply it, and `verifyAfterReboot` reports **Verified only when a NEW attachment reports the expected firmware**; a device back on the old firmware is "not applied", and nothing returning is "state unknown", never failed or succeeded.
+- **Loop recipe.** `FlipperLoopRecipe`: build → fetch → validate → deploy → launch over injected ports; stops at the first failure and marks the rest SKIPPED; an app that starts but is not seen running is a FAILED launch.
+- **Android glue.** `FlipperDeviceService` (lease → permissioned CDC link → identify on that link → console / deployer / updater) and the terminal holder's third target.
+
+**Assumptions I could not check without a device (each is a place the first real run may differ)**
+1. `app_start_request` accepts a full `/ext/apps/Tools/….fap` path on 1.5.1 (qFlipper and uFBT do this; not observed here).
+2. `app_exit_request` only works for an app that handles RPC; a plain `.fap` will likely answer "not running/unsupported" and the flow then tells you to leave it on the device. `app_get_error` is only meaningful while an app runs.
+3. The update `.tgz` is unpacked on the phone (as qFlipper does) rather than extracted by the device; the staged layout `/ext/update/<dir>/update.fuf` is from the protocol docs, not observed.
+4. The console tells "idle" from "unplugged" by the transport's "timed out" wording on a read; a different exception message would end the console early.
+5. The device's MD5 is the only integrity check it offers; the host checks SHA-256 before anything is sent. Neither proves who built the app or firmware.
+
+**Honest gaps.** (1) The **full Loop has no button**: the recipe and the device service exist and are tested with fakes, and its build/fetch ports are I06/I08, but nothing yet dispatches `flipper-build.yml` from the UI and feeds the result into the recipe. (2) H02 is Flipper-only (above). (3) `H05` (Fylz-facing storage) is backlog by design.
+
+**Commands and results (container: JDK 17, SDK 36, NDK 28.2).** Root gate (`:core-engine:testFullDebugUnitTest :testPlayDebugUnitTest :checkLicense :watch-bridge:test :watchbrew:test*`): BUILD SUCCESSFUL. Host lane (`desktop/`, Android env unset): BUILD SUCCESSFUL. 55 Flipper tests run (golden vectors for fragmented/coalesced frames, wrong IDs and dropped replies from the lane, plus the new storage/app/update vectors, an in-memory fake device for deploy/update, and fake-link console tests). One of my own console tests hung on virtual time the first time and was fixed (the test, not the code). A first host run also caught two vector IDs that did not match the command order in my tests; fixed. Assembly of both flavors: see the CI row on the PR.
+
+**Owner check — Wave 4.** Needs a **Flipper Zero on official firmware 1.5.1** (update it first if it is on anything else), a USB-C cable (or OTG adapter) and the full debug APK. SD card inserted. ≤10 steps:
+1. Plug the Flipper in (screen on, not in an app). Develop → Terminal → **Flipper**. Grant the USB prompt. Expect the CLI prompt `>:`; type `device_info` and expect the firmware lines.
+2. In the same Terminal, run `/phone` then `/flipper` again. Expect a fresh prompt each time and no stuck state.
+3. Unplug the cable while the console is open. Expect "session closed"/disconnected, not a freeze; replug and reconnect.
+4. With a **non-1.5.1** Flipper (if you have one) expect the console to open but RPC/deploy/update to be refused with the version named.
+5. Get the reference `.fap` from the `flipper-build` run (Builds → fetch) and deploy it to the Flipper. Expect it under Apps → Tools, a successful MD5 compare, and the app listed as **Running** only when it is actually on screen.
+6. With another app already open on the Flipper, try to launch. Expect a refusal naming that, and nothing started.
+7. Stop the reference app from the phone. Expect either "Stopped" (and the app closed on the device) or "this app does not accept a remote exit" — never a stop claim while it is still on screen.
+8. Corrupt test: unplug mid-transfer during a deploy. Expect an error, and the previous version of the app (if any) still working.
+9. Update: take the firmware-recipe `.tgz` for **1.5.1** (a same-version reinstall is the safe test), stage and start. Expect the Flipper to reboot into the updater, come back, and the phone to say **Verified 1.5.1** only after it re-identifies a new attachment. Keep the Flipper charged and the cable steady.
+10. Try the console and an RPC action at the same moment (console open, start a deploy). Expect "in use by serial console", not interleaved bytes.
+
+**Next ready tasks.** Wave 5: `S02`, `S10`, `L14`, then the capability screen and the STATE.md truth-up. Before that, the missing Loop button (above).
+
+## Session 2026-11-30 (parallel lane) — H01
+
+- Branch `desktop-replacement/h01-usb-transport`, implementation commit `403826f904402c2da063473f1a90ed77ef3db95a`, [PR #30](https://github.com/mbaliga/Android-IDE-core/pull/30) into integration. H01 is `implemented_unverified` for physical USB.
+- The existing Develop → Hardware AVR USB path now preserves CDC packet tails, checks USB setup and control transfers, bounds stalled writes, and closes its link after detach, cancellation, or normal completion. USB permission is checked per attachment, with replies bound to the specific request and device.
+- `git diff --check` and `check_root_unchanged.sh history|tree` passed. Root and isolated host section 7 Gradle gates were started under JDK 17. Final CI evidence will be recorded on the PR. No Android phone or USB accessory was available.
+- Next task is H03. Flipper console and UI wiring remain main-lane work.
+
+### Owner check — H01
+
+Use the full debug APK, a USB OTG cable, and a supported optiboot AVR board such as a genuine Uno R3. Choose a harmless Blink image built for that board. H01 does not require Flipper firmware.
+
+1. In Develop → Hardware → This phone USB, connect the board and rescan. Expect the attached USB device to be listed.
+2. Choose the image and deny the USB permission prompt. Expect a denial message and no upload.
+3. Try again and grant permission. Expect signature identification before programming, followed by completion and the Blink behavior.
+4. Start another upload and unplug the cable during sync or upload. Expect an error without a success message, and the panel to become usable again.
+5. Reconnect and rescan. Expect the new attachment to request permission again. Grant it and confirm the same image can upload.
+6. Force-stop and relaunch with the board disconnected. Expect an empty rescan, followed by normal discovery and permission checks after reconnecting.
+
+## Session 2026-11-30 (parallel lane) — H03
+
+- Branch `desktop-replacement/h03-flipper-identity`, implementation commit `8d56e15c0c2469da7408fab46373812eb366300a`, [PR #31](https://github.com/mbaliga/Android-IDE-core/pull/31). H03 is `implemented_unverified`.
+- Android descriptor mapping and the read-only device-info probe are available for the Hardware flow. The probe binds firmware, RPC and app API compatibility to the live USB attachment and omits hardware serials. Shared STM32 DFU stays ambiguous.
+- `git diff --check` and the root-unchanged history check passed. Section 7 Gradle jobs were started. No phone or Flipper was available. The main lane must connect the Hardware view to the H01 lease and supply attachment freshness before the owner can run this check.
+- Next task is H04.
+
+### Owner check — H03
+
+Use the full debug APK after the Hardware view is wired, a USB OTG cable, and a Flipper Zero on official firmware 1.5.1. Use a separate generic CDC or STM32 DFU board for the comparison if available.
+
+1. Connect the Flipper in normal mode and approve USB access. Expect verified device-info fields with firmware 1.5.1, RPC 0.25 and app API 88.2.
+2. Unplug and reconnect. Expect the old identity to become unavailable and the new attachment to require fresh permission and device info.
+3. Connect the comparison board or put the Flipper into its bootloader without applying a firmware update. Expect no Flipper app operations. A shared DFU interface should be shown as ambiguous.
+
+## Session 2026-11-30 (parallel lane) — H04
+
+- Branch `desktop-replacement/h04-flipper-rpc`, implementation commit `fb938c570113c31a9f95367ee5972217fbdabcaf`, [PR #32](https://github.com/mbaliga/Android-IDE-core/pull/32). H04 is `implemented_unverified`.
+- The RPC adapter can enter and leave the pinned protobuf session over a leased CDC link, negotiate the version and validate ping and device-info responses. Continued device info is assembled without publishing raw device identifiers.
+- Four focused JUnit tests passed against golden frames generated from protobuf 0.25. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Section 7 hosted gates were started. No phone or Flipper was available. The main lane must connect the Hardware entry point to the H01 lease and H03 capability.
+- Next task is I06.
+
+### Owner check — H04
+
+Use the full debug APK after Hardware RPC is wired, a USB OTG cable, and a Flipper Zero on official firmware 1.5.1 (protobuf 0.25).
+
+1. Open the Flipper connection in Develop → Hardware and approve USB access. Expect the RPC version to read 0.25.
+2. Run a ping with a short value and open device info. Expect the matching echo and one assembled firmware/API record.
+3. Unplug during a request. Expect a connection error without a successful result. Reconnect and repeat the ping. Expect a fresh negotiation and matching echo.
+4. Close the connection, then open its serial console. Expect the CLI prompt to return.
+
+## Session 2026-11-30 (parallel lane) — I07
+
+- Branch `desktop-replacement/i07-flipper-build`, implementation commit `2c5c78d40b7a6ee72d2bd6709f5da9924665f556`, [PR #34](https://github.com/mbaliga/Android-IDE-core/pull/34). I07 is `implemented_unverified`.
+- The Flipper workflow accepts a selected source SHA, builds a benign reference app with pinned uFBT, and separately offers the pinned full fbt update recipe. It emits typed files, the log, and a run-bound manifest with SHA-256 digests.
+- Both local manifest tests passed. The downloaded f7 SDK matched the official 1.5.1 SHA-256. `git diff --check` and `check_root_unchanged.sh history|tree` passed. Hosted runs verify the Linux artifacts. No phone or Flipper was available.
+- The main lane owns choosing the cloud recipe from the phone. Next task is I08.
+
+### Owner check — I07
+
+Use the full debug APK with the correlated Builds UI, a connected GitHub test repository, and a Flipper on official firmware 1.5.1 for the final optional install check.
+
+1. Choose the Flipper reference build and a known commit. Expect an Actions run matched to that SHA.
+2. Open the result after it succeeds. Expect a reference FAP, build log, target f7 and SDK API 88.2, with file digests in the manifest.
+3. Select the firmware recipe explicitly. Expect a separate run with the full update package and ELF symbols.
+4. After the deploy UI is available, install the reference FAP on the matching Flipper. Expect the Fonebrew reference screen and Back to exit.

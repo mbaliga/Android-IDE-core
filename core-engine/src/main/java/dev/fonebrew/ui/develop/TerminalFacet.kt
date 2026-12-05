@@ -45,6 +45,7 @@ import dev.fonebrew.ui.remote.TrustDialog
 
 private const val PHONE = TerminalSessionHolder.PHONE
 private const val REMOTE = TerminalSessionHolder.REMOTE
+private const val FLIPPER = TerminalSessionHolder.FLIPPER
 
 /**
  * The terminal VIEW — mounted from two doors (Develop's Terminal tab and Chat's Terminal tab),
@@ -127,6 +128,7 @@ fun TerminalFacet() {
             add(SlashCommand("/ctrlz", "Send Ctrl-Z (suspend)") { term.sendRaw(26.toChar().toString()) })
             add(SlashCommand("/clear", "Clear the screen") { term.clearScreen() })
             if (mode != PHONE) add(SlashCommand("/phone", "Switch to this phone") { term.switchTo(PHONE) })
+            if (mode != FLIPPER) add(SlashCommand("/flipper", "Open the USB-attached Flipper's console") { term.switchTo(FLIPPER) })
             hosts.forEach { h ->
                 if (mode != REMOTE || remoteAlias != h.alias) {
                     add(SlashCommand("/connect ${h.alias}", "Switch to ${h.alias}") { term.switchTo(REMOTE, h.alias) })
@@ -200,6 +202,13 @@ fun TerminalFacet() {
                 // of silently always connecting to whichever host happens to be first.
                 onClick = { if (mode != REMOTE) term.switchTo(REMOTE, hosts.singleOrNull()?.alias) },
             )
+            TerminalActionButton(
+                "Flipper",
+                selected = mode == FLIPPER,
+                colors = termColors,
+                modifier = Modifier.weight(1f),
+                onClick = { if (mode != FLIPPER) term.switchTo(FLIPPER) },
+            )
         }
         Spacer(Modifier.height(8.dp))
 
@@ -212,7 +221,7 @@ fun TerminalFacet() {
             }
             else -> {
                 when {
-                    connecting -> TerminalHint(if (mode == PHONE) "Opening…" else "Connecting to $remoteAlias…")
+                    connecting -> TerminalHint(when (mode) { PHONE -> "Opening…"; FLIPPER -> "Opening the Flipper console…"; else -> "Connecting to $remoteAlias…" })
                     connectError != null -> TerminalHint("Couldn't connect: $connectError")
                 }
                 Spacer(Modifier.height(8.dp))
