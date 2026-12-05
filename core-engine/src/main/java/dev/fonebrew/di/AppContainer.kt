@@ -519,6 +519,11 @@ class AppContainer(context: Context) {
         )
     }
 
+    /** S02: the one docked-pane workbench (layout, focus, undo) shared across tab switches and displays. */
+    val workbenchHolder: dev.fonebrew.ui.layout.WorkbenchHolder by lazy {
+        dev.fonebrew.ui.layout.WorkbenchHolder(dev.fonebrew.ui.layout.SharedPreferencesLayoutStore(context.applicationContext))
+    }
+
     private val flipperScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
     /** H02/H06/H07: the one device lease and USB glue for a Flipper. Lazy: nothing touches USB until used. */
