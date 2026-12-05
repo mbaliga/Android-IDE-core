@@ -370,6 +370,39 @@ Branch `desktop-replacement/wave-4` (from integration after PR #37). Status: **`
 
 **Next ready tasks.** Wave 5: `S02`, `S10`, `L14`, then the capability screen and the STATE.md truth-up. Before that, the missing Loop button (above).
 
+## Session 2026-12-05 (main lane) — Wave 5: panes, display access, language server, status
+
+Branch `desktop-replacement/wave-5` (from integration after PR #38). Status: **`S02`, `S10`, `L14` are `implemented_unverified`; `S01`/`R03` are only partly covered (a plain status list).** No phone, display, keyboard, TalkBack or real language server was used.
+
+**What was built**
+- **S02.** `Workbench` controller (editor / terminal / output panes, resize, split, close, maximise, focus, undo, persisted per display) over the existing `PaneLayout`; `DockedWorkbench` UI and a Develop **Workbench** tab. PR #22 was a doc plus `PointerLayoutMachine`: no second layout model was kept.
+- **S10.** Keyboard operation, focus routing, context menus and TalkBack labels for the Workbench; layout keyed by display fingerprint so detach/attach restores state. Kindle/Workdeck untouched.
+- **L14.** `LspClient` + `LspFraming` + `ProcessLspTransport`, an app-level `LspService` and a Problems pane. Tested with a fake server and a real stdio Python stub (diagnostics, stale rejection, crash, restart, server-initiated requests).
+- **Status tab** (`Capabilities`): what works, where it runs, how far it was checked.
+
+**Assumptions I could not check**
+1. A process can be launched from the app's private storage on the target phone (SELinux/exec rules); failures surface as text in the Problems pane.
+2. Divider drags, 24dp hit areas, context-menu opening and focus rings behave on touch, mouse and TalkBack as the code intends.
+3. Real servers (`pylsp`, `typescript-language-server`) accept full-text sync and push `publishDiagnostics` as the stub does.
+
+**Honest gaps.** (1) No language server is bundled and no delivery path is chosen. (2) The editor has no change hook, so "Check file" re-sends saved text; typing does not update diagnostics. (3) No completion UI; no debugger. (4) Problems pane uses the first project in the registry. (5) Undo history also records focus changes. (6) The Status list is hand-written; S01/R03's versioned evidence matrix is not built.
+
+**Owner check — Wave 5** (debug APK, ~15 min; a keyboard and an external display help; a server such as `pylsp` reachable by a command from the app's environment is optional):
+1. Develop → **Workbench**. Expect editor and terminal panes (phone: stacked).
+2. Drag the divider. Expect the panes to resize, with minimum sizes respected.
+3. Leave Develop and come back; kill and reopen the app. Expect the same layout.
+4. Tap the terminal pane, type a command. Expect the terminal to take focus; the same session as the Terminal tab.
+5. With a hardware keyboard, move focus between panes and open a pane menu without touch. Expect a visible focus ring and the menu.
+6. Turn on TalkBack. Expect each pane and divider announced by name.
+7. Attach an external display, then detach. Expect no lost editor text or terminal session.
+8. Workbench → Problems (output pane): with no server, expect "No language server is running." If a server is available, enter its command, a language id and a file path, Start, Check file. Expect diagnostics or a plain error.
+9. Edit the file, Check file again. Expect the list to update; stop the server process and expect "stopped unexpectedly", then Restart.
+10. Develop → **Status**. Expect the list, with nothing marked checked on a phone.
+
+**Commands and results.** See the CI row on the PR for the root gate, host lane, kindle-client test and both assembles.
+
+**Next ready tasks.** Decide the server delivery path (L14), an editor change hook, then the evidence matrix (S01/R03).
+
 ## Session 2026-11-30 (parallel lane) — H01
 
 - Branch `desktop-replacement/h01-usb-transport`, implementation commit `403826f904402c2da063473f1a90ed77ef3db95a`, [PR #30](https://github.com/mbaliga/Android-IDE-core/pull/30) into integration. H01 is `implemented_unverified` for physical USB.
