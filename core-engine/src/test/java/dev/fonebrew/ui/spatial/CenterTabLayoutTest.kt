@@ -55,4 +55,30 @@ class CenterTabLayoutTest {
         assertEquals(50f, CenterTabLayout.slotWidth(icon, null, gap, pad))
         assertEquals(146f, CenterTabLayout.slotWidth(icon, 90f, gap, pad))
     }
+
+    @Test
+    fun `docked split is for desktop-class windows only`() {
+        assertEquals(false, CenterTabLayout.usesDockedSplit(dev.fonebrew.domain.layout.ScreenClass.PHONE))
+        assertEquals(false, CenterTabLayout.usesDockedSplit(dev.fonebrew.domain.layout.ScreenClass.TABLET))
+        assertEquals(true, CenterTabLayout.usesDockedSplit(dev.fonebrew.domain.layout.ScreenClass.DESKTOP))
+        assertEquals(true, CenterTabLayout.usesDockedSplit(dev.fonebrew.domain.layout.ScreenClass.ULTRAWIDE))
+    }
+
+    @Test
+    fun `phone and tablet always get one pane, docked gets at most two`() {
+        val c = dev.fonebrew.domain.layout.ScreenClass.entries.associateBy { it.name }
+        assertEquals(1, CenterTabLayout.dockedPaneCount(c.getValue("PHONE"), 2))
+        assertEquals(1, CenterTabLayout.dockedPaneCount(c.getValue("TABLET"), 2))
+        assertEquals(2, CenterTabLayout.dockedPaneCount(c.getValue("DESKTOP"), 2))
+        assertEquals(1, CenterTabLayout.dockedPaneCount(c.getValue("ULTRAWIDE"), 1))
+        assertEquals(2, CenterTabLayout.dockedPaneCount(c.getValue("ULTRAWIDE"), 5))
+        assertEquals(1, CenterTabLayout.dockedPaneCount(c.getValue("DESKTOP"), 0))
+    }
+
+    @Test
+    fun `pane title falls back when blank`() {
+        assertEquals("Agent", CenterTabLayout.paneTitle("Agent", "Pane 1"))
+        assertEquals("Pane 1", CenterTabLayout.paneTitle("  ", "Pane 1"))
+        assertEquals("Pane 2", CenterTabLayout.paneTitle(null, "Pane 2"))
+    }
 }
