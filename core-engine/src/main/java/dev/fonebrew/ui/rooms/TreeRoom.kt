@@ -50,6 +50,7 @@ import com.asystemofcells.hyle.cells.HyleTabBar
 import com.asystemofcells.hyle.cells.HyleTabSpec
 import com.asystemofcells.hyle.cells.HyleTitle
 import com.asystemofcells.hyle.component.HyleContextMenu
+import com.asystemofcells.hyle.component.LocalHyleDensity
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.thread.ThreadChains
@@ -464,6 +465,10 @@ private fun ChainLinkRow(link: ThreadChains.ChainLink, indent: Boolean, onOpen: 
                 onDismissRequest = { menuOpen = false },
                 items = chainLinkMenuItems(),
                 onItemClick = { id -> if (id == "open") onOpen(link.rootId) },
+                // Opt in to the density table: 48 dp rows on a phone (the 48 dp target rule),
+                // 34 dp when a docked display provides POINTER. Keycaps stay off: this menu's
+                // one item has no keyboard shortcut to show.
+                density = LocalHyleDensity.current,
             )
         }
     }

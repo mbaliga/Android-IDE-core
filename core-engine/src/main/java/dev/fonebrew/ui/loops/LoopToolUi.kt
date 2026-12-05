@@ -126,7 +126,10 @@ internal fun ToolNodeDialog(
                     Row {
                         TextButton(onClick = onDismiss) { Text("Cancel") }
                         Spacer(Modifier.width(8.dp))
-                        HyleButton("Save", enabled = !unknownTool && problem == null, onClick = { onSave(n, ToolNodes.toExt(toolId, args)) })
+                        HyleButton(
+                            "Save", enabled = !unknownTool && problem == null, onClick = { onSave(n, ToolNodes.toExt(toolId, args)) },
+                            disabledReason = LoopDisabledReasons.toolSaveReason(unknownTool, problem != null),
+                        )
                     }
                 }
             }

@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.component.HyleMatchText
 import com.asystemofcells.hyle.theme.LocalHyleColors
 
 /**
@@ -83,9 +84,10 @@ fun applyMention(input: String, target: MentionTarget): String {
     return input.substring(0, at) + target.insertion
 }
 
-/** The popup shown above a composer/input field while [commands] match what's typed so far. */
+/** The popup shown above a composer/input field while [commands] match what's typed so far.
+ *  [typed] is the input; when given, the matched prefix is emphasised (bold + underline + accent). */
 @Composable
-fun SlashCommandPopup(commands: List<SlashCommand>, onPick: (SlashCommand) -> Unit) {
+fun SlashCommandPopup(commands: List<SlashCommand>, typed: String = "", onPick: (SlashCommand) -> Unit) {
     val c = LocalHyleColors.current
     HyleCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         commands.forEachIndexed { i, cmd ->
@@ -93,7 +95,7 @@ fun SlashCommandPopup(commands: List<SlashCommand>, onPick: (SlashCommand) -> Un
                 modifier = Modifier.fillMaxWidth().clickable { onPick(cmd) }.padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(cmd.name, style = MaterialTheme.typography.labelMedium, color = c.violet, modifier = Modifier.padding(end = 10.dp))
+                HyleMatchText(cmd.name, slashMatchPositions(typed, cmd.name), style = MaterialTheme.typography.labelMedium, color = c.violet, modifier = Modifier.padding(end = 10.dp))
                 Text(cmd.description, style = MaterialTheme.typography.labelSmall, color = c.textMid)
             }
             if (i != commands.lastIndex) HorizontalDivider(color = c.hairline)
@@ -103,7 +105,7 @@ fun SlashCommandPopup(commands: List<SlashCommand>, onPick: (SlashCommand) -> Un
 
 /** The popup shown above a composer/input field while [targets] match the `@`-token being typed. */
 @Composable
-fun MentionPopup(targets: List<MentionTarget>, onPick: (MentionTarget) -> Unit) {
+fun MentionPopup(targets: List<MentionTarget>, typed: String = "", onPick: (MentionTarget) -> Unit) {
     val c = LocalHyleColors.current
     HyleCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         targets.forEachIndexed { i, t ->
@@ -111,7 +113,7 @@ fun MentionPopup(targets: List<MentionTarget>, onPick: (MentionTarget) -> Unit) 
                 modifier = Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("@${t.label}", style = MaterialTheme.typography.labelMedium, color = c.violet, modifier = Modifier.padding(end = 10.dp))
+                HyleMatchText("@${t.label}", mentionMatchPositions(typed, t.label), style = MaterialTheme.typography.labelMedium, color = c.violet, modifier = Modifier.padding(end = 10.dp))
                 Text(t.description, style = MaterialTheme.typography.labelSmall, color = c.textMid)
             }
             if (i != targets.lastIndex) HorizontalDivider(color = c.hairline)

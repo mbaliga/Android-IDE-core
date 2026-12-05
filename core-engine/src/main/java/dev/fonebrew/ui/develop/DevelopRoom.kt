@@ -39,7 +39,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import dev.fonebrew.FonebrewApp
+import dev.fonebrew.ui.layout.LocalScreenClass
+import dev.fonebrew.ui.spatial.CenterTabLayout
+import dev.fonebrew.ui.spatial.DockedSplit
 import kotlinx.coroutines.launch
 
 /** The Agent tab's index in [DevelopRoom]'s tab row (Hardware / Agent / Terminal / Audit). */
@@ -116,7 +120,7 @@ fun DevelopRoom(
     val tabBarBlock: @Composable () -> Unit = {
         com.asystemofcells.hyle.cells.HyleTabBar(tabs = tabSpecs, selected = tab, onSelect = { tab = it }, position = tabBarPosition)
     }
-    val contentBlock: @Composable () -> Unit = {
+    val rawContentBlock: @Composable () -> Unit = {
         when {
             tab == 0 -> HardwareFacet(onOpenTerminal = { tab = 2 })
             tab == 1 -> AgentFacet()
@@ -128,6 +132,24 @@ fun DevelopRoom(
             })
             else -> studioTabs[tab - 4].content()
         }
+    }
+
+    // Docked desktop-class window only (DESKTOP / ULTRAWIDE): the Terminal sits in a second pane
+    // beside whatever tab is open, over the SAME one live session the Terminal tab shows. On the
+    // Terminal tab itself, and on PHONE / TABLET, this is exactly the old single column.
+    val screenClass = LocalScreenClass.current
+    val dockTerminal = CenterTabLayout.usesDockedSplit(screenClass) && tab != 2
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val contentBlock: @Composable () -> Unit = {
+        if (dockTerminal) {
+            DockedSplit(
+                primaryTitle = tabSpecs.getOrNull(tab)?.label.orEmpty(),
+                secondaryTitle = "Terminal",
+                secondary = { TerminalFacet() },
+                screenClass = screenClass,
+                modifier = Modifier.height((screenHeightDp * 0.75f).dp),
+            ) { rawContentBlock() }
+        } else rawContentBlock()
     }
 
     Column(

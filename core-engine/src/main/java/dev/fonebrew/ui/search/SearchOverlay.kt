@@ -50,9 +50,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -75,6 +72,7 @@ import com.asystemofcells.hyle.cells.HyleChip
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.cells.HyleTitle
 import com.asystemofcells.hyle.component.HyleField as DesktopHyleField
+import com.asystemofcells.hyle.component.HyleMatchText
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import kotlinx.coroutines.launch
 
@@ -246,6 +244,7 @@ fun SearchOverlay(
                         DesktopHyleField(
                             value = state.queryText,
                             onValueChange = viewModel::onQueryChange,
+                            focusGlow = true,
                             // Plain, not a syntax demo. The operators are one tap away at the
                             // trailing edge, and autocomplete offers them while you type.
                             placeholder = "Search conversations",
@@ -504,7 +503,7 @@ private fun OperatorsToggle(expanded: Boolean, onToggle: () -> Unit) {
     Box(
         Modifier
             .padding(start = 4.dp)
-            .size(32.dp)
+            .size(48.dp)
             .clickable(onClick = onToggle)
             .semantics { contentDescription = if (expanded) "Hide search operators" else "Show search operators" },
         contentAlignment = Alignment.Center,
@@ -752,22 +751,22 @@ private fun ResultRowView(
                     modifier = Modifier.padding(end = 6.dp),
                 )
             }
-            Text(
-                text = highlighted(row.title, row.titleHighlights, c.violet),
+            HyleMatchText(
+                text = row.title,
+                positions = rangesToPositions(row.titleHighlights, row.title.length),
                 style = MaterialTheme.typography.titleSmall,
                 color = c.textHigh,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Text(row.relativeTime, style = MaterialTheme.typography.labelSmall, color = c.textMid)
         }
-        Text(
-            text = highlighted(row.snippet, row.snippetHighlights, c.violet),
+        HyleMatchText(
+            text = row.snippet,
+            positions = rangesToPositions(row.snippetHighlights, row.snippet.length),
             style = MaterialTheme.typography.bodySmall,
             color = c.textMid,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp),
         )
         // Semantic stage only (null when semantic search is off, so lexical rows are unchanged):
@@ -870,16 +869,6 @@ private fun countPhrase(count: Long): String =
 private fun indexingMessage(indexedCount: Long): String =
     if (indexedCount > 0L) "Indexing your conversations… ${countPhrase(indexedCount)} so far."
     else "Indexing your conversations…"
-
-private fun highlighted(text: String, ranges: List<IntRange>, color: androidx.compose.ui.graphics.Color) =
-    buildAnnotatedString {
-        append(text)
-        ranges.forEach { r ->
-            val start = r.first.coerceIn(0, text.length)
-            val end = (r.last + 1).coerceIn(start, text.length)
-            if (start < end) addStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold), start, end)
-        }
-    }
 
 private fun diagnosticMessage(d: Diagnostic): String = when (d) {
     is Diagnostic.UnknownField -> "Unknown field \"${d.typed}\"" + (d.suggestion?.let { " — did you mean $it:?" } ?: "")

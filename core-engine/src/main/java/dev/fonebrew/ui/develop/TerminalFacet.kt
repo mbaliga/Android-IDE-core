@@ -18,8 +18,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,9 +32,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.rememberHyleHaptics
+import com.asystemofcells.hyle.component.HyleKey
+import com.asystemofcells.hyle.component.HyleKeyModifierState
 import com.asystemofcells.hyle.component.HyleTerminalField
 import com.asystemofcells.hyle.theme.DefaultAccent
 import com.asystemofcells.hyle.theme.HyleColors
+import com.asystemofcells.hyle.theme.LocalHyleColors
 import com.asystemofcells.hyle.theme.darkHyleColors
 import com.asystemofcells.hyle.theme.parseHexColor
 import dev.fonebrew.FonebrewApp
@@ -41,6 +47,8 @@ import dev.fonebrew.ui.components.SlashCommandPopup
 import dev.fonebrew.ui.components.matchSlashCommands
 import dev.fonebrew.ui.remote.TerminalBg
 import dev.fonebrew.ui.remote.TerminalFg
+import dev.fonebrew.ui.remote.TerminalSoftKeys
+import dev.fonebrew.ui.layout.LocalDisplayState
 import dev.fonebrew.ui.remote.TrustDialog
 
 private const val PHONE = TerminalSessionHolder.PHONE
@@ -135,6 +143,12 @@ fun TerminalFacet() {
         }
     }
     val slashMatches = matchSlashCommands(input, slashCommands)
+    // Soft-key row state: the two sticky modifiers, and whether the user re-opened the row while a
+    // hardware keyboard is attached (the row hides then, since the real keys do its job).
+    var softMods by remember { mutableStateOf(TerminalSoftKeys.Mods()) }
+    var keysRevealed by remember { mutableStateOf(false) }
+    val hasHardwareKeyboard = LocalDisplayState.current?.input?.hasHardwareKeyboard == true
+    val keyRowVisible = TerminalSoftKeys.rowVisible(hasHardwareKeyboard, keysRevealed)
     // The one command the input *is*, if any — as opposed to the several it is a prefix of.
     val exactSlash = remember(input, slashCommands) {
         slashCommands.firstOrNull { it.name.equals(input.trim(), ignoreCase = true) }
@@ -155,6 +169,14 @@ fun TerminalFacet() {
     fun submit() {
         val line = input
         if (line.isEmpty()) return
+        // A modifier armed on the soft-key row plus ONE typed character is a chord (Ctrl, c =
+        // 0x03), not a line. Anything else is the ordinary line below, unchanged.
+        TerminalSoftKeys.chordForInput(line, softMods)?.let { chord ->
+            term.setInput("")
+            term.sendKey(chord)
+            softMods = TerminalSoftKeys.afterKey(softMods)
+            return
+        }
         term.setInput("")
         if (exactSlash != null) exactSlash.run() else term.sendLine(line)
     }
@@ -228,6 +250,21 @@ fun TerminalFacet() {
                         modifier = Modifier.fillMaxWidth().height(gridHeight),
                     )
                     Spacer(Modifier.height(8.dp))
+                    if (keyRowVisible) {
+                        TerminalSoftKeyRows(
+                            mods = softMods,
+                            colors = termColors,
+                            onTap = { key ->
+                                if (key.isModifier) softMods = TerminalSoftKeys.tap(softMods, key)
+                                else {
+                                    TerminalSoftKeys.eventFor(key, softMods)?.let { term.sendKey(it) }
+                                    softMods = TerminalSoftKeys.afterKey(softMods)
+                                }
+                            },
+                            onDoubleTap = { key -> softMods = TerminalSoftKeys.doubleTap(softMods, key) },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
                     // ↑/↓ sit next to the field rather than in the action row below because
                     // that's where a thumb already is, and because history recall has to work
                     // with a soft keyboard — there is no hardware arrow key to fall back on.
@@ -261,7 +298,7 @@ fun TerminalFacet() {
                     }
                     if (slashMatches.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
-                        SlashCommandPopup(slashMatches) { cmd -> cmd.run(); term.setInput("") }
+                        SlashCommandPopup(slashMatches, typed = input) { cmd -> cmd.run(); term.setInput("") }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -277,6 +314,15 @@ fun TerminalFacet() {
                         )
                         if (showCtrlC) {
                             TerminalActionButton("Ctrl-C", colors = termColors, onClick = { term.sendRaw(3.toChar().toString()) })
+                        }
+                        // Only offered while a hardware keyboard has hidden the row; the word, not a
+                        // glyph, says what it does.
+                        if (hasHardwareKeyboard) {
+                            TerminalActionButton(
+                                TerminalSoftKeys.revealLabel(keyRowVisible),
+                                colors = termColors,
+                                onClick = { keysRevealed = !keysRevealed },
+                            )
                         }
                         TerminalActionButton("Close", colors = termColors, onClick = { term.userCloseShell() })
                     }
@@ -366,5 +412,46 @@ private fun TerminalActionButton(
             color = textColor,
             maxLines = 1,
         )
+    }
+}
+
+/**
+ * The soft-key row: Esc / Tab / Ctrl / Alt over the four arrows, as Hyle's [HyleKey] caps. Ctrl and
+ * Alt are driven by the caller's [mods] through [TerminalSoftKeys] (tap = NEXT, double tap = LOCK,
+ * both spelled on the cap and spoken, never colour alone); the others report a press and the
+ * caller encodes it with `KeyEncoder` via the session holder. [HyleKey] reads the theme-following
+ * Hyle colours, so [colors] (this tab's pinned-dark ramp) is provided over it. Gesture feel, hold
+ * repeat and haptics are owner-verified.
+ */
+@Composable
+private fun TerminalSoftKeyRows(
+    mods: TerminalSoftKeys.Mods,
+    colors: HyleColors,
+    onTap: (TerminalSoftKeys.Key) -> Unit,
+    onDoubleTap: (TerminalSoftKeys.Key) -> Unit,
+) {
+    CompositionLocalProvider(LocalHyleColors provides colors) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            TerminalSoftKeys.rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { key ->
+                        val state = when (key) {
+                            TerminalSoftKeys.Key.CTRL -> mods.ctrl
+                            TerminalSoftKeys.Key.ALT -> mods.alt
+                            else -> null as HyleKeyModifierState?
+                        }
+                        HyleKey(
+                            label = key.label,
+                            glyph = null,
+                            onPress = { onTap(key) },
+                            modifierState = state,
+                            onDoubleTap = if (key.isModifier) ({ onDoubleTap(key) }) else null,
+                            repeatOnHold = key.repeats,
+                            tooltip = key.spoken,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

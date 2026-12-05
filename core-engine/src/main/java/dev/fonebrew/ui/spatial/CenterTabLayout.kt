@@ -1,5 +1,7 @@
 package dev.fonebrew.ui.spatial
 
+import dev.fonebrew.domain.layout.ScreenClass
+
 /**
  * The centre bar's three degradation stages (owner-set, in order of preference):
  * icons **and** labels on every tab; then label on the **selected** tab only (icons
@@ -38,4 +40,19 @@ object CenterTabLayout {
 
         return CenterTabStage.ICONS_ONLY
     }
+
+    /**
+     * Whether a room may dock a second pane beside its content: only a docked desktop-class
+     * window ([ScreenClass.DESKTOP] / [ScreenClass.ULTRAWIDE]). PHONE and TABLET keep the single
+     * column exactly as it is.
+     */
+    fun usesDockedSplit(screenClass: ScreenClass): Boolean =
+        screenClass == ScreenClass.DESKTOP || screenClass == ScreenClass.ULTRAWIDE
+
+    /** How many panes a room shows for [screenClass] when it has [available] to show. */
+    fun dockedPaneCount(screenClass: ScreenClass, available: Int): Int =
+        if (usesDockedSplit(screenClass)) available.coerceIn(1, 2) else 1
+
+    /** Header title of a docked pane; falls back to [fallback] when a room gave none. */
+    fun paneTitle(title: String?, fallback: String): String = title?.takeIf { it.isNotBlank() } ?: fallback
 }

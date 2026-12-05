@@ -281,7 +281,10 @@ private fun AuthorityReviewLens(
         HyleLensActions {
             HyleButton("Cancel", secondary = true, onClick = onCancel)
             Spacer(Modifier.width(8.dp))
-            HyleButton("Approve & Install", enabled = canInstall, onClick = { onApprove(bindings, approved) })
+            HyleButton(
+                "Approve & Install", enabled = canInstall, onClick = { onApprove(bindings, approved) },
+                disabledReason = LoopDisabledReasons.installReason(localModels.isNotEmpty(), allBound, allApproved, simulationAck),
+            )
         }
     }
 }

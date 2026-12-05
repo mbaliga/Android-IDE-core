@@ -2,7 +2,6 @@ package dev.fonebrew.ui.rooms
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -26,10 +25,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -56,6 +51,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.asystemofcells.hyle.cells.HyleButton
 import com.asystemofcells.hyle.cells.HyleField
+import com.asystemofcells.hyle.cells.HyleSnackbarHost
+import com.asystemofcells.hyle.cells.HyleSnackbarState
+import com.asystemofcells.hyle.component.HyleCheckState
+import com.asystemofcells.hyle.component.HyleCheckbox
 import com.asystemofcells.hyle.cells.HyleTitle
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
@@ -185,7 +184,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
     val store = container.taskStore
     val tasks by store.tasks.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
-    val snackbarHost = remember { SnackbarHostState() }
+    val notices = remember { HyleSnackbarState() }
     var doneExpanded by remember { mutableStateOf(false) }
     var composerText by remember { mutableStateOf("") }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -233,7 +232,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
 
     Scaffold(
         containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(snackbarHost) { Snackbar(it) } },
+        snackbarHost = { HyleSnackbarHost(notices, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(
@@ -278,8 +277,8 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
                         onToggle = {
                             scope.launch {
                                 store.toggleDone(task)
-                                val result = snackbarHost.showSnackbar("Marked done", actionLabel = "Undo")
-                                if (result == SnackbarResult.ActionPerformed) store.toggleDone(task)
+                                // Words + glyph + an Undo that stays reachable ~8 s (Hyle snackbar).
+                                notices.show(TaskDoneNotice.message { scope.launch { store.toggleDone(task) } })
                             }
                         },
                         onDragStart = { dragOrder = active },
@@ -416,8 +415,11 @@ private fun TaskRow(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TaskCheckbox(checked = task.state == TaskState.DONE, onClick = onToggle)
-            Spacer(Modifier.width(14.dp))
+            HyleCheckbox(
+                state = TaskDoneNotice.checkState(task.state == TaskState.DONE),
+                onToggle = onToggle,
+            )
+            Spacer(Modifier.width(4.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     task.title,
@@ -453,26 +455,3 @@ private fun TaskRow(
 
 /** How long a search-hit row's highlight tint stays lit before fading back to normal. */
 private const val HIGHLIGHT_MILLIS = 2_000L
-
-/** Outline circle → filled violet + strike, ~300ms (§8.1). Hand-drawn (no icon-font
- *  dependency) to match this codebase's zero-extra-asset stance (see `MonogramTile`). */
-@Composable
-private fun TaskCheckbox(checked: Boolean, onClick: () -> Unit) {
-    val c = LocalHyleColors.current
-    val fill by animateColorAsState(if (checked) c.violet else Color.Transparent, label = "checkbox-fill")
-    val stroke by animateColorAsState(if (checked) c.violet else c.hairline, label = "checkbox-stroke")
-    Canvas(
-        Modifier
-            .size(22.dp)
-            .clickable(onClick = onClick),
-    ) {
-        val r = size.minDimension / 2f
-        drawCircle(color = fill, radius = r * 0.82f, center = Offset(size.width / 2f, size.height / 2f))
-        drawCircle(
-            color = stroke,
-            radius = r * 0.82f,
-            center = Offset(size.width / 2f, size.height / 2f),
-            style = Stroke(width = 1.6.dp.toPx()),
-        )
-    }
-}

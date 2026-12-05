@@ -24,8 +24,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleButton
 import com.asystemofcells.hyle.cells.HyleCard
-import com.asystemofcells.hyle.cells.HyleSwitch
+import com.asystemofcells.hyle.cells.HyleBanner
+import com.asystemofcells.hyle.cells.HyleFileChangeMark
 import com.asystemofcells.hyle.cells.HyleTitle
+import com.asystemofcells.hyle.component.HyleToggle
+import com.asystemofcells.hyle.component.HyleToggleWords
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.diff.ChangeSet
 import dev.fonebrew.domain.diff.Decision
@@ -92,6 +95,9 @@ fun ReviewSheet(
                 }
             }
         }
+        ReviewPlan.allSkippedNotice(anyApproved, files.isNotEmpty())?.let { n ->
+            HyleBanner(tone = n.tone, status = n.status, body = n.body, modifier = Modifier.padding(horizontal = 16.dp))
+        }
         HorizontalDivider()
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
@@ -104,6 +110,7 @@ fun ReviewSheet(
                 if (busy) "…" else commitLabel,
                 onClick = { onCommit(approvedChangeSet()) },
                 enabled = anyApproved && !busy && files.isNotEmpty(),
+                disabledReason = ReviewPlan.commitDisabledReason(anyApproved, busy, files.isNotEmpty()),
             )
         }
     }
@@ -113,9 +120,12 @@ fun ReviewSheet(
 private fun FileHunks(fc: FileChange, session: ReviewSession, approved: MutableList<Boolean>) {
     val c = LocalHyleColors.current
     HyleCard(modifier = Modifier.fillMaxWidth()) {
-        Text(fc.path, style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HyleFileChangeMark(ReviewPlan.markFor(fc.op), staged = false)
+            Text(fc.path, style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace, maxLines = 1, modifier = Modifier.weight(1f))
+        }
         Text(
-            "${fc.op.name.lowercase()} · +${fc.stat.added} −${fc.stat.removed} · ${session.hunks.size} hunk(s)",
+            "${ReviewPlan.wordFor(fc.op)} · +${fc.stat.added} −${fc.stat.removed} · ${session.hunks.size} hunk(s)",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -132,8 +142,7 @@ private fun FileHunks(fc: FileChange, session: ReviewSession, approved: MutableL
                     color = c.violet,
                     modifier = Modifier.weight(1f),
                 )
-                Text(if (approved[j]) "apply" else "skip", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HyleSwitch(checked = approved[j], onCheckedChange = { approved[j] = it })
+                HyleToggle(checked = approved[j], onCheckedChange = { approved[j] = it }, words = HyleToggleWords.APPLIED_SKIPPED)
             }
             HunkLines(hunk)
         }

@@ -22,6 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HyleBanner
+import com.asystemofcells.hyle.cells.HyleStatusLabel
+import com.asystemofcells.hyle.component.HyleStepper
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.AgentRepoRunner
 import dev.fonebrew.domain.agent.AgentBudgets
@@ -53,9 +56,9 @@ fun AgentFacet() {
 
     var objective by remember { mutableStateOf("") }
     var modelId by remember { mutableStateOf(dev.fonebrew.domain.agent.AgentModelDefault.defaultModelId(runnable)) }
-    var maxSteps by remember { mutableStateOf(AgentBudgets.DEFAULT_STEPS) }
+    var maxSteps by remember { mutableStateOf(StepCapBounds.default) }
     val picks = remember { mutableStateListOf<ContextPick>() }
-    var status by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<AgentNotice?>(null) }
     var proposal by remember { mutableStateOf<AgentRepoRunner.Proposal?>(null) }
     var reviewing by remember { mutableStateOf(false) }
     var approved by remember { mutableStateOf<ChangeSet?>(null) }
@@ -79,7 +82,7 @@ fun AgentFacet() {
     }
 
     if (hosts.isEmpty()) {
-        Hint("Connect a Git host (Settings → Global → Git & coding) - the agent reads your repo and proposes changes for you to review.")
+        AgentBanner(AgentBanners.needsYou("Connect a Git host (Settings → Global → Git & coding) - the agent reads your repo and proposes changes for you to review."))
         return
     }
     Text("Agent", style = MaterialTheme.typography.titleSmall)
@@ -89,7 +92,7 @@ fun AgentFacet() {
     )
     if (runnable.isEmpty()) {
         Spacer(Modifier.height(6.dp))
-        Hint("No runnable model. Download one (Models) or add a cloud provider (Settings → Text).")
+        AgentBanner(AgentBanners.needsYou("No runnable model. Download one (Models) or add a cloud provider (Settings → Text)."))
         return
     }
     Spacer(Modifier.height(8.dp))
@@ -100,13 +103,14 @@ fun AgentFacet() {
                 WireButton(
                     (if (h.id == resolvedHost?.id) "● " else "○ ") + dev.fonebrew.domain.git.AgentTarget.label(h),
                     selected = h.id == resolvedHost?.id, enabled = !busy,
-                    onClick = { chosenId = h.id; runner.chosenHostId = h.id; proposal = null; approved = null; status = null; picks.clear(); container.agentReview.clear() },
+                    onClick = { chosenId = h.id; runner.chosenHostId = h.id; proposal = null; approved = null; notice = null; picks.clear(); container.agentReview.clear() },
                 )
             }
         }
         Spacer(Modifier.height(4.dp))
     }
-    Hint(targetLabel?.let { "Will read from: $it" } ?: "Several Git hosts are connected - choose which one the agent targets before Run.")
+    if (targetLabel != null) Hint("Will read from: $targetLabel")
+    else AgentBanner(AgentBanners.needsYou("Several Git hosts are connected - choose which one the agent targets before Run."))
     Spacer(Modifier.height(6.dp))
     com.asystemofcells.hyle.cells.HyleField(objective, { objective = it }, label = "Objective", singleLine = false, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
@@ -119,13 +123,18 @@ fun AgentFacet() {
     val spec = runnable.firstOrNull { it.id == modelId }
     spec?.let { Hint(EngineBadge(it.displayName, cloud = !it.isOnDevice).let { b -> "${b.glyph} ${b.label}" }) }
     if (spec == null && dev.fonebrew.domain.agent.AgentModelDefault.needsExplicitCloudChoice(runnable)) {
-        Hint("No on-device model is available. Choosing a ☁ model sends the files the agent reads to that provider - pick one to continue.")
+        AgentBanner(AgentBanners.cloudChoice("No on-device model is available. Choosing a ☁ model sends the files the agent reads to that provider - pick one to continue."))
     }
     Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text("Step cap: $maxSteps (max ${AgentBudgets.HARD_MAX_STEPS})", style = MaterialTheme.typography.labelMedium)
-        WireButton("−", enabled = !busy && maxSteps > 1, onClick = { maxSteps-- })
-        WireButton("+", enabled = !busy && maxSteps < AgentBudgets.HARD_MAX_STEPS, onClick = { maxSteps++ })
+    Text("Step cap", style = MaterialTheme.typography.labelMedium)
+    if (busy) {
+        // The cap is fixed once a run starts; the stepper has no disabled state, so show the value.
+        Hint("$maxSteps steps (max ${StepCapBounds.max})")
+    } else {
+        HyleStepper(
+            value = maxSteps, onValueChange = { maxSteps = StepCapBounds.clamp(it) },
+            min = StepCapBounds.min, max = StepCapBounds.max, label = "Step cap", unit = "steps",
+        )
     }
     Spacer(Modifier.height(6.dp))
     if (!busy) AgentContextPicker(if (resolvedHost != null) runner.repoView() else null, picks, spec?.contextWindow ?: 4096)
@@ -137,7 +146,7 @@ fun AgentFacet() {
             onClick = {
                 val mid = modelId ?: return@WireButton
                 val token = CancelToken()
-                cancel = token; busy = true; proposal = null; approved = null; status = "running…"
+                cancel = token; busy = true; proposal = null; approved = null; notice = AgentNotice.running("running…")
                 val onDevice = container.modelRegistry.byId(mid)?.isOnDevice == true
                 container.agentReview.started(onDevice)
                 liveSteps.clear(); liveTotals = RunTotals(); showLog = true
@@ -148,7 +157,7 @@ fun AgentFacet() {
                             objective, picks.toList(), mid,
                             budgets = AgentBudgets(maxSteps = maxSteps), cancel = token,
                             observer = object : AgentObserver {
-                                override fun onStepStart(number: Int) { status = "step $number…" }
+                                override fun onStepStart(number: Int) { notice = AgentNotice.running("step $number…") }
                                 override fun onStep(step: AgentStep, totals: RunTotals) { liveSteps += step; liveTotals = totals }
                             },
                         )
@@ -163,26 +172,25 @@ fun AgentFacet() {
                         { p ->
                             proposal = p
                             container.agentReview.offer(p, onDevice)
-                            status = (p.log?.outcome?.let { dev.fonebrew.domain.agent.StepLogPresenter.stop(it) } ?: "done") +
-                                " - ${p.changeSet.effective.size} change(s) proposed"
+                            notice = AgentNotice.proposed(p.log?.outcome, p.changeSet.effective.size)
                             container.backgroundJobs.finish(jobId)
                         },
-                        { status = "failed: ${it.message}"; container.agentReview.finished(); container.backgroundJobs.finish(jobId, failed = true) },
+                        { notice = AgentNotice.failed(it.message); container.agentReview.finished(); container.backgroundJobs.finish(jobId, failed = true) },
                     )
                     busy = false; cancel = null
                 }
             },
         )
-        if (busy) WireButton("■ Stop", onClick = { cancel?.cancel(); status = "stopping after the current step…" })
+        if (busy) WireButton("■ Stop", onClick = { cancel?.cancel(); notice = AgentNotice.running("stopping after the current step…") })
     }
-    status?.let { Spacer(Modifier.height(8.dp)); Hint(it) }
+    notice?.let { Spacer(Modifier.height(8.dp)); AgentNoticeView(it) }
     val badge = spec?.let { EngineBadge(it.displayName, cloud = !it.isOnDevice) }
-    if (busy && badge != null) AgentRunLogView(badge, emptyList(), liveSteps, liveTotals, null, format)
+    if (busy && badge != null) AgentRunLogView(badge, emptyList(), liveSteps, liveTotals, null, format, AgentBudgets(maxSteps = maxSteps).maxTotalTokens)
     proposal?.let { p ->
         Spacer(Modifier.height(6.dp))
         p.log?.let { log ->
             WireButton(if (showLog) "▾ How the agent got here" else "▸ How the agent got here", onClick = { showLog = !showLog })
-            if (showLog) AgentRunLogView(log, format)
+            if (showLog) AgentRunLogView(log, format, AgentBudgets(maxSteps = maxSteps).maxTotalTokens)
         }
         if (approved == null) WireButton("Review ${p.changeSet.effective.size} change(s) ▸", enabled = !p.changeSet.isEmpty, onClick = { reviewing = true })
     }
@@ -194,7 +202,7 @@ fun AgentFacet() {
             runner, resolvedHost, ap, objective,
             proposal?.log?.engine ?: badge ?: EngineBadge("unknown", cloud = false),
             proposal?.rawModelOutput,
-            onDone = { approved = null; proposal = null; status = null; container.agentReview.clear() },
+            onDone = { approved = null; proposal = null; notice = null; container.agentReview.clear() },
         )
     }
 
@@ -211,9 +219,23 @@ fun AgentFacet() {
                     commitLabel = "Approve, then choose where it goes",
                     busy = false,
                     onCancel = { reviewing = false },
-                    onCommit = { a -> if (a.isEmpty) status = "nothing approved; nothing was sent" else approved = a; reviewing = false },
+                    onCommit = { a -> if (a.isEmpty) notice = AgentNotice.plain("nothing approved; nothing was sent") else approved = a; reviewing = false },
                 )
             }
         }
     }
+}
+
+@Composable
+private fun AgentBanner(b: AgentBannerSpec) {
+    HyleBanner(tone = b.tone, status = b.status, body = b.body)
+}
+
+/** The tab's status line: a failure stays as an error banner; anything else is a status label over its sentence. */
+@Composable
+private fun AgentNoticeView(n: AgentNotice) {
+    val banner = AgentBanners.forNotice(n)
+    if (banner != null) { AgentBanner(banner); return }
+    n.status?.let { HyleStatusLabel(it, live = true) }
+    Hint(n.text)
 }

@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HyleStatusLabel
+import dev.fonebrew.ui.components.RunStatusSpecs
 import dev.fonebrew.domain.loop.AgentStatus
 import dev.fonebrew.domain.loop.RunPhase
 import dev.fonebrew.domain.loop.RunView
@@ -32,11 +35,16 @@ internal fun RunLivePanel(
 ) {
     if (view.phase == RunPhase.IDLE) return
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            RunLiveFormat.header(view, nowMs),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        // The run's state is a Hyle status (glyph + word); the line beside it keeps the rest of the header.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RunStatusSpecs.forRun(view)?.let { HyleStatusLabel(it, live = true) }
+            Text(
+                RunStatusSpecs.headerDetail(RunLiveFormat.header(view, nowMs)),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+        }
 
         view.gateways.takeLast(3).forEach { g ->
             Text(
@@ -54,12 +62,14 @@ internal fun RunLivePanel(
             HyleCard(modifier = Modifier.fillMaxWidth().padding(start = indent.dp), selected = a.status == AgentStatus.RUNNING) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            "${RunLiveFormat.glyph(a.status)} ${a.stepIndex?.let { "${it + 1}. " } ?: ""}" +
-                                (a.nodeId?.let(labelOf) ?: a.label) + " · ${RunLiveFormat.word(a.status)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            HyleStatusLabel(RunStatusSpecs.forAgent(a.status), compact = true, pulse = false)
+                            Text(
+                                (a.stepIndex?.let { "${it + 1}. " } ?: "") + (a.nodeId?.let(labelOf) ?: a.label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         Text(
                             RunLiveFormat.agentMeta(a, nowMs),
                             style = MaterialTheme.typography.labelSmall,

@@ -53,7 +53,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.asystemofcells.hyle.cells.HyleSwitch
+import com.asystemofcells.hyle.cells.HyleChoiceCard
+import com.asystemofcells.hyle.cells.HyleChoiceGroup
+import com.asystemofcells.hyle.cells.HyleProvenanceMark
+import com.asystemofcells.hyle.component.HyleToggle
+import com.asystemofcells.hyle.component.HyleToggleWords
 import com.asystemofcells.hyle.component.HyleContextMenu
 import com.asystemofcells.hyle.component.HyleTree
 import dev.fonebrew.data.GitBrowse
@@ -314,9 +318,18 @@ private fun ColumnScope.ModelsSettings(viewModel: SettingsViewModel) {
     var modality by remember { mutableStateOf(ModelModality.TEXT) }
     ModelModalityTabBar(modality) { modality = it }
     var scope by remember(modality) { mutableStateOf(ProviderScope.LOCAL) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HyleChip(scope == ProviderScope.LOCAL, { scope = ProviderScope.LOCAL }, "On-device")
-        HyleChip(scope == ProviderScope.CLOUD, { scope = ProviderScope.CLOUD }, "Cloud · watched")
+    // On-device first and default; cloud is opt-in and carries the CLOUD ring + WATCHED words.
+    HyleChoiceGroup {
+        ProviderScopeChoice.cards.forEach { card ->
+            val target = if (card === ProviderScopeChoice.onDevice) ProviderScope.LOCAL else ProviderScope.CLOUD
+            HyleChoiceCard(
+                title = card.title,
+                body = card.body,
+                selected = scope == target,
+                onSelect = { scope = target },
+                provenance = { HyleProvenanceMark(card.source, watched = card.watched) },
+            )
+        }
     }
     when (modality) {
         ModelModality.TEXT ->
@@ -576,7 +589,7 @@ private fun GeneralSettings(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Show Ctrl-C button in Terminal", style = MaterialTheme.typography.bodyMedium)
-            HyleSwitch(checked = showCtrlC, onCheckedChange = session::setTerminalCtrlCButton)
+            HyleToggle(checked = showCtrlC, onCheckedChange = session::setTerminalCtrlCButton, words = HyleToggleWords.ON_OFF)
         }
     }
     HorizontalDivider()
@@ -607,7 +620,8 @@ private fun GeneralSettings(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Floating bubble (always-on summon)", style = MaterialTheme.typography.bodyMedium)
-            HyleSwitch(
+            HyleToggle(
+                words = HyleToggleWords.ON_OFF,
                 checked = bubbleOn,
                 onCheckedChange = { on ->
                     if (on) {
@@ -687,10 +701,11 @@ private fun GeneralSettings(
     // Turning a switch off never removes the underlying action — it's always still reachable via
     // the chevron row / TurnActionsSheet / TalkBack custom actions; this just stops the drag from
     // triggering it, for anyone who finds the hold-and-pull motion fights their own touch habits.
-    // These three + the Observer switch below render via [HyleSwitch] (cells package), same as
-    // the rest of this General tab — the owner picked the square up-down switch as the standard
-    // settings toggle (2026-08-21: "the square up down toggle is fine"), retiring the merge-era
-    // mix with the desktop-class kit's HyleToggle.
+    // These three + the Observer switch below render via [HyleToggle] with the ON / OFF word
+    // (lane AD7, 2026-12): the state is read by thumb position AND a word, never colour alone.
+    // This replaces the square up-down [HyleSwitch] the owner kept on 2026-08-21 ("the square
+    // up down toggle is fine"); that call was made before the words existed, so it is flagged
+    // for an owner check on device rather than treated as settled.
     Text("Gestures", style = MaterialTheme.typography.titleMedium)
     Text(
         "Message-bubble drags — hold briefly, then pull. Every one has a tap equivalent " +
@@ -712,7 +727,7 @@ private fun GeneralSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        HyleSwitch(checked = gestureVerdictDrag, onCheckedChange = { session.setGestureVerdictDragEnabled(it) })
+        HyleToggle(checked = gestureVerdictDrag, onCheckedChange = { session.setGestureVerdictDragEnabled(it) }, words = HyleToggleWords.ON_OFF)
     }
     val gestureQuoteReply by session.gestureQuoteReplyEnabled.collectAsState()
     Row(
@@ -728,7 +743,7 @@ private fun GeneralSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        HyleSwitch(checked = gestureQuoteReply, onCheckedChange = { session.setGestureQuoteReplyEnabled(it) })
+        HyleToggle(checked = gestureQuoteReply, onCheckedChange = { session.setGestureQuoteReplyEnabled(it) }, words = HyleToggleWords.ON_OFF)
     }
     val gestureRadialFan by session.gestureRadialFanEnabled.collectAsState()
     Row(
@@ -744,7 +759,7 @@ private fun GeneralSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        HyleSwitch(checked = gestureRadialFan, onCheckedChange = { session.setGestureRadialFanEnabled(it) })
+        HyleToggle(checked = gestureRadialFan, onCheckedChange = { session.setGestureRadialFanEnabled(it) }, words = HyleToggleWords.ON_OFF)
     }
     HorizontalDivider()
 
@@ -777,7 +792,7 @@ private fun GeneralSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        HyleSwitch(checked = observerEnabled, onCheckedChange = { session.setObserverEnabled(it) })
+        HyleToggle(checked = observerEnabled, onCheckedChange = { session.setObserverEnabled(it) }, words = HyleToggleWords.ON_OFF)
     }
 
     // Home-screen widgets (docs/widgets.md) are glanced at by anyone holding the phone: the two
@@ -796,7 +811,8 @@ private fun GeneralSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        HyleSwitch(
+        HyleToggle(
+            words = HyleToggleWords.ON_OFF,
             checked = widgetPrivacy.showTaskTitles,
             onCheckedChange = { container.widgetPrivacy.setShowTaskTitles(it) },
         )
@@ -814,7 +830,8 @@ private fun GeneralSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        HyleSwitch(
+        HyleToggle(
+            words = HyleToggleWords.ON_OFF,
             checked = widgetPrivacy.showLoopNames,
             onCheckedChange = { container.widgetPrivacy.setShowLoopNames(it) },
         )
@@ -904,7 +921,7 @@ private fun DevSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        HyleSwitch(checked = entropy, onCheckedChange = { session.setEntropyColoring(it) })
+        HyleToggle(checked = entropy, onCheckedChange = { session.setEntropyColoring(it) }, words = HyleToggleWords.ON_OFF)
     }
     HorizontalDivider()
 
@@ -1102,7 +1119,8 @@ private fun ProviderPricingSection(viewModel: SettingsViewModel, providers: List
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Show cost under cloud turns", style = MaterialTheme.typography.bodyMedium)
-        HyleSwitch(
+        HyleToggle(
+            words = HyleToggleWords.ON_OFF,
             checked = perTurnCostInChat,
             onCheckedChange = { container.sessionStore.setPerTurnCostInChat(it) },
         )
@@ -2234,7 +2252,7 @@ private fun ProviderForm(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Model understands images", style = MaterialTheme.typography.bodyMedium)
-            HyleSwitch(checked = supportsVision, onCheckedChange = { supportsVision = it })
+            HyleToggle(checked = supportsVision, onCheckedChange = { supportsVision = it }, words = HyleToggleWords.ON_OFF)
         }
         DesktopHyleField(
             apiKey, { apiKey = it },
