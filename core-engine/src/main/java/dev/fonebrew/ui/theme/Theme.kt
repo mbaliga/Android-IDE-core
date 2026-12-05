@@ -68,7 +68,11 @@ fun FonebrewTheme(
 ) {
     val dark = mode.resolveDark()
     val aeon = if (dark) darkHyleColors(accent) else lightHyleColors(accent)
-    CompositionLocalProvider(LocalHyleColors provides aeon) {
+    // Roles are the semantic text/glow/diff colours the newer Hyle components read
+    // (HyleProvenanceMark, status labels, banners). They follow the same dark/light switch as
+    // the palette; the light set is PROPOSED in Hyle (owner judges contrast by eye).
+    val roles = if (dark) darkHyleRoles() else lightHyleRoles()
+    CompositionLocalProvider(LocalHyleColors provides aeon, LocalHyleRoles provides roles) {
         MaterialTheme(
             colorScheme = schemeFrom(aeon, dark),
             typography = HyleTypography,

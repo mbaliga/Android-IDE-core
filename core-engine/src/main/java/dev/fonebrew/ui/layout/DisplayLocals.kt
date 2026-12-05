@@ -14,7 +14,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import dev.fonebrew.domain.layout.DisplayState
+import com.asystemofcells.hyle.component.HyleDensity
+import com.asystemofcells.hyle.component.LocalHyleDensity
 import dev.fonebrew.domain.layout.ScreenClass
+import dev.fonebrew.domain.layout.usesPointerDensity
 
 /**
  * The resolved [ScreenClass] for the current window. **Available, not acted on**: no shell reads
@@ -52,7 +55,13 @@ fun ProvideDisplayEnvironment(content: @Composable () -> Unit) {
     val configuration = LocalConfiguration.current
     LaunchedEffect(configuration) { env.refresh() }
     val state by env.state.collectAsState()
-    CompositionLocalProvider(LocalDisplayState provides state, LocalScreenClass provides state.screenClass) {
+    // Hyle row density: POINTER only when docked (desktop-class window), TOUCH otherwise.
+    val density = if (usesPointerDensity(state.screenClass)) HyleDensity.POINTER else HyleDensity.TOUCH
+    CompositionLocalProvider(
+        LocalDisplayState provides state,
+        LocalScreenClass provides state.screenClass,
+        LocalHyleDensity provides density,
+    ) {
         content()
     }
 }

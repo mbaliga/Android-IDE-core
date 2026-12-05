@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HyleProvenanceSource
+import com.asystemofcells.hyle.cells.HyleProvenanceMark
 import dev.fonebrew.domain.provenance.ProvenanceState
 import dev.fonebrew.domain.provenance.RoutingDecision
 
@@ -70,6 +72,52 @@ internal fun glyphFor(iconKey: String): String = when (iconKey) {
  */
 @Composable
 fun ProvenanceBadge(state: ProvenanceState, modifier: Modifier = Modifier) {
+    val source = hyleSourceFor(state)
+    if (source != null) {
+        // Faithful cases: a drawn disc (on-device) or ring (cloud) plus its WORD, from Hyle.
+        // `watched` is derived from the domain state (binding rule 2), never decided here.
+        HyleProvenanceMark(source = source, modifier = modifier, watched = state.watched)
+        return
+    }
+    // MIXED (part local, part cloud) and UNKNOWN have no Hyle source: keep the glyph + label body.
+    LegacyProvenanceBadge(state, modifier)
+}
+
+/**
+ * Hyle's source for a core [ProvenanceState], or null when Hyle has no faithful equivalent
+ * (MIXED, UNKNOWN: those keep the glyph + label rendering rather than being mislabelled).
+ * Pure so the mapping is JVM-tested; LOCAL is on-device, CLOUD is cloud.
+ */
+internal fun hyleSourceFor(state: ProvenanceState): HyleProvenanceSource? = when (state) {
+    ProvenanceState.LOCAL -> HyleProvenanceSource.ON_DEVICE
+    ProvenanceState.CLOUD -> HyleProvenanceSource.CLOUD
+    ProvenanceState.MIXED, ProvenanceState.UNKNOWN -> null
+}
+
+/**
+ * Provenance for work that reached another machine over the network (SSH / remote host), the
+ * case core's [ProvenanceState] has no value for. [watched] is a CALLER input: whether an
+ * own-host SSH session counts as watched is an open owner question (Hyle terminal Q10), so it
+ * is never hard-coded here. Glyph (ring) and word (NETWORK, plus [detail] such as "SSH") together
+ * carry the meaning.
+ */
+@Composable
+fun NetworkProvenanceBadge(
+    watched: Boolean,
+    modifier: Modifier = Modifier,
+    detail: String? = "SSH",
+) {
+    HyleProvenanceMark(
+        source = HyleProvenanceSource.NETWORK,
+        modifier = modifier,
+        detail = detail,
+        watched = watched,
+    )
+}
+
+/** The glyph + label body kept for the states Hyle's mark does not cover (MIXED, UNKNOWN). */
+@Composable
+private fun LegacyProvenanceBadge(state: ProvenanceState, modifier: Modifier) {
     val description = if (state.watched) "${state.label}, watched" else state.label
     Row(
         modifier = modifier.semantics { contentDescription = description },

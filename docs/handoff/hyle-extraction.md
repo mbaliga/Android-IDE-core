@@ -73,7 +73,7 @@ header says so). Two-phase:
    repo as `hyle/` and `probe/`. Preserves authorship/blame.
 2. **New repo scaffolding:** copy `gradle/`, `gradlew`, `settings.gradle.kts` (foojay resolver +
    the two includes), and a trimmed `libs.versions.toml` (only what Hyle/probe reference).
-3. **Add `maven-publish`** to `hyle/build.gradle.kts` (groupId `dev.fonebrew`, artifactId `hyle`,
+3. **Add `maven-publish`** to `hyle/build.gradle.kts` (groupId `com.asystemofcells`, artifactId `hyle`,
    version from a `gradle.properties`). Wire a `publishToMavenLocal` smoke test.
 4. **CI in the new repo:** `./gradlew :hyle:test` (JVM) on every push; `:probe:assembleDebug` to
    prove the harness still builds; optionally publish on tag.
