@@ -120,7 +120,11 @@ import com.asystemofcells.hyle.cells.HyleLensHeading
 import com.asystemofcells.hyle.cells.HyleRadialMenu
 import com.asystemofcells.hyle.cells.HyleRadialMenuItem
 import com.asystemofcells.hyle.cells.HyleSealedLens
+import com.asystemofcells.hyle.cells.HyleSnackbarMessage
+import com.asystemofcells.hyle.cells.HyleSnackbarHost
+import com.asystemofcells.hyle.cells.HyleSnackbarState
 import com.asystemofcells.hyle.cells.HyleSwitch
+import dev.fonebrew.ui.confirm.ConfirmSpecs
 import com.asystemofcells.hyle.cells.hylePulse
 import com.asystemofcells.hyle.cells.rememberHyleHaptics
 import dev.fonebrew.ui.components.MentionPopup
@@ -257,6 +261,12 @@ fun ChatScreen(
     var showInstruments by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
+    // Transient non-failure notices (Undo / Open) use Hyle's docked snackbar, glyph AND word.
+    // Failure keeps the Material `snackbar` above: Hyle's is never used for failure.
+    val notices = remember { HyleSnackbarState() }
+    fun showNotice(n: ConfirmSpecs.Notice, onAction: (() -> Unit)? = null) = notices.show(
+        HyleSnackbarMessage(n.mark, n.word, n.message, n.actionLabel, onAction),
+    )
     val scope = rememberCoroutineScope()
 
     // S9: find-in-chat (WP14) — row-level, not sub-string highlighting; see InChatFind.kt's
@@ -675,17 +685,11 @@ fun ChatScreen(
                             onVerdictDragCommit = { grade ->
                                 val previous = verdicts[step.node.id]
                                 viewModel.setVerdict(step.node.id, grade)
-                                scope.launch {
-                                    val result = snackbar.showSnackbar(
-                                        message = "Marked ${verdictLabel(grade)}",
-                                        actionLabel = "Undo",
-                                    )
-                                    if (result == SnackbarResult.ActionPerformed) {
-                                        if (previous != null) {
-                                            viewModel.setVerdict(step.node.id, previous.grade)
-                                        } else {
-                                            viewModel.clearVerdict(step.node.id)
-                                        }
+                                showNotice(ConfirmSpecs.verdictMarked(verdictLabel(grade))) {
+                                    if (previous != null) {
+                                        viewModel.setVerdict(step.node.id, previous.grade)
+                                    } else {
+                                        viewModel.clearVerdict(step.node.id)
                                     }
                                 }
                             },
@@ -995,6 +999,7 @@ fun ChatScreen(
         }
 
         SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
+        HyleSnackbarHost(notices, modifier = Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 80.dp))
 
         // Loading a GGUF into memory is genuinely obstructive — typing or switching rooms
         // mid-load races the engine's init, so the surface goes untouchable until it settles.
@@ -1155,7 +1160,7 @@ fun ChatScreen(
             onReadAloud = {
                 val text = dev.fonebrew.domain.markdown.SpeechText.plain(step.node.content)
                 if (text.isBlank() || !readAloud.isAvailable()) {
-                    scope.launch { snackbar.showSnackbar("Nothing to read, or no on-device voice available.") }
+                    showNotice(ConfirmSpecs.nothingToRead())
                 } else {
                     speakingStepId = step.node.id
                     readAloud.speak(text) { if (speakingStepId == step.node.id) speakingStepId = null }
@@ -1173,8 +1178,7 @@ fun ChatScreen(
                 scope.launch {
                     val created = viewModel.convertToTask(step.node.id, step.node.content)
                     actionStep = null
-                    val result = snackbar.showSnackbar(message = "Added to Projects", actionLabel = "Open")
-                    if (result == SnackbarResult.ActionPerformed) onOpenProjects(created.id)
+                    showNotice(ConfirmSpecs.addedToProjects()) { onOpenProjects(created.id) }
                 }
             },
         )

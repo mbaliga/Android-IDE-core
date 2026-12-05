@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -97,6 +96,9 @@ import dev.fonebrew.inference.EngineGenerator
 import com.asystemofcells.hyle.cells.HyleButton
 import com.asystemofcells.hyle.cells.HyleCard
 import com.asystemofcells.hyle.cells.HyleChip
+import com.asystemofcells.hyle.cells.HyleConfirmDialog
+import com.asystemofcells.hyle.cells.HyleSegmentedMeter
+import dev.fonebrew.ui.confirm.ConfirmSpecs
 import com.asystemofcells.hyle.cells.HyleDropdownField
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
@@ -1131,13 +1133,15 @@ fun LoopRoom(
                 // tick (never a red ramp — CORE_PHASES.md §1.4). Only shown when a budget is set.
                 runBudget?.let { b ->
                     val used = liveSteps.sumOf { (it.tokensIn ?: 0L) + (it.tokensOut ?: 0L) }
-                    val fraction = when {
-                        b.maxTokensTotal != null && b.maxTokensTotal > 0 -> used.toFloat() / b.maxTokensTotal
-                        b.maxSteps != null && b.maxSteps > 0 -> liveSteps.size.toFloat() / b.maxSteps
-                        else -> null
-                    }
-                    if (fraction != null) {
-                        BudgetBar(fraction, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                    when (val m = ConfirmSpecs.runMeter(b.maxTokensTotal, b.maxSteps, used, liveSteps.size)) {
+                        is ConfirmSpecs.RunMeter.TokenFraction ->
+                            BudgetBar(m.fraction, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                        is ConfirmSpecs.RunMeter.Steps ->
+                            HyleSegmentedMeter(
+                                done = m.done, total = m.total, textTwin = m.twin,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        ConfirmSpecs.RunMeter.None -> Unit
                     }
                 }
 
@@ -2125,14 +2129,10 @@ private fun NodeConfigDialog(
     // long-press radial menu's own Delete wedge is untouched; this is only this new parity
     // path's gate in front of the same deleteNode(id) call.
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete “${node.label}”?") },
-            text = { Text("Removes the node and any edges connected to it. This can't be undone.") },
-            confirmButton = {
-                HyleButton("Delete", onClick = { confirmDelete = false; onDelete() })
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        HyleConfirmDialog(
+            spec = ConfirmSpecs.nodeDelete(node.label),
+            onSafe = { confirmDelete = false },
+            onRisky = { confirmDelete = false; onDelete() },
         )
     }
 }
@@ -2172,6 +2172,15 @@ private fun LoadLoopDialog(
             Column(Modifier.padding(16.dp).fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Loops", style = MaterialTheme.typography.titleMedium)
                 var stateTab by remember { mutableStateOf(LoopState.UNUSED) }
+                // Delete used to act at once; now a confirm, typed-name when the loop has history.
+                var pendingDelete by remember { mutableStateOf<Loop?>(null) }
+                pendingDelete?.let { l ->
+                    HyleConfirmDialog(
+                        spec = ConfirmSpecs.loopDelete(l),
+                        onSafe = { pendingDelete = null },
+                        onRisky = { pendingDelete = null; onDelete(l.id) },
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HyleChip(stateTab == LoopState.RUNNING, { stateTab = LoopState.RUNNING }, "Running")
                     HyleChip(stateTab == LoopState.RETIRED, { stateTab = LoopState.RETIRED }, "Retired")
@@ -2198,7 +2207,7 @@ private fun LoadLoopDialog(
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     TextButton(onClick = { onPick(loop) }) { Text(if (loop.state == LoopState.UNUSED) "Edit" else "View") }
                                     TextButton(onClick = { onDuplicate(loop.id) }) { Text("Duplicate") }
-                                    TextButton(onClick = { onDelete(loop.id) }) { Text("Delete") }
+                                    TextButton(onClick = { pendingDelete = loop }) { Text("Delete") }
                                 }
                             }
                         }

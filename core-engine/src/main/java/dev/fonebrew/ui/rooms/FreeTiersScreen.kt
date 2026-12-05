@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,7 +30,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HyleConfirmDialog
 import com.asystemofcells.hyle.cells.HyleSwitch
+import dev.fonebrew.ui.confirm.ConfirmSpecs
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.domain.cost.FreeTierProvider
 import dev.fonebrew.ui.wire.WireBox
@@ -169,27 +170,14 @@ fun FreeTiersScreen(onClose: () -> Unit) {
 
     // Explicit consent before any network reach — and a reminder of what auto-update will do.
     pendingConsent?.let { consent ->
-        AlertDialog(
-            onDismissRequest = { pendingConsent = null },
-            title = { Text("Go online to update?") },
-            text = {
-                Text(
-                    "This connects to the internet and fetches the latest free-tier list from:\n\n" +
-                        "$sourceUrl\n\n" +
-                        "Fonebrew is on-device by default; this is the only time it reaches out for this list." +
-                        if (consent == FtConsent.ENABLE_AUTO)
-                            " Auto-update will then do this each time you open this screen, until you turn it off."
-                        else "",
-                )
+        HyleConfirmDialog(
+            spec = ConfirmSpecs.freeTierConsent(sourceUrl, enableAuto = consent == FtConsent.ENABLE_AUTO),
+            onSafe = { pendingConsent = null },
+            onRisky = {
+                pendingConsent = null
+                if (consent == FtConsent.ENABLE_AUTO) session.setFreeTierAutoUpdate(true)
+                runUpdate()
             },
-            confirmButton = {
-                WireButton("Allow", onClick = {
-                    pendingConsent = null
-                    if (consent == FtConsent.ENABLE_AUTO) session.setFreeTierAutoUpdate(true)
-                    runUpdate()
-                })
-            },
-            dismissButton = { WireButton("Cancel", onClick = { pendingConsent = null }) },
         )
     }
 }

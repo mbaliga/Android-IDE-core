@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,6 +27,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleButton
 import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HyleConfirmDialog
+import dev.fonebrew.ui.confirm.ConfirmSpecs
 import com.asystemofcells.hyle.component.HyleContextMenu
 import com.asystemofcells.hyle.component.HyleContextMenuItem
 import com.asystemofcells.hyle.theme.LocalHyleColors
@@ -213,26 +214,9 @@ fun StageDeleteImpactDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Delete “${impact.nodeTitle}”?") },
-        text = {
-            Column {
-                if (impact.removedEdgeDescriptions.isNotEmpty()) {
-                    Text("Connections removed:", style = MaterialTheme.typography.labelMedium)
-                    for (d in impact.removedEdgeDescriptions) Text("• $d", style = MaterialTheme.typography.bodySmall)
-                }
-                if (impact.orphanedNodeTitles.isNotEmpty()) {
-                    Text("No longer reachable from Start:", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
-                    for (t in impact.orphanedNodeTitles) Text("• $t", style = MaterialTheme.typography.bodySmall)
-                }
-                if (impact.removedEdgeDescriptions.isEmpty() && impact.orphanedNodeTitles.isEmpty()) {
-                    Text("This stage has no connections yet.", style = MaterialTheme.typography.bodySmall)
-                }
-                Text("This can't be undone.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
-            }
-        },
-        confirmButton = { HyleButton("Delete", onClick = onConfirm) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    HyleConfirmDialog(
+        spec = ConfirmSpecs.stageDelete(impact),
+        onSafe = onDismiss,
+        onRisky = onConfirm,
     )
 }
