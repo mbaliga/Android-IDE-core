@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +19,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HyleBanner
+import com.asystemofcells.hyle.cells.HyleBannerAction
+import com.asystemofcells.hyle.cells.HyleBannerTone
+import com.asystemofcells.hyle.cells.HyleSegmentedMeter
+import com.asystemofcells.hyle.cells.HyleStatuses
 import dev.fonebrew.domain.scope.ContextAssembly
 import dev.fonebrew.domain.state.UiState
 
@@ -47,7 +51,7 @@ import dev.fonebrew.domain.state.UiState
  *  - **Ready** — just [ready] over the full value.
  *  - **Error** — the human [UiState.Error.cause]; names the failed
  *    [UiState.Error.watchedObject] (cloud is a visibly *watched* dependency) when present;
- *    offers a **Retry** [TextButton] only when [onRetry] is supplied *and* the error is
+ *    offers a **Retry** banner action only when [onRetry] is supplied *and* the error is
  *    [UiState.Error.retryable].
  *  - **Offline** — an "Offline" line plus the on-device alternative
  *    ([UiState.Offline.onDeviceAlternative]) when one exists — offline is a re-route, not a
@@ -115,10 +119,12 @@ fun <T> StatePane(
 
         is UiState.Error -> {
             Column(Modifier.fillMaxWidth()) {
-                Text(
-                    state.cause,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+                // A failure stays on screen as a banner (FAILED glyph + word); Retry is its action.
+                HyleBanner(
+                    tone = HyleBannerTone.ERROR,
+                    status = HyleStatuses.FAILED,
+                    body = state.cause,
+                    actions = if (onRetry != null && state.retryable) listOf(HyleBannerAction("Retry", onRetry)) else emptyList(),
                 )
                 state.watchedObject?.let { watched ->
                     Spacer(Modifier.height(2.dp))
@@ -127,9 +133,6 @@ fun <T> StatePane(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                if (onRetry != null && state.retryable) {
-                    TextButton(onClick = onRetry) { Text("Retry") }
                 }
             }
         }
@@ -153,26 +156,20 @@ fun <T> StatePane(
         }
 
         is UiState.PermissionBlocked -> {
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    state.what,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    state.unblockHint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            // Blocked on the user: NEEDS YOU, what is missing, then the concrete way to unblock it.
+            HyleBanner(
+                tone = HyleBannerTone.NEUTRAL,
+                status = HyleStatuses.NEEDS_YOU,
+                body = state.what + ". " + state.unblockHint,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
 
 /**
- * A legible **context-budget meter** (Doc 03 §5.2): a horizontal track with a fractional
- * fill driven by the meter's [ContextAssembly.BudgetMeter.fractionUsed], a percent caption,
+ * A legible **context-budget meter** (Doc 03 §5.2): a [HyleSegmentedMeter] (solid = used, striped
+ * with AMOUNT NOT KNOWN when the window is unknown) driven by the meter's tokens, a percent caption,
  * and a textual corpus-vs-conversation split so the user can see *where* the budget went —
  * legibility over a bare bar.
  *
@@ -193,46 +190,19 @@ fun BudgetMeter(
     label: String = "Context budget",
     modifier: Modifier = Modifier,
 ) {
-    val fraction = meter.fractionUsed.coerceIn(0.0, 1.0).toFloat()
-    val percent = (meter.fractionUsed * 100).toInt()
-
-    val description = buildString {
-        append("$label: $percent% of budget used")
-        append(", ${meter.usedTokens} of ${meter.totalTokens} tokens")
-        if (meter.overBudget) append(", over budget on pinned context")
-    }
+    val plan = BudgetMeterPlans.of(meter)
+    val description = BudgetMeterPlans.spoken(label, meter)
 
     Column(modifier.semantics { contentDescription = description }) {
         Text(label, style = MaterialTheme.typography.labelMedium)
         Spacer(Modifier.height(4.dp))
 
-        // Track + fractional fill. The track is the budget; the fill is what's used.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(10.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(fraction)
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(MaterialTheme.colorScheme.primary),
-            )
+        // Discrete segments, solid = used; AMOUNT NOT KNOWN (striped) when the window size is unknown.
+        HyleSegmentedMeter(plan.done, plan.total, plan.twin, mode = plan.mode)
+        plan.overBudgetLine?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
         }
-
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "$percent% of budget" + if (meter.overBudget) " · over budget (pins kept)" else "",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (meter.overBudget) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
 
         // Corpus-vs-conversation split, textual (legibility over the bar alone).
         Spacer(Modifier.height(2.dp))
