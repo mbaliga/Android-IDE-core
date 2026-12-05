@@ -519,6 +519,14 @@ class AppContainer(context: Context) {
         )
     }
 
+    /** L14: the one language-server session (explicit command, selected project folder; nothing auto-starts). */
+    val lspService: dev.fonebrew.data.language.LspService by lazy {
+        dev.fonebrew.data.language.LspService(
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+            projectRegistry, ::projectWorkspace,
+        )
+    }
+
     /** S02: the one docked-pane workbench (layout, focus, undo) shared across tab switches and displays. */
     val workbenchHolder: dev.fonebrew.ui.layout.WorkbenchHolder by lazy {
         dev.fonebrew.ui.layout.WorkbenchHolder(dev.fonebrew.ui.layout.SharedPreferencesLayoutStore(context.applicationContext))
