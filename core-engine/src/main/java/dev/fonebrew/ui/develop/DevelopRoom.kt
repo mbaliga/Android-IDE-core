@@ -50,7 +50,8 @@ const val DEVELOP_TAB_AGENT: Int = 2
 const val DEVELOP_TAB_TERMINAL: Int = 3
 const val DEVELOP_TAB_AUDIT: Int = 4
 const val DEVELOP_TAB_WORKBENCH: Int = 5
-private const val DEVELOP_CORE_TABS: Int = 6
+const val DEVELOP_TAB_STATUS: Int = 6
+private const val DEVELOP_CORE_TABS: Int = 7
 
 /**
  * The "develop on your repo" room — reskinned to Hyle. The header/tabs call
@@ -117,6 +118,7 @@ fun DevelopRoom(
         com.asystemofcells.hyle.cells.HyleTabSpec("Terminal") { tint -> terminalTabGlyph(tint) },
         com.asystemofcells.hyle.cells.HyleTabSpec("Audit") { tint -> auditTabGlyph(tint) },
         com.asystemofcells.hyle.cells.HyleTabSpec("Workbench") { tint -> genericTabGlyph(tint) },
+        com.asystemofcells.hyle.cells.HyleTabSpec("Status") { tint -> genericTabGlyph(tint) },
     ) + studioTabs.map { st -> com.asystemofcells.hyle.cells.HyleTabSpec(st.label) { tint -> genericTabGlyph(tint) } }
 
     val universalTabBarPosition by container.sessionStore.tabBarPosition.collectAsState()
@@ -137,6 +139,7 @@ fun DevelopRoom(
                 onClose()
             })
             tab == DEVELOP_TAB_WORKBENCH -> WorkbenchFacet()
+            tab == DEVELOP_TAB_STATUS -> CapabilitiesFacet()
             else -> studioTabs[tab - DEVELOP_CORE_TABS].content()
         }
     }
