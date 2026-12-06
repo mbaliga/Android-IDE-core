@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.asystemofcells.hyle.cells.HyleButton
 import com.asystemofcells.hyle.cells.HyleChip
-import com.asystemofcells.hyle.cells.HyleSwitch
+import com.asystemofcells.hyle.component.HyleOnOffToggle
 
 /**
  * Settings -> Models -> "Semantic search". Off by default; nothing downloads until a Download
@@ -50,7 +50,7 @@ fun SemanticSettingsSection() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Use semantic search", style = MaterialTheme.typography.bodyMedium)
-        HyleSwitch(checked = ui.enabled, onCheckedChange = vm::setEnabled)
+        HyleOnOffToggle(checked = ui.enabled, onCheckedChange = vm::setEnabled)
     }
 
     Text("${ui.glyph}  ${ui.statusLabel}", style = MaterialTheme.typography.bodyMedium)

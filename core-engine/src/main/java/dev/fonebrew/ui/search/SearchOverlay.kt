@@ -74,7 +74,7 @@ import com.asystemofcells.hyle.cells.HyleButton
 import com.asystemofcells.hyle.cells.HyleChip
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.cells.HyleTitle
-import com.asystemofcells.hyle.component.HyleField as DesktopHyleField
+import com.asystemofcells.hyle.cells.HyleField as DesktopHyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import kotlinx.coroutines.launch
 

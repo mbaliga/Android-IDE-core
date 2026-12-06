@@ -24,7 +24,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleButton
 import com.asystemofcells.hyle.cells.HyleCard
-import com.asystemofcells.hyle.cells.HyleSwitch
+import com.asystemofcells.hyle.component.HyleOnOffToggle
 import com.asystemofcells.hyle.cells.HyleTitle
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.diff.ChangeSet
@@ -133,7 +133,7 @@ private fun FileHunks(fc: FileChange, session: ReviewSession, approved: MutableL
                     modifier = Modifier.weight(1f),
                 )
                 Text(if (approved[j]) "apply" else "skip", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HyleSwitch(checked = approved[j], onCheckedChange = { approved[j] = it })
+                HyleOnOffToggle(checked = approved[j], onCheckedChange = { approved[j] = it })
             }
             HunkLines(hunk)
         }

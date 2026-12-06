@@ -36,7 +36,7 @@ import com.asystemofcells.hyle.cells.HyleDropdownField
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.cells.HyleSegmentedToggle
 import com.asystemofcells.hyle.cells.HyleTitle
-import com.asystemofcells.hyle.component.HyleField as DesktopHyleField
+import com.asystemofcells.hyle.cells.HyleField as DesktopHyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.Participant
