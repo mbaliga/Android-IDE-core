@@ -169,6 +169,10 @@ class LoopImportPresenter(private val driver: LoopInstallationDriver = LoopInsta
         chooseModelBinding: suspend (slot: ModelBindingSlot) -> String?,
         decideAuthority: suspend (preview: LoopImportPreview) -> AuthorityDecision?,
         engineVersion: String = "1.0.0",
+        /** The digest the transfer source vouched for (a marketplace listing, a link fragment, a
+         *  digest the user pasted) -- independent of the bytes. `null` for a plain file pick: the
+         *  container check is then skipped and the receipt says so. */
+        sourceDigest: dev.fonebrew.contracts.common.IntegrityRef? = null,
     ): LoopImportOutcome {
         val decoded = try {
             LoopPackageCodec.decode(packageBytes)
@@ -179,10 +183,14 @@ class LoopImportPresenter(private val driver: LoopInstallationDriver = LoopInsta
         val preview = LoopImportReview.buildPreview(decoded, findings)
 
         val actualDigest = Digest.of(packageBytes)
+        // TransferEnvelope.expectedDigest is required by the contract, so with no source digest it
+        // holds the bytes' own digest -- but the driver is told the check was skipped, and why,
+        // instead of "verifying" the bytes against themselves.
         val envelope = TransferEnvelope(
             transferChannel = TransferChannel.FILE, expectedMediaType = LoopPackageCodec.PACKAGE_MEDIA_TYPE,
-            expectedDigest = actualDigest, sourceDescription = sourceDescription,
+            expectedDigest = sourceDigest ?: actualDigest, sourceDescription = sourceDescription,
         )
+        val containerCheckSkipped = if (sourceDigest == null) NO_SOURCE_DIGEST_REASON else null
         val releaseIdentity = ReleaseIdentity(decoded.manifest.packageIdentity.loopId, decoded.manifest.packageIdentity.semanticVersion, actualDigest)
 
         var simulationAck = false
@@ -203,6 +211,8 @@ class LoopImportPresenter(private val driver: LoopInstallationDriver = LoopInsta
             },
             runSimulation = { SimulationResult(SimulationOutcome.SKIPPED_NO_SIMULATOR_AVAILABLE, gapAcknowledgedByUser = simulationAck) },
             engineVersion = engineVersion,
+            containerCheckSkippedReason = containerCheckSkipped,
+            validationFindings = findings,
         )
 
         val installation = outcome.installation
@@ -214,9 +224,18 @@ class LoopImportPresenter(private val driver: LoopInstallationDriver = LoopInsta
             )
         } else if (installation.installationState == InstallationState.CANCELLED) {
             LoopImportOutcome.Cancelled(installation)
+        } else if (sourceDigest != null && installation.installationState == InstallationState.REJECTED_UNSAFE &&
+            sourceDigest.digestHex != actualDigest.digestHex
+        ) {
+            LoopImportOutcome.Rejected("The package bytes do not match the digest its source declared; it was altered in transit.", findings)
         } else {
             LoopImportOutcome.Rejected("Import stopped at ${installation.installationState} — see the validation findings.", findings)
         }
+    }
+
+    companion object {
+        const val NO_SOURCE_DIGEST_REASON =
+            "the transfer source supplied no digest to check the bytes against (direct file import)"
     }
 
     /** Very small `>=A.B.C <D.E.F` range check — the only shape every fixture and this codec's

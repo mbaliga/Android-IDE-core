@@ -132,14 +132,13 @@ class RunProgressTest {
         assertEquals("cancelled", (events.last() as RunProgress.RunFinished).stoppedBecause)
     }
 
-    @Test fun `a failing generator emits StepFailed and RunFinished then rethrows`() = runTest {
+    // WP-08 (runtime-09): a throwing generator is a normal stop, never a rethrow -- the run
+    // returns its terminal reason, the events still end StepFailed then RunFinished.
+    @Test fun `a failing generator emits StepFailed and RunFinished and returns an error stop`() = runTest {
         val events = ArrayList<RunProgress>()
-        try {
-            GraphRunner({ Generator { _, _ -> error("boom") } }).run(linear(), "o", onEvent = { events += it })
-            fail("should rethrow")
-        } catch (e: IllegalStateException) {
-            assertEquals("boom", e.message)
-        }
+        val r = GraphRunner({ Generator { _, _ -> error("boom") } }).run(linear(), "o", onEvent = { events += it })
+        assertEquals("error: boom", r.stoppedBecause)
+        assertFalse(r.reachedEnd)
         assertTrue(events.any { it is RunProgress.StepFailed && it.message == "boom" })
         assertEquals("error: boom", (events.last() as RunProgress.RunFinished).stoppedBecause)
     }

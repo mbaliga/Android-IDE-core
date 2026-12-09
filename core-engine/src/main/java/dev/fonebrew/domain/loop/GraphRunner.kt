@@ -204,7 +204,7 @@ class GraphRunner(
      * end event, when [hardCap] steps are spent (engine safety, always applies), when [budget]
      * is exceeded (user intent, checked between steps — the step that would exceed it is never
      * started), or when the caller's coroutine is cancelled. Each task's prompt is its system
-     * instruction (`ext["systemPrompt"]` or the node name) over a transcript of the objective +
+     * instruction (`ext["systemPrompt"]`, else the legacy `ext["prompt"]`, else the node name) over a transcript of the objective +
      * prior outputs; both may reference `${key}` [params], substituted via [LoopParams]. A
      * `${key}` with no matching [params] entry anywhere in the graph is a **refusal to start**
      * (never a silent empty substitution) — [GraphRunResult.stoppedBecause] names every missing
@@ -212,6 +212,11 @@ class GraphRunner(
      * ([RunProgress]): run started, every node entered, each step started / streaming / completed
      * / failed, gateway decisions, edges taken, and always a final `RunFinished`. A throwing
      * observer never breaks the run, and `RunFinished` is delivered even on cancellation.
+     *
+     * A [Generator] (or token counter) that throws ends the run as `error: <message>`, returned
+     * like every other stop, never rethrown. A parallel or inclusive gateway anywhere in [graph]
+     * refuses the run before any step (`unsupported in this version: ...`): fork/join is not
+     * implemented, and running one branch of N would misreport what ran.
      *
      * Cancellation is deliberately **graceful, not thrown**: like every other stop reason, it
      * comes back as a normal [GraphRunResult] (`stoppedBecause = "cancelled"`) carrying whatever
@@ -240,6 +245,12 @@ class GraphRunner(
         val missing = LoopParams.missing(graph, objective, params)
         if (missing.isNotEmpty()) {
             return GraphRunResult.stop(emptyList(), "missing params: ${missing.joinToString(", ")}", reachedEnd = false, elapsedMs = 0L)
+        }
+        // Fork/join is not implemented: a parallel or inclusive gateway would run exactly one of
+        // its branches (silently skipping the rest) and its join would not wait. Refuse the whole
+        // run before any step executes rather than run something other than what was drawn.
+        unsupportedGateway(graph)?.let { reason ->
+            return GraphRunResult.stop(emptyList(), reason, reachedEnd = false, elapsedMs = 0L)
         }
         val resolvedObjective = LoopParams.substitute(objective, params)
 
@@ -330,6 +341,7 @@ class GraphRunner(
             when (current.kind) {
                 BpmnNodeKind.END_EVENT -> return finish("reached end", reachedEnd = true)
 
+                // INCLUSIVE/PARALLEL never get here: the preflight above refuses them.
                 BpmnNodeKind.START_EVENT,
                 BpmnNodeKind.EXCLUSIVE_GATEWAY,
                 BpmnNodeKind.INCLUSIVE_GATEWAY,
@@ -399,7 +411,9 @@ class GraphRunner(
                     }
 
                     val role = current.ext["role"]?.ifBlank { null } ?: current.name.ifBlank { current.id }
-                    val systemRaw = current.ext["systemPrompt"]?.ifBlank { null } ?: current.name
+                    // `prompt` is the key LoopConfigBpmn writes; `systemPrompt` the one the editor
+                    // and catalogue write. Read both so a config-built loop runs its real prompt.
+                    val systemRaw = promptOf(current)
                     val system = LoopParams.substitute(systemRaw, params)
                     val user = transcript.toString() + "\nProduce your contribution as $role."
                     val stepIndex = steps.size
@@ -421,19 +435,33 @@ class GraphRunner(
                     } catch (c: CancellationException) {
                         return finish("cancelled", reachedEnd = false)
                     } catch (t: Throwable) {
-                        emit(RunProgress.StepFailed(now(), stepIndex, nodeId, t.message ?: t::class.java.simpleName))
-                        finish("error: ${t.message ?: t::class.java.simpleName}", reachedEnd = false)
-                        throw t
+                        // Every stop is a normal result, never a thrown error: the caller always
+                        // gets the steps that ran plus a terminal reason (and RunFinished).
+                        val why = t.message ?: t::class.java.simpleName
+                        emit(RunProgress.StepFailed(now(), stepIndex, nodeId, why))
+                        return finish("error: $why", reachedEnd = false)
                     }
                     val duration = now() - stepStart
 
-                    val tokens = tokenCounter?.invoke(system, user, output)
+                    val tokens = try {
+                        tokenCounter?.invoke(system, user, output)
+                    } catch (c: CancellationException) {
+                        return finish("cancelled", reachedEnd = false)
+                    } catch (t: Throwable) {
+                        return finish("error: token counter failed: ${t.message ?: t::class.java.simpleName}", reachedEnd = false)
+                    }
                     if (tokens != null) {
                         totalIn += tokens.inputTokens
                         totalOut += tokens.outputTokens
                     }
 
-                    val cost = stepCost?.costOf(current, tokens) ?: StepCost.NotMeasured
+                    val cost = try {
+                        stepCost?.costOf(current, tokens) ?: StepCost.NotMeasured
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) return finish("cancelled", reachedEnd = false)
+                        // A pricing failure is an unknown price, never a free step.
+                        StepCost.Unknown("pricing failed: ${t.message ?: t::class.java.simpleName}")
+                    }
                     when (cost) {
                         is StepCost.Priced -> spendMinor += cost.minor
                         is StepCost.Unknown -> if (unknownCostReason == null) unknownCostReason = cost.reason
@@ -462,5 +490,24 @@ class GraphRunner(
             }
         }
         return finish("no outgoing edge", reachedEnd = false)
+    }
+
+    companion object {
+        /** The system instruction a task node runs with: `systemPrompt`, else the legacy
+         *  LoopConfigBpmn `prompt` key, else the node's name. */
+        fun promptOf(node: BpmnNode): String =
+            node.ext["systemPrompt"]?.ifBlank { null } ?: node.ext["prompt"]?.ifBlank { null } ?: node.name
+
+        /** The stop reason for a graph this runner cannot execute faithfully, or `null`. The
+         *  `unsupported in this version:` prefix classifies it as a policy stop, the same as an
+         *  unknown tool. */
+        fun unsupportedGateway(graph: BpmnGraph): String? {
+            val n = graph.nodes.firstOrNull {
+                it.kind == BpmnNodeKind.PARALLEL_GATEWAY || it.kind == BpmnNodeKind.INCLUSIVE_GATEWAY
+            } ?: return null
+            val what = if (n.kind == BpmnNodeKind.PARALLEL_GATEWAY) "a parallel" else "an inclusive"
+            return "unsupported in this version: node \"${n.id}\" is $what gateway " +
+                "(fork/join is not supported yet; redraw the branches as a sequence)"
+        }
     }
 }

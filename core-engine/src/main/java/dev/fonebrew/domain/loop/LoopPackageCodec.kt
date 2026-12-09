@@ -202,10 +202,40 @@ object LoopPackageCodec {
         } catch (e: Exception) {
             throw UnsafePackageException("Package definition is malformed: ${e.message}")
         }
+        // An installed loop is stored as BPMN, whose extension keys are XML attribute names; a key
+        // that cannot be written there is refused here, before review, not at save time.
+        graph.nodes.flatMap { n -> n.ext.keys.filterNot(BpmnArchive::isValidExtKey).map { n.id to it } }.takeIf { it.isNotEmpty() }?.let { bad ->
+            throw UnsafePackageException(
+                "Package definition has extension keys that are not valid names.",
+                bad.map { (nodeId, key) ->
+                    finding("LOOP-PKG-003", FindingSeverity.ERROR, "definition", "Path or canonicalization error at 'node '$nodeId'.ext': extension key \"$key\" is not a valid name.")
+                },
+            )
+        }
 
         val readme = doc.optString("readme", "").ifBlank { null }
         val licenseText = doc.optString("licenseText", "").ifBlank { null }
         val authorName = manifestObj.optJSONObject("provenance")?.optString("authorName", "")?.ifBlank { null }
+
+        // Integrity: every digest the manifest states is recomputed over what the document
+        // actually carries. A definition, README or licence edited after export no longer
+        // matches its inventory entry, and an edited inventory no longer matches
+        // packageContentDigest -- either way the package is rejected before anyone reviews it.
+        val integrityFindings = verifyCarriedContent(
+            manifest,
+            carried = buildMap {
+                put("definition.json", CarriedFile.Json(definitionObj))
+                doc.optString("definitionBpmnXml", "").ifEmpty { null }?.let { put("definition.bpmn", CarriedFile.Text(it)) }
+                readme?.let { put("docs/README.md", CarriedFile.Text(it)) }
+                licenseText?.let { put("LICENSE", CarriedFile.Text(it)) }
+            },
+        )
+        if (integrityFindings.isNotEmpty()) {
+            throw UnsafePackageException(
+                "Package content does not match its manifest digests (it was altered after export).",
+                integrityFindings,
+            )
+        }
 
         val contentFindings = scanContentSafety(graph, objective, readme, licenseText, manifest)
         val hardFindings = contentFindings.filter { it.severity == FindingSeverity.ERROR }
@@ -229,6 +259,141 @@ object LoopPackageCodec {
         }
         return scanContentSafety(decoded.graph, decoded.objective, decoded.readme, decoded.licenseText, decoded.manifest) +
             scanPromptRisk(decoded.graph, decoded.objective, decoded.readme)
+    }
+
+    // =====================================================================================
+    // Integrity: recompute inventory sha256s and packageContentDigest over carried bytes
+    // =====================================================================================
+
+    /** A file as the package document carries it: exact text, or a JSON object whose exported
+     *  bytes were its compact serialization. */
+    private sealed interface CarriedFile {
+        data class Text(val text: String) : CarriedFile
+        data class Json(val obj: JSONObject) : CarriedFile
+    }
+
+    /**
+     * The exporter digested `definition.json` as org.json's compact `toString()`, and
+     * packageContentDigest as a JSONArray of `{path, byteLength, sha256}` objects. Those bytes
+     * depend on which org.json produced them: Android's (insertion key order, every `/` escaped)
+     * or the JVM reference one (hash key order, `</` and a few Unicode ranges escaped) that wrote
+     * the bundled assets. Both renderings of the SAME parsed content are recomputed here; a match
+     * on either is a match (they encode identical content, so this admits no other bytes).
+     */
+    private enum class JsonStyle { ANDROID, JVM_REFERENCE }
+
+    private fun quote(s: String, style: JsonStyle): String = buildString(s.length + 2) {
+        append('"')
+        var prev = '\u0000'
+        for (c in s) {
+            when (c) {
+                '"', '\\' -> append('\\').append(c)
+                '/' -> {
+                    if (style == JsonStyle.ANDROID || prev == '<') append('\\')
+                    append(c)
+                }
+                '\b' -> append("\\b")
+                '\t' -> append("\\t")
+                '\n' -> append("\\n")
+                '\u000C' -> append("\\f")
+                '\r' -> append("\\r")
+                else -> {
+                    val escape = c < ' ' || (style == JsonStyle.JVM_REFERENCE &&
+                        ((c >= '\u0080' && c < '\u00a0') || (c >= '\u2000' && c < '\u2100')))
+                    if (escape) append("\\u").append(Integer.toHexString(c.code).padStart(4, '0')) else append(c)
+                }
+            }
+            prev = c
+        }
+        append('"')
+    }
+
+    private fun number(n: Number, style: JsonStyle): String {
+        if (n is Int || n is Long || n is Short || n is Byte || n is java.math.BigInteger) return n.toString()
+        val d = n.toDouble()
+        if (!d.isInfinite() && !d.isNaN() && d == Math.rint(d) && Math.abs(d) < 9.2e18) return d.toLong().toString()
+        val t = d.toString()
+        if (style == JsonStyle.ANDROID || t.contains('e') || t.contains('E') || !t.contains('.')) return t
+        return t.trimEnd('0').trimEnd('.')
+    }
+
+    private fun render(v: Any?, style: JsonStyle, out: StringBuilder) {
+        when (v) {
+            null, JSONObject.NULL -> out.append("null")
+            is JSONObject -> {
+                out.append('{')
+                var first = true
+                for (k in v.keys()) {
+                    if (!first) out.append(',')
+                    first = false
+                    out.append(quote(k, style)).append(':')
+                    render(v.opt(k), style, out)
+                }
+                out.append('}')
+            }
+            is JSONArray -> {
+                out.append('[')
+                for (i in 0 until v.length()) {
+                    if (i > 0) out.append(',')
+                    render(v.opt(i), style, out)
+                }
+                out.append(']')
+            }
+            is Boolean -> out.append(v.toString())
+            is Number -> out.append(number(v, style))
+            else -> out.append(quote(v.toString(), style))
+        }
+    }
+
+    private fun candidateBytes(file: CarriedFile): List<ByteArray> = when (file) {
+        is CarriedFile.Text -> listOf(file.text.toByteArray(Charsets.UTF_8))
+        is CarriedFile.Json -> (
+            listOf(file.obj.toString()) + JsonStyle.entries.map { st -> StringBuilder().also { render(file.obj, st, it) }.toString() }
+            ).distinct().map { it.toByteArray(Charsets.UTF_8) }
+    }
+
+    private fun contentDigestCandidates(inventory: List<PackageInventoryEntry>): List<String> {
+        val semantic = inventory.filter { it.classification == PackageFileClassification.semanticFile }.sortedBy { it.path }
+        fun styled(style: JsonStyle): String = semantic.joinToString(",", "[", "]") { e ->
+            val path = "\"path\":" + quote(e.path, style)
+            val len = "\"byteLength\":" + e.byteLength
+            val sha = "\"sha256\":" + quote(e.sha256, style)
+            if (style == JsonStyle.ANDROID) "{$path,$len,$sha}" else "{$path,$sha,$len}"
+        }
+        return listOf(computeContentDigest(inventory).digestHex) +
+            JsonStyle.entries.map { Digest.ofUtf8(styled(it)).digestHex }
+    }
+
+    /** LOOP-PKG-003 findings for every inventory entry whose carried bytes do not match, every
+     *  semantic file listed but not carried (nothing to verify it against) or carried but not
+     *  listed (unverified content), and a packageContentDigest that does not recompute. */
+    private fun verifyCarriedContent(manifest: LoopPackageManifest, carried: Map<String, CarriedFile>): List<ValidationReportFinding> {
+        val findings = mutableListOf<ValidationReportFinding>()
+        fun bad(path: String, detail: String) {
+            findings += finding("LOOP-PKG-003", FindingSeverity.ERROR, "file", "Path or canonicalization error at '$path': $detail.")
+        }
+        val listed = manifest.packageInventory.associateBy { it.path }
+        if ("definition.json" !in listed) bad("definition.json", "the inventory does not list the definition, so it cannot be verified")
+        for (e in manifest.packageInventory) {
+            val file = carried[e.path]
+            if (file == null) {
+                if (e.classification == PackageFileClassification.semanticFile) {
+                    bad(e.path, "listed in the inventory but not carried by the document, so its digest cannot be checked")
+                }
+                continue
+            }
+            val match = candidateBytes(file).any { b ->
+                b.size.toLong() == e.byteLength && Digest.of(b).digestHex.equals(e.sha256, ignoreCase = true)
+            }
+            if (!match) bad(e.path, "carried bytes do not match the inventory sha256/byteLength (altered after export)")
+        }
+        for (path in carried.keys) {
+            if (path !in listed && path != "definition.bpmn") bad(path, "carried by the document but not listed in the inventory, so it is unverified")
+        }
+        if (findings.isEmpty() && contentDigestCandidates(manifest.packageInventory).none { it.equals(manifest.packageContentDigest.digestHex, ignoreCase = true) }) {
+            bad("manifest.packageContentDigest", "does not match the digest recomputed from the inventory")
+        }
+        return findings
     }
 
     // =====================================================================================
@@ -446,10 +611,7 @@ object LoopPackageCodec {
         locations += "objective" to objective
         readme?.let { locations += "docs/README.md" to it }
         licenseText?.let { locations += "LICENSE" to it }
-        for (n in graph.nodes) {
-            locations += "node '${n.id}'.name" to n.name
-            n.ext["systemPrompt"]?.let { locations += "node '${n.id}'.systemPrompt" to it }
-        }
+        locations += modelOrHumanVisibleStrings(graph)
         for (c in manifest.capabilityRequests) c.justification?.let { locations += "capabilityRequest '${c.capabilityId}'.justification" to it }
 
         for ((where, text) in locations) {
@@ -462,6 +624,25 @@ object LoopPackageCodec {
             }
         }
         return findings
+    }
+
+    /** Every string the graph carries, labelled by location: the graph name, each node's name
+     *  and every extension key and value (`systemPrompt`, the legacy `prompt`, tool `arg.*`
+     *  values such as URLs and headers, model ids, provenance), and each edge's name and
+     *  condition. Anything a model or a person may read is in scope, not just the prompt. */
+    private fun modelOrHumanVisibleStrings(graph: BpmnGraph): List<Pair<String, String>> = buildList {
+        add("graph.name" to graph.name)
+        for (n in graph.nodes) {
+            add("node '${n.id}'.name" to n.name)
+            for ((k, v) in n.ext) {
+                add("node '${n.id}'.ext key" to k)
+                add("node '${n.id}'.$k" to v)
+            }
+        }
+        for (e in graph.edges) {
+            e.name?.let { add("edge '${e.id}'.name" to it) }
+            e.condition?.let { add("edge '${e.id}'.condition" to it) }
+        }
     }
 
     private val PROMPT_RISK_MARKERS = listOf(
@@ -481,7 +662,7 @@ object LoopPackageCodec {
         val findings = mutableListOf<ValidationReportFinding>()
         val locations = mutableListOf<Pair<String, String>>("objective" to objective)
         readme?.let { locations += "docs/README.md" to it }
-        for (n in graph.nodes) n.ext["systemPrompt"]?.let { locations += "node '${n.id}'.systemPrompt" to it }
+        locations += modelOrHumanVisibleStrings(graph)
         for ((where, text) in locations) {
             val lower = text.lowercase()
             for ((marker, cls) in PROMPT_RISK_MARKERS) {

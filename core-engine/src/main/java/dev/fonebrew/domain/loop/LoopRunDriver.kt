@@ -13,6 +13,7 @@ import dev.fonebrew.contracts.loops.LoopRun
 import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.contracts.Digest
 import dev.fonebrew.domain.contracts.IdGenerator
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
 
 /**
@@ -85,13 +86,78 @@ class LoopRunDriver(
             )
         }
 
+        // Everything after PREFLIGHT runs host code (the binding/authority seams, the generator,
+        // onStep/onEvent observers). Whatever it throws, the caller still gets a terminal state
+        // and a LoopRun with the events and attempts recorded so far -- never a lost run.
+        var attempts: List<NodeAttempt> = emptyList()
+        try {
+            return runAfterPreflight(
+                runId, definitionDigest, graph, objective, sourceRef, bindingProfileRef, hardCap, params, budget,
+                resolveBinding, resolveAuthority, onStep, confirmation, onEvent,
+                emit = ::emit, state = { state }, events = events, recordAttempts = { attempts = it },
+            )
+        } catch (c: CancellationException) {
+            settle(state, cancelled = true, "Run cancelled.") { to, d -> emit(to, d) }
+            return buildLoopRun(
+                runId, definitionDigest, sourceRef, bindingProfileRef, state, events, attempts,
+                TerminalReason(TerminalReasonCategory.CANCELLATION_REQUESTED, "Run cancelled."), params, null,
+            )
+        } catch (e: Exception) {
+            val why = e.message?.ifBlank { null } ?: e::class.java.simpleName
+            val wasRunning = state == RunState.RUNNING || state == RunState.READY
+            settle(state, cancelled = false, "Run failed: $why.") { to, d -> emit(to, d) }
+            // Before RUNNING no node has executed, and §9 only lets the waiting states leave via
+            // CANCELLING -> CANCELLED; the detail still says it was an error, not a user cancel.
+            val category = if (wasRunning) TerminalReasonCategory.NODE_FAILURE_NO_SIDE_EFFECTS else TerminalReasonCategory.CANCELLATION_REQUESTED
+            return buildLoopRun(
+                runId, definitionDigest, sourceRef, bindingProfileRef, state, events, attempts,
+                TerminalReason(category, "error: $why"), params, null,
+            )
+        }
+    }
+
+    /** Walks from [from] to a terminal state using only §9-legal transitions (see
+     *  [RunState.isValidTransition]): RUNNING fails safe, the waiting states cancel. */
+    private fun settle(from: RunState, cancelled: Boolean, description: String, emit: (RunState, String) -> Unit) {
+        when (from) {
+            RunState.READY -> {
+                emit(RunState.RUNNING, "Execution started.")
+                settle(RunState.RUNNING, cancelled, description, emit)
+            }
+            RunState.RUNNING ->
+                if (cancelled) {
+                    emit(RunState.CANCELLING, description); emit(RunState.CANCELLED, description)
+                } else {
+                    emit(RunState.FAILED_SAFE, description)
+                }
+            RunState.PREFLIGHT -> emit(RunState.FAILED_SAFE, description)
+            RunState.WAITING_BINDING, RunState.WAITING_AUTHORITY, RunState.WAITING_USER, RunState.SUSPENDED -> {
+                emit(RunState.CANCELLING, description); emit(RunState.CANCELLED, description)
+            }
+            RunState.CANCELLING -> emit(RunState.CANCELLED, description)
+            else -> Unit // already terminal (or CREATED, which this driver never leaves unguarded)
+        }
+    }
+
+    private suspend fun runAfterPreflight(
+        runId: String, definitionDigest: String, graph: BpmnGraph, objective: String,
+        sourceRef: BaseRevisionRef, bindingProfileRef: DurableObjectRef, hardCap: Int,
+        params: Map<String, String>, budget: LoopBudget?,
+        resolveBinding: suspend () -> Boolean, resolveAuthority: suspend () -> Boolean,
+        onStep: (suspend (GraphStep) -> Unit)?, confirmation: RunConfirmation?,
+        onEvent: (suspend (RunProgress) -> Unit)?,
+        emit: (RunState, String, String?) -> Unit, state: () -> RunState, events: List<RunEvent>,
+        recordAttempts: (List<NodeAttempt>) -> Unit,
+    ): LoopRun {
+        fun emit(to: RunState, description: String) = emit(to, description, null)
+
         emit(RunState.WAITING_BINDING, "Awaiting execution-target binding.")
         val boundOk = resolveBinding()
         if (!boundOk) {
             emit(RunState.CANCELLING, "Binding could not be resolved; cancelling.")
             emit(RunState.CANCELLED, "Run cancelled: no execution target bound.")
             return buildLoopRun(
-                runId, definitionDigest, sourceRef, bindingProfileRef, state, events, emptyList(),
+                runId, definitionDigest, sourceRef, bindingProfileRef, state(), events, emptyList(),
                 TerminalReason(TerminalReasonCategory.CANCELLATION_REQUESTED, "Execution-target binding was not resolved."),
                 params, null,
             )
@@ -103,7 +169,7 @@ class LoopRunDriver(
             emit(RunState.CANCELLING, "Authority not granted; cancelling.")
             emit(RunState.CANCELLED, "Run cancelled: authority grant declined.")
             return buildLoopRun(
-                runId, definitionDigest, sourceRef, bindingProfileRef, state, events, emptyList(),
+                runId, definitionDigest, sourceRef, bindingProfileRef, state(), events, emptyList(),
                 TerminalReason(TerminalReasonCategory.CANCELLATION_REQUESTED, "Authority grant was declined."),
                 params, null,
             )
@@ -120,6 +186,7 @@ class LoopRunDriver(
                 outcome = if (step.failed) NodeAttemptOutcome.FAILED else NodeAttemptOutcome.SUCCEEDED, endedAtUtc = now(),
             )
         }
+        recordAttempts(nodeAttempts)
 
         val (terminalState, category) = classifyOutcome(result)
         if (terminalState == RunState.CANCELLED) {
@@ -132,7 +199,7 @@ class LoopRunDriver(
         } else null
 
         return buildLoopRun(
-            runId, definitionDigest, sourceRef, bindingProfileRef, state, events, nodeAttempts,
+            runId, definitionDigest, sourceRef, bindingProfileRef, state(), events, nodeAttempts,
             TerminalReason(category, result.stoppedBecause), params, outputs,
         )
     }
@@ -156,6 +223,8 @@ class LoopRunDriver(
             RunState.STOPPED_BUDGET to TerminalReasonCategory.BUDGET_COST_EXHAUSTED
         result.stoppedBecause.startsWith("egress not confirmed") || result.stoppedBecause.startsWith("unsupported in this version") ->
             RunState.STOPPED_POLICY to TerminalReasonCategory.POLICY_BOUNDARY
+        // A model step that threw: nothing external was touched by the engine itself.
+        result.stoppedBecause.startsWith("error: ") -> RunState.FAILED_SAFE to TerminalReasonCategory.NODE_FAILURE_NO_SIDE_EFFECTS
         else -> RunState.FAILED_SAFE to TerminalReasonCategory.VALIDATION_FAILURE
     }
 

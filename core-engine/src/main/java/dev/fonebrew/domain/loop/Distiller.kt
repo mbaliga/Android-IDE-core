@@ -245,36 +245,58 @@ private object TopologyBuilder {
     private fun start(ext: Map<String, String>) =
         BpmnNode("start", BpmnNodeKind.START_EVENT, "Objective", ev(40.0), ext)
 
+    /*
+     * Fork/join is not executable yet (GraphRunner refuses parallel and inclusive gateways), so
+     * every "N agents" topology is emitted as a SEQUENTIAL chain of those N agents: each one runs,
+     * in order, and sees the transcript so far. Multi-round topologies loop back through an
+     * exclusive gateway whose conditions are the closed-set `approved` / `!approved` (the output
+     * of the deciding node starts with APPROVE) -- never a round/layer counter, which the closed
+     * condition grammar does not have. The run's step cap bounds the loop. Until WP-14 adds real
+     * fan-out, this is the honest shape: what is drawn is exactly what runs.
+     */
+
+    private const val DECIDE_SUFFIX =
+        " Begin your reply with APPROVE when the result is final; otherwise begin with REFINE and say what the next round must fix."
+
+    private fun chain(prefix: String, count: Int, role: DistilledSpec.Role, label: String, x: Double, ext: Map<String, String>): List<BpmnNode> {
+        val lanes = intArrayOf(-1, 0, 1)
+        return (0 until count).map { i ->
+            BpmnNode(
+                "$prefix$i", BpmnNodeKind.SERVICE_TASK, "$label ${i + 1}", tk(x + i * 20.0, lanes[i % 3]),
+                linkedMapOf("role" to role.name, "systemPrompt" to role.instruction) + ext,
+            )
+        }
+    }
+
+    private fun linkChain(from: String, chain: List<BpmnNode>, to: String, edges: MutableList<BpmnEdge>) {
+        var prev = from
+        for (n in chain) {
+            edges += BpmnEdge("e_${prev}_${n.id}", prev, n.id)
+            prev = n.id
+        }
+        edges += BpmnEdge("e_${prev}_$to", prev, to)
+    }
+
     private fun fanOutAggregate(id: String, s: DistilledSpec, ext: Map<String, String>): BpmnGraph {
         val proposer = s.roles.firstOrNull() ?: DistilledSpec.Role("Proposer", "Answer the objective.")
         val agg = s.roles.getOrNull(1) ?: DistilledSpec.Role("Aggregator", "Synthesise the proposals.")
         val nodes = ArrayList<BpmnNode>()
         val edges = ArrayList<BpmnEdge>()
         nodes += start(ext)
-        nodes += BpmnNode("fork", BpmnNodeKind.PARALLEL_GATEWAY, "Fan out", gw(COL))
-        edges += BpmnEdge("e_in", "start", "fork")
-        val lanes = intArrayOf(-1, 0, 1)
-        for (i in 0 until s.agents) {
-            val pid = "p$i"
-            nodes += BpmnNode(
-                pid, BpmnNodeKind.SERVICE_TASK, "${proposer.name} ${i + 1}", tk(COL * 2, lanes[i % 3]),
-                linkedMapOf("role" to proposer.name, "systemPrompt" to proposer.instruction, "diversity" to "encouraged"),
-            )
-            edges += BpmnEdge("e_f$i", "fork", pid)
-            edges += BpmnEdge("e_j$i", pid, "join")
-        }
-        nodes += BpmnNode("join", BpmnNodeKind.PARALLEL_GATEWAY, "Gather", gw(COL * 3))
+        val proposers = chain("p", s.agents, proposer, proposer.name, COL, mapOf("diversity" to "encouraged"))
+        nodes += proposers
+        val aggPrompt = if (s.rounds > 1) agg.instruction + DECIDE_SUFFIX else agg.instruction
         nodes += BpmnNode(
             "agg", BpmnNodeKind.SERVICE_TASK, agg.name, tk(COL * 3.7),
-            linkedMapOf("role" to agg.name, "systemPrompt" to agg.instruction, "aggregation" to (s.aggregation ?: "synthesize")),
+            linkedMapOf("role" to agg.name, "systemPrompt" to aggPrompt, "aggregation" to (s.aggregation ?: "synthesize")),
         )
-        edges += BpmnEdge("e_agg", "join", "agg")
+        linkChain("start", proposers, "agg", edges)
         if (s.rounds > 1) {
             nodes += BpmnNode("more", BpmnNodeKind.EXCLUSIVE_GATEWAY, "More layers?", gw(COL * 4.7))
             nodes += BpmnNode("end", BpmnNodeKind.END_EVENT, "Answer", ev(COL * 5.6))
             edges += BpmnEdge("e_more", "agg", "more")
-            edges += BpmnEdge("e_loop", "more", "fork", name = "another layer", condition = "layer < ${s.rounds}")
-            edges += BpmnEdge("e_out", "more", "end", name = "final", condition = "layer == ${s.rounds}")
+            edges += BpmnEdge("e_loop", "more", proposers.first().id, name = "another layer", condition = "!approved")
+            edges += BpmnEdge("e_out", "more", "end", name = "final", condition = "approved")
         } else {
             nodes += BpmnNode("end", BpmnNodeKind.END_EVENT, "Answer", ev(COL * 4.7))
             edges += BpmnEdge("e_out", "agg", "end")
@@ -287,25 +309,14 @@ private object TopologyBuilder {
         val nodes = ArrayList<BpmnNode>()
         val edges = ArrayList<BpmnEdge>()
         nodes += start(ext)
-        nodes += BpmnNode("fork", BpmnNodeKind.PARALLEL_GATEWAY, "Sample", gw(COL))
-        edges += BpmnEdge("e_in", "start", "fork")
-        val lanes = intArrayOf(-1, 0, 1)
-        for (i in 0 until s.agents) {
-            val sid = "s$i"
-            nodes += BpmnNode(
-                sid, BpmnNodeKind.SERVICE_TASK, "${solver.name} ${i + 1}", tk(COL * 2, lanes[i % 3]),
-                linkedMapOf("role" to solver.name, "systemPrompt" to solver.instruction, "note" to "sampled"),
-            )
-            edges += BpmnEdge("e_f$i", "fork", sid)
-            edges += BpmnEdge("e_j$i", sid, "join")
-        }
-        nodes += BpmnNode("join", BpmnNodeKind.PARALLEL_GATEWAY, "Gather", gw(COL * 3))
+        val samples = chain("s", s.agents, solver, solver.name, COL, mapOf("note" to "sampled"))
+        nodes += samples
         nodes += BpmnNode(
             "vote", BpmnNodeKind.BUSINESS_RULE_TASK, "Vote", tk(COL * 3.7),
             linkedMapOf("aggregation" to (s.aggregation ?: "majority")),
         )
         nodes += BpmnNode("end", BpmnNodeKind.END_EVENT, "Answer", ev(COL * 4.7))
-        edges += BpmnEdge("e_vote", "join", "vote")
+        linkChain("start", samples, "vote", edges)
         edges += BpmnEdge("e_out", "vote", "end")
         return BpmnGraph(id, s.title, nodes, edges)
     }
@@ -319,7 +330,7 @@ private object TopologyBuilder {
             BpmnNode("actor", BpmnNodeKind.SERVICE_TASK, actor.name, tk(COL),
                 linkedMapOf("role" to actor.name, "systemPrompt" to actor.instruction)),
             BpmnNode("eval", BpmnNodeKind.SERVICE_TASK, evalr.name, tk(COL * 2),
-                linkedMapOf("role" to evalr.name, "systemPrompt" to evalr.instruction, "diversity" to "encouraged")),
+                linkedMapOf("role" to evalr.name, "systemPrompt" to evalr.instruction + DECIDE_SUFFIX, "diversity" to "encouraged")),
             BpmnNode("gw", BpmnNodeKind.EXCLUSIVE_GATEWAY, "Succeeded?", gw(COL * 3)),
             BpmnNode("reflect", BpmnNodeKind.SERVICE_TASK, refl.name, tk(COL * 2, 1),
                 linkedMapOf("role" to refl.name, "systemPrompt" to refl.instruction, "memory" to "verbal")),
@@ -329,9 +340,9 @@ private object TopologyBuilder {
             BpmnEdge("e_in", "start", "actor"),
             BpmnEdge("e_ev", "actor", "eval"),
             BpmnEdge("e_gw", "eval", "gw"),
-            BpmnEdge("e_yes", "gw", "end", name = "yes", condition = "evaluation == success"),
-            BpmnEdge("e_no", "gw", "reflect", name = "no", condition = "evaluation == fail"),
-            BpmnEdge("e_loop", "reflect", "actor", name = "retry", condition = "trials < ${s.rounds.coerceAtLeast(2)}"),
+            BpmnEdge("e_yes", "gw", "end", name = "yes", condition = "approved"),
+            BpmnEdge("e_no", "gw", "reflect", name = "no", condition = "!approved"),
+            BpmnEdge("e_loop", "reflect", "actor", name = "retry"),
         )
         return BpmnGraph(id, s.title, nodes, edges)
     }
@@ -342,29 +353,24 @@ private object TopologyBuilder {
         val nodes = ArrayList<BpmnNode>()
         val edges = ArrayList<BpmnEdge>()
         nodes += start(ext)
-        nodes += BpmnNode("fork", BpmnNodeKind.PARALLEL_GATEWAY, "Open", gw(COL))
-        edges += BpmnEdge("e_in", "start", "fork")
-        val lanes = intArrayOf(-1, 0, 1)
-        for (i in 0 until s.agents) {
-            val did = "d$i"
-            nodes += BpmnNode(
-                did, BpmnNodeKind.SERVICE_TASK, "${debater.name} ${i + 1}", tk(COL * 2, lanes[i % 3]),
-                linkedMapOf("role" to debater.name, "systemPrompt" to debater.instruction, "diversity" to "encouraged"),
-            )
-            edges += BpmnEdge("e_f$i", "fork", did)
-            edges += BpmnEdge("e_j$i", did, "join")
-        }
-        nodes += BpmnNode("join", BpmnNodeKind.PARALLEL_GATEWAY, "Exchange", gw(COL * 3))
-        nodes += BpmnNode("more", BpmnNodeKind.EXCLUSIVE_GATEWAY, "More rounds?", gw(COL * 3.8))
+        val debaters = chain("d", s.agents, debater, debater.name, COL, mapOf("diversity" to "encouraged"))
+        nodes += debaters
+        val judgePrompt = if (s.rounds > 1) judge.instruction + DECIDE_SUFFIX else judge.instruction
         nodes += BpmnNode(
             "judge", BpmnNodeKind.SERVICE_TASK, judge.name, tk(COL * 4.5, 1),
-            linkedMapOf("role" to judge.name, "systemPrompt" to judge.instruction, "aggregation" to (s.aggregation ?: "judge")),
+            linkedMapOf("role" to judge.name, "systemPrompt" to judgePrompt, "aggregation" to (s.aggregation ?: "judge")),
         )
         nodes += BpmnNode("end", BpmnNodeKind.END_EVENT, "Verdict", ev(COL * 5.6))
-        edges += BpmnEdge("e_more", "join", "more")
-        edges += BpmnEdge("e_loop", "more", "fork", name = "another round", condition = "round < ${s.rounds}")
-        edges += BpmnEdge("e_judge", "more", "judge", name = "conclude", condition = "round == ${s.rounds}")
-        edges += BpmnEdge("e_out", "judge", "end")
+        linkChain("start", debaters, "judge", edges)
+        if (s.rounds > 1) {
+            // The judge decides whether the debate has converged; if not, another round.
+            nodes += BpmnNode("more", BpmnNodeKind.EXCLUSIVE_GATEWAY, "More rounds?", gw(COL * 5.0))
+            edges += BpmnEdge("e_more", "judge", "more")
+            edges += BpmnEdge("e_loop", "more", debaters.first().id, name = "another round", condition = "!approved")
+            edges += BpmnEdge("e_out", "more", "end", name = "conclude", condition = "approved")
+        } else {
+            edges += BpmnEdge("e_out", "judge", "end")
+        }
         return BpmnGraph(id, s.title, nodes, edges)
     }
 
