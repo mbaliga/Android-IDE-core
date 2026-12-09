@@ -783,7 +783,9 @@ fun LoopRoom(
                             alternatives = choice.alternativeRefs,
                         )
                     }
-                    container.backgroundJobs.finish(jobId)
+                    // A model step that threw now comes back as a normal result ("error: ...",
+                    // with the steps that ran logged above) instead of an exception.
+                    container.backgroundJobs.finish(jobId, failed = result.stoppedBecause.startsWith("error: "))
                 },
                 { runError = it.message; container.backgroundJobs.finish(jobId, failed = true) },
             )

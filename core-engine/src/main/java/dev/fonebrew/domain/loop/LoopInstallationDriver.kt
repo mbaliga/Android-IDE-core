@@ -16,6 +16,7 @@ import dev.fonebrew.contracts.loops.ReleaseIdentity
 import dev.fonebrew.contracts.loops.SimulationOutcome
 import dev.fonebrew.contracts.loops.SimulationResult
 import dev.fonebrew.contracts.loops.TransferEnvelope
+import dev.fonebrew.contracts.loops.ValidationReportFinding
 import dev.fonebrew.domain.contracts.Digest
 import dev.fonebrew.domain.contracts.IdGenerator
 import java.time.Instant
@@ -58,6 +59,13 @@ class LoopInstallationDriver(
         resolveAuthority: suspend (LoopPackageManifest) -> List<GrantedAuthorityBucket>?,
         runSimulation: suspend () -> SimulationResult = { SimulationResult(SimulationOutcome.SKIPPED_NO_SIMULATOR_AVAILABLE, gapAcknowledgedByUser = true) },
         engineVersion: String = "1.0.0",
+        /** Non-null when the transfer source supplied no independent digest to check the bytes
+         *  against (a plain file pick, say). The container check is then skipped -- never faked by
+         *  comparing the bytes' digest with itself -- and this reason is recorded on the receipt. */
+        containerCheckSkippedReason: String? = null,
+        /** The findings the review screen showed (FB-RAT-IMP-009: the receipt carries them). */
+        validationFindings: List<ValidationReportFinding> = emptyList(),
+        validationRulesetVersion: String = DEFAULT_RULESET_VERSION,
     ): InstallationOutcome {
         val installationId = idGenerator()
         val createdAt = now()
@@ -82,7 +90,7 @@ class LoopInstallationDriver(
         // SNAPSHOTTED -> CONTAINER_VERIFIED, or REJECTED_UNSAFE if the digest doesn't match what the
         // user-initiated TransferEnvelope declared (LOOP_ENGINEERING_SPEC_V2.1.md §21 -- Fonebrew
         // "validates the container" before anything else).
-        if (actualDigest.digestHex != source.expectedDigest.digestHex) {
+        if (containerCheckSkippedReason == null && actualDigest.digestHex != source.expectedDigest.digestHex) {
             return reject(InstallationState.REJECTED_UNSAFE)
         }
         state = InstallationState.CONTAINER_VERIFIED
@@ -126,10 +134,15 @@ class LoopInstallationDriver(
         // INSTALLABLE -> INSTALLED: write the activation receipt (FB-RAT-IMP-009).
         state = InstallationState.INSTALLED
         val receiptId = "actr_" + IdGenerator.generate()
-        val signatureState = if (manifest.signatureRef != null) {
-            PackageSignatureState.IMPORTED_SIGNED_VERIFIED
-        } else {
-            PackageSignatureState.IMPORTED_UNSIGNED_NARROWED_GRANTS
+        // No signature is ever verified in this build (no publisher-key trust store, no Ed25519
+        // check): a manifest that merely carries a signatureRef earns no signed trust. The ratified
+        // §11 vocabulary (PackageSignatureState) has no "signed but unverified" terminal value, so
+        // it is recorded with the unsigned posture (narrowed grants) and a warning says why --
+        // never IMPORTED_SIGNED_VERIFIED, which the UI must not show for an unchecked signature.
+        val signatureState = PackageSignatureState.IMPORTED_UNSIGNED_NARROWED_GRANTS
+        val warnings = buildList {
+            if (manifest.signatureRef != null) add(SIGNATURE_UNVERIFIED_WARNING)
+            containerCheckSkippedReason?.let { add("container digest not checked: $it") }
         }
 
         val receipt = LoopActivationReceipt(
@@ -139,6 +152,8 @@ class LoopInstallationDriver(
             boundSlots = bindingProfile.slotBindings.map { BoundSlotSummary(it.slotId, it.selectedProviderId, it.substitutionPolicy, it.substitutionReason) },
             grantedAuthoritySummary = grantedBuckets, installedAtUtc = now(), engineVersion = engineVersion,
             installationId = installationId, source = source, simulationResult = simulation,
+            validationRulesetVersion = validationRulesetVersion, validationFindings = validationFindings,
+            warnings = warnings,
         )
 
         val installation = LoopInstallation(
@@ -149,5 +164,13 @@ class LoopInstallationDriver(
             updatedAtUtc = now(),
         )
         return InstallationOutcome(installation, receipt)
+    }
+
+    companion object {
+        /** loop-validation-rules.v1.json's ruleset id, the receipt's own default. */
+        const val DEFAULT_RULESET_VERSION = "fb-loop-validation-rules-1"
+
+        const val SIGNATURE_UNVERIFIED_WARNING =
+            "signature present but not verified (no publisher-key trust store in this build); recorded as unsigned"
     }
 }

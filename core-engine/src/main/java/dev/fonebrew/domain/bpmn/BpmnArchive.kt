@@ -1,6 +1,7 @@
 package dev.fonebrew.domain.bpmn
 
 import org.w3c.dom.Element
+import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
@@ -25,7 +26,33 @@ object BpmnArchive {
     /** Pre-rename namespace — read-only, never written. Files and `.floop` packages in the wild carry it. */
     private const val LEGACY_AARSO = "https://aarso.dev/bpmn"
 
+    /** Thrown by [read] for a document this reader refuses outright (a DOCTYPE, so no entity
+     *  expansion or external fetch can ever happen while parsing a loop pulled from a Git host or
+     *  a package). Callers already treat any [read] failure as "not a loadable loop". */
+    class UnsafeBpmnException(message: String) : IllegalArgumentException(message)
+
+    /**
+     * Extension keys ride as XML attribute names on `<fonebrew:meta>`, so each must be an
+     * NCName-shaped name. A key with a space, quote, colon or `<` would otherwise produce malformed
+     * XML that no reader (this one included) can load back; `xmlns*` would be swallowed as a
+     * namespace declaration. Letters/underscore first, then letters, digits, `.`, `-`, `_`.
+     */
+    fun isValidExtKey(key: String): Boolean {
+        if (key.isEmpty() || key.startsWith("xmlns", ignoreCase = true)) return false
+        val first = key[0]
+        if (!(first == '_' || Character.isLetter(first))) return false
+        for (i in 1 until key.length) {
+            val c = key[i]
+            if (!(Character.isLetterOrDigit(c) || c == '.' || c == '-' || c == '_')) return false
+        }
+        return true
+    }
+
     fun write(g: BpmnGraph): String {
+        for (n in g.nodes) {
+            val bad = n.ext.keys.firstOrNull { !isValidExtKey(it) }
+            require(bad == null) { "node '${n.id}' has an extension key that cannot be written as BPMN: \"$bad\"" }
+        }
         val s = StringBuilder()
         s.append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')
         s.append("<bpmn:definitions ")
@@ -93,8 +120,13 @@ object BpmnArchive {
     }
 
     fun read(xml: String): BpmnGraph {
-        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
-        val doc = factory.newDocumentBuilder().parse(xml.byteInputStream())
+        // A loop file never needs a DTD. Refusing the DOCTYPE textually works on every platform's
+        // parser (Android's DocumentBuilderFactory rejects most of the hardening features below);
+        // the features are defence in depth where the platform parser supports them.
+        if (xml.contains("<!DOCTYPE") || xml.contains("<!ENTITY")) {
+            throw UnsafeBpmnException("BPMN document declares a DOCTYPE or entity; refused (no DTDs or entities are read)")
+        }
+        val doc = safeFactory().newDocumentBuilder().parse(xml.byteInputStream())
         val process = doc.getElementsByTagNameNS(BPMN, "process").item(0) as Element
 
         // node bounds from BPMN-DI, keyed by element ref
@@ -155,6 +187,21 @@ object BpmnArchive {
         return BpmnGraph(process.getAttribute("id"), process.getAttribute("name"), nodes, edges)
     }
 
+    /** Namespace-aware factory with DTDs, external entities and XInclude off wherever the platform
+     *  parser accepts the setting. Each setting is best-effort (Android's parser throws for unknown
+     *  features); the textual DOCTYPE refusal in [read] is the guarantee. */
+    private fun safeFactory(): DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
+        isNamespaceAware = true
+        fun feature(name: String, on: Boolean) { try { setFeature(name, on) } catch (_: Exception) { } }
+        feature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        feature("http://xml.org/sax/features/external-general-entities", false)
+        feature("http://xml.org/sax/features/external-parameter-entities", false)
+        feature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+        feature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        try { isXIncludeAware = false } catch (_: Exception) { }
+        try { isExpandEntityReferences = false } catch (_: Exception) { }
+    }
+
     private fun childNS(parent: Element, ns: String, local: String): Element? {
         val kids = parent.childNodes
         for (i in 0 until kids.length) {
@@ -170,6 +217,11 @@ object BpmnArchive {
             '<' -> append("&lt;")
             '>' -> append("&gt;")
             '"' -> append("&quot;")
+            // Attribute-value normalisation turns a literal newline, CR or tab into a space on
+            // read, flattening every multi-line prompt. Character references survive it.
+            '\n' -> append("&#10;")
+            '\r' -> append("&#13;")
+            '\t' -> append("&#9;")
             else -> append(ch)
         }
     }
