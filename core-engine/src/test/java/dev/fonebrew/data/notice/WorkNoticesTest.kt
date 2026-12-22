@@ -10,6 +10,14 @@ class WorkNoticesTest {
     private fun job(id: String, kind: String = "loop", done: Boolean = false, failed: Boolean = false, label: String = "Weekly scaffold check") =
         BackgroundJobs.Job(id, label, kind, startedAt = 1, finishedAt = if (done) 2 else null, failed = failed)
 
+    @Test
+    fun `a copy that keeps failing says so once`() {
+        assertEquals("Your copy wasn't saved", WorkNotices.copyFailed(null, "that folder can't be reached.")?.title)
+        assertEquals("That folder can't be reached.", WorkNotices.copyFailed(null, "that folder can't be reached.")?.text)
+        assertEquals(null, WorkNotices.copyFailed("still", "still"))
+        assertEquals(null, WorkNotices.copyFailed("was", null))
+    }
+
     @Test fun `only what just ended counts, once`() {
         val running = listOf(job("a"), job("b"), job("old", done = true))
         val after = listOf(job("a", done = true), job("b"), job("old", done = true))

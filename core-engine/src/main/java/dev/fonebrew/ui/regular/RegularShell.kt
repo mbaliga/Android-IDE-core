@@ -141,6 +141,10 @@ fun RegularShell() {
                 settingsTabRequest = SettingsTab.MODELS
                 destination = RegularDestination.SETTINGS
             }
+            WidgetDestination.SETTINGS -> {
+                settingsTabRequest = SettingsTab.GENERAL
+                destination = RegularDestination.SETTINGS
+            }
         }
     }
 

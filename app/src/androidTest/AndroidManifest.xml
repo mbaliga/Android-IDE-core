@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- A folder that belongs to another app, as every folder the owner picks does. -->
+        <provider
+            android:name="dev.fonebrew.backup.SomeFolder"
+            android:authorities="dev.fonebrew.test.folder"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+        <!-- Only the app that owns a folder can hand it out, so the test asks this one to. -->
+        <receiver android:name="dev.fonebrew.backup.SomeFolderKeys" android:exported="true" />
+    </application>
+</manifest>

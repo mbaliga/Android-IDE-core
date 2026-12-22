@@ -385,6 +385,8 @@ private fun GeneralSettings(
         )
     }
 
+    CopiesByItselfSection()
+
     if (extraGlobalRows.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
         for (row in extraGlobalRows) row()

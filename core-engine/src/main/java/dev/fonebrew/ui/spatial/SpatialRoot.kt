@@ -313,6 +313,10 @@ fun SpatialRoot() {
                 settingsTabRequest = SettingsTab.MODELS
                 controller.open(SpatialTarget.SETTINGS)
             }
+            WidgetDestination.SETTINGS -> {
+                settingsTabRequest = SettingsTab.GENERAL
+                controller.open(SpatialTarget.SETTINGS)
+            }
         }
     }
 

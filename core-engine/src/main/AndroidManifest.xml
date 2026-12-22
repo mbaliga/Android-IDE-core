@@ -276,6 +276,12 @@
             android:name="dev.fonebrew.data.runtime.TermuxResultService"
             android:exported="false" />
 
+        <!-- Android's job scheduler is the only caller: it looks whether a copy of everything is due. -->
+        <service
+            android:name="dev.fonebrew.service.CopyJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <service
             android:name="dev.fonebrew.service.WorkdeckService"
             android:exported="false"

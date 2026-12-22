@@ -15,6 +15,7 @@ import dev.fonebrew.data.BackgroundJobs
 import dev.fonebrew.data.GenerationStatus
 import dev.fonebrew.data.notice.WorkNotice
 import dev.fonebrew.data.notice.WorkNotices
+import dev.fonebrew.domain.backup.CopiesKept
 import dev.fonebrew.widget.WidgetDestination
 import dev.fonebrew.widget.WidgetRender
 import dev.fonebrew.widget.WidgetRoute
@@ -32,6 +33,7 @@ class WorkNoticePoster(
     private val jobs: BackgroundJobs,
     private val review: AgentReviewHolder,
     private val chat: GenerationStatus,
+    private val copies: StateFlow<CopiesKept>,
 ) {
     private var onScreen = 0
 
@@ -59,6 +61,13 @@ class WorkNoticePoster(
                 before = now.phase
             }
         }
+        scope.launch {
+            var before = copies.value.failure
+            copies.collect { now ->
+                WorkNotices.copyFailed(before, now.failure)?.let { post(COPY_ID, it) }
+                before = now.failure
+            }
+        }
     }
 
     private fun post(id: Int, notice: WorkNotice) {
@@ -70,6 +79,7 @@ class WorkNoticePoster(
                 WorkNotice.Opens.CHAT -> WidgetDestination.CHAT
                 WorkNotice.Opens.AGENT -> WidgetDestination.AGENT_REVIEW
                 WorkNotice.Opens.LOOPS -> WidgetDestination.LOOPS
+                WorkNotice.Opens.SETTINGS -> WidgetDestination.SETTINGS
             },
         )
         fun base() = Notification.Builder(app, CHANNEL).setSmallIcon(R.drawable.ic_stat_fonebrew)
@@ -87,6 +97,7 @@ class WorkNoticePoster(
     companion object {
         private const val CHANNEL = "fonebrew.finished"
         private const val ANSWER_ID = 1005
+        private const val COPY_ID = 1006
 
         /** Android 13 and up asks the owner first; before that there is nothing to ask. */
         fun allowed(context: android.content.Context): Boolean =

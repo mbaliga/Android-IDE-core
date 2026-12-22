@@ -53,6 +53,12 @@ and code projects are left out. **Bring back a copy** is the same union as a pul
 and changes nothing that is here. A loop never comes back running. See `domain/backup/CopyFile.kt` and
 `data/backup/`. The older single-JSON export is still read.
 
+**Save copies by itself** puts the same file into a folder the owner picks, every day or every week, and
+keeps the last three it made there. Android's job scheduler wakes it (no new permission, nothing at boot:
+opening the app sets the schedule again). It never touches a file it didn't make, and a copy that stops
+halfway is removed. The first failure is a notice; Settings keeps saying what went wrong until one works.
+See `domain/backup/CopySchedule.kt` and `data/backup/CopiesByItself.kt`.
+
 ### Conflict-free merging (the elegant part)
 
 Append-only + unique IDs ⇒ **pull is just union**: import any node files you don't

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -153,10 +154,12 @@ class UiTourTest {
         back()
 
         stop("03-settings") { room("Settings") }
+        stop("03-settings-copies") { byLabel("Every week").performScrollTo() }
         stop("03-settings-cloud") { tap("Models"); tap("Cloud, your key") }
         stop("03-settings-cloud-key") { tap("Groq") }
         runCatching { tap("On this phone") }
         for (t in listOf("Models", "Dev", "About")) stop("03-settings-${t.lowercase()}") { tap(t) }
+        stop("03-settings-model-list") { tap("Models"); byLabel("Get the newest").performScrollTo() }
         stop("03-settings-me") { tap("General"); tap("Me · Myself · I") }
         back()
         stop("03-settings-free") { tap("Models"); tap("Cloud, your key"); tap("Free tiers") }
