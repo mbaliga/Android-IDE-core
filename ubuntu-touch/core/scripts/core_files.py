@@ -17,12 +17,14 @@ DECLARES = re.compile(
     r"^(?:@[\w.()\"', ]+\s+)*(?:(?:internal|public|data|sealed|abstract|open|enum|value|inline|fun|suspend|const|operator|infix|tailrec|annotation|lateinit)\s+)*"
     r"(?:class|object|interface|typealias|fun|val|var)\s+(?:<[^>]*>\s*)?(?:[\w<>?,. *]+\.)?`?(\w+)")
 
+# Whichever starts first wins, so a path like contracts/*.kt in a line comment doesn't open a block.
+NOT_CODE = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*[\s\S]*?\*/')
+
 
 class Source:
     def __init__(self, path):
         text = path.read_text(encoding="utf-8")
-        text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-        self.path, self.text = path, re.sub(r"(?<!:)//[^\n]*", "", text)
+        self.path, self.text = path, NOT_CODE.sub(lambda m: m[0] if m[0][0] == '"' else "", text)
         self.package = (re.search(r"^package ([\w.]+)", self.text, re.M) or [0, ""])[1]
         self.words = set(re.findall(r"\b\w+\b", self.text))
         self.declares = {m[1] for line in self.text.split("\n") if line[:1] not in (" ", "\t", "}") and (m := DECLARES.match(line))}

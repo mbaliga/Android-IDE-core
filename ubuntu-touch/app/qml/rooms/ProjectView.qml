@@ -27,6 +27,10 @@ Item {
             Pill { visible: !!view.p.remote; text: qsTr("Pull"); tone: "secondary"; onClicked: Core.call("project.pull", {"id": view.p.id}, function (r) { view.shell.tell(r.line) }) }
             Pill { text: view.p.branch || ""; glyph: "tree"; tone: "secondary"; onClicked: branches.show() }
         }
+        Panel { visible: !!view.p.merge
+            Say { width: parent.width; text: view.p.merge && view.p.merge.ready ? qsTr("The merge is settled. Commit it.") : qsTr("Both sides changed the same lines"); kind: "title" }
+            Repeater { model: view.p.merge ? view.p.merge.files : []; LinkRow { title: modelData; onClicked: view.file(modelData) } }
+            Pill { text: qsTr("Take the merge back"); tone: "text"; onClicked: view.shell.ask(qsTr("Take the merge back?"), qsTr("Your files go back to how they were before the pull."), qsTr("Take it back"), function () { Core.call("project.unmerge", {"id": view.p.id}, view.read) }, true) } }
         Heading { visible: (view.p.changes || []).length > 0; text: qsTr("Changed") }
         Repeater { model: view.p.changes || []; LinkRow { title: modelData.path; value: modelData.what; onClicked: view.shell.open("rooms/DiffView.qml", {"project": view.p.id, "path": modelData.path}) } }
         Heading { text: view.dir === "" ? qsTr("Files") : view.dir }
@@ -44,7 +48,7 @@ Item {
         Field { id: words; many: true; must: true; hint: qsTr("What changed, and why") }
         Say { width: parent.width; text: qsTr("Every changed file goes in."); kind: "small"; color: Hyle.mid }
         Item { width: 1; height: Hyle.dp(8) }
-        Pill { text: qsTr("Commit"); enabled: words.text.trim() !== ""; onClicked: { commit.hide(); Core.call("project.commit", {"id": view.p.id, "message": words.text.trim()}, function () { words.text = ""; view.shell.tell(qsTr("Committed")) }, function (s) { if (s === "who") { view.shell.go("settings", {"tab": "dev"}); view.shell.tell(qsTr("Git needs your name and e-mail first")) } else view.shell.tell(s) }) } }
+        Pill { text: qsTr("Commit"); enabled: words.text.trim() !== ""; onClicked: { commit.hide(); Core.call("project.commit", {"id": view.p.id, "message": words.text.trim()}, function () { words.text = ""; view.shell.tell(qsTr("Committed")) }, function (s, code) { if (code === "who") { view.shell.go("settings", {"tab": "dev"}); view.shell.tell(qsTr("Git needs your name and e-mail first")) } else view.shell.tell(s) }) } }
     }
     Sheet {
         id: branches; parent: view.shell; title: qsTr("Branch")

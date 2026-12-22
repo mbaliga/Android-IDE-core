@@ -59,7 +59,7 @@ Item {
                 Rectangle { anchors.fill: parent; visible: nd.n.kind !== "check"; radius: nd.n.kind === "step" || nd.n.kind === "tool" || nd.n.kind === "person" ? Hyle.dp(20) : width / 2; color: nd.n.kind === "start" ? Hyle.high : nd.n.kind === "end" ? Hyle.off : Hyle.inset }
                 Rectangle { anchors.centerIn: parent; visible: nd.n.kind === "check"; width: parent.width * 0.74; height: width; radius: Hyle.dp(8); rotation: 45; color: Hyle.violet }
                 Say { visible: nd.width > Hyle.dp(80); anchors { fill: parent; margins: Hyle.dp(8) } text: nd.n.name; kind: "small"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; maximumLineCount: 3 }
-                Say { visible: nd.width <= Hyle.dp(80) && nd.n.kind === "check"; anchors { left: parent.right; leftMargin: Hyle.dp(6); verticalCenter: parent.verticalCenter } text: nd.n.name; kind: "small"; wrapMode: Text.NoWrap }
+                Say { visible: nd.width <= Hyle.dp(80) && nd.n.kind === "check"; width: Hyle.dp(92); anchors { right: parent.left; rightMargin: Hyle.dp(6); verticalCenter: parent.verticalCenter } text: nd.n.name; kind: "small"; horizontalAlignment: Text.AlignRight; maximumLineCount: 2; elide: Text.ElideRight }
                 MouseArea {
                     anchors.fill: parent; anchors.margins: -Hyle.dp(6)
                     drag { target: nd; threshold: Hyle.dp(8) }

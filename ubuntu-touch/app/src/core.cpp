@@ -117,7 +117,7 @@ void Core::take(const QByteArray &line) {
         const QString sentence = o.value(QLatin1String("say")).toString();
         if (p.fail.isCallable()) {
             QJSValue fail = p.fail;
-            fail.call({QJSValue(sentence)});
+            fail.call({QJSValue(sentence), QJSValue(o.value(QLatin1String("code")).toString())});
         } else if (!sentence.isEmpty()) {
             emit trouble(sentence);
         }

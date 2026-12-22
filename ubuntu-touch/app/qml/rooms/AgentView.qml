@@ -19,11 +19,15 @@ Item {
         Column {
             visible: !view.a.busy && !view.out
             width: parent.width; spacing: Hyle.dp(12)
-            Field { id: job; label: qsTr("The job"); many: true; must: true; hint: qsTr("Fix the average of an empty list") }
-            ToggleRow { id: own; title: qsTr("On a branch of its own"); on: true; onTurned: own.on = on }
+            Field { id: job; label: qsTr("The job"); many: true; must: true; hint: qsTr("Fix the average of an empty list"); text: view.a.job || "" }
+            Field { id: test; label: qsTr("How to test it"); mono: true; hint: qsTr("No tests to run"); hints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText; text: view.a.test || "" }
+            ToggleRow { title: qsTr("On a branch of its own"); on: view.a.ownBranch !== false; onTurned: Core.call("agent.choose", {"ownBranch": on}) }
+            ToggleRow { title: qsTr("Work without asking each time"); note: qsTr("It then edits, runs that test and commits by itself. Pushing and any other command still ask."); on: view.a.free === true; onTurned: Core.call("agent.choose", {"free": on}) }
             LinkRow { title: qsTr("Who does it"); value: view.a.model || qsTr("Nobody yet"); onClicked: models.show() }
+            Field { visible: view.a.cloud === true && view.a.noLimit !== true; label: qsTr("Most it may spend, in %1").arg(view.a.currency || ""); must: true; hints: Qt.ImhFormattedNumbersOnly; text: view.a.spend || ""; onEdited: if (input.activeFocus) Core.call("agent.choose", {"spend": text}) }
+            ToggleRow { visible: view.a.cloud === true; title: qsTr("No spending limit"); on: view.a.noLimit === true; onTurned: Core.call("agent.choose", {"noLimit": on}) }
             Say { visible: view.a.canStart === false; width: parent.width; text: view.a.why || qsTr("Get a model first."); kind: "note"; color: Hyle.mid }
-            Pill { text: qsTr("Start"); enabled: job.text.trim() !== "" && view.a.canStart === true; onClicked: Core.call("agent.start", {"project": view.project, "objective": job.text.trim(), "ownBranch": own.on}) }
+            Pill { text: qsTr("Start"); enabled: job.text.trim() !== "" && view.a.canStart === true; onClicked: Core.call("agent.start", {"project": view.project, "objective": job.text.trim(), "test": test.text}) }
         }
         Row { visible: view.a.busy === true; spacing: Hyle.dp(12); Living { width: Hyle.dp(32); light: view.a.cloud ? Hyle.alien : Hyle.radium } Say { text: view.a.status || qsTr("Starting"); kind: "title"; anchors.verticalCenter: parent.verticalCenter } }
         Panel {

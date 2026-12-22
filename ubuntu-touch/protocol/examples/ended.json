@@ -1,0 +1,31 @@
+{
+ "topics": {
+  "run": {
+   "loop": "l1",
+   "name": "Morning summary",
+   "phase": "ended",
+   "cloud": false,
+   "line": "4 steps",
+   "steps": [
+    {
+     "id": "1",
+     "name": "Read the notes",
+     "by": "Medium",
+     "state": "done",
+     "text": "Three things are due today."
+    },
+    {
+     "id": "2",
+     "name": "Write five lines",
+     "by": "Medium",
+     "state": "done",
+     "text": "First, the lease"
+    }
+   ],
+   "question": null,
+   "ended": "Finished",
+   "result": "The lease is due today. The dentist moved to Friday. Nothing else can't wait."
+  }
+ },
+ "answers": {}
+}

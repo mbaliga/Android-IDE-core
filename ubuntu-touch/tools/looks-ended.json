@@ -1,0 +1,5 @@
+[
+{"do": "shell.go('loops')", "save": "35-loops-ended"},
+{"do": "shell.go('loops')"},
+{"do": "(function f(i){for(var k=0;k<i.children.length;k++){var c=i.children[k];if(c.running!==undefined&&c.open!==undefined&&c.show)return c;var r=f(c);if(r)return r}return null})(shell.contentItem||shell).running=true", "save": "36-run-ended"}
+]
