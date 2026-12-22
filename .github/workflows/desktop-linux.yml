@@ -112,6 +112,9 @@ jobs:
             desktop/spikes/**/*.gradle*
             desktop/spikes/**/gradle.properties
 
+      - name: Use the Maven Central mirror (Central answers shared runners with 429)
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
+
       - name: S-FB4 needs a virtual X server and a system font set (Skia reads fonts through fontconfig)
         if: matrix.id == 'S-FB4'
         run: |
@@ -161,6 +164,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Use the Maven Central mirror (Central answers shared runners with 429)
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
+
       - name: createDistributable (UNSIGNED -- not for release)
         run: |
           for attempt in 1 2 3; do
@@ -196,6 +203,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Use the Maven Central mirror (Central answers shared runners with 429)
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
 
       - name: Toolchain the spike needs
         run: |
