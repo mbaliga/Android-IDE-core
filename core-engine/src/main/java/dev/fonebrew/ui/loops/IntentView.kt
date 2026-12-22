@@ -13,7 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.loop.LoopBudget
@@ -48,7 +48,7 @@ fun IntentView(
         HyleField(objective, onObjectiveChange, label = "What is this loop for?", singleLine = false, modifier = Modifier.fillMaxWidth())
         // §3.4's >200-char full-screen rule applies to any long-text field, objective included.
         if (objective.length > 200) {
-            HyleButton("Expand ↗", onClick = onExpandObjective, modifier = Modifier.padding(top = 4.dp))
+            HylePill("Expand ↗", onClick = onExpandObjective, modifier = Modifier.padding(top = 4.dp))
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))

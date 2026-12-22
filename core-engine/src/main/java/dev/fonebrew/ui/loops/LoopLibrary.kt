@@ -1,0 +1,186 @@
+package dev.fonebrew.ui.loops
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphButton
+import com.asystemofcells.hyle.cells.HyleGlyphIcon
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
+import com.asystemofcells.hyle.cells.rememberHyleHaptics
+import com.asystemofcells.hyle.theme.LocalHyleColors
+import dev.fonebrew.domain.loop.Loop
+import dev.fonebrew.domain.loop.LoopState
+import dev.fonebrew.ui.chat.ChatSheet
+import dev.fonebrew.ui.chat.SheetRow
+import dev.fonebrew.ui.rooms.RoomHeader
+import dev.fonebrew.ui.rooms.relativeTime
+
+/** The one line under a loop's name: whether it has run, and when it last changed. */
+internal fun loopDetail(loop: Loop, ago: (Long) -> String = ::relativeTime): String {
+    val ran = loop.lastRunAt
+    return when {
+        loop.state == LoopState.RETIRED -> "Retired  ·  ${ago(loop.updatedAt)}"
+        ran != null -> "Last run ${ago(ran)}"
+        else -> "Not run yet  ·  ${ago(loop.updatedAt)}"
+    }
+}
+
+/**
+ * Where Loops opens: the ones you have, newest change first, and the ways to start another. Making
+ * one from a document or a chat leads, because that is what most people have in hand.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun LoopLibrary(
+    loops: List<Loop>,
+    canDistill: Boolean,
+    unsavedDraft: Boolean,
+    syncNote: String?,
+    onOpen: (Loop) -> Unit,
+    onDuplicate: (Loop) -> Unit,
+    onDelete: (Loop) -> Unit,
+    onContinueDraft: () -> Unit,
+    onFromText: () -> Unit,
+    onBlank: () -> Unit,
+    onTemplate: () -> Unit,
+    onImport: () -> Unit,
+    onPush: () -> Unit,
+    onPull: () -> Unit,
+) {
+    val c = LocalHyleColors.current
+    var starting by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Loop?>(null) }
+    var deleting by remember { mutableStateOf<Loop?>(null) }
+    val haptics = rememberHyleHaptics()
+
+    Column(Modifier.fillMaxSize()) {
+        RoomHeader("Loops", subtitle = syncNote, actions = { HyleGlyphButton(HyleGlyph.MORE, "More for loops", { more = true }) })
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 104.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (loops.isEmpty() && !unsavedDraft) {
+                    item {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Steps that run themselves", style = MaterialTheme.typography.headlineSmall, color = c.textHigh, modifier = Modifier.semantics { heading() })
+                            Text(
+                                "A loop is a set of steps your model works through, checking its own answer until it holds up.",
+                                style = MaterialTheme.typography.bodyLarge, color = c.textMid,
+                            )
+                        }
+                    }
+                }
+                if (unsavedDraft) {
+                    item { LoopRow("Unsaved draft", "From before this room last closed", onContinueDraft, onMore = null) }
+                }
+                items(loops, key = { it.id }) { loop ->
+                    LoopRow(
+                        loop.name.ifBlank { "Untitled loop" }, loopDetail(loop), { onOpen(loop) },
+                        onMore = { haptics.tap(); picked = loop },
+                    )
+                }
+            }
+            HylePill(
+                "New loop", { starting = true }, glyph = HyleGlyph.ADD, height = 56.dp,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
+            )
+        }
+    }
+
+    if (starting) {
+        ChatSheet({ starting = false }) {
+            SheetRow(
+                "From something you have", HyleGlyph.DOCUMENT,
+                if (canDistill) "Your model reads it and drafts the steps" else "Needs a model first",
+                enabled = canDistill, onClick = { starting = false; onFromText() },
+            )
+            SheetRow("From a template", HyleGlyph.COPY, onClick = { starting = false; onTemplate() })
+            SheetRow("Draw it yourself", HyleGlyph.EDIT, onClick = { starting = false; onBlank() })
+            SheetRow("Open a loop file", HyleGlyph.FORWARD, "You see what it can reach before anything runs", onClick = { starting = false; onImport() })
+        }
+    }
+    if (more) {
+        ChatSheet({ more = false }) {
+            SheetRow("Send to your Git host", HyleGlyph.UP, onClick = { more = false; onPush() })
+            SheetRow("Get from your Git host", HyleGlyph.DOWN, onClick = { more = false; onPull() })
+        }
+    }
+    picked?.let { loop ->
+        ChatSheet({ picked = null }) {
+            SheetRow("Open", HyleGlyph.LOOP, onClick = { picked = null; onOpen(loop) })
+            SheetRow("Duplicate", HyleGlyph.COPY, onClick = { picked = null; onDuplicate(loop) })
+            SheetRow("Delete", HyleGlyph.DELETE, onClick = { picked = null; deleting = loop })
+        }
+    }
+    deleting?.let { loop ->
+        ChatSheet({ deleting = null }) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Text(
+                    "Delete ${loop.name.ifBlank { "this loop" }}?", style = MaterialTheme.typography.headlineSmall, color = c.textHigh,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                HylePill("Delete", { deleting = null; onDelete(loop) }, tone = HylePillTone.DANGER, height = 56.dp)
+                HylePill("Take me back", { deleting = null }, tone = HylePillTone.TEXT)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LoopRow(name: String, detail: String, onOpen: () -> Unit, onMore: (() -> Unit)?) {
+    val c = LocalHyleColors.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(20.dp))
+            .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = onMore)
+            .semantics {
+                if (onMore != null) customActions = listOf(CustomAccessibilityAction("Duplicate or delete") { onMore(); true })
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        HyleGlyphIcon(HyleGlyph.LOOP, c.textMid)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = c.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = c.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}

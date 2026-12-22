@@ -26,9 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleCard
-import com.asystemofcells.hyle.cells.HyleChip
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePanel
+import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleDropdownField
 import com.asystemofcells.hyle.cells.HyleFocusLens
 import com.asystemofcells.hyle.cells.HyleLensActions
@@ -159,7 +159,7 @@ private fun RejectedPackageLens(reason: String, findings: List<ValidationReportF
                 Text("${f.code} — ${f.message}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        HyleLensActions { HyleButton("Close", onClick = onDismiss) }
+        HyleLensActions { HylePill("Close", onClick = onDismiss) }
     }
 }
 
@@ -199,7 +199,7 @@ private fun AuthorityReviewLens(
             Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            HyleCard {
+            HylePanel {
                 Text("${m.packageIdentity.loopId} · v${m.packageIdentity.semanticVersion}", style = MaterialTheme.typography.titleSmall)
                 Text("License: ${m.license ?: "not declared"}", style = MaterialTheme.typography.labelSmall)
                 Text("Signature: ${preview.signaturePosture}", style = MaterialTheme.typography.labelSmall, color = LocalHyleColors.current.violet)
@@ -212,7 +212,7 @@ private fun AuthorityReviewLens(
             // Informational — the runner itself refuses to execute any tool/host the user has not
             // confirmed on the run-start sheet, however the loop got here.
             if (preview.egress.present) {
-                HyleCard { EgressNoticeBlock(preview.egress) }
+                HylePanel { EgressNoticeBlock(preview.egress) }
             }
 
             if (preview.findings.isNotEmpty()) {
@@ -225,7 +225,7 @@ private fun AuthorityReviewLens(
             if (m.capabilityRequests.isNotEmpty()) {
                 Text("Capability requests — approve each individually", style = MaterialTheme.typography.labelMedium)
                 for (item in preview.capabilityItems) {
-                    HyleCard {
+                    HylePanel {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text(item.request.capabilityId, style = MaterialTheme.typography.bodyMedium)
@@ -235,7 +235,7 @@ private fun AuthorityReviewLens(
                                 )
                                 item.request.justification?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
                             }
-                            HyleChip(
+                            HyleChoicePill(
                                 item.request.capabilityId in approved,
                                 {
                                     approved = if (item.request.capabilityId in approved) approved - item.request.capabilityId else approved + item.request.capabilityId
@@ -268,20 +268,20 @@ private fun AuthorityReviewLens(
                 }
             }
 
-            HyleCard {
+            HylePanel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         "No simulator is available to preview this loop's behavior before its first real run.",
                         style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f),
                     )
-                    HyleChip(simulationAck, { simulationAck = !simulationAck }, if (simulationAck) "Acknowledged" else "Acknowledge")
+                    HyleChoicePill(simulationAck, { simulationAck = !simulationAck }, if (simulationAck) "Acknowledged" else "Acknowledge")
                 }
             }
         }
         HyleLensActions {
-            HyleButton("Cancel", secondary = true, onClick = onCancel)
+            HylePill("Cancel", secondary = true, onClick = onCancel)
             Spacer(Modifier.width(8.dp))
-            HyleButton("Approve & Install", enabled = canInstall, onClick = { onApprove(bindings, approved) })
+            HylePill("Approve & Install", enabled = canInstall, onClick = { onApprove(bindings, approved) })
         }
     }
 }

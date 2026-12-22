@@ -11,7 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HylePanel
 import dev.fonebrew.domain.loop.AgentStatus
 import dev.fonebrew.domain.loop.RunPhase
 import dev.fonebrew.domain.loop.RunView
@@ -51,7 +51,7 @@ internal fun RunLivePanel(
             val a = row.agent
             if (a.id == "run") return@forEach // the header already speaks for the run itself
             val indent = (row.depth - 1).coerceAtLeast(0) * 14
-            HyleCard(modifier = Modifier.fillMaxWidth().padding(start = indent.dp), selected = a.status == AgentStatus.RUNNING) {
+            HylePanel(modifier = Modifier.fillMaxWidth().padding(start = indent.dp), selected = a.status == AgentStatus.RUNNING) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(

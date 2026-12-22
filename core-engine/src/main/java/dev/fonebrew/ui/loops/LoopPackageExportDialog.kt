@@ -22,8 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleChip
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.cells.HyleFocusLens
 import com.asystemofcells.hyle.cells.HyleLensActions
@@ -105,7 +105,7 @@ fun ExportLoopPackageDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (i in rowStart until minOf(rowStart + 3, COMMON_SPDX_LICENSES.size)) {
                             val l = COMMON_SPDX_LICENSES[i]
-                            HyleChip(license == l, { license = l }, l)
+                            HyleChoicePill(license == l, { license = l }, l)
                         }
                     }
                 }
@@ -123,9 +123,9 @@ fun ExportLoopPackageDialog(
             )
         }
         HyleLensActions {
-            HyleButton("Cancel", secondary = true, onClick = onDismiss)
+            HylePill("Cancel", secondary = true, onClick = onDismiss)
             Spacer(Modifier.width(8.dp))
-            HyleButton(
+            HylePill(
                 "Export…",
                 enabled = idValid && versionValid,
                 onClick = {

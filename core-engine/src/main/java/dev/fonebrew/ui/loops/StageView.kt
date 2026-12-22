@@ -26,8 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.component.HyleContextMenu
 import com.asystemofcells.hyle.component.HyleContextMenuItem
 import com.asystemofcells.hyle.theme.LocalHyleColors
@@ -93,7 +93,7 @@ fun StageView(
                 modifier = Modifier.padding(vertical = 6.dp),
             )
         }
-        HyleButton("+ Add stage", onClick = onAddStage, modifier = Modifier.padding(top = 8.dp))
+        HylePill("+ Add stage", onClick = onAddStage, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -118,7 +118,7 @@ private fun StageCardItem(
         StagePresenter.StageKind.GATEWAY -> "Gateway"
         StagePresenter.StageKind.TASK -> "Task"
     }
-    HyleCard(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), onClick = onTap) {
+    HylePanel(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), onClick = onTap) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +185,7 @@ private fun StageCardItem(
 @Composable
 private fun UnstructuredRegionCard(row: StagePresenter.UnstructuredRegionRow, onJumpToGraph: () -> Unit) {
     val colors = LocalHyleColors.current
-    HyleCard(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    HylePanel(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("⚠", color = colors.violet, modifier = Modifier.padding(end = 6.dp)) // glyph first, colorblind rule
             Text("Unstructured region — “${row.gatewayTitle}”", style = MaterialTheme.typography.titleSmall, color = colors.violet)
@@ -232,7 +232,7 @@ fun StageDeleteImpactDialog(
                 Text("This can't be undone.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
             }
         },
-        confirmButton = { HyleButton("Delete", onClick = onConfirm) },
+        confirmButton = { HylePill("Delete", onClick = onConfirm) },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

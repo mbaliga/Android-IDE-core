@@ -47,7 +47,7 @@ import dev.fonebrew.domain.loop.Distiller
 import dev.fonebrew.domain.loop.DocumentExtract
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.model.ModelSpec
-import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleDropdownField
 import com.asystemofcells.hyle.cells.HyleField
 import dev.fonebrew.inference.EngineGenerator
@@ -288,11 +288,11 @@ fun DistillDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
                     Spacer(Modifier.width(8.dp))
-                    HyleButton(
+                    HylePill(
                         if (busy) "Working…" else "Distill",
                         enabled = !busy && source.isNotBlank() && modelId != null,
                         onClick = {
-                            val spec = runnable.firstOrNull { it.id == modelId } ?: return@HyleButton
+                            val spec = runnable.firstOrNull { it.id == modelId } ?: return@HylePill
                             val typed = source.trim()
                             val isUrl = typed.startsWith("http://") || typed.startsWith("https://")
                             busy = true

@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleField
 
 /**
@@ -44,7 +44,7 @@ fun FullScreenTextEditDialog(
             Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
-                    HyleButton("Done", onClick = onDone)
+                    HylePill("Done", onClick = onDone)
                 }
                 Text(
                     "${value.length} characters",
