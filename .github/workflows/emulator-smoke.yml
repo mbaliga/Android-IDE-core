@@ -23,6 +23,8 @@ jobs:
   smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write # only for the `ui-shots` branch (the last step)
     env:
       # Single source for the emulator image, used by the AVD cache key and both runner steps.
       API_LEVEL: "34"
@@ -161,6 +163,8 @@ jobs:
           ./gradlew --no-daemon $SMOKE_GRADLE_ARGS :app:connectedFullDebugAndroidTest
           rc=$?
           adb logcat -d -v threadtime > "$GITHUB_WORKSPACE/emulator-logcat.txt" || true
+          adb pull /sdcard/Pictures/fonebrew-shots "$RUNNER_TEMP/shots" || true
+          grep 'UiTour' "$GITHUB_WORKSPACE/emulator-logcat.txt" | tail -n 40 || true
           if [ "$rc" -ne 0 ]; then
             echo "::group::logcat (crash / fatal / app tags, last 400 matching lines)"
             grep -E 'FATAL EXCEPTION|AndroidRuntime|CrashRecovery|dev\.aarso|dev\.fonebrew|UnsatisfiedLinkError|ANR in' \
@@ -217,3 +221,27 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
           if-no-files-found: ignore
+
+      - name: Publish the UI tour to the ui-shots branch
+        # Screenshots of the real rendered rooms (UiTourTest), one folder per source branch, so a
+        # UI pull request can be looked at without a phone. A single force-pushed commit per run
+        # keeps the branch small. Never gates: a push refusal must not red a green test.
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SRC: ${{ github.head_ref || github.ref_name }}
+        run: |
+          ls "$RUNNER_TEMP/shots"/*.png >/dev/null 2>&1 || { echo "no screenshots"; exit 0; }
+          SAFE=$(printf '%s' "$SRC" | tr -c 'A-Za-z0-9._-' '-')
+          W=$(mktemp -d); cd "$W"
+          git init -q -b ui-shots
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin ui-shots; then git checkout -q FETCH_HEAD -- . ; fi
+          rm -rf "$SAFE"; mkdir -p "$SAFE"
+          if command -v convert >/dev/null; then
+            for f in "$RUNNER_TEMP/shots"/*.png; do convert "$f" -resize 540x -quality 82 "$SAFE/$(basename "${f%.png}").jpg"; done
+          else cp "$RUNNER_TEMP/shots"/*.png "$SAFE/"; fi
+          git add -A
+          git -c user.name="fonebrew-ci" -c user.email="ci@users.noreply.github.com" commit -q -m "UI tour: ${SRC} @ ${GITHUB_SHA}"
+          git push -q --force origin HEAD:refs/heads/ui-shots
