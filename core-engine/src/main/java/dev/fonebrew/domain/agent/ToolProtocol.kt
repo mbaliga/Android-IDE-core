@@ -30,6 +30,12 @@ object ToolCallParser {
     const val END = "<<<END>>>"
     // Some models write the call the way they were taught elsewhere: name(), or name(path: a, end: 3).
     private val HEADER = Regex("^<<<TOOL\\s+([A-Za-z0-9_]{1,40})\\s*(?:\\(([^()]*)\\))?\\s*>>>\\s*$")
+    // And some leave marks off the end of it. Nothing a file would hold looks like this.
+    private val ENDS = Regex("^<{0,3}\\s*/?END\\s*>{2,3}$")
+
+    /** Whether [line] ends a block. */
+    fun endsBlock(line: String): Boolean = line.trim().let { it == END || (it.length in 5..12 && ENDS.matches(it)) }
+
     private val INLINE = Regex("([A-Za-z_][A-Za-z0-9_]{0,30})\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^,]*)")
     private val KEY = Regex("^([A-Za-z_][A-Za-z0-9_]{0,30})\\s*:\\s?(.*)$")
 
@@ -46,11 +52,11 @@ object ToolCallParser {
             val m = HEADER.matchEntire(line)
             // Find the terminator even for a bad header so one bad block cannot swallow the next.
             var j = i + 1
-            while (j < lines.size && lines[j].trim() != END) {
+            while (j < lines.size && !endsBlock(lines[j])) {
                 if (lines[j].trim().startsWith(OPEN)) break
                 j++
             }
-            val closed = j < lines.size && lines[j].trim() == END
+            val closed = j < lines.size && endsBlock(lines[j])
             if (m == null) {
                 errors += ToolError(idx, null, "malformed block header; write <<<TOOL name>>>")
                 i = if (closed) j + 1 else j

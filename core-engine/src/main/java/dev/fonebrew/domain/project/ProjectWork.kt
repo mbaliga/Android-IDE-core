@@ -17,6 +17,7 @@ import dev.fonebrew.domain.agent.Wrote
 import dev.fonebrew.domain.diff.ChangeSet
 import dev.fonebrew.domain.diff.FileChange
 import dev.fonebrew.domain.drift.ActKind
+import dev.fonebrew.domain.drift.TestStrength
 import dev.fonebrew.domain.execution.CommandOutcome
 import dev.fonebrew.domain.execution.CommandPort
 import dev.fonebrew.domain.execution.LaunchSource
@@ -110,6 +111,7 @@ class ProjectWork(
         val shown = files.take(OPENING_FILES)
         val names = shown.joinToString("\n") { it.path } + if (files.size > shown.size || dirs.isNotEmpty()) "\n(there are more; use list_dir)" else ""
         val lower = objective.lowercase()
+        asked = lower
         val calls = ArrayList<RawCall>()
         var left = room - names.length
         for (f in shown.sortedWith(compareByDescending<RepoEntry> { it.name.lowercase() in lower }.thenBy { it.size ?: Long.MAX_VALUE })) {
@@ -128,6 +130,7 @@ class ProjectWork(
     /** What this run had made of the files each time the tests failed, only to see the same thing coming back. */
     private val failedWith = HashSet<Int>()
     private var lastFailure = ""
+    private var asked = ""
 
     /** Said once, because the model may have a reason; after that it may end the run. */
     private fun halfDone(): String? = when {
@@ -169,7 +172,10 @@ class ProjectWork(
             val f = view.fetch(p)
             val cut = halves(lines, (f as? Fetch.Text)?.text)
             if (cut <= 0) return@at wrongWay("$REPLACE: write the old text, a line with only $SPLIT, then the new text", (f as? Fetch.Text)?.text)
-            val old = lines.subList(0, cut).joinToString("\n"); val new = lines.subList(cut + 1, lines.size).joinToString("\n")
+            var old = lines.subList(0, cut).joinToString("\n"); val new = lines.subList(cut + 1, lines.size).joinToString("\n")
+            // Some write the old text, ---, and the old text once more before the split. The first is then what is meant.
+            val twice = lines.subList(0, cut).indexOfFirst { it.trim() == "---" }
+            if (twice > 0 && f is Fetch.Text && old !in f.text) lines.subList(0, twice).joinToString("\n").trimEnd().let { if (it.isNotBlank() && it in f.text) old = it }
             when (f) {
                 is Fetch.Refused -> ToolResult.error(f.reason)
                 is Fetch.Missing -> ToolResult.error("no such file: $p")
@@ -232,6 +238,8 @@ class ProjectWork(
     private fun put(path: String, old: String?, new: String?): ToolResult {
         if (new == old) return stillThere("$path already has exactly this content; nothing changed")
         if (path !in asFound && asFound.size >= view.budgets.maxProposedFiles) return ToolResult.error("too many changed files (cap ${view.budgets.maxProposedFiles})")
+        if (old != null && _lastTestPassed == false && TestStrength.isTest(path) && path.substringAfterLast('/').lowercase() !in asked && TestStrength.lost(old, new.orEmpty()) > 0 && saidOnce.add("expects $path"))
+            return ToolResult.error("$path says what the code should do, and this would change what it expects; nothing was written", next = "Fix the code, not the test. If the test itself is wrong, make the same change again and the user will be asked.")
         if (unsaved(path)) return ToolResult.error("$path is open in the editor with words that aren't saved; the user has to save or drop them first")
         if (old == "" || new == "") return ToolResult.error("$path would be an empty file on one side, which can't be shown as a change")
         return when (val r = applier.apply(ChangeSet(listOf(FileChange(path, old.orEmpty(), new.orEmpty())))).single()) {
