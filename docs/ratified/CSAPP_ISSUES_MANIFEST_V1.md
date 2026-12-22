@@ -1,6 +1,6 @@
 # CSApp Issues Manifest v1 — the CSApp file lane
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document). **Scope:** the CSApp (Customer Success companion app) file
 lane named in the WP-1 task brief — the shape of `issues-manifest.v1.json`, its dedupe key, and

@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // AuthorityContracts.kt — the "authority" domain's shared wire-shape data classes and
 // decision state machine.
