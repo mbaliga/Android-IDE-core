@@ -68,7 +68,7 @@ class ProjectWorkTest {
 
     private val drafts = object : DraftJournal {
         val held = HashMap<String, Draft>()
-        override fun put(draft: Draft) { held[draft.path] = draft }
+        override fun put(draft: Draft): Boolean { held[draft.path] = draft; return true }
         override fun get(path: String): Draft? = held[path]
         override fun clear(path: String) { held -= path }
     }

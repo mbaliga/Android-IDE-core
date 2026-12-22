@@ -33,11 +33,14 @@ class ProjectPlaceStoreTest {
         assertNull(one.get("README.md")); assertEquals("second", two.get("README.md")!!.text)
     }
 
-    @Test fun `a draft kept before projects had their own folders is still found and can be cleared`() {
-        FileDraftJournal(File(dir, "d")).put(Draft("a.txt", null, "old words", 1))
-        val mine = FileDraftJournal(File(dir, "d/one"), File(dir, "d"))
+    @Test fun `a draft from before projects had their own folders goes to the project it was written in`() {
+        val shared = FileDraftJournal(File(dir, "d")); shared.put(Draft("a.txt", "r1", "old words", 1))
+        val other = FileDraftJournal(File(dir, "d/two"), File(dir, "d")) { it.baseRevision == "r2" }
+        assertNull(other.get("a.txt")); other.clear("a.txt")
+        val mine = FileDraftJournal(File(dir, "d/one"), File(dir, "d")) { it.baseRevision == "r1" }
         assertEquals("old words", mine.get("a.txt")!!.text)
-        mine.clear("a.txt")
-        assertNull(mine.get("a.txt"))
+        assertNull("it has moved", shared.get("a.txt"))
+        assertEquals("old words", mine.get("a.txt")!!.text)
+        mine.clear("a.txt"); assertNull(mine.get("a.txt"))
     }
 }

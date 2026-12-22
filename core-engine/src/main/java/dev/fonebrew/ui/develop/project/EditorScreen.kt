@@ -144,6 +144,7 @@ private fun EditorBody(e: EditorState, onClose: () -> Unit, onAskAgent: () -> Un
         HylePill("Ask the agent", { leave(onAskAgent) }, tone = HylePillTone.TEXT, height = 44.dp)
     }
     e.note?.let { Hint(it) }
+    if (e.file.notKept && e.dirty) Hint("There is no room on this phone to keep what you haven't saved. Save it before you leave.")
     EditorQuestions(e)
     CodeField(e)
 

@@ -78,8 +78,7 @@ class ProjectFiles(private val id: String, name: String, root: File, private val
         (drafts.paths().filter { it == path || it.startsWith("$path/") } + listOfNotNull(path.takeIf { drafts.get(it) != null })).distinct()
 
     private fun moveDrafts(from: String, to: String) = draftsUnder(from).forEach { old ->
-        drafts.get(old)?.let { drafts.put(it.copy(path = to + old.removePrefix(from))) }
-        drafts.clear(old)
+        if (drafts.get(old)?.let { drafts.put(it.copy(path = to + old.removePrefix(from))) } != false) drafts.clear(old)
     }
 
     private fun exists(rel: String): Boolean = (WorkspacePath.parse(id, rel) as? PathParse.Ok)

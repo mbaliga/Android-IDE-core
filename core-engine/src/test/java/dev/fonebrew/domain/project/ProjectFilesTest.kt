@@ -13,7 +13,7 @@ import java.nio.file.Files
 class ProjectFilesTest {
     private class Drafts : DraftJournal {
         val kept = LinkedHashMap<String, Draft>()
-        override fun put(draft: Draft) { kept[draft.path] = draft }
+        override fun put(draft: Draft): Boolean { kept[draft.path] = draft; return true }
         override fun get(path: String) = kept[path]
         override fun clear(path: String) { kept.remove(path) }
         override fun paths() = kept.keys.toSet()

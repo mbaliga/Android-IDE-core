@@ -51,4 +51,21 @@ class OpenFileTest {
         assertNull(drafts.get("a.txt"))
         assertFalse(open().unsaved)
     }
+
+    @Test fun `old words put back on a file that has changed don't write over what is there now`() {
+        leaveWords()
+        File(root, "a.txt").writeText("changed since")
+        val s = open().let { it.session.adoptDraft(it.recovered!!); it.session }
+        assertTrue(s.save() is dev.fonebrew.domain.project.SaveOutcome.Conflict)
+        assertEquals("changed since", File(root, "a.txt").readText())
+        assertTrue(s.saveOverExternal() is dev.fonebrew.domain.project.SaveOutcome.Saved); assertEquals("one two", File(root, "a.txt").readText())
+    }
+
+    @Test fun `it says so when there was no room to keep the words`() {
+        File(root, "a.txt").writeText("one")
+        val full = FileDraftJournal(File(base, "nowhere").apply { writeText("a file stands where the folder should be") })
+        val f = OpenFile(FileSpot("a.txt", 0, 0, 0), DocumentSession.open(ws, "a.txt", full))
+        f.session.setText("one two"); f.keep(1)
+        assertTrue(f.notKept); assertTrue(f.unsaved)
+    }
 }

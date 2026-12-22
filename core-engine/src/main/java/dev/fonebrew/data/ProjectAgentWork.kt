@@ -232,7 +232,7 @@ class ProjectAgentWork(
         val left = done.filter { it !is ProjectEditApplier.Result.Applied }
         _state.update { s ->
             s.copy(
-                status = if (left.isEmpty()) (if (done.isEmpty()) "Everything it changed stays." else "Put back ${done.size} file${if (done.size == 1) "" else "s"}.") else "Some files changed since, so they were left alone.",
+                status = if (left.isEmpty()) (if (done.isEmpty()) "Everything it changed stays." else "Put back ${done.size} file${if (done.size == 1) "" else "s"}.") else left.firstNotNullOfOrNull { it as? ProjectEditApplier.Result.Failed }?.let { "${it.path} was left alone: ${it.reason}." } ?: "Some files changed since, so they were left alone.",
                 outcome = s.outcome?.copy(changes = w.changes(), undone = w.changes().isEmpty),
             )
         }

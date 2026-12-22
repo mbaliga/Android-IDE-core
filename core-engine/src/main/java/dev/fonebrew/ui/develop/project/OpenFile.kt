@@ -24,10 +24,14 @@ class OpenFile(val spot: FileSpot, val opened: DocumentSession.Companion.Opened)
     /** Set by [resume], so the editor can say so once. */
     var wordsPutBack = false
 
+    /** The unsaved words are only in memory, because the phone had no room for them. */
+    var notKept: Boolean by mutableStateOf(false)
+        private set
+
     val unsaved: Boolean get() = recovered != null || session?.isDirty == true
 
     /** Copies unsaved words out of memory, in case the app is closed. */
-    fun keep(nowMs: Long) { if (recovered == null) session?.persistDraft(nowMs) }
+    fun keep(nowMs: Long) { if (recovered == null && session != null) notKept = !session.persistDraft(nowMs) }
 
     /**
      * Puts kept words back without asking, when they belong to the very text on disk: someone coming back to a

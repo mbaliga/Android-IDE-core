@@ -78,9 +78,10 @@ class DocumentSession private constructor(
 
     // ------------------------------------------------------------------ journal
 
-    /** Mirrors the unsaved text into the crash journal (call debounced after edits). A clean buffer clears the entry. */
-    fun persistDraft(nowMs: Long) {
-        if (!isDirty) journal.clear(path) else journal.put(Draft(path, baseRevision, editor.text, nowMs))
+    /** Mirrors the unsaved text into the crash journal (call debounced after edits). A clean buffer clears the entry. False when it couldn't be kept. */
+    fun persistDraft(nowMs: Long): Boolean {
+        if (isDirty) return journal.put(Draft(path, baseRevision, editor.text, nowMs))
+        journal.clear(path); return true
     }
 
     // ------------------------------------------------------------------ saving
@@ -177,8 +178,11 @@ class DocumentSession private constructor(
         }
     }
 
-    /** Puts a recovered [draft] into the buffer as an ordinary (undoable, dirty) edit. */
-    fun adoptDraft(draft: Draft) { setText(draft.text) }
+    /**
+     * Puts a recovered [draft] into the buffer as an ordinary (undoable, dirty) edit. It was written on top of
+     * the file as it was then, so if the file is another now, [save] says so instead of writing over it.
+     */
+    fun adoptDraft(draft: Draft) { setText(draft.text); baseRevision = draft.baseRevision }
 }
 
 sealed interface ApplyResult {
@@ -209,7 +213,8 @@ data class Draft(val path: String, val baseRevision: String?, val text: String, 
 
 /** Where drafts live. A fake in tests; [dev.fonebrew.data.project.FileDraftJournal] in the app. */
 interface DraftJournal {
-    fun put(draft: Draft)
+    /** False when there was no room to keep it. */
+    fun put(draft: Draft): Boolean
     fun get(path: String): Draft?
     fun clear(path: String)
     /** Every path that has a draft. */

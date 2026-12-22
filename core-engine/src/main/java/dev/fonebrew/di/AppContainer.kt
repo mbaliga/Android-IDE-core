@@ -477,7 +477,10 @@ class AppContainer(context: Context) {
     private val draftsDir = java.io.File(context.applicationContext.filesDir, "projects/drafts")
     /** Crash journal for a project's unsaved editor buffers; lives beside, never inside, the working trees. */
     fun draftJournal(p: dev.fonebrew.data.project.ProjectRecord): dev.fonebrew.data.project.FileDraftJournal =
-        dev.fonebrew.data.project.FileDraftJournal(java.io.File(draftsDir, p.id), shared = draftsDir)
+        dev.fonebrew.data.project.FileDraftJournal(java.io.File(draftsDir, p.id), shared = draftsDir) { d ->
+            // From when all projects shared one folder. With one project there is nobody else's it could be.
+            projectRegistry.projects.value.size == 1 || d.baseRevision != null && runCatching { projectWorkspace(p).revisionOf(d.path) }.getOrNull() == d.baseRevision
+        }
     /** The Projects tab's own state. It outlives the screen, so leaving the tab loses neither the project nor the open file. */
     val projectDesk: dev.fonebrew.ui.develop.project.ProjectController by lazy {
         dev.fonebrew.ui.develop.project.ProjectController(

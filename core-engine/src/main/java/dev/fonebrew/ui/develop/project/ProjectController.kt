@@ -166,18 +166,15 @@ class ProjectController(
     private fun leaveFile(tell: Boolean) {
         val f = file ?: return
         f.keep(now())
-        if (tell && f.unsaved) _message.value = "What you hadn't saved in ${f.spot.path} is kept. Open it again to go on."
+        if (f.notKept) _message.value = "There was no room on this phone to keep what you hadn't saved in ${f.spot.path}."
+        else if (tell && f.unsaved) _message.value = "What you hadn't saved in ${f.spot.path} is kept. Open it again to go on."
         file = null
     }
 
     fun refresh() {
         val p = _selected.value ?: return
         scope.launch {
-            runCatching {
-                _status.value = git.status(path(p))
-                _branches.value = git.branches(path(p))
-                _conflicts.value = if (_status.value?.operation != null) git.conflicts(path(p)) else null
-            }.onFailure { _message.value = describe(it) }
+            runCatching { refreshNow(p) }.onFailure { if (_selected.value?.id == p.id) _message.value = describe(it) }
         }
     }
 
@@ -299,16 +296,16 @@ class ProjectController(
     fun push() = act("Pushing") { git.push(it, onEvent = { e -> _progress.value = transferText(e) }); _message.value = "Pushed." }
 
     /** Says where a project started on this phone goes, and sends it there the first time. */
-    fun sendTo(address: String) = act("Pushing") { path ->
-        val url = address.trim()
-        ProjectRegistry.checkAddress(url)
-        val p = _selected.value ?: return@act
-        if (p.remoteUrl == null) {
-            git.addRemote(path, url)
-            p.copy(remoteUrl = url).let { registry.commit(it); _selected.value = it }
+    fun sendTo(address: String) {
+        val p = _selected.value ?: return
+        act("Pushing") { path ->
+            val url = address.trim()
+            ProjectRegistry.checkAddress(url)
+            // Kept only once it has worked, so an address with a slip in it can be typed again.
+            git.firstPush(path, url) { e -> _progress.value = transferText(e) }
+            p.copy(remoteUrl = url).let { registry.commit(it); if (_selected.value?.id == it.id) _selected.value = it }
+            _message.value = "Pushed. From now on this project goes to $url."
         }
-        git.push(path, onEvent = { e -> _progress.value = transferText(e) })
-        _message.value = "Pushed. From now on this project goes to $url."
     }
 
     fun pull() {
@@ -343,9 +340,9 @@ class ProjectController(
     }
 
     private suspend fun refreshNow(p: ProjectRecord) {
-        _status.value = git.status(path(p))
-        _branches.value = git.branches(path(p))
-        _conflicts.value = if (_status.value?.operation != null) git.conflicts(path(p)) else null
+        val s = git.status(path(p)); val b = git.branches(path(p)); val c = if (s.operation != null) git.conflicts(path(p)) else null
+        // Another project may have been opened meanwhile, and what is shown is acted on.
+        if (_selected.value?.id == p.id) { _status.value = s; _branches.value = b; _conflicts.value = c }
     }
 
     private fun launch(label: String, body: suspend () -> Unit) {

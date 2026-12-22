@@ -55,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -221,8 +222,15 @@ class ProjectGit(
             }
         }
 
-    /** Says where a project that was started here goes from now on. It had no such place before; one it has is never replaced. */
-    suspend fun addRemote(path: String, url: String, name: String = "origin") = withContext(io) { client.addRemote(path, name, url) }
+    /** Pushes a project that was started here to [url] for the first time, and has it go there from now on. When that fails, what was set before stays. */
+    suspend fun firstPush(path: String, url: String, onEvent: (TransferEvent) -> Unit = {}): PushResult {
+        fun put(to: String?) {
+            if (client.remotes(path).any { it.name == ORIGIN }) client.removeRemote(path, ORIGIN)
+            if (to != null) client.addRemote(path, ORIGIN, to)
+        }
+        val before = withContext(io) { client.remotes(path).firstOrNull { it.name == ORIGIN }?.url }
+        return try { withContext(io) { put(url) }; push(path, ORIGIN, onEvent = onEvent) } catch (e: Throwable) { withContext(NonCancellable + io) { runCatching { put(before) } }; throw e }
+    }
 
     /** Pushes [branch] (default: the current one) to [remote], setting upstream tracking when it has none. */
     suspend fun push(path: String, remote: String = "origin", branch: String? = null, force: Boolean = false, onEvent: (TransferEvent) -> Unit = {}): PushResult {
@@ -347,6 +355,7 @@ class ProjectGit(
     }
 
     companion object {
+        private const val ORIGIN = "origin"
         const val MAX_SUBMODULE_DEPTH = 4
 
         /**

@@ -193,11 +193,12 @@ class ProjectGitFlowTest {
         val dir = File(work, "local").apply { mkdirs() }
         File(dir, "README.md").writeText("# New\n")
         git.initWithCommit(dir.path, "Start", me)
-        git.addRemote(dir.path, fx.url("new.git"))
-        git.push(dir.path)
+        try { git.firstPush(dir.path, fx.url("not-there.git")); fail("nothing is there") } catch (_: Exception) { }
+        assertEquals("a wrong address isn't kept", "", GitTestSupport.git(dir, "remote").trim())
+        git.firstPush(dir.path, fx.url("new.git"))
         assertEquals(rev(dir, "HEAD"), rev(File(fx.root, "new.git"), "main"))
         assertEquals("origin/main", git.status(dir.path).upstream)
-        try { git.addRemote(dir.path, fx.url("other.git")); fail("a place it has is not replaced") } catch (_: GitException) { }
+        assertEquals(fx.url("new.git"), GitTestSupport.git(dir, "remote", "get-url", "origin").trim())
     }
 
     @Test fun recursivePinnedSubmoduleIsCheckedOutAtThePinNotTheTip() = runBlocking<Unit> {
