@@ -203,6 +203,8 @@ class UiTourTest {
         back()
         stop("07-loops") { room("Loops") }
         stop("07-loops-from-document") { tap("Weekly scaffold check"); tap("Steps") }
+        stop("07-loops-share") { tap("More for this loop"); tap("Share as a file") }
+        back()
         back()
         stop("07-loops-try") { hold("Weekly scaffold check"); tap("Try it out"); tap("What it is told") }
         back()
@@ -332,6 +334,6 @@ class UiTourTest {
 
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 47
+        const val MIN_SHOTS = 48
     }
 }

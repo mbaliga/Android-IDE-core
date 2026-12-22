@@ -1,5 +1,9 @@
 package dev.fonebrew.ui.loops
 
+import dev.fonebrew.ui.chat.ChatSheet
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.domain.loop.LoopSigning
@@ -13,12 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,9 +31,6 @@ import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleField
-import com.asystemofcells.hyle.cells.HyleFocusLens
-import com.asystemofcells.hyle.cells.HyleLensActions
-import com.asystemofcells.hyle.cells.HyleLensHeading
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.loop.LoopPackageCodec
@@ -95,21 +91,19 @@ fun ExportLoopPackageDialog(
     val versionValid = version.matches(SEMVER)
     val idValid = loopId.isNotBlank()
 
-    HyleFocusLens(visible = true, onDismiss = onDismiss) {
-        HyleLensHeading(
-            "Share as a file",
-            "One file with its steps, its licence and who made it. Whoever opens it sees what it can reach before anything runs.",
-        )
+    ChatSheet(onDismiss) {
         Column(
-            Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            HyleField(loopId, { loopId = it }, label = "Loop ID", mandatory = true, modifier = Modifier.fillMaxWidth())
-            HyleField(version, { version = it }, label = "Version (SemVer, e.g. 1.0.0)", mandatory = true, modifier = Modifier.fillMaxWidth())
+            Text("Share as a file", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            SettingsNote("One file with its steps, its licence and who made it. Whoever opens it sees what it can reach before anything runs.")
+            HyleField(loopId, { loopId = it }, label = "Short name", mandatory = true, modifier = Modifier.fillMaxWidth())
+            HyleField(version, { version = it }, label = "Version", mandatory = true, modifier = Modifier.fillMaxWidth())
             if (!versionValid) {
                 Text("Version must look like 1.0.0.", style = MaterialTheme.typography.labelSmall, color = LocalHyleColors.current.violet)
             }
-            Text("License", style = MaterialTheme.typography.labelMedium)
+            Text("Licence", style = MaterialTheme.typography.labelMedium)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // HyleChip has no wrap layout of its own — a short fixed list fits three per row on a phone.
                 for (rowStart in COMMON_SPDX_LICENSES.indices step 3) {
@@ -122,7 +116,7 @@ fun ExportLoopPackageDialog(
                 }
             }
             if (license == "Other…") {
-                HyleField(customLicense, { customLicense = it }, label = "License (SPDX id or free text)", modifier = Modifier.fillMaxWidth())
+                HyleField(customLicense, { customLicense = it }, label = "Which licence?", modifier = Modifier.fillMaxWidth())
             }
             HyleField(author, { author = it }, label = "Author (optional)", modifier = Modifier.fillMaxWidth())
             HyleField(note, { note = it }, label = "Notes for the recipient (optional)", singleLine = false, modifier = Modifier.fillMaxWidth())
@@ -133,12 +127,9 @@ fun ExportLoopPackageDialog(
             )
             if (sign) mine?.let { SettingsNote("Your key: ${LoopSigning.short(it)}") }
             problem?.let { SettingsNote("⚠ $it") }
-        }
-        HyleLensActions {
-            HylePill("Cancel", secondary = true, onClick = onDismiss)
-            Spacer(Modifier.width(8.dp))
             HylePill(
-                "Export…",
+                "Save the file",
+                height = 56.dp, modifier = Modifier.fillMaxWidth(),
                 enabled = idValid && versionValid && !working,
                 onClick = {
                     val effectiveLicense = (if (license == "Other…") customLicense else license).ifBlank { null }
