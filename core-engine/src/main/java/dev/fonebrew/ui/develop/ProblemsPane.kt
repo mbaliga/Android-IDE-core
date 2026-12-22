@@ -35,7 +35,8 @@ fun ProblemsPane() {
     var command by remember { mutableStateOf("") }
     var path by remember { mutableStateOf("") }
     var language by remember { mutableStateOf("python") }
-    val project = projects.firstOrNull()
+    val open by container.projectDesk.selected.collectAsState()
+    val project = open ?: projects.firstOrNull()
 
     Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (project == null) {

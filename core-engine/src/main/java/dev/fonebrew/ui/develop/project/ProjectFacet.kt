@@ -11,11 +11,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +31,8 @@ import dev.fonebrew.ui.rooms.SettingsSection
 import dev.fonebrew.data.project.ProjectRecord
 import dev.fonebrew.domain.gitcore.Change
 import dev.fonebrew.domain.project.FileState
+import dev.fonebrew.domain.project.PracticeProject
+import dev.fonebrew.domain.project.ProjectPart
 import dev.fonebrew.domain.project.ProjectStatus
 import dev.fonebrew.ui.develop.Hint
 import dev.fonebrew.ui.develop.WireButton
@@ -44,8 +46,9 @@ import dev.fonebrew.ui.develop.WireButton
 @Composable
 fun ProjectFacet() {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
-    val scope = rememberCoroutineScope()
-    val controller = remember { ProjectController(scope, container.projectRegistry, container.projectGit, container.gitAccessStore) }
+    val controller = container.projectDesk
+    // Whatever changed the files while this was away (the terminal, the agent) shows on the way back in.
+    LaunchedEffect(controller) { if (controller.busy.value == null) controller.refresh() }
     val selected by controller.selected.collectAsState()
     val message by controller.message.collectAsState()
     val busy by controller.busy.collectAsState()
@@ -62,7 +65,7 @@ fun ProjectFacet() {
     agentNow.ask?.project?.takeIf { p -> selected?.id != p.id && (agentNow.busy || agentNow.outcome != null) }?.let { p ->
         SettingsLink(
             if (agentNow.question != null) "The agent is asking you something" else if (agentNow.busy) "The agent is working" else "The agent has finished",
-            { controller.open(p) }, p.name,
+            { controller.open(p, ProjectPart.AGENT) }, p.name,
         )
     }
     message?.let {
@@ -90,13 +93,16 @@ fun ProjectFacet() {
 @Composable
 private fun ProjectList(c: ProjectController) {
     val projects by c.projects.collectAsState()
+    val agent by (LocalContext.current.applicationContext as FonebrewApp).container.projectAgentWork.state.collectAsState()
     var url by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     val busy by c.busy.collectAsState()
     var confirmDelete by remember { mutableStateOf<ProjectRecord?>(null) }
 
     if (projects.isEmpty()) Hint("None yet.") else projects.forEach { p ->
-        HylePanel(Modifier.fillMaxWidth(), onClick = { c.open(p) }) {
+        HylePanel(Modifier.fillMaxWidth(), onClick = {
+            if (agent.ask?.project?.id == p.id && (agent.busy || agent.outcome != null)) c.open(p, ProjectPart.AGENT) else c.open(p)
+        }) {
             Text(p.name, style = MaterialTheme.typography.titleSmall)
             p.remoteUrl?.let { Hint(it) }
         }
@@ -260,26 +266,18 @@ private fun GitAccessSection() {
 
 /* ------------------------------------------------------------------ one project */
 
-private enum class Section { FILES, CHANGES, BRANCHES, AGENT }
-
 @Composable
 private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
-    val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val status by c.status.collectAsState()
     val branches by c.branches.collectAsState()
     val conflicts by c.conflicts.collectAsState()
     val busy by c.busy.collectAsState()
-    var section by remember(project.id) {
-        val work = container.projectAgentWork.state.value
-        val here = work.ask?.project?.id == project.id && (work.busy || work.outcome != null)
-        mutableStateOf(if (here || project.name == dev.fonebrew.domain.project.PracticeProject.NAME) Section.AGENT else Section.FILES)
-    }
-    var editing by remember(project.id) { mutableStateOf<FileSpot?>(null) }
+    val at = c.place.collectAsState().value ?: return
+    val ws = c.workspace ?: return
     val finder = remember(project.id) { dev.fonebrew.domain.project.ProjectFinder(java.io.File(c.path(project))) }
-    val ws = remember(project.id) { container.projectWorkspace(project) }
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        com.asystemofcells.hyle.cells.HyleGlyphButton(com.asystemofcells.hyle.cells.HyleGlyph.BACK, "All projects", { editing = null; c.close() })
+        com.asystemofcells.hyle.cells.HyleGlyphButton(com.asystemofcells.hyle.cells.HyleGlyph.BACK, "All projects", { c.close() })
         Text(project.name, style = MaterialTheme.typography.titleSmall)
     }
     val st = status
@@ -303,29 +301,29 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
         return
     }
 
-    val open = editing
+    val open = remember(project.id, at.file) { c.currentFile() }
     if (open != null) {
-        EditorScreen(ws, container.draftJournal, open.path, spot = open.takeIf { it.line > 0 }, onClose = { editing = null; c.refresh() }, onAskAgent = { section = Section.AGENT; editing = null })
+        EditorScreen(open, onClose = { c.closeFile() }, onAskAgent = { c.closeFile(); c.showPart(ProjectPart.AGENT) })
         return
     }
 
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Section.entries.forEach { s ->
-            val n = if (s == Section.CHANGES) st?.files?.count { it.staged != null || it.unstaged != null }?.takeIf { it > 0 }?.let { " ($it)" } ?: "" else ""
-            WireButton(s.name.lowercase().replaceFirstChar { it.uppercase() } + n, selected = section == s, onClick = { section = s })
+        ProjectPart.entries.forEach { s ->
+            val n = if (s == ProjectPart.CHANGES) st?.files?.count { it.staged != null || it.unstaged != null }?.takeIf { it > 0 }?.let { " ($it)" } ?: "" else ""
+            WireButton(s.label + n, selected = at.part == s, onClick = { c.showPart(s) })
         }
     }
     Spacer(Modifier.height(8.dp))
-    when (section) {
-        Section.FILES -> FilesSection(ws, finder, onOpen = { finder.opened(it.path, System.currentTimeMillis()); editing = it })
-        Section.CHANGES -> ChangesSection(c, st)
-        Section.BRANCHES -> BranchesSection(c, branches, busy == null)
-        Section.AGENT -> ProjectAgentPanel(c, project, ws)
+    when (at.part) {
+        ProjectPart.FILES -> FilesSection(ws, finder, at.folder, c::showFolder, onOpen = { finder.opened(it.path, System.currentTimeMillis()); c.openFile(it) })
+        ProjectPart.CHANGES -> ChangesSection(c, st)
+        ProjectPart.BRANCHES -> BranchesSection(c, branches, busy == null)
+        ProjectPart.AGENT -> ProjectAgentPanel(c, project, ws)
     }
 }
 
 @Composable
-private fun FilesSection(ws: dev.fonebrew.domain.project.ProjectWorkspace, finder: dev.fonebrew.domain.project.ProjectFinder, onOpen: (FileSpot) -> Unit) {
+private fun FilesSection(ws: dev.fonebrew.domain.project.ProjectWorkspace, finder: dev.fonebrew.domain.project.ProjectFinder, dir: String, onFolder: (String) -> Unit, onOpen: (FileSpot) -> Unit) {
     // The list of names is made when the tab opens and again after a file is added.
     var listed by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(finder) {
@@ -338,16 +336,15 @@ private fun FilesSection(ws: dev.fonebrew.domain.project.ProjectWorkspace, finde
         return
     }
     Spacer(Modifier.height(8.dp))
-    var dir by remember { mutableStateOf("") }
     var tick by remember { mutableStateOf(0) }
     var newName by remember { mutableStateOf("") }
     val entries = remember(dir, tick) { runCatching { ws.list(dir) }.getOrDefault(emptyList()) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (dir.isNotEmpty()) WireButton("Up", onClick = { dir = dir.substringBeforeLast('/', "") })
+        if (dir.isNotEmpty()) WireButton("Up", onClick = { onFolder(dir.substringBeforeLast('/', "")) })
         Text("/" + dir, style = MaterialTheme.typography.labelMedium)
     }
     entries.forEach { e ->
-        SettingsLink(e.name + if (e.isDirectory) "/" else "", { if (e.isDirectory) dir = e.path else onOpen(FileSpot(e.path, 0, 0, 0)) })
+        SettingsLink(e.name + if (e.isDirectory) "/" else "", { if (e.isDirectory) onFolder(e.path) else onOpen(FileSpot(e.path, 0, 0, 0)) })
     }
     if (entries.isEmpty()) Hint("This folder is empty.")
     Spacer(Modifier.height(8.dp))

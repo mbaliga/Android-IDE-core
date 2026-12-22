@@ -86,7 +86,7 @@ internal fun SuggestPanel(c: ProjectController, project: ProjectRecord, ws: Proj
                     reviewing = false
                     if (approved.isEmpty) status = "Nothing was ticked, so nothing was written."
                     else {
-                        val results = ProjectEditApplier(ws, container.draftJournal).apply(approved)
+                        val results = ProjectEditApplier(ws, container.draftJournal(project)).apply(approved)
                         val done = results.filterIsInstance<ProjectEditApplier.Result.Applied>().map { it.path }.toSet()
                         runner.recordApplied(proposal?.recordId, approved, dev.fonebrew.domain.record.AgentRunRecording.written(approved).filter { it.path in done })
                         applied.clear()

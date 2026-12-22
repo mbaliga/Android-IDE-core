@@ -40,9 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.project.DocumentSession
-import dev.fonebrew.domain.project.DraftJournal
 import dev.fonebrew.domain.project.ExternalState
-import dev.fonebrew.domain.project.ProjectWorkspace
 import dev.fonebrew.domain.project.SaveOutcome
 import dev.fonebrew.ui.develop.Hint
 import dev.fonebrew.ui.develop.WireButton
@@ -57,41 +55,27 @@ import kotlinx.coroutines.delay
  * Ctrl+S saves with a hardware keyboard. Feel, IME behaviour and large-file scrolling are owner-verified.
  */
 @Composable
-fun EditorScreen(
-    ws: ProjectWorkspace,
-    journal: DraftJournal,
-    path: String,
-    /** Open here, with these words marked, instead of at the top. */
-    spot: FileSpot? = null,
-    onClose: () -> Unit,
-    onAskAgent: () -> Unit,
-) {
-    val opened = remember(ws, path) { DocumentSession.open(ws, path, journal) }
-    when (opened) {
+fun EditorScreen(file: OpenFile, onClose: () -> Unit, onAskAgent: () -> Unit) {
+    when (val opened = file.opened) {
         is DocumentSession.Companion.Opened.Refused -> {
-            Text(path, style = MaterialTheme.typography.titleSmall)
+            Text(file.spot.path, style = MaterialTheme.typography.titleSmall)
             Hint("This file is not opened as text: ${opened.detail}")
             WireButton("‹ Back", onClick = onClose)
         }
-        is DocumentSession.Companion.Opened.Ok -> EditorBody(opened.session, opened.recovered, spot, onClose, onAskAgent)
+        is DocumentSession.Companion.Opened.Ok -> EditorBody(file, opened.session, onClose, onAskAgent)
     }
 }
 
 @Composable
-private fun EditorBody(
-    session: DocumentSession,
-    recoveredAtOpen: dev.fonebrew.domain.project.Draft?,
-    spot: FileSpot?,
-    onClose: () -> Unit,
-    onAskAgent: () -> Unit,
-) {
+private fun EditorBody(file: OpenFile, session: DocumentSession, onClose: () -> Unit, onAskAgent: () -> Unit) {
+    val spot = file.spot.takeIf { it.line > 0 && !file.spotSeen }
     val c = LocalHyleColors.current
-    var field by remember(session) { mutableStateOf(TextFieldValue(session.text)) }
+    var field by remember(session) { mutableStateOf(session.text.let { TextFieldValue(it, TextRange(file.cursorStart.coerceAtMost(it.length), file.cursorEnd.coerceAtMost(it.length))) }) }
     var dirty by remember(session) { mutableStateOf(session.isDirty) }
-    var note by remember(session) { mutableStateOf<String?>(null) }
+    var note by remember(session) { mutableStateOf(if (file.wordsPutBack) "What you hadn't saved is back. Undo takes it out." else null) }
+    LaunchedEffect(session) { file.wordsPutBack = false }
     var external by remember(session) { mutableStateOf<ExternalState>(ExternalState.Unchanged) }
     var conflictOnSave by remember(session) { mutableStateOf(false) }
-    var recovered by remember(session) { mutableStateOf(recoveredAtOpen) }
     var confirmClose by remember(session) { mutableStateOf(false) }
 
     fun syncFromSession() { field = TextFieldValue(session.text, TextRange(session.text.length.coerceAtMost(field.selection.end))); dirty = session.isDirty }
@@ -110,21 +94,23 @@ private fun EditorBody(
     LaunchedEffect(field.text) {
         if (field.text != session.text) return@LaunchedEffect
         delay(1000)
-        session.persistDraft(System.currentTimeMillis())
+        file.keep(System.currentTimeMillis())
     }
     // external change check on every resume (cheap: one digest)
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, session) {
         val obs = LifecycleEventObserver { _, ev ->
+            // Android may close the app any time after this, without another word.
+            if (ev == Lifecycle.Event.ON_STOP) file.keep(System.currentTimeMillis())
             if (ev == Lifecycle.Event.ON_RESUME) {
                 external = session.checkExternal()
-                if (external is ExternalState.Changed && !(external as ExternalState.Changed).bufferIsDirty && session.reloadFromDisk()) {
+                if (file.recovered == null && external is ExternalState.Changed && !(external as ExternalState.Changed).bufferIsDirty && session.reloadFromDisk()) {
                     syncFromSession(); note = "Reloaded: the file changed outside the editor."; external = ExternalState.Unchanged
                 }
             }
         }
         owner.lifecycle.addObserver(obs)
-        onDispose { owner.lifecycle.removeObserver(obs); session.persistDraft(System.currentTimeMillis()) }
+        onDispose { owner.lifecycle.removeObserver(obs); file.keep(System.currentTimeMillis()) }
     }
 
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -140,12 +126,12 @@ private fun EditorBody(
     }
     note?.let { Hint(it) }
 
-    recovered?.let { d ->
+    file.recovered?.let { d ->
         Spacer(Modifier.height(4.dp))
         Hint("Unsaved text from an earlier session was recovered.")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            WireButton("Restore it", onClick = { session.adoptDraft(d); syncFromSession(); recovered = null })
-            WireButton("Discard it", onClick = { recovered = null; session.persistDraft(0) })
+            WireButton("Restore it", onClick = { session.adoptDraft(d); syncFromSession(); file.recovered = null })
+            WireButton("Discard it", onClick = { file.recovered = null; file.keep(0) })
         }
     }
     when (val e = external) {
@@ -171,31 +157,35 @@ private fun EditorBody(
         Hint("You have unsaved edits.")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             WireButton("Save and close", onClick = { save(); if (!session.isDirty) onClose() })
-            WireButton("Close, keep draft", onClick = { session.persistDraft(System.currentTimeMillis()); onClose() })
+            WireButton("Close, keep draft", onClick = onClose)
             WireButton("Cancel", onClick = { confirmClose = false })
         }
     }
     Spacer(Modifier.height(6.dp))
-    val scroll = rememberScrollState()
+    val scroll = rememberScrollState(file.scroll)
+    DisposableEffect(session) { onDispose { file.scroll = scroll.value; file.cursorStart = field.selection.start; file.cursorEnd = field.selection.end } }
     var layout by remember(session) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     // The mark stays until the text changes, because then the place it pointed at may be somewhere else.
-    val mark = remember(session, spot) { spot?.let { rangeOf(session.text, it) } }
-    var marking by remember(session, spot) { mutableStateOf(mark != null) }
+    val mark = remember(session) { spot?.let { rangeOf(session.text, it) } }
+    var marking by remember(session) { mutableStateOf(mark != null) }
     LaunchedEffect(layout != null, mark) {
         val at = layout ?: return@LaunchedEffect
         if (mark != null && marking) scroll.scrollTo((at.getLineTop(at.getLineForOffset(mark.start)) - 120f).toInt().coerceAtLeast(0))
+        file.spotSeen = true
     }
+    // Words from another time are still waiting for an answer: writing over them would lose them.
+    val fixed = session.readOnly || file.recovered != null
     Box(Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 560.dp).background(c.ink).padding(8.dp).verticalScroll(scroll)) {
         BasicTextField(
             value = field,
             onValueChange = { v ->
-                if (session.readOnly) return@BasicTextField
+                if (fixed) return@BasicTextField
                 if (v.text != field.text) marking = false
                 field = v
                 if (v.text != session.text) session.setText(v.text, System.currentTimeMillis())
                 dirty = session.isDirty
             },
-            readOnly = session.readOnly,
+            readOnly = fixed,
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, color = c.textHigh),
             cursorBrush = SolidColor(c.violet),
             onTextLayout = { layout = it },

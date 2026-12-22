@@ -1,6 +1,7 @@
 package dev.fonebrew.ui.develop.project
 
 import dev.fonebrew.data.project.GitAccessStore
+import dev.fonebrew.data.project.ProjectPlaceStore
 import dev.fonebrew.data.project.ProjectRecord
 import dev.fonebrew.data.project.ProjectRegistry
 import dev.fonebrew.domain.gitcore.GitException
@@ -10,9 +11,15 @@ import dev.fonebrew.domain.gitcore.client.GitClientException
 import dev.fonebrew.domain.gitcore.client.TransferEvent
 import dev.fonebrew.domain.project.BranchList
 import dev.fonebrew.domain.project.ConflictSnapshot
+import dev.fonebrew.domain.project.DocumentSession
+import dev.fonebrew.domain.project.DraftJournal
+import dev.fonebrew.domain.project.PracticeProject
 import dev.fonebrew.domain.project.ProjectEvent
 import dev.fonebrew.domain.project.ProjectGit
+import dev.fonebrew.domain.project.ProjectPart
+import dev.fonebrew.domain.project.ProjectPlace
 import dev.fonebrew.domain.project.ProjectStatus
+import dev.fonebrew.domain.project.ProjectWorkspace
 import dev.fonebrew.domain.project.PullResult
 import dev.fonebrew.domain.project.ResolveChoice
 import dev.fonebrew.domain.project.WorkspaceException
@@ -25,7 +32,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * State and actions behind Develop → Project. UI-framework-free: composables observe the flows and
+ * State and actions behind Develop → Project. It lives as long as the app does, so leaving the tab or the room
+ * keeps the project, the open file and a clone under way; where it was is also written down ([places]), for
+ * when Android closes the app. UI-framework-free: composables observe the flows and
  * call these methods; each long operation runs once at a time ([busy]) and reports a plain-language
  * [message] (a failure is words, never a stack trace, and never contains a credential).
  */
@@ -34,6 +43,10 @@ class ProjectController(
     private val registry: ProjectRegistry,
     private val git: ProjectGit,
     private val access: GitAccessStore,
+    private val workspaceOf: (ProjectRecord) -> ProjectWorkspace,
+    private val draftsOf: (ProjectRecord) -> DraftJournal,
+    private val places: ProjectPlaceStore,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     val projects: StateFlow<List<ProjectRecord>> get() = registry.projects
 
@@ -67,8 +80,75 @@ class ProjectController(
 
     // ------------------------------------------------------------------ selection
 
-    fun open(p: ProjectRecord) { _selected.value = p; _status.value = null; _branches.value = null; _conflicts.value = null; refresh() }
-    fun close() { _selected.value = null; _status.value = null; _branches.value = null; _conflicts.value = null }
+    private val _place = MutableStateFlow<ProjectPlace?>(null)
+    /** Where in the open project the screen is; null when none is open. */
+    val place: StateFlow<ProjectPlace?> = _place.asStateFlow()
+
+    /** The open project's files, for reading and editing. Null when none is open. */
+    var workspace: ProjectWorkspace? = null
+        private set
+    private var file: OpenFile? = null
+
+    init {
+        places.load()?.let { was ->
+            val p = registry.find(was.projectId)
+            if (p == null) places.save(null)
+            else runCatching { was.stillThere(workspaceOf(p)) { draftsOf(p).get(it) != null } }.getOrNull()?.let { show(p, it) }
+        }
+    }
+
+    fun open(p: ProjectRecord, part: ProjectPart = if (p.name == PracticeProject.NAME) ProjectPart.AGENT else ProjectPart.FILES) {
+        leaveFile(tell = true)
+        show(p, ProjectPlace(p.id, part))
+    }
+
+    private fun show(p: ProjectRecord, at: ProjectPlace) {
+        workspace = workspaceOf(p)
+        moveTo(at)
+        _status.value = null; _branches.value = null; _conflicts.value = null
+        _selected.value = p
+        refresh()
+    }
+
+    fun close() {
+        leaveFile(tell = true)
+        _selected.value = null; _status.value = null; _branches.value = null; _conflicts.value = null
+        moveTo(null); workspace = null
+    }
+
+    private fun moveTo(at: ProjectPlace?) { if (_place.value != at) { _place.value = at; places.save(at) } }
+    fun showPart(part: ProjectPart) { _place.value?.let { moveTo(it.copy(part = part)) } }
+    fun showFolder(folder: String) { _place.value?.let { moveTo(it.copy(folder = folder)) } }
+
+    // ------------------------------------------------------------------ the open file
+
+    fun openFile(spot: FileSpot) {
+        val p = _selected.value ?: return
+        leaveFile(tell = true)
+        file = OpenFile(spot, DocumentSession.open(workspace ?: return, spot.path, draftsOf(p)))
+        _place.value?.let { moveTo(it.copy(file = spot.path)) }
+    }
+
+    /** What the editor shows. After Android has closed the app it is opened again, with the words that weren't saved. */
+    fun currentFile(): OpenFile? {
+        val path = _place.value?.file ?: return null
+        file?.takeIf { it.spot.path == path }?.let { return it }
+        val p = _selected.value ?: return null
+        return OpenFile(FileSpot(path, 0, 0, 0), DocumentSession.open(workspace ?: return null, path, draftsOf(p))).also { it.resume(); file = it }
+    }
+
+    fun closeFile() {
+        leaveFile(tell = false)
+        _place.value?.let { moveTo(it.copy(file = null)) }
+        refresh()
+    }
+
+    private fun leaveFile(tell: Boolean) {
+        val f = file ?: return
+        f.keep(now())
+        if (tell && f.unsaved) _message.value = "What you hadn't saved in ${f.spot.path} is kept. Open it again to go on."
+        file = null
+    }
 
     fun refresh() {
         val p = _selected.value ?: return
