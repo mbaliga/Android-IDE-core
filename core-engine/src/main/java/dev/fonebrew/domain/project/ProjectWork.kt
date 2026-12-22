@@ -125,6 +125,10 @@ class ProjectWork(
 
     private val saidOnce = HashSet<String>()
 
+    /** What this run had made of the files each time the tests failed, only to see the same thing coming back. */
+    private val failedWith = HashSet<Int>()
+    private var lastFailure = ""
+
     /** Said once, because the model may have a reason; after that it may end the run. */
     private fun halfDone(): String? = when {
         uncommitted.isNotEmpty() && _lastTestPassed == false -> "The tests still fail, so this isn't done. Fix the cause and run the tests again, or finish again to stop here."
@@ -143,9 +147,10 @@ class ProjectWork(
         listOf(ParamSpec("path")), takesBody = true, kind = ActKind.EDIT, sample = "path: hello.sh\n---\nname=\$1\necho \"hello \$name\"",
     ) { a ->
         at(a.text("path")) { p ->
-            val body = unfenced(p, a.body.orEmpty())
+            val f = view.fetch(p)
+            val body = unfenced(p, a.body.orEmpty(), (f as? Fetch.Text)?.text)
             if (body.isBlank()) return@at ToolResult.error("$WRITE: content is empty; use $DELETE to remove a file")
-            when (val f = view.fetch(p)) {
+            when (f) {
                 is Fetch.Refused -> ToolResult.error(f.reason)
                 is Fetch.Missing -> put(p, null, BuiltinTools.normalizeEnding("", body))
                 is Fetch.Text -> put(p, f.text, BuiltinTools.normalizeEnding(f.text, body))
@@ -202,11 +207,16 @@ class ProjectWork(
         } ?: -1
     }
 
-    /** Some models put a file in a Markdown fence. In a file that isn't Markdown, that is never meant. */
-    private fun unfenced(path: String, body: String): String {
-        val lines = body.trim('\n').split('\n')
-        val fenced = lines.size >= 3 && lines.first().startsWith("```") && lines.last().trim() == "```"
-        return if (fenced && !path.endsWith(".md", ignoreCase = true)) lines.subList(1, lines.size - 1).joinToString("\n") else body
+    /**
+     * Some models put a file in a Markdown fence, or close it with the --- that opened it. In a file that isn't
+     * Markdown or YAML neither is ever meant, unless the file ended that way before.
+     */
+    private fun unfenced(path: String, body: String, before: String?): String {
+        val name = path.lowercase()
+        var lines = body.trim('\n').split('\n')
+        if (!name.endsWith(".md") && lines.size >= 3 && lines.first().startsWith("```") && lines.last().trim() == "```") lines = lines.subList(1, lines.size - 1)
+        if (lines.size >= 2 && lines.last().trim() == "---" && TRIPLE_DASH_FILES.none(name::endsWith) && before?.trimEnd()?.endsWith("---") != true) lines = lines.dropLast(1)
+        return if (lines.size == body.trim('\n').split('\n').size) body else lines.joinToString("\n")
     }
 
     private fun delete() = ToolSpec(DELETE, SideEffect.WRITE_LOCAL, "delete one file", listOf(ParamSpec("path")), kind = ActKind.EDIT, sample = "path: notes.txt") { a ->
@@ -220,7 +230,7 @@ class ProjectWork(
     }
 
     private fun put(path: String, old: String?, new: String?): ToolResult {
-        if (new == old) return ToolResult.error("$path already has exactly this content; nothing changed")
+        if (new == old) return stillThere("$path already has exactly this content; nothing changed")
         if (path !in asFound && asFound.size >= view.budgets.maxProposedFiles) return ToolResult.error("too many changed files (cap ${view.budgets.maxProposedFiles})")
         if (unsaved(path)) return ToolResult.error("$path is open in the editor with words that aren't saved; the user has to save or drop them first")
         if (old == "" || new == "") return ToolResult.error("$path would be an empty file on one side, which can't be shown as a change")
@@ -233,13 +243,24 @@ class ProjectWork(
                 val did = "${if (old == null) "created" else if (new == null) "deleted" else "changed"} $path (+${s.added} -${s.removed})"
                 ToolResult.ok(
                     did, if (new == null) did else "$did. It now reads:\n${around(old.orEmpty(), new)}", wrote = Wrote(path, old, new),
-                    next = if (orders.testCommand != null) "Run the tests now." else null,
+                    next = when {
+                        now.hashCode() in failedWith -> "You had $path exactly like this before, and the tests failed with it. Change something else as well before you run them."
+                        orders.testCommand != null -> "Run the tests now."
+                        else -> null
+                    },
+                    again = now.hashCode() in failedWith,
                 )
             }
             is ProjectEditApplier.Result.Stale -> { view.readAgain(); ToolResult.error("$path changed since you read it; nothing was written. Read it again.") }
             is ProjectEditApplier.Result.Failed -> ToolResult.error("$path: ${r.reason}")
         }
     }
+
+    /** Said to a model that is going round in a circle, with what the tests said last so that it has something new to go by. */
+    private fun stillThere(why: String): ToolResult = ToolResult.error(
+        why, if (_lastTestPassed == false && lastFailure.isNotBlank()) "$why. The tests still fail, and they say:\n${lastFailure.takeLast(LAST_WORDS)}" else why,
+        next = if (_lastTestPassed == false) "That idea doesn't fix it. Look for a different cause and write something different." else null, again = true,
+    )
 
     /** The part of [new] that differs from [old], with a few lines on either side. */
     private fun around(old: String, new: String): String {
@@ -261,6 +282,7 @@ class ProjectWork(
         runnersAllowed = runners()
         val o = run(cmd, orders.testTarget, orders.waitSeconds)
         if (o.kind == CommandOutcome.Kind.SUCCEEDED || o.kind == CommandOutcome.Kind.FAILED) _lastTestPassed = o.ok
+        if (o.kind == CommandOutcome.Kind.FAILED) { lastFailure = o.text; if (now.isNotEmpty()) failedWith += now.hashCode() }
         when (o.kind) {
             CommandOutcome.Kind.SUCCEEDED -> ToolResult.ok(
                 "the tests passed", o.text.ifBlank { "the tests passed" },
@@ -343,6 +365,8 @@ class ProjectWork(
         private const val OPENING_CHARS = 16_000
         private const val SMALL_FILE = 4_000
         private const val WHOLE_FILE_LINES = 40
+        private const val LAST_WORDS = 1_200
+        private val TRIPLE_DASH_FILES = listOf(".md", ".yml", ".yaml", ".markdown", ".rst", ".txt")
 
         /** A branch name for a run: what was asked, cut to something a person can read in a list. */
         fun branchName(objective: String, taken: Collection<String>): String {
