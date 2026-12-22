@@ -111,6 +111,26 @@ class ProjectController(
         }
     }
 
+    /** Starts a project here, with no network: [files] and one first commit in the person's own name. */
+    fun createNew(name: String, files: Map<String, String> = emptyMap(), opened: () -> Unit = {}) {
+        val who = identity
+        if (who == null) { _message.value = "Set your name and email under Git access first. Each commit carries them."; return }
+        if (registry.projects.value.any { it.name.equals(name.trim(), ignoreCase = true) }) { _message.value = "There is already a project called ${name.trim()}."; return }
+        val rec = registry.reserve(name, null)
+        launch("Starting ${rec.name}") {
+            val dir = registry.directoryOf(rec)
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dir.mkdirs()
+                    files.ifEmpty { mapOf("README.md" to "# ${rec.name}\n") }.forEach { (p, text) -> java.io.File(dir, p).also { it.parentFile?.mkdirs() }.writeText(text) }
+                }
+                git.initWithCommit(dir.absolutePath, "Start ${rec.name}", who)
+                registry.commit(rec)
+                open(rec); opened()
+            } catch (e: Throwable) { dir.deleteRecursively(); throw e }
+        }
+    }
+
     fun delete(p: ProjectRecord) {
         launch("Deleting ${p.name}…") {
             if (_selected.value?.id == p.id) close()

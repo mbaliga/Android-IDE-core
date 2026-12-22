@@ -58,6 +58,13 @@ fun ProjectFacet() {
                 "Sign-in details stay encrypted on this phone and go only to their own host.",
         ) {}
     }
+    val agentNow by container.projectAgentWork.state.collectAsState()
+    agentNow.ask?.project?.takeIf { p -> selected?.id != p.id && (agentNow.busy || agentNow.outcome != null) }?.let { p ->
+        SettingsLink(
+            if (agentNow.question != null) "The agent is asking you something" else if (agentNow.busy) "The agent is working" else "The agent has finished",
+            { controller.open(p) }, p.name,
+        )
+    }
     message?.let {
         HylePanel(Modifier.fillMaxWidth()) {
             Text(it, style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textHigh)
@@ -88,7 +95,7 @@ private fun ProjectList(c: ProjectController) {
     val busy by c.busy.collectAsState()
     var confirmDelete by remember { mutableStateOf<ProjectRecord?>(null) }
 
-    if (projects.isEmpty()) Hint("None yet. Clone one to start.") else projects.forEach { p ->
+    if (projects.isEmpty()) Hint("None yet.") else projects.forEach { p ->
         HylePanel(Modifier.fillMaxWidth(), onClick = { c.open(p) }) {
             Text(p.name, style = MaterialTheme.typography.titleSmall)
             p.remoteUrl?.let { Hint(it) }
@@ -96,6 +103,7 @@ private fun ProjectList(c: ProjectController) {
         Spacer(Modifier.height(6.dp))
     }
     Spacer(Modifier.height(8.dp))
+    StartHere(c, projects.any { it.name == dev.fonebrew.domain.project.PracticeProject.NAME })
     Text("Clone a repository", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
     HyleField(url, { url = it }, label = "Repository address", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
@@ -117,6 +125,45 @@ private fun ProjectList(c: ProjectController) {
         Spacer(Modifier.height(12.dp))
     }
     GitAccessSection()
+}
+
+/** Ways to begin with no network at all. */
+@Composable
+private fun StartHere(c: ProjectController, practising: Boolean) {
+    var naming by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    val busy by c.busy.collectAsState()
+    var needsName by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun inYourName(go: () -> Unit) { if (c.identity == null) needsName = go else go() }
+
+    SettingsLink("Start a new project", { naming = !naming }, "On this phone")
+    if (naming) {
+        HyleField(name, { name = it }, label = "Name", modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(6.dp))
+        HylePill("Start", onClick = { inYourName { c.createNew(name) { naming = false; name = "" } } }, enabled = busy == null && name.isNotBlank())
+        Spacer(Modifier.height(8.dp))
+    }
+    if (!practising) SettingsLink("See the agent work", { inYourName { c.createNew(dev.fonebrew.domain.project.PracticeProject.NAME, dev.fonebrew.domain.project.PracticeProject.files) } }, "Practice project")
+    needsName?.let { go -> CommitName { needsName = null; go() } }
+    Spacer(Modifier.height(8.dp))
+}
+
+/** Asks once for the name and email that commits carry. */
+@Composable
+internal fun CommitName(onSaved: () -> Unit) {
+    val access = (LocalContext.current.applicationContext as FonebrewApp).container.gitAccessStore
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    HylePanel(Modifier.fillMaxWidth()) {
+        Text("Whose name goes on the commits?", style = MaterialTheme.typography.titleSmall)
+        Hint("It stays on this phone until you push.")
+        Spacer(Modifier.height(6.dp))
+        HyleField(name, { name = it }, label = "Name", modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(4.dp))
+        HyleField(email, { email = it }, label = "Email", modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        HylePill("Use this name", onClick = { access.setIdentity(name, email); onSaved() }, enabled = name.isNotBlank() && email.isNotBlank())
+    }
 }
 
 @Composable
@@ -222,7 +269,11 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
     val branches by c.branches.collectAsState()
     val conflicts by c.conflicts.collectAsState()
     val busy by c.busy.collectAsState()
-    var section by remember(project.id) { mutableStateOf(Section.FILES) }
+    var section by remember(project.id) {
+        val work = container.projectAgentWork.state.value
+        val here = work.ask?.project?.id == project.id && (work.busy || work.outcome != null)
+        mutableStateOf(if (here || project.name == dev.fonebrew.domain.project.PracticeProject.NAME) Section.AGENT else Section.FILES)
+    }
     var editing by remember(project.id) { mutableStateOf<FileSpot?>(null) }
     val finder = remember(project.id) { dev.fonebrew.domain.project.ProjectFinder(java.io.File(c.path(project))) }
     val ws = remember(project.id) { container.projectWorkspace(project) }

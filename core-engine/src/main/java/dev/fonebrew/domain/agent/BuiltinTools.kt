@@ -17,6 +17,10 @@ object BuiltinTools {
         .register(listDir(ws)).register(readFile(ws)).register(search(ws))
         .register(proposeChange(ws)).register(proposeDelete(ws)).register(finish(ws))
 
+    /** For work on the files themselves: the reading tools and finish. The writing ones come from the project. */
+    fun readingRegistry(ws: AgentWorkspace): ToolRegistry = ToolRegistry()
+        .register(listDir(ws)).register(readFile(ws)).register(search(ws)).register(finish(ws))
+
     private inline fun <T> confined(raw: String, allowRoot: Boolean = false, f: (String) -> T, err: (String) -> T): T =
         when (val r = AgentPaths.confine(raw, allowRoot)) {
             is AgentPaths.Result.Ok -> f(r.path)

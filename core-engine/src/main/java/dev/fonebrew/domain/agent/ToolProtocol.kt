@@ -1,5 +1,7 @@
 package dev.fonebrew.domain.agent
 
+import dev.fonebrew.domain.drift.ActKind
+
 /**
  * The plain-text tool protocol. A model asks for a tool with one block per call:
  *
@@ -92,10 +94,13 @@ data class ToolArgs(val text: Map<String, String>, val ints: Map<String, Int>, v
     fun int(name: String): Int? = ints[name]
 }
 
+/** What a tool wrote: [before] null for a new file, [after] null for a deleted one. */
+data class Wrote(val path: String, val before: String?, val after: String?)
+
 /** A tool's result. [ok] false = a tool error fed back to the model. [data] is the untrusted payload. */
-data class ToolResult(val ok: Boolean, val summary: String, val data: String = "") {
+data class ToolResult(val ok: Boolean, val summary: String, val data: String = "", val wrote: Wrote? = null, val committed: String? = null) {
     companion object {
-        fun ok(summary: String, data: String = "") = ToolResult(true, summary, data)
+        fun ok(summary: String, data: String = "", wrote: Wrote? = null, committed: String? = null) = ToolResult(true, summary, data, wrote, committed)
         fun error(message: String) = ToolResult(false, message, message)
     }
 }
@@ -108,6 +113,8 @@ class ToolSpec(
     val takesBody: Boolean = false,
     /** Ends the run after this call (finish). */
     val terminal: Boolean = false,
+    /** What a call to it counts as when the run's course is watched. */
+    val kind: ActKind = if (effect == SideEffect.READ_LOCAL) ActKind.READ else ActKind.OTHER,
     val execute: suspend (ToolArgs) -> ToolResult,
 )
 
@@ -119,6 +126,8 @@ data class ConsentPolicy(
     val writeLocal: Consent = Consent.PER_CALL,
     val network: Consent = Consent.PER_CALL,
     val destructive: Consent = Consent.DENY,
+    /** Tools the person allowed for the whole of this run when they started it. By name, never by class. */
+    val allowedForRun: Set<String> = emptySet(),
 ) {
     fun forEffect(e: SideEffect): Consent = when (e) {
         SideEffect.READ_LOCAL -> readLocal
@@ -128,7 +137,8 @@ data class ConsentPolicy(
     }
 }
 
-data class ConsentRequest(val tool: String, val effect: SideEffect, val argsSummary: String)
+/** [detail] is what the call carries, whole: the command itself, the new text of a file, the commit message. */
+data class ConsentRequest(val tool: String, val effect: SideEffect, val argsSummary: String, val detail: String? = null)
 
 /** Asked once per call for a [Consent.PER_CALL] tool. The default refuses everything. */
 fun interface ConsentGate {

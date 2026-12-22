@@ -151,7 +151,7 @@ internal object WidgetRender {
             WidgetDestination.NEW_CHAT, WidgetDestination.CHAT -> R.string.widget_dest_chat
             WidgetDestination.CHATS -> R.string.widget_pad_chats
             WidgetDestination.TASKS -> R.string.widget_dest_tasks
-            WidgetDestination.AGENT_REVIEW -> R.string.widget_dest_agent
+            WidgetDestination.AGENT_REVIEW, WidgetDestination.PROJECTS -> R.string.widget_dest_agent
             WidgetDestination.LOOPS -> R.string.widget_dest_loops
             WidgetDestination.MODELS, WidgetDestination.SETTINGS -> R.string.widget_dest_models
         },

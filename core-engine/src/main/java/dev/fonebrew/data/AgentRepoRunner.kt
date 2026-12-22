@@ -75,6 +75,8 @@ class AgentRepoRunner(
     private val appendLedger: suspend (LedgerEntry) -> Unit = {},
     /** Price lookup by engine tokenizer id - the same book a chat turn prices through. */
     private val priceFor: (String) -> UsagePricing = { PricingBook().priceFor(it) },
+    /** Whether that price is one the person set, by the same id. */
+    private val isPriced: (String) -> Boolean = { true },
     /** Counts a cloud call against the provider's free tier, as chat does. */
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
     /** Where a run is written down as it goes. The default keeps nothing. */
@@ -222,9 +224,9 @@ class AgentRepoRunner(
     }
 
     /**
-     * The same agent over ANY [repo] (the phone project's workspace, for instance), with [extraTools]
-     * registered into the same [ToolRegistry] — so the per-class consent policy and [gate] govern them
-     * exactly like the built-in tools. Nothing is written by the run itself: it returns a [Proposal].
+     * The same agent over ANY [repo] (the phone project's workspace, for instance), with the tools
+     * [toolsFor] gives it. [policy] and [gate] govern every one of them. With the built-in tools nothing
+     * is written by the run itself: it returns a [Proposal].
      */
     suspend fun runAgentOn(
         repo: dev.fonebrew.domain.agent.AgentRepo,
@@ -236,18 +238,26 @@ class AgentRepoRunner(
         observer: AgentObserver = object : AgentObserver {},
         gate: ConsentGate = ConsentGate.DENY_ALL,
         subject: Subject? = null,
-        extraTools: (dev.fonebrew.domain.agent.ToolRegistry) -> Unit = {},
+        mode: dev.fonebrew.domain.agent.AgentMode = dev.fonebrew.domain.agent.AgentMode.PROPOSE,
+        policy: dev.fonebrew.domain.agent.ConsentPolicy = dev.fonebrew.domain.agent.ConsentPolicy(),
+        /** Made once the engine is ready, because its judge may be the model that is doing the work. */
+        course: (suspend (dev.fonebrew.domain.model.ModelSpec, dev.fonebrew.inference.InferenceEngine) -> dev.fonebrew.domain.drift.CourseWatch)? = null,
+        toolsFor: (AgentWorkspace) -> dev.fonebrew.domain.agent.ToolRegistry = BuiltinTools::registry,
     ): Result<Proposal> = runCatching {
         val spec = registry.byId(modelId) ?: error("model not found")
         val engine = engines.engineFor(spec) ?: error("model not runnable")
         engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
-        val ws = AgentWorkspace(repo, budgets)
-        val tools = BuiltinTools.registry(ws).also(extraTools)
+        val fitting = budgets.fitting(spec.contextWindow)
+        val ws = AgentWorkspace(repo, fitting)
+        val tools = toolsFor(ws)
         val record = writeDown.begin(
             RunStart(
                 id = idGen(), kind = RunKind.AGENT, title = "Agent" + (subject?.let { " on ${it.project}" } ?: ""), objective = Words.of(objective),
                 app = "Fonebrew", appVersion = writeDown.appVersion, startedAt = clock(), project = subject?.project, branch = subject?.branch,
-                limits = linkedMapOf("max_steps" to budgets.effectiveSteps.toLong(), "max_tokens" to budgets.maxTotalTokens.toLong()),
+                limits = linkedMapOf("max_steps" to budgets.effectiveSteps.toLong(), "max_tokens" to budgets.maxTotalTokens).also { l ->
+                    budgets.maxSpendMinor?.let { l["max_spend_minor"] = it }
+                    budgets.maxWallMs?.let { l["max_ms"] = it }
+                },
             ),
         )
         val writing = AgentRunRecording(record, writeDown.identify(spec), writeDown.currency, observer, clock) { name -> tools.get(name)?.effect?.name?.lowercase() }
@@ -256,9 +266,9 @@ class AgentRepoRunner(
             for ((path, text) in seed.files) record.record(RunEvent.ContextPart(part = "file", name = path, fate = Fate.INCLUDED, bytesAfter = text.toByteArray().size.toLong(), text = Words.of(text)))
             seed.notes.forEach { record.record(RunEvent.Note(Words.of(it))) }
             val turns = AgentEngineTurnSource(
-                engine, spec, cancel, clock, idGen, appendLedger, priceFor, recordFreeTier,
+                engine, spec, cancel, clock, idGen, appendLedger, priceFor, isPriced, recordFreeTier,
             )
-            val outcome = AgentSession(tools, turns, budgets, gate = gate, cancel = cancel, observer = writing)
+            val outcome = AgentSession(tools, turns, fitting, policy, gate, cancel, writing, mode, course?.invoke(spec, engine), clock)
                 .run(objective, seed.files, ws)
             writing.finish(outcome, ws.fetchedFiles)
             val log = AgentRunLog(EngineBadge(spec.displayName, cloud = !spec.isOnDevice), objective, seed.notes, outcome)

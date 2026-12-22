@@ -22,6 +22,8 @@ class BackgroundJobs {
         val startedAt: Long,
         val finishedAt: Long? = null,
         val failed: Boolean = false,
+        /** It can't go on until the person answers something. */
+        val waiting: Boolean = false,
     )
 
     private val _jobs = MutableStateFlow<List<Job>>(emptyList())
@@ -34,9 +36,11 @@ class BackgroundJobs {
         return id
     }
 
+    fun waiting(id: String, now: Boolean) = _jobs.update { list -> list.map { if (it.id == id) it.copy(waiting = now) else it } }
+
     fun finish(id: String, failed: Boolean = false) {
         _jobs.update { list ->
-            list.map { if (it.id == id) it.copy(finishedAt = System.currentTimeMillis(), failed = failed) else it }
+            list.map { if (it.id == id) it.copy(finishedAt = System.currentTimeMillis(), failed = failed, waiting = false) else it }
         }
     }
 

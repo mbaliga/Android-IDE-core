@@ -31,6 +31,8 @@ class AgentEngineTurnSource(
     private val idGen: () -> String = { java.util.UUID.randomUUID().toString() },
     private val appendLedger: suspend (LedgerEntry) -> Unit = {},
     private val priceFor: (String) -> UsagePricing,
+    /** Whether the person set a price for this model. Without one the cost is unknown, never the stand-in price. */
+    private val isPriced: (tokenizerId: String) -> Boolean = { true },
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
 ) : AgentTurnSource {
 
@@ -70,7 +72,7 @@ class AgentEngineTurnSource(
         val usage = e?.let {
             TurnUsage(
                 it.inputTokens, it.outputTokens, it.estimated,
-                costMinor = if (it.tier == Tier.ON_DEVICE) 0L else it.estCostMinor,
+                costMinor = if (it.tier == Tier.ON_DEVICE) 0L else it.estCostMinor.takeIf { isPriced(engine.tokenizerId) },
             )
         }
         return TurnReply(raw, usage)

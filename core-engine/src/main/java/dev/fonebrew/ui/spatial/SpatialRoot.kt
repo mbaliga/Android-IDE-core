@@ -308,6 +308,10 @@ fun SpatialRoot() {
                 developTabRequest = dev.fonebrew.ui.develop.DEVELOP_TAB_AGENT
                 controller.open(SpatialTarget.DEVELOP)
             }
+            WidgetDestination.PROJECTS -> {
+                developTabRequest = dev.fonebrew.ui.develop.DEVELOP_TAB_PROJECT
+                controller.open(SpatialTarget.DEVELOP)
+            }
             WidgetDestination.LOOPS -> controller.open(SpatialTarget.LOOPS)
             WidgetDestination.MODELS -> {
                 settingsTabRequest = SettingsTab.MODELS

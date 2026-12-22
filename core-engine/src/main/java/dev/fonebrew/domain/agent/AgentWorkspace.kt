@@ -63,6 +63,12 @@ class AgentWorkspace(private val repo: AgentRepo, val budgets: AgentBudgets = Ag
         }
     }
 
+    /** A tool wrote [path], so what was read before no longer holds; null when it was deleted. */
+    fun wrote(path: String, text: String?) { if (text == null) fetched -= path else fetched[path] = text }
+
+    /** A command ran, and may have changed any file. */
+    fun readAgain() = fetched.clear()
+
     fun propose(path: String, oldText: String, newText: String): String? {
         val others = pending.filterKeys { it != path }
         if (path !in pending && pending.size >= budgets.maxProposedFiles) {

@@ -140,9 +140,32 @@ object ProjectRunTools {
 
 object ProjectGitTools {
     fun register(registry: ToolRegistry, git: ProjectGit, projectPath: String, identity: () -> Identity?): ToolRegistry {
+        registerStage(registry, git, projectPath, identity)
+        return registerSharing(registry, git, projectPath, identity)
+    }
+
+    /** Seeing where the branch stands, and exchanging it with its remote; every exchange is asked for. */
+    fun registerSharing(registry: ToolRegistry, git: ProjectGit, projectPath: String, identity: () -> Identity?): ToolRegistry {
         registry.register(ToolSpec("git_status", SideEffect.READ_LOCAL, "show the branch, ahead/behind, changed files and any unfinished merge") { _ ->
             guard { val s = git.status(projectPath); ToolResult.ok("branch ${s.branch ?: "(detached)"}, ${s.files.size} changed", render(s)) }
         })
+        registry.register(ToolSpec("git_pull", SideEffect.NETWORK, "fetch and bring the current branch up to date (merges if diverged)") { _ ->
+            guard {
+                when (val r = git.pull(projectPath, identity = identity())) {
+                    PullResult.UpToDate -> ToolResult.ok("already up to date")
+                    is PullResult.FastForwarded -> ToolResult.ok("fast-forwarded to ${r.head.take(10)}")
+                    is PullResult.Merged -> ToolResult.ok("merged cleanly as ${r.head.take(10)}")
+                    is PullResult.Conflicts -> ToolResult.error("merge stopped with conflicts in: ${r.paths.joinToString(", ")}. The user must resolve them; do not retry.")
+                }
+            }
+        })
+        registry.register(ToolSpec("git_push", SideEffect.NETWORK, "push the current branch to its remote (never forced)") { _ ->
+            guard { git.push(projectPath); ToolResult.ok("pushed") }
+        })
+        return registry
+    }
+
+    private fun registerStage(registry: ToolRegistry, git: ProjectGit, projectPath: String, identity: () -> Identity?) {
         registry.register(ToolSpec(
             "git_stage", SideEffect.WRITE_LOCAL, "stage files for the next commit (paths, one per line in the body)",
             takesBody = true,
@@ -163,20 +186,6 @@ object ProjectGitTools {
                 else -> guard { ToolResult.ok("committed " + git.commit(projectPath, msg, who).take(10)) }
             }
         })
-        registry.register(ToolSpec("git_pull", SideEffect.NETWORK, "fetch and bring the current branch up to date (merges if diverged)") { _ ->
-            guard {
-                when (val r = git.pull(projectPath, identity = identity())) {
-                    PullResult.UpToDate -> ToolResult.ok("already up to date")
-                    is PullResult.FastForwarded -> ToolResult.ok("fast-forwarded to ${r.head.take(10)}")
-                    is PullResult.Merged -> ToolResult.ok("merged cleanly as ${r.head.take(10)}")
-                    is PullResult.Conflicts -> ToolResult.error("merge stopped with conflicts in: ${r.paths.joinToString(", ")}. The user must resolve them; do not retry.")
-                }
-            }
-        })
-        registry.register(ToolSpec("git_push", SideEffect.NETWORK, "push the current branch to its remote (never forced)") { _ ->
-            guard { git.push(projectPath); ToolResult.ok("pushed") }
-        })
-        return registry
     }
 
     private fun render(s: ProjectStatus): String = buildString {

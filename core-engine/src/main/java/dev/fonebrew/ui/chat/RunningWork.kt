@@ -103,13 +103,13 @@ fun RunningSheet(
             }
         }
     }
-    running.forEach { SheetRow(it.label, jobGlyph(it.kind), "Running for ${((now - it.startedAt) / 1000).coerceAtLeast(0)} s", onClick = null) }
+    running.forEach { SheetRow(it.label, jobGlyph(it.kind), if (it.waiting) "Waiting for your answer, in Develop" else "Running for ${((now - it.startedAt) / 1000).coerceAtLeast(0)} s", onClick = null) }
     if (finished.isNotEmpty()) SheetHeading("Finished")
     finished.forEach { SheetRow(it.label, jobGlyph(it.kind), if (it.failed) "Did not finish" else "Done", onClick = null) }
 }
 
 private fun jobGlyph(kind: String): HyleGlyph = when (kind) {
-    "agent" -> HyleGlyph.EDIT
+    "agent", "agent-project" -> HyleGlyph.EDIT
     "distill" -> HyleGlyph.DOCUMENT
     else -> HyleGlyph.LOOP
 }

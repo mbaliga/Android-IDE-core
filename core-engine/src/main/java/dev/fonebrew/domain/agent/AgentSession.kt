@@ -1,11 +1,19 @@
 package dev.fonebrew.domain.agent
 
 import dev.fonebrew.domain.Role
+import dev.fonebrew.domain.drift.Act
+import dev.fonebrew.domain.drift.CourseWatch
+import dev.fonebrew.domain.drift.DriftSign
+import dev.fonebrew.domain.drift.SignKind
+import dev.fonebrew.domain.diff.FileChange
 import dev.fonebrew.domain.record.ApprovalDecision
+import dev.fonebrew.domain.record.CheckResult
 import dev.fonebrew.domain.record.Cost
 import dev.fonebrew.domain.record.CostSource
 import dev.fonebrew.domain.record.Fate
+import dev.fonebrew.domain.record.FileAct
 import dev.fonebrew.domain.record.RunEvent
+import dev.fonebrew.domain.record.Sha
 import dev.fonebrew.domain.record.TokenSource
 import dev.fonebrew.domain.record.Words
 import kotlinx.coroutines.CancellationException
@@ -37,13 +45,17 @@ class AgentSession(
     private val gate: ConsentGate = ConsentGate.DENY_ALL,
     private val cancel: CancelToken = CancelToken(),
     private val observer: AgentObserver = object : AgentObserver {},
+    private val mode: AgentMode = AgentMode.PROPOSE,
+    /** Watches whether the run keeps to its course; null leaves only the limits. */
+    private val course: CourseWatch? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private fun bytes(s: String) = s.toByteArray(Charsets.UTF_8).size
 
     /** [workspace] only supplies the final change set / summary / files read; the tools in [registry] close over it. */
     suspend fun run(objective: String, seed: Map<String, String>, workspace: AgentWorkspace): SessionOutcome {
         val messages = mutableListOf(
-            AgentMessage(Role.SYSTEM, AgentPrompt.system(registry, budgets)),
+            AgentMessage(Role.SYSTEM, AgentPrompt.system(registry, budgets, mode)),
             AgentMessage(Role.USER, AgentPrompt.user(objective, seed)),
         )
         var contextBytes = messages.sumOf { bytes(it.text) }
@@ -52,6 +64,8 @@ class AgentSession(
         var malformed = 0
         var stop: StopReason? = null
         var detail = ""
+        val startedAt = clock()
+        val saidLeftOut = HashSet<String>()
 
         fun end(r: StopReason, d: String) { if (stop == null) { stop = r; detail = d } }
 
@@ -62,11 +76,19 @@ class AgentSession(
                 steps.size >= budgets.effectiveSteps -> { end(StopReason.STEP_LIMIT, "used all ${budgets.effectiveSteps} steps without finishing"); break }
                 totals.knownTokens >= budgets.maxTotalTokens -> { end(StopReason.TOKEN_LIMIT, "${totals.knownTokens} tokens used, budget ${budgets.maxTotalTokens}"); break }
                 contextBytes >= budgets.maxContextBytes -> { end(StopReason.BYTE_LIMIT, "$contextBytes bytes of context, budget ${budgets.maxContextBytes}"); break }
+                budgets.maxWallMs?.let { clock() - startedAt >= it } == true -> { end(StopReason.TIME_LIMIT, "ran for ${(clock() - startedAt) / 60_000} minutes"); break }
+                budgets.maxSpendMinor != null && totals.costUnknownSteps > 0 -> { end(StopReason.PRICE_UNKNOWN, "a spending limit is set, and there is no price for this model"); break }
+                // A run on the phone costs nothing, so a limit of zero still lets it work.
+                budgets.maxSpendMinor?.let { totals.costMinor > 0 && totals.costMinor >= it } == true -> { end(StopReason.SPEND_LIMIT, "the limit for this run is used up"); break }
             }
+            val fitted = AgentMemory.fit(messages, budgets.maxPromptChars)
+            for (name in fitted.leftOut) if (saidLeftOut.add(name)) observer.onEvent(
+                RunEvent.ContextPart(step = n, part = "history", name = name, fate = Fate.LEFT_OUT, why = "older, and the model can hold only so much"),
+            )
             observer.onStepStart(n)
 
             val reply = try {
-                turns.next(messages.toList(), TurnLimits(budgets.maxStepOutputBytes, budgets.maxStepOutputTokens))
+                turns.next(fitted.messages.toList(), TurnLimits(budgets.maxStepOutputBytes, budgets.maxStepOutputTokens))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -104,6 +126,7 @@ class AgentSession(
             val parsed = ToolCallParser.parse(text)
             val calls = mutableListOf<StepCall>()
             val feedback = StringBuilder()
+            val signs = mutableListOf<DriftSign>()
             var byteLimitHit = false
 
             fun feed(tool: String, subject: String, ok: Boolean, data: String) {
@@ -164,11 +187,13 @@ class AgentSession(
                         feed(raw.name, "invalid call", false, v.message)
                     }
                     is ToolRegistry.Validated.Ok -> {
-                        val consent = policy.forEffect(v.spec.effect)
+                        val standing = v.spec.name in policy.allowedForRun
+                        val consent = if (standing) Consent.AUTO else policy.forEffect(v.spec.effect)
+                        if (standing) observer.onEvent(RunEvent.Approval(v.spec.name, v.spec.effect.name.lowercase(), argsSummary, ApprovalDecision.ALLOWED_FOR_RUN, step = n))
                         val allowed = when (consent) {
                             Consent.AUTO -> true
                             Consent.DENY -> false
-                            Consent.PER_CALL -> gate.approve(ConsentRequest(v.spec.name, v.spec.effect, argsSummary)).also { yes ->
+                            Consent.PER_CALL -> gate.approve(ConsentRequest(v.spec.name, v.spec.effect, argsSummary, raw.body)).also { yes ->
                                 val said = if (yes) ApprovalDecision.ALLOWED_ONCE else ApprovalDecision.REFUSED
                                 observer.onEvent(RunEvent.Approval(v.spec.name, v.spec.effect.name.lowercase(), argsSummary, said, step = n))
                             }
@@ -188,6 +213,11 @@ class AgentSession(
                             }
                             calls += StepCall(raw.name, argsSummary, if (r.ok) CallStatus.OK else CallStatus.ERROR, r.summary)
                             feed(raw.name, r.summary, r.ok, r.data.ifEmpty { r.summary })
+                            r.wrote?.let { w -> observer.onEvent(RunEvent.FileTouch(w.path, w.act(), w.before?.let(Sha::hex), w.after?.let(Sha::hex), Words.of(FileChange(w.path, w.before.orEmpty(), w.after.orEmpty()).unifiedDiff()), step = n)) }
+                            r.committed?.let { observer.onEvent(RunEvent.CommitMade(it, message = raw.body?.let(Words::of))) }
+                            course?.watcher?.see(
+                                Act(n, raw.name, v.spec.kind, argsSummary + (raw.body?.hashCode() ?: ""), r.data.ifEmpty { r.summary }, r.ok, r.wrote?.path ?: raw.args["path"], r.wrote?.before, r.wrote?.after),
+                            )?.let(signs::add)
                             if (r.ok && v.spec.terminal) finished = true
                         }
                     }
@@ -197,6 +227,17 @@ class AgentSession(
             val step = AgentStep(n, calls, reply.usage, note)
             steps += step
             observer.onStep(step, totals)
+            if (!finished && !cancel.isCancelled && course != null) {
+                course.watcher.endOfStep(n)?.let(signs::add)
+                if (n % course.judgeEvery == 0) offTask(course, objective, steps, n)?.let(signs::add)
+                for (sign in signs) {
+                    val ask = course.needsPerson(sign)
+                    val goOn = !ask || course.gate.mayGoOn(sign)
+                    observer.onEvent(RunEvent.Check("course", if (goOn) CheckResult.WARNING else CheckResult.STOPPED, Words.of("${sign.kind.label}. ${sign.detail}"), step = n))
+                    if (!goOn) { end(StopReason.OFF_COURSE, sign.detail); break }
+                    feedback.append("Note from the app: ").append(sign.detail).append(if (ask) ". The user said to go on.\n" else ". Try something different, or finish and say what is left.\n")
+                }
+            }
             if (finished) end(StopReason.FINISHED, workspace.finishSummary?.takeIf { it.isNotBlank() } ?: "finished")
             else if (cancel.isCancelled) end(StopReason.CANCELLED, "stopped during step $n")
             else if (malformed > budgets.maxMalformed) end(StopReason.MALFORMED_LIMIT, "$malformed malformed calls, allowed ${budgets.maxMalformed}")
@@ -209,6 +250,17 @@ class AgentSession(
             filesRead = workspace.filesRead, totals = totals,
         )
     }
+
+    private suspend fun offTask(course: CourseWatch, objective: String, steps: List<AgentStep>, n: Int): DriftSign? {
+        val judge = course.judge ?: return null
+        val lately = steps.takeLast(course.judgeEvery).flatMap { s -> s.calls.map { "${it.tool} ${it.argsSummary}: ${it.summary}".take(160) } }
+        val o = try { judge.ask(objective, lately) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (o == null) { observer.onEvent(RunEvent.Check("on task", CheckResult.NOT_RUN, step = n)); return null }
+        observer.onEvent(RunEvent.Check("on task", if (o.onTask) CheckResult.OK else CheckResult.WARNING, by = o.by, step = n))
+        return if (o.onTask) null else DriftSign(SignKind.OFF_TASK, n, "${o.by} thinks the last steps have left the task")
+    }
+
+    private fun Wrote.act() = when { before == null -> FileAct.CREATED; after == null -> FileAct.DELETED; else -> FileAct.MODIFIED }
 
     private fun summarizeArgs(c: RawCall): String =
         c.args.entries.joinToString(", ") { "${it.key}=${it.value.take(60)}" } + if (c.body != null) ", body ${bytes(c.body)} bytes" else ""

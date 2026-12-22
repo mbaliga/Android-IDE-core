@@ -7,7 +7,7 @@ import dev.fonebrew.data.BackgroundJobs
  * shows: the name of a loop or a document is the owner's business, so it stays off the lock screen.
  */
 data class WorkNotice(val title: String, val text: String, val quiet: String, val opens: Opens) {
-    enum class Opens { CHAT, AGENT, LOOPS, SETTINGS }
+    enum class Opens { CHAT, AGENT, LOOPS, SETTINGS, PROJECTS }
 }
 
 object WorkNotices {
@@ -24,10 +24,21 @@ object WorkNotices {
             changes == null || changes == 0 -> WorkNotice("The agent has finished", "It found nothing to change.", "Work has finished", WorkNotice.Opens.AGENT)
             else -> WorkNotice("Your review is needed", if (changes == 1) "One change is ready. Nothing is written until you say so." else "$changes changes are ready. Nothing is written until you say so.", "Something needs you", WorkNotice.Opens.AGENT)
         }
+        "agent-project" ->
+            if (job.failed) WorkNotice("The agent stopped", "It ended before the work was done. What it changed is there to look at.", "Work has stopped", WorkNotice.Opens.PROJECTS)
+            else WorkNotice("The agent has finished", "Its changes are ready to look at.", "Work has finished", WorkNotice.Opens.PROJECTS)
         else ->
             if (job.failed) WorkNotice(job.label, "It stopped before the end.", "Work has stopped", WorkNotice.Opens.LOOPS)
             else WorkNotice(job.label, "Finished.", "Work has finished", WorkNotice.Opens.LOOPS)
     }
+
+    /** The jobs that have come to a stop on a question since [before]. */
+    fun asking(before: List<BackgroundJobs.Job>, after: List<BackgroundJobs.Job>): List<BackgroundJobs.Job> {
+        val was = before.filter { it.waiting }.mapTo(HashSet()) { it.id }
+        return after.filter { it.waiting && it.id !in was }
+    }
+
+    val QUESTION = WorkNotice("The agent is asking you", "It waits for your yes or no.", "Something needs you", WorkNotice.Opens.PROJECTS)
 
     /** Only when it starts going wrong: a copy that keeps failing says so once, not every few hours. */
     fun copyFailed(before: String?, after: String?): WorkNotice? =

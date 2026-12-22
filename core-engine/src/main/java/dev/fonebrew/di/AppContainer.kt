@@ -647,6 +647,7 @@ class AppContainer(context: Context) {
             gitTransport, gitHostStore, modelRegistry, engineProvider, repository,
             appendLedger = { ledgerStore.append(it) },
             priceFor = { pricingStore.book.value.priceFor(it) },
+            isPriced = { pricingStore.book.value.isExplicit(it) },
             recordFreeTier = { providerId, tokensIn, tokensOut -> freeTierUsageStore.record(providerId, tokensIn, tokensOut) },
             writeDown = dev.fonebrew.data.AgentRepoRunner.RunWriting(
                 begin = { runRecords.begin(it) }, addTo = { id, events -> runRecords.addTo(id, events) },
@@ -679,6 +680,39 @@ class AppContainer(context: Context) {
             else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "agent")
         },
     )
+
+    val agentChoices: dev.fonebrew.data.AgentChoiceStore by lazy { dev.fonebrew.data.AgentChoiceStore(context) }
+
+    /** Whether a price is set for what [spec] would cost; on this phone nothing has a price. */
+    fun isPriced(spec: dev.fonebrew.domain.model.ModelSpec): Boolean =
+        spec.isOnDevice || engineProvider.engineFor(spec)?.let { pricingStore.book.value.isExplicit(it.tokenizerId) } == true
+
+    /** The agent at work on a project on this phone, until it is done or stopped. */
+    val projectAgentWork: dev.fonebrew.data.ProjectAgentWork by lazy {
+        dev.fonebrew.data.ProjectAgentWork(
+            workScope, agentRepoRunner, projectGit, pathOf = { projectRegistry.directoryOf(it).absolutePath }, workspaceOf = ::projectWorkspace,
+            journal = { draftJournal }, commands = { commandService }, identity = { gitAccessStore.identity() },
+            allowCommands = { t ->
+                runSessionDriver.grant(
+                    if (t == "termux") dev.fonebrew.domain.execution.RunTarget.Termux else dev.fonebrew.domain.execution.RunTarget.Local,
+                    dev.fonebrew.domain.execution.LaunchSource.AGENT,
+                )
+            },
+            judge = ::judgeFor, jobs = backgroundJobs,
+            keepAlive = { on ->
+                if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "agent-project")
+                else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "agent-project")
+            },
+        )
+    }
+
+    /** The model that is doing the work if it runs here, or else the first one on this phone; null with none. */
+    private suspend fun judgeFor(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine): dev.fonebrew.domain.drift.OnTaskJudge? {
+        if (spec.isOnDevice) return dev.fonebrew.data.OnPhoneJudge(spec.displayName, engine)
+        val here = modelRegistry.allSpecs().firstOrNull { it.isOnDevice && engineProvider.isRunnable(it) && it.modelPath != null } ?: return null
+        val local = engineProvider.engineFor(here) ?: return null
+        return try { local.loadModel(here.modelPath!!, here.contextWindow); dev.fonebrew.data.OnPhoneJudge(here.displayName, local) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+    }
 
     /** One file with everything in it, out and back in. */
     val copyOfEverything: dev.fonebrew.data.backup.CopyOfEverything by lazy { dev.fonebrew.data.backup.CopyOfEverything(this, context.filesDir) }

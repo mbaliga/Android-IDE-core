@@ -51,6 +51,7 @@ class WorkNoticePoster(
             var before = jobs.jobs.value
             jobs.jobs.collect { now ->
                 WorkNotices.ended(before, now).forEach { post(it.id.hashCode(), WorkNotices.of(it, review.pending.value?.changeCount)) }
+                WorkNotices.asking(before, now).forEach { post(it.id.hashCode(), WorkNotices.QUESTION) }
                 before = now
             }
         }
@@ -80,6 +81,7 @@ class WorkNoticePoster(
                 WorkNotice.Opens.AGENT -> WidgetDestination.AGENT_REVIEW
                 WorkNotice.Opens.LOOPS -> WidgetDestination.LOOPS
                 WorkNotice.Opens.SETTINGS -> WidgetDestination.SETTINGS
+                WorkNotice.Opens.PROJECTS -> WidgetDestination.PROJECTS
             },
         )
         fun base() = Notification.Builder(app, CHANNEL).setSmallIcon(R.drawable.ic_stat_fonebrew)
