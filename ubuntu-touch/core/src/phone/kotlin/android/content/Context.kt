@@ -33,6 +33,10 @@ class ComponentName(val context: Context, val type: Class<*>)
 class AssetManager {
     fun open(name: String): InputStream =
         Context::class.java.getResourceAsStream("/assets/$name") ?: throw FileNotFoundException(name)
+
+    // A jar can't be asked what is in a folder, so the build writes the names down.
+    private val names by lazy { open("names.txt").bufferedReader().readLines() }
+    fun list(folder: String): Array<String> = names.filter { it.startsWith("$folder/") }.map { it.removePrefix("$folder/").substringBefore('/') }.distinct().toTypedArray()
 }
 
 /** Here every Uri is a file: Ubuntu Touch's Content Hub hands the app a copy of what was picked. */

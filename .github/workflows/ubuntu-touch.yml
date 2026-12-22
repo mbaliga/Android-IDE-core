@@ -22,10 +22,11 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { submodules: false, persist-credentials: false }
-      - name: The list of shared files is current
-        run: python3 -I ubuntu-touch/core/scripts/core_files.py --check
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with: { distribution: temurin, java-version: "21" }
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
       - name: Compile and test
         run: ./gradlew -p ubuntu-touch/core test jars --continue --console=plain
+      - name: The list of shared files is current
+        if: always()
+        run: python3 -I ubuntu-touch/core/scripts/core_files.py --check

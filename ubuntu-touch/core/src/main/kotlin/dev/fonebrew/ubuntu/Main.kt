@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.PrintStream
 import kotlin.system.exitProcess
@@ -33,7 +34,8 @@ fun main(args: Array<String>) {
         write = { out.write((it + "\n").toByteArray()); out.flush() },
         fault = { e -> runCatching { if (log.length() > 500_000) log.delete(); log.appendText("${java.time.Instant.now()} ${e.stackTraceToString()}\n") } },
     )
-    Rooms(app).into(wire)
+    // View models belong to the main thread, as on Android.
+    runBlocking(Dispatchers.Main) { Rooms(app).into(wire) }
     JobScheduler.wake = { app.container.workScope.launch { app.container.loopsByThemselves.look() } }
     app.container.startOrganiser()
     wire.hello(app.container.appVersion ?: "")
