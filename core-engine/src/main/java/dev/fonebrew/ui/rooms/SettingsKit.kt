@@ -32,14 +32,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleGlyph
 import com.asystemofcells.hyle.cells.HyleGlyphButton
 import com.asystemofcells.hyle.cells.HyleGlyphIcon
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.component.HyleOnOffToggle
 import com.asystemofcells.hyle.theme.LocalHyleColors
+import dev.fonebrew.ui.chat.ChatSheet
 
 /** A page that opens over a room: its name, the way back, and one scrolling column. */
 @Composable
@@ -137,6 +141,26 @@ internal fun <T> SettingsChoice(label: String?, options: List<Pair<T, String>>, 
 @Composable
 internal fun SettingsNote(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid, modifier = modifier.padding(vertical = 4.dp))
+}
+
+/** Asks before the phone goes online, in the middle of the page and in words, naming who is asked. */
+@Composable
+internal fun GoOnlineSheet(question: String, source: String, onGo: () -> Unit, onBack: () -> Unit) {
+    val c = LocalHyleColors.current
+    ChatSheet(onBack) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Text(question, style = MaterialTheme.typography.headlineSmall, color = c.textHigh, textAlign = TextAlign.Center)
+            Text(
+                "Fonebrew asks ${source.substringAfter("://").substringBefore('/')} for it, and sends nothing about you.",
+                style = MaterialTheme.typography.bodyMedium, color = c.textMid, textAlign = TextAlign.Center,
+            )
+            HylePill("Go online", onGo, height = 56.dp)
+            HylePill("Take me back", onBack, tone = HylePillTone.TEXT)
+        }
+    }
 }
 
 @Composable

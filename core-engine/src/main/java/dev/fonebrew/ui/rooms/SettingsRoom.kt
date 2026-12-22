@@ -203,7 +203,7 @@ private fun ColumnScope.ModelsSettings(
             if (scope == ProviderScope.CLOUD) Object3dCloudSettings(viewModel) else Object3dOnDeviceSettings()
     }
     if (scope == ProviderScope.CLOUD) {
-        SettingsLink("Free tiers", { openOverlay { FreeTiersScreen(onClose = closeOverlay) } }, "What each provider gives free")
+        SettingsLink("Free tiers", { openOverlay { FreeTiersScreen(onClose = closeOverlay) } }, "What is free today")
     }
     dev.fonebrew.ui.semantic.SemanticSettingsSection()
 }
@@ -384,6 +384,8 @@ private fun GeneralSettings(
             info = "Counts messages, forks and hand-offs on this phone and shows them in Tree, under Graph. It interprets nothing.",
         )
     }
+
+    CopiesByItselfSection()
 
     if (extraGlobalRows.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))

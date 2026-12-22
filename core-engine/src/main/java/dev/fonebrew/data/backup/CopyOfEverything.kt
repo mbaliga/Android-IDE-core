@@ -37,14 +37,24 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         "Saved a copy of everything."
     }
 
+    /** The same copy with nothing said about it, for one that saves itself. False when another is under way. */
+    suspend fun saveQuietly(open: () -> OutputStream?): Boolean {
+        if (!_busy.compareAndSet(expect = false, update = true)) return false
+        try {
+            withContext(Dispatchers.IO) { write(open() ?: error("That place couldn't be opened.")) }
+            return true
+        } finally {
+            _busy.value = false
+        }
+    }
+
     fun bringBack(open: () -> InputStream?) = go("Bringing it back", "That file isn't a Fonebrew copy, or it is damaged.") {
         val input = open() ?: error("That file couldn't be opened.")
         read(input).toString()
     }
 
     private fun go(doing: String, failed: String, work: suspend () -> String) {
-        if (_busy.value) return
-        _busy.value = true
+        if (!_busy.compareAndSet(expect = false, update = true)) return
         _note.value = doing
         container.workScope.launch {
             _note.value = try {

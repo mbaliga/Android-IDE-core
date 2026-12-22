@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * [NEW_CHAT], which does exactly what the chat's own "new chat" control does (the current conversation
  * stays in the tree, untouched).
  */
-enum class WidgetDestination { NEW_CHAT, CHAT, CHATS, TASKS, AGENT_REVIEW, LOOPS, MODELS }
+enum class WidgetDestination { NEW_CHAT, CHAT, CHATS, TASKS, AGENT_REVIEW, LOOPS, MODELS, SETTINGS }
 
 data class WidgetRoute(val destination: WidgetDestination, val taskId: String? = null)
 

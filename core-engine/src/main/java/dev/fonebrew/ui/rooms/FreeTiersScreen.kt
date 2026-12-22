@@ -22,19 +22,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleGlyph
 import com.asystemofcells.hyle.cells.HyleGlyphIcon
 import com.asystemofcells.hyle.cells.HylePill
-import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.ProviderUsage
 import dev.fonebrew.domain.cost.FreeTierMatch
 import dev.fonebrew.domain.cost.FreeTierProvider
 import dev.fonebrew.domain.cost.FreeTierWords
-import dev.fonebrew.ui.chat.ChatSheet
 import kotlinx.coroutines.launch
 
 /**
@@ -63,7 +60,7 @@ fun FreeTiersScreen(onClose: () -> Unit) {
             said = null
             container.freeTierUpdater.update(source).fold(
                 { catalog = container.freeTierStore.catalog(); said = "This is the newest list." },
-                { said = "Couldn't get a newer list: ${it.message}" },
+                { said = "Couldn't get a newer list: ${it.message ?: "something went wrong"}." },
             )
             updating = false
         }
@@ -97,24 +94,11 @@ fun FreeTiersScreen(onClose: () -> Unit) {
     }
 
     asking?.let { a ->
-        val c = LocalHyleColors.current
-        ChatSheet({ asking = null }) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                Text(
-                    if (a == Asking.ALWAYS) "Go online each time you open this page?" else "Go online for the newest list?",
-                    style = MaterialTheme.typography.headlineSmall, color = c.textHigh, textAlign = TextAlign.Center,
-                )
-                Text(
-                    "Fonebrew asks ${source.substringAfter("://").substringBefore('/')} for it, and sends nothing about you.",
-                    style = MaterialTheme.typography.bodyMedium, color = c.textMid, textAlign = TextAlign.Center,
-                )
-                HylePill("Go online", { asking = null; if (a == Asking.ALWAYS) session.setFreeTierAutoUpdate(true); update() }, height = 56.dp)
-                HylePill("Take me back", { asking = null }, tone = HylePillTone.TEXT)
-            }
-        }
+        GoOnlineSheet(
+            if (a == Asking.ALWAYS) "Go online each time you open this page?" else "Go online for the newest list?", source,
+            onGo = { asking = null; if (a == Asking.ALWAYS) session.setFreeTierAutoUpdate(true); update() },
+            onBack = { asking = null },
+        )
     }
 }
 

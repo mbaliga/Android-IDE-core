@@ -2,6 +2,7 @@ package dev.fonebrew.data
 
 import android.content.Context
 import dev.fonebrew.domain.catalog.RemoteCatalogCodec
+import dev.fonebrew.domain.catalog.RemoteModelCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -22,18 +23,33 @@ class ModelCatalogUpdater(
 ) {
     private val appContext = context.applicationContext
 
-    /** Fetch + validate + persist. Returns the new catalog's lastUpdated string. */
-    suspend fun update(url: String): Result<String> = withContext(Dispatchers.IO) {
+    /** Fetch, check and keep. The list decides what the app offers to download, so it comes over https only. */
+    suspend fun update(url: String): Result<RemoteModelCatalog> = withContext(Dispatchers.IO) {
         runCatching {
+            require(url.startsWith("https://")) { "that address isn't secure" }
             val resp = client.newCall(Request.Builder().url(url).build()).execute()
             resp.use { r ->
-                if (!r.isSuccessful) error("HTTP ${r.code}")
-                val body = r.body?.string()?.takeIf { it.isNotBlank() } ?: error("empty response")
+                if (!r.isSuccessful) error("the source answered ${r.code}")
+                val source = r.body?.source() ?: error("the list came back empty")
+                if (source.request(MAX_BYTES + 1)) error("the list is far bigger than it should be")
+                val body = source.readUtf8().takeIf { it.isNotBlank() } ?: error("the list came back empty")
                 val catalog = RemoteCatalogCodec.decode(body) // parse = validation
-                require(catalog.entries.isNotEmpty()) { "no models in the fetched list" }
-                File(appContext.filesDir, "model_catalog.json").writeText(body)
-                catalog.lastUpdated.ifBlank { "updated" }
+                require(catalog.entries.isNotEmpty()) { "there are no models in it" }
+                // Written beside and swapped in, so a full phone can't leave half a list behind.
+                val to = File(appContext.filesDir, "model_catalog.json")
+                val temp = File(appContext.filesDir, "model_catalog.json.new")
+                try {
+                    temp.writeText(body)
+                    check(temp.renameTo(to)) { "it couldn't be kept on this phone" }
+                } finally {
+                    temp.delete()
+                }
+                catalog
             }
         }
+    }
+
+    private companion object {
+        const val MAX_BYTES = 4L * 1024 * 1024
     }
 }

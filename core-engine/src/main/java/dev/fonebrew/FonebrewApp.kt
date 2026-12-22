@@ -28,7 +28,8 @@ open class FonebrewApp : Application() {
         // Don't let an init failure brick the process silently — record it and let MainActivity recover.
         try {
             container = AppContainer(this)
-            container.let { dev.fonebrew.service.WorkNoticePoster(this, it.sessionStore.finishedNotices, it.backgroundJobs, it.agentReview, it.generationStatus).start(it.workScope) }
+            container.let { dev.fonebrew.service.WorkNoticePoster(this, it.sessionStore.finishedNotices, it.backgroundJobs, it.agentReview, it.generationStatus, it.copiesByItself.kept).start(it.workScope) }
+            container.copiesByItself.schedule()
         } catch (e: Throwable) {
             CrashRecovery.captureInitError(this, appLabel = "Fonebrew", e)
         }

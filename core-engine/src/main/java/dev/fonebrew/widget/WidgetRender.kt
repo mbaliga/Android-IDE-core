@@ -153,7 +153,7 @@ internal object WidgetRender {
             WidgetDestination.TASKS -> R.string.widget_dest_tasks
             WidgetDestination.AGENT_REVIEW -> R.string.widget_dest_agent
             WidgetDestination.LOOPS -> R.string.widget_dest_loops
-            WidgetDestination.MODELS -> R.string.widget_dest_models
+            WidgetDestination.MODELS, WidgetDestination.SETTINGS -> R.string.widget_dest_models
         },
     )
 

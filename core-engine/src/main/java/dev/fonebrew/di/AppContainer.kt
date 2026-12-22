@@ -393,14 +393,8 @@ class AppContainer(context: Context) {
      *  download entries for chat GGUFs and SD checkpoints alike. Fonebrew no longer hand-maintains
      *  its own model list. */
     val modelCatalogStore: dev.fonebrew.data.ModelCatalogStore = dev.fonebrew.data.ModelCatalogStore(context)
-    /** Consented online refresh of the model catalog (never automatic without opt-in).
-     *
-     *  PARKED (2026-09-15): re-verified still unread — see the MERGE-NOTE at the top of
-     *  [dev.fonebrew.ui.rooms.ModelsRoom] for the full history (the launch-line redesign removed
-     *  this class's only UI trigger, a "check for updates" button) and the still-open owner
-     *  decision on where that control resurfaces. Lazy so the `OkHttpClient()` this class
-     *  defaults to isn't allocated on every app start. See docs/STATE.md's "Parked substrate"
-     *  section. */
+    /** Fetches the newest model list when the owner asks for it ("This list", under the models). Lazy so
+     *  its `OkHttpClient()` isn't made on every app start. */
     val modelCatalogUpdater: dev.fonebrew.data.ModelCatalogUpdater by lazy { dev.fonebrew.data.ModelCatalogUpdater(context) }
 
     /** Saved Loops (visual-editor definitions as BPMN + lifecycle envelope). */
@@ -657,6 +651,8 @@ class AppContainer(context: Context) {
 
     /** One file with everything in it, out and back in. */
     val copyOfEverything: dev.fonebrew.data.backup.CopyOfEverything by lazy { dev.fonebrew.data.backup.CopyOfEverything(this, context.filesDir) }
+    /** The same file, saved into a folder the owner chose without being asked each time. Off until turned on. */
+    val copiesByItself: dev.fonebrew.data.backup.CopiesByItself by lazy { dev.fonebrew.data.backup.CopiesByItself(context) { copyOfEverything } }
 
     /** Per-widget privacy switches (task titles, loop names), default OFF. */
     val widgetPrivacy: dev.fonebrew.data.WidgetPrivacyStore = dev.fonebrew.data.WidgetPrivacyStore.forContext(context)

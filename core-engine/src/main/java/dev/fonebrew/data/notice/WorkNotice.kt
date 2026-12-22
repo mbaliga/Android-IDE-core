@@ -7,7 +7,7 @@ import dev.fonebrew.data.BackgroundJobs
  * shows: the name of a loop or a document is the owner's business, so it stays off the lock screen.
  */
 data class WorkNotice(val title: String, val text: String, val quiet: String, val opens: Opens) {
-    enum class Opens { CHAT, AGENT, LOOPS }
+    enum class Opens { CHAT, AGENT, LOOPS, SETTINGS }
 }
 
 object WorkNotices {
@@ -28,6 +28,11 @@ object WorkNotices {
             if (job.failed) WorkNotice(job.label, "It stopped before the end.", "Work has stopped", WorkNotice.Opens.LOOPS)
             else WorkNotice(job.label, "Finished.", "Work has finished", WorkNotice.Opens.LOOPS)
     }
+
+    /** Only when it starts going wrong: a copy that keeps failing says so once, not every few hours. */
+    fun copyFailed(before: String?, after: String?): WorkNotice? =
+        if (before != null || after == null) null
+        else WorkNotice("Your copy wasn't saved", after.replaceFirstChar { it.uppercase() }, "Something needs you", WorkNotice.Opens.SETTINGS)
 
     val ANSWER = WorkNotice("Back to your chat", "The model has finished.", "Work has finished", WorkNotice.Opens.CHAT)
 }
