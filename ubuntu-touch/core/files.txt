@@ -150,6 +150,7 @@ main core-engine/src/main/java/dev/fonebrew/data/search/SearchQuery.kt
 main core-engine/src/main/java/dev/fonebrew/data/search/SearchRepository.kt
 main core-engine/src/main/java/dev/fonebrew/data/search/SerializedSqlDriver.kt
 main core-engine/src/main/java/dev/fonebrew/data/search/TaskSearchProjector.kt
+main core-engine/src/main/java/dev/fonebrew/data/search/semantic/EmbeddingModelCatalog.kt
 main core-engine/src/main/java/dev/fonebrew/data/search/semantic/EmbeddingModelStore.kt
 main core-engine/src/main/java/dev/fonebrew/data/search/semantic/SemanticCorpus.kt
 main core-engine/src/main/java/dev/fonebrew/data/search/semantic/SemanticSearchService.kt

@@ -306,9 +306,11 @@ class AppContainer(context: Context) {
     val searchDatabaseHandle: SearchDatabaseHandle = SearchDriverFactory.create(app)
     val searchRepository = SearchRepository(repository, sessionStore, ledgerStore, threadMarkerStore, loopStore, taskStore, searchDatabaseHandle.database)
     val embeddingModelStore by lazy { EmbeddingModelStore(File(files, "embedding-models")) }
+    val embeddingModelDownloader by lazy { ModelDownloader(embeddingModelStore.dir) { embeddingModelStore.afterDownload() } }
+    val semanticSettings by lazy { PrefsSemanticSettings(app) }
     val semanticSearchService by lazy {
         SemanticSearchService(
-            settings = PrefsSemanticSettings(app), models = embeddingModelStore, store = LazyVectorStore(File(files, "semantic-vectors.db")),
+            settings = semanticSettings, models = embeddingModelStore, store = LazyVectorStore(File(files, "semantic-vectors.db")),
             corpus = SearchProjectionCorpus(searchDatabaseHandle.database), native = LlamaEmbedNative(), scope = background(),
         )
     }
