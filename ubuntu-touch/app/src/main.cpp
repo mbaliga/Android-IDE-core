@@ -75,7 +75,8 @@ static QString coreProgram(const QString &app, QStringList *arguments) {
     // A test, or someone working on the app, can put another core in its place.
     const QString other = qEnvironmentVariable("FONEBREW_CORE");
     if (!other.isEmpty()) {
-        QStringList words = other.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        QStringList words = other.split(QLatin1Char(' '));
+        words.removeAll(QString());
         const QString program = words.takeFirst();
         *arguments = words;
         return program;
