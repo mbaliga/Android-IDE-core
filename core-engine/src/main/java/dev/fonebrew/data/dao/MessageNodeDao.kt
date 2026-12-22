@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import dev.fonebrew.data.entity.MessageNodeEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -13,6 +14,10 @@ interface MessageNodeDao {
     /** Append-only: inserts abort on id collision rather than overwriting. */
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(node: MessageNodeEntity)
+
+    /** All of them or none, in one transaction. */
+    @Transaction
+    suspend fun insertAll(nodes: List<MessageNodeEntity>) = nodes.forEach { insert(it) }
 
     @Query("SELECT * FROM message_nodes WHERE id = :id")
     suspend fun getById(id: String): MessageNodeEntity?

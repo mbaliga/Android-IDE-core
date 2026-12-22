@@ -57,7 +57,7 @@ object TreeArchive {
     /**
      * docs/design/objects-3d.md §8: "Export-everything includes the directory." Same
      * repo-relative-path -> content shape [write] uses (so it flows through the identical
-     * GitBackup/DataExport pipeline unchanged) — the objects3d/ store's binary bytes are
+     * GitBackup pipeline unchanged) — the objects3d/ store's binary bytes are
      * base64-encoded so the map's value stays a plain [String], the way every other content
      * entry here already is. [readObject3dFiles] is the exact inverse, for a future restore path
      * (mirrors [read]'s own "ignore anything that isn't ours" filtering).

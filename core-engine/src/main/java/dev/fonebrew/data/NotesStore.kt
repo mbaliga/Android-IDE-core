@@ -29,6 +29,14 @@ class NotesStore(context: Context) {
         return id
     }
 
+    /** Adds the ones whose id isn't here yet; says how many that was. */
+    fun addMissing(list: List<Note>): Int {
+        val here = _notes.value.map { it.id }.toSet()
+        val new = list.filter { it.id !in here }.distinctBy { it.id }
+        if (new.isNotEmpty()) persist(new + _notes.value)
+        return new.size
+    }
+
     fun update(id: String, text: String) {
         persist(_notes.value.map { if (it.id == id) it.copy(text = text, updatedAt = System.currentTimeMillis()) else it })
     }

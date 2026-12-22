@@ -1,0 +1,184 @@
+package dev.fonebrew.data.backup
+
+import dev.fonebrew.di.AppContainer
+import dev.fonebrew.domain.MessageNode
+import dev.fonebrew.domain.backup.CopyFile
+import dev.fonebrew.domain.sync.TreeArchive
+import dev.fonebrew.domain.sync.TreeBackup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.ZipException
+
+/**
+ * Saves everything to one file, and brings one back. Bringing back only ever adds: a message, loop, to-do
+ * or document that is already on this phone stays as it is here.
+ *
+ * Left out on purpose: keys and tokens (they never leave the Keystore), downloaded models (they can be
+ * downloaded again) and code projects (they live in Git).
+ */
+class CopyOfEverything(private val container: AppContainer, private val filesDir: File) {
+    private val _note = MutableStateFlow<String?>(null)
+    /** How the last one went, in a sentence, or that one is under way. */
+    val note: StateFlow<String?> = _note
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy
+
+    fun save(open: () -> OutputStream?) = go("Saving a copy", "That copy couldn't be saved.") {
+        val out = open() ?: error("That place couldn't be opened.")
+        write(out)
+        "Saved a copy of everything."
+    }
+
+    fun bringBack(open: () -> InputStream?) = go("Bringing it back", "That file isn't a Fonebrew copy, or it is damaged.") {
+        val input = open() ?: error("That file couldn't be opened.")
+        read(input).toString()
+    }
+
+    private fun go(doing: String, failed: String, work: suspend () -> String) {
+        if (_busy.value) return
+        _busy.value = true
+        _note.value = doing
+        container.workScope.launch {
+            _note.value = try {
+                withContext(Dispatchers.IO) { work() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: ZipException) {
+                failed
+            } catch (e: org.json.JSONException) {
+                failed
+            } catch (e: Exception) {
+                e.message ?: failed
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    private suspend fun write(out: OutputStream) {
+        val s = container.sessionStore
+        val documents = container.documentStore.documents.value
+        val profile = CopyProfile(
+            filesDir = filesDir.absolutePath,
+            looks = mapOf("mode" to s.themeMode.value, "accent" to s.accentColor.value, "texture" to s.textureIntensity.value.toString(), "gradient" to s.gradientColor.value),
+            starred = s.bookmarkedRoots.value, archived = s.archivedRoots.value,
+            titles = s.conversationTitles.value, projects = s.conversationProjects.value,
+            notes = container.notesStore.notes.value, incidents = container.incidentsStore.incidents.value,
+            loops = container.loopStore.loops.value, tasks = container.taskStore.tasks.first(),
+            council = container.councilStore.participants.value, documents = documents,
+        )
+        val nodes = container.repository.tree().allNodes()
+        val files = FLAT.asSequence().flatMap { folder ->
+            File(filesDir, folder).listFiles { f -> f.isFile }.orEmpty().asSequence().map { CopyFile.Place(folder, listOf(it.name)) to it }
+        } + documents.asSequence().flatMap { d ->
+            container.documentStore.filesOf(d.id).asSequence().map { CopyFile.Place(DOCUMENTS, listOf(d.id, it.name)) to it }
+        }
+        CopyFile.write(
+            out,
+            sequenceOf(CopyFile.PROFILE to profile.toJson(System.currentTimeMillis())) +
+                sequenceOf(TreeArchive.MANIFEST_PATH to TreeArchive.write(emptyList()).getValue(TreeArchive.MANIFEST_PATH)) +
+                nodes.asSequence().map { TreeArchive.write(listOf(it)).entries.last().toPair() },
+            files,
+        )
+    }
+
+    private suspend fun read(input: InputStream): Brought {
+        val start = java.io.PushbackInputStream(input.buffered(), 1)
+        val first = start.read()
+        if (first >= 0) start.unread(first)
+        val texts = LinkedHashMap<String, String>()
+        var profile: CopyProfile? = null
+        if (first == '{'.code) {
+            // The single JSON file this app exported before copies were zips.
+            val json = start.use { it.readBytes() }.toString(Charsets.UTF_8)
+            val tree = JSONObject(json).optJSONObject("tree") ?: error("That file isn't a Fonebrew copy.")
+            for (k in tree.keys()) texts[k] = tree.getString(k)
+            TreeArchive.readObject3dFiles(texts).forEach { (name, bytes) ->
+                CopyFile.placeOf(CopyFile.nameOf(CopyFile.Place("objects3d", listOf(name))), FOLDERS)?.let { put(it, bytes.inputStream()) }
+            }
+            profile = CopyProfile.fromJson(json)
+        } else {
+            CopyFile.read(start, FOLDERS, { name, text -> if (name == CopyFile.PROFILE) profile = CopyProfile.fromJson(text) else texts[name] = text }) { place, bytes -> put(place, bytes) }
+        }
+        val p = profile ?: if (texts.keys.any { it == TreeArchive.MANIFEST_PATH }) CopyProfile() else error("That file isn't a Fonebrew copy.")
+
+        val had = container.repository.tree().allNodes().map { it.id }.toSet()
+        val incoming = texts.entries.flatMap { (k, v) -> runCatching { TreeArchive.read(mapOf(k to v)) }.getOrDefault(emptyList()) }
+        val plan = TreeBackup.importPlan(incoming, had)
+        container.repository.insertAll(plan.toInsert.map { it.movedFrom(p.filesDir, filesDir.absolutePath) })
+
+        val s = container.sessionStore
+        val newRoots = plan.toInsert.filter { it.parentId == null }.map { it.id }.toSet()
+        for (id in p.starred) if (id in newRoots && id !in s.bookmarkedRoots.value) s.toggleBookmark(id)
+        for (id in p.archived) if (id in newRoots && id !in s.archivedRoots.value) s.toggleArchived(id)
+        for ((id, title) in p.titles) if (id in newRoots) s.setConversationTitle(id, title)
+        for ((id, name) in p.projects) if (id in newRoots) s.setConversationProject(id, name)
+
+        val loops = p.loops.filter { container.loopStore.get(it.id) == null }.onEach(container.loopStore::save).size
+        val tasks = container.taskStore.addMissing(p.tasks)
+        val notes = container.notesStore.addMissing(p.notes)
+        container.incidentsStore.addMissing(p.incidents)
+        val documents = container.documentStore.bringIn(p.documents)
+        // Looks and the council are choices, so a phone already in use keeps its own.
+        if (had.isEmpty()) {
+            p.looks["mode"]?.let(s::setThemeMode); p.looks["accent"]?.let(s::setAccentColor); p.looks["gradient"]?.let(s::setGradientColor)
+            p.looks["texture"]?.toFloatOrNull()?.let(s::setTextureIntensity)
+            if (p.council.isNotEmpty()) container.councilStore.setAll(p.council)
+        }
+        return Brought(newRoots.size, plan.toInsert.size, loops, tasks, notes, documents, plan.orphans.size)
+    }
+
+    /** Written beside and swapped in; a file already here is left as it is. */
+    private fun put(place: CopyFile.Place, bytes: InputStream) {
+        if (place.path.size != if (place.folder == DOCUMENTS) 2 else 1) return
+        val to = place.path.fold(File(filesDir, place.folder)) { dir, name -> File(dir, name) }
+        if (to.exists()) return
+        to.parentFile?.mkdirs()
+        val temp = File(to.path + ".new")
+        try {
+            temp.outputStream().use { bytes.copyTo(it) }
+            temp.renameTo(to)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private companion object {
+        const val DOCUMENTS = "documents"
+        val FLAT = listOf("images", "attachments", "objects3d")
+        val FOLDERS = (FLAT + DOCUMENTS).toSet()
+    }
+}
+
+/** What came back, for a sentence at the end. */
+data class Brought(val chats: Int, val messages: Int, val loops: Int, val tasks: Int, val notes: Int, val documents: Int, val lost: Int) {
+    override fun toString(): String {
+        val parts = listOf(
+            count(chats, "chat"), if (chats == 0) count(messages, "message") else null, count(loops, "loop"),
+            count(tasks, "to-do"), count(notes, "note"), count(documents, "document"),
+        ).filterNotNull()
+        val main = when {
+            parts.isEmpty() && messages == 0 -> "Everything in that copy is already here."
+            parts.size == 1 -> "Brought back ${parts[0]}."
+            else -> "Brought back ${parts.dropLast(1).joinToString(", ")} and ${parts.last()}."
+        }
+        return if (lost == 0) main else "$main ${count(lost, "message")} had no chat to belong to and stayed out."
+    }
+
+    private fun count(n: Int, word: String): String? = if (n == 0) null else if (n == 1) "1 $word" else "$n ${word}s"
+}
+
+/** A picture's path includes this app's own folder, which is different on another phone or in another build. */
+internal fun MessageNode.movedFrom(old: String, new: String): MessageNode {
+    if (old.isBlank() || old == new) return this
+    fun slashed(s: String) = s.replace("/", "\\/")
+    return copy(metadata = metadata.mapValues { (_, v) -> v.replace("$old/", "$new/").replace(slashed("$old/"), slashed("$new/")) })
+}

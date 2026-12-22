@@ -150,6 +150,35 @@ class EmulatorSmokeTest {
         assertNoNativeEngineLoaded("after voice mode")
     }
 
+    // (b3) A copy of everything goes out to one file, and what was lost since comes back from it.
+    @Test
+    fun aCopyBringsBackWhatWasDeleted() {
+        val file = File.createTempFile("copy", ".zip", ApplicationProvider.getApplicationContext<Context>().cacheDir)
+        val copies = container.copyOfEverything
+        fun settle(what: String): String {
+            val end = System.currentTimeMillis() + LONG_WAIT_MS
+            while (copies.busy.value) { assertTrue("$what is still going", System.currentTimeMillis() < end); Thread.sleep(50) }
+            return copies.note.value.orEmpty()
+        }
+        val loop = dev.fonebrew.domain.loop.Loop("smoke-copy", "Copied loop", null, createdAt = 1, updatedAt = 1)
+        val root = dev.fonebrew.domain.MessageNode(id = "smoke-copy-root", parentId = null, role = dev.fonebrew.domain.Role.USER, content = "नमस्ते", createdAt = 1)
+        kotlinx.coroutines.runBlocking { if (container.repository.node(root.id) == null) container.repository.insert(root) }
+        container.loopStore.save(loop)
+
+        copies.save { file.outputStream() }
+        assertEquals("Saved a copy of everything.", settle("Saving"))
+        container.loopStore.delete(loop.id)
+        copies.bringBack { file.inputStream() }
+        assertEquals("Brought back 1 loop.", settle("Bringing back"))
+        assertEquals(loop, container.loopStore.get(loop.id))
+        copies.bringBack { file.inputStream() }
+        assertEquals("Everything in that copy is already here.", settle("Bringing back again"))
+        copies.bringBack { "not a copy".byteInputStream() }
+        assertEquals("That file isn't a Fonebrew copy.", settle("Refusing"))
+        container.loopStore.delete(loop.id)
+        file.delete()
+    }
+
     // (c) Every top-level destination of the Regular shell composes once.
     @Test
     fun regularShellDestinationsEachCompose() {

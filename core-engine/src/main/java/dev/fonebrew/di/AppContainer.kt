@@ -653,6 +653,9 @@ class AppContainer(context: Context) {
         },
     )
 
+    /** One file with everything in it, out and back in. */
+    val copyOfEverything: dev.fonebrew.data.backup.CopyOfEverything by lazy { dev.fonebrew.data.backup.CopyOfEverything(this, context.filesDir) }
+
     /** Per-widget privacy switches (task titles, loop names), default OFF. */
     val widgetPrivacy: dev.fonebrew.data.WidgetPrivacyStore = dev.fonebrew.data.WidgetPrivacyStore.forContext(context)
     val widgetRoutes: dev.fonebrew.widget.WidgetRouteInbox = dev.fonebrew.widget.WidgetRouteInbox()
