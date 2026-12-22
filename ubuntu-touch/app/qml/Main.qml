@@ -34,7 +34,8 @@ Window {
         source: "lomiri/StayAwake.qml"
     }
 
-    Shell { id: shell; anchors.fill: parent; keyboard: win.keyboard; work: work.value || ({}) }
+    // On a tablet the rooms keep a width that reads well, in the middle.
+    Shell { id: shell; width: Math.min(parent.width, Hyle.dp(760)); height: parent.height; anchors.horizontalCenter: parent.horizontalCenter; clip: width < parent.width; keyboard: win.keyboard; work: work.value || ({}) }
 
     onClosing: Core.call("session.leave", {})
 }

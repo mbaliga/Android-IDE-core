@@ -99,7 +99,9 @@ object Model {
     /** Set up through Settings, as a person would, once. */
     val ready: Unit by lazy {
         Core.done("cloud.save", "id" to "other", "key" to "", "address" to address, "model" to "stand-in", "limit" to 0)
-        val id = Core.watch("models").let { k -> Core.until(k, "the stand-in") { m -> "stand-in" in m.toString() }.also { Core.leave(k) } }.let { m -> Regex("\"id\":\"([^\"]+)\"[^{}]*stand-in|stand-in[^{}]*\"id\":\"([^\"]+)\"").find(m.toString())!!.groupValues.drop(1).first { it.isNotEmpty() } }
+        val key = Core.watch("models")
+        val id = Core.until(key, "the stand-in") { m -> m.rows().any { "stand-in" in it.getString("name") } }.rows().first { "stand-in" in it.getString("name") }.getString("id")
+        Core.leave(key)
         Core.done("models.use", "id" to id)
     }
 }
