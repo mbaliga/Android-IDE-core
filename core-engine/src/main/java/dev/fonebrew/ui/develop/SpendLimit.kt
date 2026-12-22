@@ -44,6 +44,6 @@ internal fun SpendLimitField(limitMinor: Long?, noLimit: Boolean, currency: Stri
             )
             HyleChoicePill(noLimit, { onChange(if (noLimit) MoneyText.toMinor(text) else null, !noLimit) }, "No limit")
         }
-        if (!priced && !noLimit) SettingsNote("This model has no price yet, so a limit can't be kept. Set one in Settings, Usage, or choose No limit.")
+        if (!priced && !noLimit) SettingsNote("This model has no price yet, so a limit can't be kept. Set one in Settings, Models, or choose No limit.")
     }
 }

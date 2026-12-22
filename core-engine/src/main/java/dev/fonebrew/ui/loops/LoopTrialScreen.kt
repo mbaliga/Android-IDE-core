@@ -104,7 +104,7 @@ internal fun worst(w: LoopTrial.Worst, currency: String): String = buildString {
     append(
         when {
             w.cloudSteps == 0 -> "All on this phone, so it costs nothing."
-            w.costMinor == null -> "${w.cloudSteps} on a cloud model without a price, so what it costs isn't known. Prices are in Settings, Usage."
+            w.costMinor == null -> "${w.cloudSteps} on a cloud model without a price, so what it costs isn't known. Prices are in Settings, Models."
             else -> "${w.cloudSteps} on a cloud model, about $currency ${MoneyText.of(w.costMinor)}."
         },
     )
