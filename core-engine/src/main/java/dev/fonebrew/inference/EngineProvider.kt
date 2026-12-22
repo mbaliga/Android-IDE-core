@@ -23,6 +23,7 @@ class EngineProvider(
     private val echo: InferenceEngine,
     private val providers: ProviderStore,
     private val appContext: Context,
+    private val meterFor: (dev.fonebrew.domain.cloud.CloudProvider) -> dev.fonebrew.domain.cost.UseMeter? = { null },
 ) {
 
     // Lazily constructed so the native library is only loaded when a local model
@@ -59,7 +60,7 @@ class EngineProvider(
             val provider = pid?.let { providers.byId(it) }
             val key = pid?.let { providers.apiKey(it) }
             if (provider != null && !key.isNullOrBlank()) {
-                CloudEngineFactory.create(provider, key, webSearchEnabled)
+                CloudEngineFactory.create(provider, key, webSearchEnabled, meterFor(provider))
             } else {
                 null
             }

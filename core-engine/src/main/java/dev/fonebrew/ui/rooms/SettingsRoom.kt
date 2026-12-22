@@ -549,7 +549,10 @@ private fun TextSettings(viewModel: SettingsViewModel) {
         }
     }
 
-    if (providers.isNotEmpty()) ProviderPricingSection(viewModel, providers)
+    if (providers.isNotEmpty()) {
+        MonthlyLimits(providers)
+        ProviderPricingSection(viewModel, providers)
+    }
 }
 
 /**
@@ -1552,6 +1555,34 @@ private fun ImageProviderForm(onSave: (ImageProviderKind, String, String, String
 private fun KeyField(value: String, onChange: (String) -> Unit) = DesktopHyleField(
     value, onChange, label = "Your key", mandatory = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
 )
+
+/** What each provider has used since the first of the month, and where to stop. */
+@Composable
+private fun MonthlyLimits(providers: List<CloudProvider>) {
+    val store = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.cloudUse
+    val state by store.state.collectAsState()
+    var editing by remember { mutableStateOf<String?>(null) }
+    SettingsSection(
+        "This month",
+        info = "Tokens, as each provider reports them, counted on this phone for chats, councils, loops and the agent. At its limit a provider " +
+            "is not asked again until the next month. The reply that reaches the limit still finishes. Pictures and 3D aren't counted.",
+    ) {
+        for (p in providers) {
+            val used = state.of(p.id, java.time.YearMonth.now()).total
+            val limit = state.limits[p.id]
+            val words = dev.fonebrew.domain.cost.CloudUse.count(used) + if (limit == null) ", no limit" else " of ${dev.fonebrew.domain.cost.CloudUse.count(limit)}"
+            SettingsLink(p.displayName, { editing = if (editing == p.id) null else p.id }, words)
+            if (editing == p.id) {
+                var draft by remember(p.id) { mutableStateOf(limit?.toString().orEmpty()) }
+                DesktopHyleField(
+                    draft, { draft = it.filter(Char::isDigit).take(12) }, label = "Stop at, in tokens (empty for no limit)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+                )
+                HylePill("Save", { store.setLimit(p.id, draft.toLongOrNull()); editing = null })
+            }
+        }
+    }
+}
 
 /** One connected provider: its name, that it is a cloud one, and the way to take it out again. */
 @Composable

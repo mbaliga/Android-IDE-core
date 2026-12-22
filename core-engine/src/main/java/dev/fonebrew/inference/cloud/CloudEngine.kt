@@ -8,6 +8,7 @@ import dev.fonebrew.domain.cloud.CloudProvider
 import dev.fonebrew.domain.cloud.Source
 import dev.fonebrew.domain.cost.UsageAccumulator
 import dev.fonebrew.domain.cost.UsageReport
+import dev.fonebrew.domain.cost.UseMeter
 import dev.fonebrew.inference.InferenceEngine
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -101,12 +102,16 @@ abstract class CloudEngine(
      */
     protected open fun isPaused(type: String?, data: String): Boolean = false
 
+    /** The owner's monthly limit for this provider, and the count it is held against. Set by [CloudEngineFactory]. */
+    var meter: UseMeter? = null
+
     override fun generate(
         messages: List<MessageNode>,
         params: SamplingParams,
         sessionLoadPath: String?,
         sessionSavePath: String?,
     ): Flow<GeneratedToken> = callbackFlow {
+        meter?.check() // before anything leaves the phone
         val request = buildRequest(messages, params)
         val usage = UsageAccumulator()
         lastUsage = UsageReport.ZERO
@@ -163,7 +168,8 @@ abstract class CloudEngine(
             }
         }
         val source = EventSources.createFactory(client).newEventSource(request, listener)
-        awaitClose { source.cancel() }
+        // Counted however the stream ends: a reply that was stopped halfway was still paid for.
+        awaitClose { source.cancel(); meter?.used(usage.current) }
     }
 
     protected abstract fun buildRequest(messages: List<MessageNode>, params: SamplingParams): Request
