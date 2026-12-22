@@ -46,7 +46,7 @@ class LoopKeys(context: Context) {
     private fun kept(): LoopSigner? {
         val public = prefs.getString(PUBLIC, null)?.let(::unb64) ?: return null
         val sealed = prefs.getString(SEALED, null)
-        val signer = if (sealed != null) Locked(public, sealed) else Held(public, (keystore().getEntry(ALIAS, null) as? KeyStore.PrivateKeyEntry)?.privateKey ?: return null)
+        val signer = if (sealed != null) Locked(public, sealed) else Held(public, runCatching { keystore().getKey(ALIAS, null) as? PrivateKey }.getOrNull() ?: return null)
         return signer.takeIf(::works)
     }
 
