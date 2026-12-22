@@ -72,6 +72,8 @@ fun RunningSheet(
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onCancel: (String) -> Unit,
+    /** To where the run asks its question; null where there is no way there. */
+    onAnswer: ((BackgroundJobs.Job) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) = ChatSheet(onDismiss) {
     val c = LocalHyleColors.current
@@ -103,10 +105,12 @@ fun RunningSheet(
             }
         }
     }
-    running.forEach { SheetRow(it.label, jobGlyph(it.kind), if (it.waiting) "Waiting for your answer, in Develop" else "Running for ${((now - it.startedAt) / 1000).coerceAtLeast(0)} s", onClick = null) }
+    running.forEach { SheetRow(it.label, jobGlyph(it.kind), if (it.waiting) waitingLine(it.kind) else "Running for ${((now - it.startedAt) / 1000).coerceAtLeast(0)} s", onClick = onAnswer?.takeIf { _ -> it.waiting }?.let { go -> { go(it) } }) }
     if (finished.isNotEmpty()) SheetHeading("Finished")
     finished.forEach { SheetRow(it.label, jobGlyph(it.kind), if (it.failed) "Did not finish" else "Done", onClick = null) }
 }
+
+internal fun waitingLine(kind: String): String = if (kind == "loop") "Waiting for your answer, in Loops" else "Waiting for your answer, in Develop"
 
 private fun jobGlyph(kind: String): HyleGlyph = when (kind) {
     "agent", "agent-project" -> HyleGlyph.EDIT

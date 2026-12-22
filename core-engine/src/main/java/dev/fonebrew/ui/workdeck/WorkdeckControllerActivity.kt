@@ -1,5 +1,6 @@
 package dev.fonebrew.ui.workdeck
 
+import com.asystemofcells.hyle.cells.HylePill
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -24,11 +25,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -145,20 +144,20 @@ private fun WorkdeckControllerSurface(chat: ChatViewModel, onClose: () -> Unit) 
 
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onClose) { Text("Close") }
-            Button(onClick = {
+            HylePill(text = "Close", onClick = onClose, secondary = true)
+            HylePill(text = "Start", onClick = {
                 ContextCompat.startForegroundService(
                     context,
                     Intent(context, WorkdeckService::class.java).setAction(WorkdeckService.ACTION_START),
                 )
                 status = "Workdeck listening · pairing ${pairing.pairingCode()}"
-            }) { Text("Start") }
-            OutlinedButton(onClick = {
+            })
+            HylePill(text = "Project app", onClick = {
                 val projection = Intent().setClassName(context.packageName, "dev.fonebrew.ui.workdeck.WorkdeckProjectionActivity")
                 if (projection.resolveActivity(context.packageManager) != null) context.startActivity(projection)
                 else status = "Projection is available in the sideload/full build."
-            }) { Text("Project app") }
-            OutlinedButton(onClick = { modelMenu = true }) { Text(selectedModel) }
+            }, secondary = true)
+            HylePill(text = selectedModel, onClick = { modelMenu = true }, secondary = true)
             DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
                 ui.models.forEach { model ->
                     DropdownMenuItem(text = { Text(model.displayName) }, enabled = model.runnable, onClick = {
@@ -173,7 +172,7 @@ private fun WorkdeckControllerSurface(chat: ChatViewModel, onClose: () -> Unit) 
         }
 
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(onClick = ::send) { Text("Send") }
+            HylePill(text = "Send", onClick = ::send)
             DeckKey("Esc") { control("escape") }
             DeckKey("Enter") { type("\n") }
             DeckKey("←") { control("left") }
@@ -256,5 +255,5 @@ private fun WorkdeckControllerSurface(chat: ChatViewModel, onClose: () -> Unit) 
 
 @Composable
 private fun DeckKey(label: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick) { Text(label) }
+    HylePill(text = label, onClick = onClick, secondary = true)
 }

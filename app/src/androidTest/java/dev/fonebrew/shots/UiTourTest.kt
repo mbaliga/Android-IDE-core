@@ -165,6 +165,10 @@ class UiTourTest {
         back()
         stop("02-chat-limit") { tap("This conversation"); tap("What this chat may spend") }
         back()
+        stop("02-chat-named") { tap("This conversation"); tap("Versions you named") }
+        back()
+        stop("02-chat-shorten") { tap("This conversation"); tap("Shorten this chat") }
+        back()
         seedDocument()
         seedRuns()
         stop("02-chat-document") { room("Chats"); tap("How often is a scaffold inspected?") }
@@ -181,6 +185,8 @@ class UiTourTest {
         stop("02-chat-video-new") { tap("Add to this message"); tap("A video") }
         back()
         stop("02-chats") { room("Chats") }
+        stop("02-chats-several") { hold("Plan a weekend in Hampi"); tap("Choose several"); tap("Turn these notes into a checklist") }
+        back()
         stop("02-chats-projects") { tap("Projects") }
         stop("02-chats-tidy") { tap("Tidy up") }
         back()
@@ -326,6 +332,8 @@ class UiTourTest {
         used("tour-4", "cloud:Llama 3.3 70B", Provenance.CLOUD, 2_900, 1_100, 1)
         container.sessionStore.setConversationProject("tour-5", "Launch day")
         container.sessionStore.toggleBookmark("tour-1")
+        container.curationStore.markVersion("tour-4", "Sunday early")
+        container.curationStore.markVersion("tour-4b", "Weekday trip")
     }
 
     /** A finished video in a chat, someone to make the next one, and a theme from a file. The key is made up and never used. */

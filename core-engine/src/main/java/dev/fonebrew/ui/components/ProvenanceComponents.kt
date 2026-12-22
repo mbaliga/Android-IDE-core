@@ -8,7 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,9 +155,7 @@ fun RoutingDecisionStrip(
         Dot()
         ProvenanceBadge(decision.provenance)
         if (onOverride != null) {
-            TextButton(onClick = onOverride) {
-                Text("Override", style = MaterialTheme.typography.labelMedium)
-            }
+            HylePill("Override", onOverride, tone = HylePillTone.TEXT)
         }
     }
 }

@@ -1,5 +1,7 @@
 package dev.fonebrew.ui.components
 
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,9 +101,9 @@ internal fun GraphAdjacentRecall.Relation.uiLabel(): String = when (this) {
     GraphAdjacentRecall.Relation.PARENT -> "Parent"
     GraphAdjacentRecall.Relation.CHILDREN -> "Reply"
     GraphAdjacentRecall.Relation.ALTERNATIVES -> "Alternative branch"
-    GraphAdjacentRecall.Relation.LINEAGE_SOURCE -> "Forked/spawned from"
+    GraphAdjacentRecall.Relation.LINEAGE_SOURCE -> "The chat it came from"
     GraphAdjacentRecall.Relation.DECISION_ANCHOR -> "Decision"
-    GraphAdjacentRecall.Relation.BRIDGE -> "Spawn bridge"
+    GraphAdjacentRecall.Relation.BRIDGE -> "What it was started with"
 }
 
 /** A short, human-facing description of a [CorpusSource] — its provenance kind, for the ledger. */
@@ -209,7 +210,7 @@ fun ScopeInspector(
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onChangeScope) { Text("Change scope") }
+            HylePill("Change scope", onChangeScope, tone = HylePillTone.TEXT)
         }
         Text(
             "Scope: ${assembled.scope.label}",

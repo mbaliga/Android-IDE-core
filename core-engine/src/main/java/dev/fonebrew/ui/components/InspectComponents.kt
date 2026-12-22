@@ -14,7 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -274,9 +275,7 @@ fun SummaryNodeCard(
         }
 
         if (bridge.fullPriorAvailable) {
-            TextButton(onClick = onViewFullPrior) {
-                Text("View full prior context", style = MaterialTheme.typography.labelMedium)
-            }
+            HylePill("See everything before it", onViewFullPrior, tone = HylePillTone.TEXT)
         }
     }
 }

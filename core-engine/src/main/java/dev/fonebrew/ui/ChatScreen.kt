@@ -51,7 +51,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -216,6 +215,8 @@ fun ChatScreen(
     onComposerRequestConsumed: () -> Unit = {},
     /** The one terminal lives in Develop; the chat's "/terminal" command goes there. */
     onOpenTerminal: () -> Unit = {},
+    /** To where a run of this kind ("loop", "agent", "agent-project") asks its question; null where there is no way there. */
+    onOpenWork: ((kind: String) -> Unit)? = null,
     /** Opens the loop maker on a document, by its id; null where there is no Loops room to go to. */
     onLoopFromDocument: ((String) -> Unit)? = null,
 ) {
@@ -944,11 +945,14 @@ fun ChatScreen(
             draft = input,
             picture = pendingAttachments.firstOrNull()?.let { it.path to it.mime },
             onMake = { who, ask -> makingVideo = false; input = ""; viewModel.makeVideo(who, ask) },
-            onAddProvider = { makingVideo = false; onOpenSettings() },
+            onAddProvider = { makingVideo = false; onOpenModels() },
             onDismiss = { makingVideo = false },
         )
     }
 
+    var showNamed by remember { mutableStateOf(false) }
+    var named by remember { mutableStateOf<List<dev.fonebrew.ui.chat.NamedVersion>>(emptyList()) }
+    LaunchedEffect(showConversationSheet, versionsByTip) { if (showConversationSheet) named = viewModel.namedVersions() }
     if (showConversationSheet) {
         val close = { showConversationSheet = false }
         ConversationSheet(
@@ -971,6 +975,8 @@ fun ChatScreen(
                 }
             },
             onVoices = { close(); showParticipants = true },
+            versions = named.size,
+            onVersions = { close(); showNamed = true },
             onCompact = { close(); viewModel.openCompactionPreview() },
             onInstruments = { close(); showInstruments = true },
             spend = dev.fonebrew.domain.cost.ChatLimits.used(spend.use, spend.limit, money).let { if (spend.limit == null) "Used $it. No limit" else "Used $it" },
@@ -978,6 +984,10 @@ fun ChatScreen(
             onColourWords = viewModel::setEntropyColoring,
             onDismiss = close,
         )
+    }
+
+    if (showNamed) {
+        NamedVersionsSheet(named, chosen = { viewModel.branchFrom(it); showNamed = false }) { showNamed = false }
     }
 
     if (showLimit) {
@@ -997,6 +1007,7 @@ fun ChatScreen(
         RunningSheet(
             downloads = activeDownloads.values, jobs = backgroundJobs, nameOf = viewModel::downloadName,
             onPause = viewModel::pauseDownload, onResume = viewModel::resumeDownload, onCancel = viewModel::cancelDownload,
+            onAnswer = onOpenWork?.let { go -> { job -> showRunning = false; go(job.kind) } },
             onDismiss = { showRunning = false },
         )
     }
@@ -1189,19 +1200,12 @@ private fun SheetsOfTheChat(viewModel: ChatViewModel, state: ChatUiState) {
     }
     val compactionFailure by viewModel.compactionFailure.collectAsState()
     compactionFailure?.let { violations ->
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissCompactionFailure() },
-            title = { Text("The chat wasn't shortened") },
-            text = {
-                val many = violations.size
-                Text(
-                    (if (many == 1) "One message that had to stay word for word came back changed" else "$many messages that had to stay word for word came back changed") +
-                        ", so nothing was kept. The chat is as it was.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { viewModel.dismissCompactionFailure() }) { Text("OK") }
-            },
+        val many = violations.size
+        dev.fonebrew.ui.chat.SaySheet(
+            "The chat wasn't shortened",
+            (if (many == 1) "One message that had to stay word for word came back changed" else "$many messages that had to stay word for word came back changed") +
+                ", so nothing was kept. The chat is as it was.",
+            { viewModel.dismissCompactionFailure() },
         )
     }
 }
@@ -1240,12 +1244,7 @@ private fun Object3dViewer(target: Pair<String, String>, store: dev.fonebrew.dat
             content = shown,
             onClose = onClose,
         )
-        problem != null -> AlertDialog(
-            onDismissRequest = onClose,
-            confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-            title = { Text("Couldn't open this 3D object") },
-            text = { Text(problem) },
-        )
+        problem != null -> dev.fonebrew.ui.chat.SaySheet("Couldn't open this 3D object", problem, onClose)
         else -> Dialog(onDismissRequest = onClose) {
             Surface(shape = MaterialTheme.shapes.large) {
                 Box(Modifier.padding(32.dp)) { CircularProgressIndicator() }
@@ -1287,15 +1286,13 @@ private fun InstrumentsOfTheChat(state: ChatUiState, container: dev.fonebrew.di.
 @Composable
 private fun NameDialog(title: String, label: String, example: String, onName: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { HyleField(value = name, onValueChange = { name = it }, label = label, singleLine = true, placeholder = example) },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = { onName(name.trim()); onDismiss() }) { Text("Mark") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    dev.fonebrew.ui.chat.ChatSheet(onDismiss) {
+        dev.fonebrew.ui.chat.SheetTitle(title)
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            HyleField(value = name, onValueChange = { name = it }, label = label, singleLine = true, placeholder = example, modifier = Modifier.fillMaxWidth())
+            HylePill("Mark", { onName(name.trim()); onDismiss() }, enabled = name.isNotBlank())
+        }
+    }
 }
 
 /** Far enough to reach the end of any thread in one go; a scroll stops at the end by itself. */
@@ -1356,21 +1353,21 @@ private fun Object3dScopeChooserDialog(onPick: (Object3dGenScope) -> Unit, onDis
     Dialog(onDismissRequest = onDismiss) {
         Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Generate a 3D object", style = MaterialTheme.typography.titleSmall)
+                Text("Make a 3D object", style = MaterialTheme.typography.titleSmall)
                 Object3dScopeRow(
-                    title = "On-device",
-                    subtitle = "Prompts your active chat model for a scene. Nothing leaves this device.",
+                    title = "On this phone",
+                    subtitle = "Your chat model describes the shapes. Nothing leaves this phone.",
                     provenance = dev.fonebrew.domain.provenance.ProvenanceState.LOCAL,
                     onClick = { onPick(Object3dGenScope.ON_DEVICE) },
                 )
                 Object3dScopeRow(
-                    title = "Cloud · watched",
-                    subtitle = "Meshy or Tripo, whichever you set up in Settings. Opt-in for this generation only.",
+                    title = "In the cloud",
+                    subtitle = "Meshy or Tripo, whichever you set up in Settings. For this one only.",
                     provenance = dev.fonebrew.domain.provenance.ProvenanceState.CLOUD,
                     onClick = { onPick(Object3dGenScope.CLOUD) },
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    HylePill("Cancel", onDismiss, tone = HylePillTone.TEXT)
                 }
             }
         }
@@ -1452,52 +1449,57 @@ private fun CompactionSheet(
     onRun: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = { if (!running) onDismiss() }) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text("Compaction preview", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${rows.size} message(s) — nothing is sent to a model until you run this.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                items(rows, key = { it.msgId }) { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            row.excerpt,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            row.fate.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (row.resolution.isFailureTombstone) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                LocalHyleColors.current.violet
-                            },
-                        )
-                    }
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss, enabled = !running) { Text("Cancel") }
-                Spacer(Modifier.width(8.dp))
-                if (running) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                } else {
-                    HylePill("Run compaction", onClick = onRun)
+    dev.fonebrew.ui.chat.ChatSheet({ if (!running) onDismiss() }) {
+        val c = LocalHyleColors.current
+        dev.fonebrew.ui.chat.SheetTitle("Shorten this chat")
+        Text(
+            (if (rows.size == 1) "One message" else "${rows.size} messages") + ", and what happens to each. Your model gets them once you say so. Every message stays in the chat; only what the model reads gets shorter.",
+            style = MaterialTheme.typography.bodyMedium, color = c.textMid, modifier = Modifier.padding(horizontal = 24.dp),
+        )
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp).padding(vertical = 12.dp)) {
+            items(rows, key = { it.msgId }) { row ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(row.excerpt, style = MaterialTheme.typography.bodyMedium, color = c.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(
+                        fateWords(row.fate), style = MaterialTheme.typography.bodySmall,
+                        color = if (row.resolution.isFailureTombstone) MaterialTheme.colorScheme.error else c.textMid,
+                    )
                 }
             }
         }
+        Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (running) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text("Shortening it", style = MaterialTheme.typography.bodyMedium, color = c.textMid)
+            } else {
+                HylePill("Shorten it", onClick = onRun, enabled = rows.isNotEmpty())
+                HylePill("Take me back", onDismiss, tone = HylePillTone.TEXT)
+            }
+        }
+    }
+}
+
+private fun fateWords(f: dev.fonebrew.domain.curation.MessageFate): String = when (f) {
+    dev.fonebrew.domain.curation.MessageFate.KEPT_VERBATIM -> "Word for word"
+    dev.fonebrew.domain.curation.MessageFate.FAITHFUL -> "In detail"
+    dev.fonebrew.domain.curation.MessageFate.GIST -> "One line"
+    dev.fonebrew.domain.curation.MessageFate.DROPPED -> "Left out"
+    dev.fonebrew.domain.curation.MessageFate.TOMBSTONE -> "Failed before, noted"
+}
+
+/** The versions a person named in this chat, newest first. Choosing one puts the chat back on it. */
+@Composable
+private fun NamedVersionsSheet(versions: List<dev.fonebrew.ui.chat.NamedVersion>, chosen: (tip: String) -> Unit, onDismiss: () -> Unit) = dev.fonebrew.ui.chat.ChatSheet(onDismiss) {
+    dev.fonebrew.ui.chat.SheetTitle("Versions you named")
+    versions.forEach { v ->
+        dev.fonebrew.ui.chat.SheetRow(
+            v.name, HyleGlyph.BOOKMARK, listOf(dev.fonebrew.ui.rooms.relativeTime(v.at), firstWords(v.ends)).filter { it.isNotBlank() }.joinToString("  ·  "),
+            trailing = if (v.here) { { com.asystemofcells.hyle.cells.HyleGlyphIcon(HyleGlyph.CHECK, LocalHyleColors.current.textHigh) } } else null,
+            onClick = { chosen(v.tip) },
+        )
     }
 }
 
@@ -1555,7 +1557,7 @@ private fun InstrumentsPanel(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onDismiss) { Text("Close") }
+                    HylePill("Close", onDismiss, tone = HylePillTone.TEXT)
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
 

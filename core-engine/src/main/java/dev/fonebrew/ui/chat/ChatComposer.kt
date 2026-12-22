@@ -72,7 +72,7 @@ fun ChatComposer(
         placeholder = when {
             dictation.listening && dictation.heard.isNotBlank() -> dictation.heard
             dictation.listening -> "Listening"
-            else -> composerPlaceholder(state)
+            else -> noStopReason(state) ?: composerPlaceholder(state)
         },
         modifier = modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
         leading = { HyleGlyphButton(HyleGlyph.ADD, "Add to this message", onAdd, enabled = !busy) },
@@ -103,6 +103,14 @@ fun ChatComposer(
             }
         },
     )
+}
+
+/** While something runs that can't be stopped halfway: why the stop button is off. Null otherwise. Pure. */
+fun noStopReason(state: ChatUiState): String? = when {
+    state.genPhase == GenPhase.IDLE -> null
+    state.imageMode -> "An image can't be stopped halfway"
+    state.object3dMode -> "A 3D object can't be stopped halfway"
+    else -> null
 }
 
 /** What the next message will do differently, one quiet line each, with the way out beside it. */

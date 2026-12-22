@@ -1,5 +1,7 @@
 package dev.fonebrew.ui.guide
 
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,11 +64,11 @@ fun GuideSheet(guide: Guide, onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { if (i > 0) i-- }, enabled = i > 0) { Text("Back") }
+                    HylePill("Back", { if (i > 0) i-- }, enabled = i > 0, tone = HylePillTone.TEXT)
                     if (i < guide.steps.lastIndex) {
-                        TextButton(onClick = { i++ }) { Text("Next") }
+                        HylePill("Next", { i++ }, tone = HylePillTone.TEXT)
                     } else {
-                        TextButton(onClick = onDismiss) { Text("Done") }
+                        HylePill("Done", onDismiss, tone = HylePillTone.TEXT)
                     }
                 }
             }

@@ -2299,6 +2299,18 @@ class ChatViewModel(
         .map { list -> list.associateBy { it.branchTipMsgId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** The versions a person named anywhere in the open chat, newest first. */
+    suspend fun namedVersions(): List<dev.fonebrew.ui.chat.NamedVersion> {
+        val root = uiState.value.steps.firstOrNull()?.node?.id ?: return emptyList()
+        val tree = repository.tree()
+        val onPath = uiState.value.steps.map { it.node.id }.toSet()
+        return curationStore.versions.first().sortedByDescending { it.at }.mapNotNull { v ->
+            val path = tree.pathToRoot(v.branchTipMsgId)
+            val tip = path.lastOrNull()?.takeIf { path.first().id == root } ?: return@mapNotNull null
+            dev.fonebrew.ui.chat.NamedVersion(tip.id, v.name, v.at, tip.content, tip.id in onPath)
+        }
+    }
+
     val compactionDirectives: StateFlow<Map<String, dev.fonebrew.domain.curation.CompactionDirective>> = curationStore.directives
         .map { list -> list.associateBy { it.msgId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())

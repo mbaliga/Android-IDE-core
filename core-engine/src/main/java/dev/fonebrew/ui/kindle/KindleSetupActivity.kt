@@ -1,5 +1,6 @@
 package dev.fonebrew.ui.kindle
 
+import com.asystemofcells.hyle.cells.HylePill
 import android.app.PendingIntent
 import android.content.ContentResolver
 import android.content.Intent
@@ -23,11 +24,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.asystemofcells.hyle.cells.HyleField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -176,7 +175,7 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onClose) { Text("Close") }
+            HylePill(text = "Close", onClick = onClose, secondary = true)
             Text("Add Kindle", style = MaterialTheme.typography.headlineSmall)
         }
         Text("Phone-only setup · Fylz owns every storage operation · no Amazon credentials are requested")
@@ -185,9 +184,9 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
 
         SetupStep(1, "Connect Kindle by USB") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { candidates = deviceRepo.discoverUsb(); message = "USB rescanned" }) { Text("Rescan") }
+                HylePill(text = "Rescan", onClick = { candidates = deviceRepo.discoverUsb(); message = "USB rescanned" })
                 candidates.firstOrNull { !it.permissionGranted }?.let { candidate ->
-                    OutlinedButton(onClick = {
+                    HylePill(text = "Grant USB access", onClick = {
                         val manager = context.getSystemService(UsbManager::class.java)
                         val target = deviceRepo.usbDevice(candidate.deviceId)
                         if (target != null) {
@@ -198,16 +197,16 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
                             ))
                             message = "Android USB permission requested; tap Rescan after responding."
                         }
-                    }) { Text("Grant USB access") }
+                    }, secondary = true)
                 }
             }
             Text(if (candidates.isEmpty()) "No likely Kindle USB device detected" else "${candidates.size} candidate(s) detected")
         }
 
         SetupStep(2, "Identify model and firmware") {
-            OutlinedTextField(serial, { serial = it }, label = { Text("Serial / prefix") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(firmwareText, { firmwareText = it }, label = { Text("Firmware from Kindle Device Info") }, modifier = Modifier.fillMaxWidth())
-            Button(enabled = !busy, onClick = {
+            HyleField(serial, { serial = it }, label = "Serial / prefix", modifier = Modifier.fillMaxWidth())
+            HyleField(firmwareText, { firmwareText = it }, label = "Firmware from Kindle Device Info", modifier = Modifier.fillMaxWidth())
+            HylePill(text = "Identify and guard firmware", enabled = !busy, onClick = {
                 runCatching {
                     val firmware = KindleFirmwareVersion.parse(firmwareText)
                     val match = deviceRepo.profiles.match(dev.fonebrew.domain.kindle.KindleIdentity(serial = serial, firmware = firmware))
@@ -226,16 +225,16 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
                     )
                     message = "Approved recipe ${approved.id} v${approved.version}"
                 }.onFailure { message = it.message }
-            }) { Text("Identify and guard firmware") }
+            })
         }
 
         SetupStep(3, "Create recursive backup through Fylz") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { kindleTreePicker.launch(null) }) { Text(if (kindleTree == null) "Choose Kindle storage" else "Kindle selected") }
-                OutlinedButton(onClick = { backupTreePicker.launch(null) }) { Text(if (backupTree == null) "Choose backup folder" else "Backup selected") }
+                HylePill(text = if (kindleTree == null) "Choose Kindle storage" else "Kindle selected", onClick = { kindleTreePicker.launch(null) }, secondary = true)
+                HylePill(text = if (backupTree == null) "Choose backup folder" else "Backup selected", onClick = { backupTreePicker.launch(null) }, secondary = true)
             }
-            Button(enabled = !busy && run?.nextStage == ProvisioningStage.BACKUP && kindleTree != null && backupTree != null, onClick = {
-                val current = run ?: return@Button
+            HylePill(text = "Back up and verify", enabled = !busy && run?.nextStage == ProvisioningStage.BACKUP && kindleTree != null && backupTree != null, onClick = {
+                val current = run ?: return@HylePill
                 provisioningStore.saveStorageHandles(current.id, requireNotNull(kindleTree), requireNotNull(backupTree))
                 busy = true
                 scope.launch {
@@ -244,12 +243,12 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
                         .onFailure { message = it.message }
                     busy = false
                 }
-            }) { Text("Back up and verify") }
+            })
         }
 
         SetupStep(4, "Download and verify approved package") {
-            Button(enabled = !busy && run?.nextStage == ProvisioningStage.VERIFY_PACKAGE && recipe != null, onClick = {
-                val current = run ?: return@Button; val approved = recipe ?: return@Button
+            HylePill(text = "Download + SHA-256", enabled = !busy && run?.nextStage == ProvisioningStage.VERIFY_PACKAGE && recipe != null, onClick = {
+                val current = run ?: return@HylePill; val approved = recipe ?: return@HylePill
                 busy = true
                 scope.launch {
                     runCatching { coordinator.downloadAndVerify(current, approved) { message = "Hashing ${it.completedBytes}/${it.totalBytes ?: -1}" } }
@@ -257,12 +256,12 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
                         .onFailure { message = it.message }
                     busy = false
                 }
-            }) { Text("Download + SHA-256") }
+            })
         }
 
         SetupStep(5, "Stage files through Fylz") {
-            Button(enabled = !busy && run?.nextStage == ProvisioningStage.STAGE_FILES && recipe != null && kindleTree != null, onClick = {
-                val current = run ?: return@Button; val approved = recipe ?: return@Button
+            HylePill(text = "Extract verified package to Kindle", enabled = !busy && run?.nextStage == ProvisioningStage.STAGE_FILES && recipe != null && kindleTree != null, onClick = {
+                val current = run ?: return@HylePill; val approved = recipe ?: return@HylePill
                 busy = true
                 scope.launch {
                     runCatching { coordinator.stage(current, approved, kindleTree = requireNotNull(kindleTree)) { message = "Staging ${it.completedBytes}/${it.totalBytes ?: -1}" } }
@@ -270,35 +269,33 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
                         .onFailure { message = it.message }
                     busy = false
                 }
-            }) { Text("Extract verified package to Kindle") }
+            })
         }
 
         SetupStep(6, "Follow device-side prompts") {
             recipe?.instructions?.filter { it.kind.name in setOf("USER_ACTION", "RESTART") }?.forEach {
                 Text("${it.title}: ${it.detail}")
             }
-            Button(enabled = run?.nextStage == ProvisioningStage.USER_CONFIRMATION, onClick = {
+            HylePill(text = "I completed these steps", enabled = run?.nextStage == ProvisioningStage.USER_CONFIRMATION, onClick = {
                 run = coordinator.confirm(requireNotNull(run)); message = "Confirmation checkpoint saved"
-            }) { Text("I completed these steps") }
-            Button(enabled = run?.nextStage == ProvisioningStage.PERFORM_STEP, onClick = {
+            })
+            HylePill(text = "Kindle UI restarted", enabled = run?.nextStage == ProvisioningStage.PERFORM_STEP, onClick = {
                 run = coordinator.markPerformed(requireNotNull(run), "Kindle-side WinterBreak step reported complete")
-            }) { Text("Kindle UI restarted") }
+            })
         }
 
         SetupStep(7, "Verify homebrew on Kindle") {
             Text("Open the Homebrew/KUAL menu on the Kindle. Stop here if it is absent; do not continue by guessing or installing unrelated packages.")
-            Button(onClick = { homebrewObserved = true; message = "Kindle-side homebrew confirmation recorded" }) {
-                Text(if (homebrewObserved) "Homebrew menu confirmed" else "I can open the homebrew menu")
-            }
+            HylePill(text = if (homebrewObserved) "Homebrew menu confirmed" else "I can open the homebrew menu", onClick = { homebrewObserved = true; message = "Kindle-side homebrew confirmation recorded" })
         }
 
         SetupStep(8, "Establish SSH and verify resulting state") {
-            OutlinedTextField(sshHost, { sshHost = it }, label = { Text("Kindle hotspot/Wi-Fi address") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(sshUser, { sshUser = it }, label = { Text("SSH user") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(sshPassword, { sshPassword = it }, label = { Text("SSH password (encrypted on phone)") },
+            HyleField(sshHost, { sshHost = it }, label = "Kindle hotspot/Wi-Fi address", modifier = Modifier.fillMaxWidth())
+            HyleField(sshUser, { sshUser = it }, label = "SSH user", modifier = Modifier.fillMaxWidth())
+            HyleField(sshPassword, { sshPassword = it }, label = "SSH password (encrypted on phone)",
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = !busy && homebrewObserved, onClick = {
+                HylePill(text = "Show host key", enabled = !busy && homebrewObserved, onClick = {
                     busy = true
                     scope.launch {
                         runCatching { ssh.presentedHostKey(RemoteHost("kindle-workdeck", sshHost, 22, sshUser)) }
@@ -306,8 +303,8 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
                             .onFailure { message = it.message }
                         busy = false
                     }
-                }) { Text("Show host key") }
-                Button(enabled = presentedKey != null && sshPassword.isNotBlank() && run?.nextStage == ProvisioningStage.VERIFY_STATE, onClick = {
+                }, secondary = true)
+                HylePill(text = "Trust, connect, verify", enabled = presentedKey != null && sshPassword.isNotBlank() && run?.nextStage == ProvisioningStage.VERIFY_STATE, onClick = {
                     val host = RemoteHost("kindle-workdeck", sshHost, 22, sshUser)
                     remoteStore.upsert(host)
                     remoteStore.setHostSecret(host.alias, sshPassword, isKey = false)
@@ -336,7 +333,7 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
                             .onFailure { message = it.message }
                         busy = false
                     }
-                }) { Text("Trust, connect, verify") }
+                })
             }
             Text("The host key is never accepted silently. Passwords/keys remain Android-Keystore encrypted.")
         }
@@ -344,16 +341,13 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
         SetupStep(9, "Install the manifest-verified Workdeck client") {
             Text("Download the CI/release manifest and matching ARM client on the phone. Unknown versions, hashes, profiles, firmware, sizes, or protocols are rejected.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { clientManifestPicker.launch(arrayOf("application/json", "text/plain")) }) {
-                    Text(if (clientManifest == null) "Choose client manifest" else "Manifest ${clientManifest?.clientVersion}")
-                }
-                OutlinedButton(onClick = { clientBinaryPicker.launch(arrayOf("application/octet-stream", "*/*")) }) {
-                    Text(if (clientBinary == null) "Choose client binary" else "Client selected")
-                }
+                HylePill(text = if (clientManifest == null) "Choose client manifest" else "Manifest ${clientManifest?.clientVersion}", onClick = { clientManifestPicker.launch(arrayOf("application/json", "text/plain")) }, secondary = true)
+                HylePill(text = if (clientBinary == null) "Choose client binary" else "Client selected", onClick = { clientBinaryPicker.launch(arrayOf("application/octet-stream", "*/*")) }, secondary = true)
             }
-            OutlinedTextField(phoneAddress, { phoneAddress = it }, label = { Text("Phone hotspot address") }, modifier = Modifier.fillMaxWidth())
-            Button(
-                enabled = !busy && run?.nextStage == null && clientManifest != null && clientBinary != null,
+            HyleField(phoneAddress, { phoneAddress = it }, label = "Phone hotspot address", modifier = Modifier.fillMaxWidth())
+            HylePill(
+            text = "Verify, install, and start",
+            enabled = !busy && run?.nextStage == null && clientManifest != null && clientBinary != null,
                 onClick = {
                     busy = true
                     scope.launch {
@@ -387,32 +381,32 @@ private fun KindleSetupSurface(onClose: () -> Unit) {
                         busy = false
                     }
                 },
-            ) { Text("Verify, install, and start") }
+        )
         }
 
         SetupStep(10, "Pair over the phone hotspot") {
             Text("Pairing code ${pairing.pairingCode()} · phone ${phoneAddress}:${WorkdeckService.PORT}. The full secret is transferred only through the pinned SSH session.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { context.startActivity(Intent(TETHER_SETTINGS_ACTION)) }) { Text("Phone hotspot") }
-                Button(onClick = {
+                HylePill(text = "Phone hotspot", onClick = { context.startActivity(Intent(TETHER_SETTINGS_ACTION)) }, secondary = true)
+                HylePill(text = "Start LAN listener", onClick = {
                     ContextCompat.startForegroundService(
                         context,
                         Intent(context, WorkdeckService::class.java).setAction(WorkdeckService.ACTION_START),
                     )
                     message = "Workdeck is listening on the active private Wi-Fi/hotspot interface"
-                }) { Text("Start LAN listener") }
+                })
             }
         }
 
         SetupStep(11, "Start Workdeck") {
             Text("Use native e-ink documents or project one chosen app/display. The phone remains authoritative and provides the normal Android IME.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = run?.nextStage == null, onClick = {
+                HylePill(text = "Open Workdeck controller", enabled = run?.nextStage == null, onClick = {
                     context.startActivity(Intent(context, dev.fonebrew.ui.workdeck.WorkdeckControllerActivity::class.java))
-                }) { Text("Open Workdeck controller") }
-                OutlinedButton(onClick = {
+                })
+                HylePill(text = "Stop Workdeck", onClick = {
                     context.startService(Intent(context, WorkdeckService::class.java).setAction(WorkdeckService.ACTION_STOP))
-                }) { Text("Stop Workdeck") }
+                }, secondary = true)
             }
         }
 
