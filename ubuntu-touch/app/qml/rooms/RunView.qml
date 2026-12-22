@@ -17,8 +17,7 @@ Item {
         Panel { visible: !!view.r.question
             Say { width: parent.width; text: view.r.question ? view.r.question.line : ""; kind: "title" }
             Say { width: parent.width; visible: text !== ""; text: view.r.question ? view.r.question.detail || "" : ""; kind: "note" }
-            Field { id: said; visible: !!view.r.question && view.r.question.words === true; many: true }
-            Row { spacing: Hyle.dp(8); Pill { text: view.r.question ? view.r.question.yes : ""; onClicked: { Core.call("run.answer", {"yes": true, "text": said.text}); said.text = "" } } Pill { text: view.r.question ? view.r.question.no : ""; tone: "text"; onClicked: Core.call("run.answer", {"yes": false}) } } }
+            Row { spacing: Hyle.dp(8); Pill { text: view.r.question ? view.r.question.yes : ""; onClicked: Core.call("run.answer", {"yes": true}) } Pill { text: view.r.question ? view.r.question.no : ""; tone: "text"; onClicked: Core.call("run.answer", {"yes": false}) } } }
         Repeater { model: view.r.steps; Column { width: parent.width; spacing: Hyle.dp(2)
             Row { spacing: Hyle.dp(10); Living { visible: modelData.state === "running"; width: Hyle.dp(18); walls: false } Icon { visible: modelData.state !== "running"; glyph: modelData.state === "failed" ? "close" : "check"; size: Hyle.dp(18); color: modelData.state === "failed" ? Hyle.danger : Hyle.mid } Say { text: modelData.name; kind: "subtitle" } Say { text: modelData.by || ""; kind: "small"; color: Hyle.mid; anchors.verticalCenter: parent.verticalCenter } }
             Say { x: Hyle.dp(28); width: parent.width - x; visible: text !== ""; text: modelData.text; kind: "note"; color: Hyle.mid; property bool all: false; maximumLineCount: all ? 1000 : 6; elide: Text.ElideRight; MouseArea { anchors.fill: parent; onClicked: parent.all = !parent.all } } } }

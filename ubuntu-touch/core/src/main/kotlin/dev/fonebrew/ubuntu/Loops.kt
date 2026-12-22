@@ -74,6 +74,7 @@ internal fun Rooms.loops(wire: Wire) {
     // ---- the list, and loops read out of a document or a chat
     class Found(val from: String, val docId: String, val document: ReadDocument, val by: String, val loops: List<ProposedLoop>)
     val reading = MutableStateFlow<String?>(null)
+    val stuck = MutableStateFlow(false)
     val found = MutableStateFlow<Found?>(null)
     var reader: Job? = null
 
@@ -85,7 +86,7 @@ internal fun Rooms.loops(wire: Wire) {
                     obj("id" to l.id, "name" to l.name.ifBlank { "Untitled loop" }, "line" to listOfNotNull(some(steps, "step"), c.loopsByThemselves.of(l.id)?.takeIf { it.on }?.let(LoopSchedule::line)).joinToString(". "), "state" to l.state.name.lowercase())
                 },
                 "templates" to LoopTemplateCatalog.ALL.map { obj("id" to it.assetName, "name" to it.displayName, "line" to it.description) },
-                "reading" to reading.value?.let { obj("line" to it) },
+                "reading" to reading.value?.let { obj("line" to it, "failed" to stuck.value) },
                 "proposed" to found.value?.let { f -> f.loops.map { p -> obj("from" to f.from, "name" to p.name, "goal" to p.goal, "steps" to p.steps.mapIndexed { i, s -> "${i + 1}. ${s.name}: ${s.instruction}" } + "At the end it checks: ${p.check}") } }.orEmpty(),
             )
         }
@@ -104,7 +105,7 @@ internal fun Rooms.loops(wire: Wire) {
         if (reader?.isActive == true) say("It is still reading. Stop that first.")
         val spec = c.sessionStore.activeModelId.value?.let(c.modelRegistry::byId)?.takeIf(c.engineProvider::isRunnable) ?: c.loopRunner.models().let { m -> m.firstOrNull { it.isOnDevice } ?: m.firstOrNull() } ?: say("There is no model to read it yet.")
         val engine = c.engineProvider.engineFor(spec) ?: say("${modelName(spec.displayName)} can't run right now.")
-        found.value = null; reading.value = "Opening it"
+        found.value = null; stuck.value = false; reading.value = "Opening it"
         reader = c.workScope.launch {
             val job = c.backgroundJobs.start("Looking for loops", "distill")
             dev.fonebrew.service.GenerationService.start(app.applicationContext, "distill")
@@ -114,10 +115,10 @@ internal fun Rooms.loops(wire: Wire) {
                 val room = (spec.contextWindow - 1_500).coerceIn(700, 24_000)
                 when (val r = DocumentLoopPlanner(EngineGenerator(engine, spec.modelPath, spec.contextWindow), room).plan(search, a.text("wish")) { reading.value = it }) {
                     is PlanResult.Ok -> found.value = Found(search.document.title, id, search.document, modelName(spec.displayName), r.loops)
-                    is PlanResult.Failed -> reading.value = r.reason
+                    is PlanResult.Failed -> { stuck.value = true; reading.value = r.reason }
                 }
                 if (found.value != null) reading.value = null
-            } catch (e: CancellationException) { reading.value = null; throw e } catch (e: Exception) { reading.value = (e as? Say)?.sentence ?: "It couldn't be read: ${e.message}" } finally {
+            } catch (e: CancellationException) { reading.value = null; throw e } catch (e: Exception) { stuck.value = true; reading.value = (e as? Say)?.sentence ?: "It couldn't be read: ${e.message}" } finally {
                 dev.fonebrew.service.GenerationService.stop(app.applicationContext, "distill"); c.backgroundJobs.finish(job)
             }
         }
@@ -294,7 +295,7 @@ private fun asks(q: LoopQuestion): JSONObject = when (q) {
     is LoopQuestion.Course -> obj("line" to q.sign.kind.label, "detail" to q.sign.detail, "yes" to "Let it go on", "no" to "Stop here")
     is LoopQuestion.Step -> q.use.let { u ->
         obj(
-            "line" to when (u.sideEffect) { ToolSideEffect.NETWORK -> "May ${u.nodeName} reach ${u.hosts.joinToString(" and ").ifEmpty { "the web" }}?"; ToolSideEffect.EXECUTE -> "May ${u.nodeName} run this command?"; ToolSideEffect.READ_LOCAL -> "May ${u.nodeName} look through your chats and notes?" },
+            "line" to when (u.sideEffect) { ToolSideEffect.NETWORK -> "Let \"${u.nodeName}\" reach ${u.hosts.joinToString(" and ").ifEmpty { "the web" }}?"; ToolSideEffect.EXECUTE -> "Let \"${u.nodeName}\" run this command?"; ToolSideEffect.READ_LOCAL -> "Let \"${u.nodeName}\" look through your chats and notes?" },
             "detail" to (u.detail ?: u.argsSummary), "yes" to "Allow", "no" to "Stop the loop",
         )
     }

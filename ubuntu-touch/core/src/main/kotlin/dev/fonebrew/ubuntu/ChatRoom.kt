@@ -209,7 +209,8 @@ internal fun Rooms.chatRoom(wire: Wire) {
     wire.op("chat.toggleSearch") { vm.toggleWebSearch() }
     wire.op("chat.refine") { a ->
         vm.refinePrompt(a.must("text"))
-        withTimeoutOrNull(1_000) { vm.uiState.first { it.rewriting } } ?: if (vm.uiState.value.promptSuggestion == null) say(vm.uiState.value.error ?: "A model has to be chosen, and free, to rewrite it.")
+        val begun = withTimeoutOrNull(1_000) { vm.uiState.first { it.rewriting } } != null
+        if (!begun && vm.uiState.value.promptSuggestion == null) say(vm.uiState.value.error ?: "A model has to be chosen, and free, to rewrite it.")
         val u = withTimeoutOrNull(180_000) { vm.uiState.first { !it.rewriting && (it.promptSuggestion != null || it.error != null) } } ?: say("It took too long to rewrite that.")
         val said = u.promptSuggestion ?: say(u.error ?: "That couldn't be rewritten.")
         vm.clearSuggestion()

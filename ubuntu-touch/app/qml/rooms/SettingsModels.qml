@@ -32,8 +32,7 @@ Item {
         anchors { fill: undefined; top: pick.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         edge: tab.edge
         Say { width: parent.width; text: qsTr("Your own key goes straight from this phone to the provider, and to nobody else."); kind: "note"; color: Hyle.mid; bottomPadding: Hyle.dp(8) }
-        Repeater { model: cloud.value ? cloud.value.rows : []; LinkRow { title: modelData.name; note: modelData.used || modelData.line; value: modelData.has ? modelData.line : ""; mark: modelData.has ? Hyle.alien : "transparent"; onClicked: { prov.of = modelData; key.text = ""; address.text = modelData.address || ""; most.text = modelData.limit ? String(modelData.limit) : ""; prov.show() } } }
-        Pill { text: qsTr("Another address"); glyph: "add"; tone: "text"; flush: true; onClicked: { prov.of = {"id": "", "name": "", "own": true}; key.text = ""; address.text = ""; most.text = ""; prov.show() } }
+        Repeater { model: cloud.value ? cloud.value.rows : []; LinkRow { title: modelData.name; note: modelData.used || modelData.line; value: modelData.has ? modelData.line : ""; mark: modelData.has ? Hyle.alien : "transparent"; onClicked: { prov.of = modelData.id === "other" ? Object.assign({}, modelData, {"own": true}) : modelData; key.text = ""; address.text = modelData.address || ""; most.text = modelData.limit ? String(modelData.limit) : ""; prov.show() } } }
     }
     Scroll {
         visible: tab.where === "choose"
@@ -63,7 +62,7 @@ Item {
         Field { id: most; visible: prov.of.has === true; label: qsTr("Most tokens a month"); hint: qsTr("No limit"); hints: Qt.ImhDigitsOnly }
         Item { width: 1; height: Hyle.dp(8) }
         Flow { width: parent.width; spacing: Hyle.dp(8)
-            Pill { text: qsTr("Save"); accent: Hyle.alien; enabled: key.text !== "" || prov.of.has === true || address.text !== ""; onClicked: Core.call("cloud.save", {"id": prov.of.id, "key": key.text, "address": address.text, "model": named.text, "limit": parseInt(most.text) || 0}, function (r) { prov.hide(); tab.shell.tell(r.line) }, function (s) { key.wrong = s }) }
+            Pill { text: qsTr("Save"); accent: Hyle.alien; enabled: key.text !== "" || prov.of.has === true || address.text !== ""; onClicked: Core.call("cloud.save", {"id": prov.of.id, "key": key.text, "address": address.text, "model": named.text, "limit": parseInt(most.text) || 0}, function (r) { prov.hide(); tab.shell.tell(r.line); if (r.rows) { list.of = prov.of; list.rows = r.rows; list.show() } }, function (s) { key.wrong = s }) }
             Pill { visible: prov.of.has === true; text: qsTr("Models"); tone: "secondary"; onClicked: { prov.hide(); list.of = prov.of; list.rows = []; list.show(); Core.call("cloud.models", {"id": prov.of.id}, function (r) { list.rows = r.rows }, function (s) { list.hide(); tab.shell.tell(s) }) } }
             Pill { visible: prov.of.has === true; text: qsTr("Forget the key"); tone: "danger"; onClicked: { prov.hide(); Core.call("cloud.forget", {"id": prov.of.id}) } } }
         onOpenChanged: key.wrong = ""

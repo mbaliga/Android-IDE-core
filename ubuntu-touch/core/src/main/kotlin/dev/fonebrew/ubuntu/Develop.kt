@@ -265,7 +265,7 @@ internal fun Rooms.develop(wire: Wire) {
                     now.busy && !mine -> "The agent is working on ${now.ask?.project?.name}. It takes one project at a time."
                     id == null -> "Get a model first."
                     c.gitAccessStore.identity() == null -> "Git needs your name and e-mail for its commits. They are in Settings, Dev."
-                    cloud && !ch.spendingSettled -> "A cloud model costs money each step. Say below how much it may spend."
+                    cloud && !ch.spendingSettled -> "A cloud model costs money each step. Say how much it may spend."
                     cloud && !ch.noSpendLimit && !priced(id) -> "This model has no price here, so a limit can't be kept. Pick no limit, or another model."
                     else -> ""
                 },

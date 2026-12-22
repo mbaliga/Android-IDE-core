@@ -387,7 +387,16 @@
       ]
      }
     ]
-   }
+   },
+   "job": "",
+   "test": "python3 -m unittest",
+   "free": false,
+   "ownBranch": true,
+   "spend": "",
+   "noLimit": false,
+   "currency": "USD",
+   "cloud": false,
+   "why": ""
   },
   "terminal": {
    "place": "phone",
@@ -522,7 +531,18 @@
     }
    ],
    "reading": null,
-   "proposed": []
+   "proposed": [
+    {
+     "from": "Kitchen notes",
+     "name": "Weekly order",
+     "goal": "Work out what to order for the week",
+     "steps": [
+      "1. Count: List what is left on the shelves.",
+      "2. Compare: Take the usual amounts from the document and find what is short.",
+      "At the end it checks: every item has an amount and a reason"
+     ]
+    }
+   ]
   },
   "loop": {
    "id": "l1",
@@ -530,7 +550,7 @@
    "goal": "Tell me what matters today in five lines",
    "ready": true,
    "problems": [],
-   "trial": "4 steps, all on this phone. Ends when the check passes, or after 12 steps.",
+   "trial": "At most 12 steps. All on this phone, so it costs nothing.",
    "params": [],
    "canUndo": true,
    "canRedo": false,
@@ -540,56 +560,61 @@
      "id": "start",
      "kind": "start",
      "name": "Start",
-     "x": 60,
-     "y": 60,
-     "w": 40,
-     "h": 40,
+     "x": 124,
+     "y": 23,
+     "w": 36,
+     "h": 36,
      "text": "",
-     "model": ""
+     "model": "",
+     "document": null
     },
     {
      "id": "a",
      "kind": "step",
      "name": "Read the notes",
-     "x": 20,
-     "y": 150,
+     "x": 77,
+     "y": 106,
      "w": 130,
      "h": 64,
      "text": "Read today's notes and list what is due.",
-     "model": ""
+     "model": "",
+     "document": null
     },
     {
      "id": "b",
      "kind": "step",
      "name": "Write five lines",
-     "x": 20,
-     "y": 270,
+     "x": 77,
+     "y": 235,
      "w": 130,
      "h": 64,
      "text": "Write the summary.",
-     "model": ""
+     "model": "m",
+     "document": null
     },
     {
      "id": "g",
      "kind": "check",
      "name": "Five lines?",
-     "x": 60,
-     "y": 390,
+     "x": 117,
+     "y": 370,
      "w": 50,
      "h": 50,
      "text": "",
-     "model": ""
+     "model": "",
+     "document": null
     },
     {
      "id": "end",
      "kind": "end",
-     "name": "End",
-     "x": 60,
-     "y": 500,
-     "w": 40,
-     "h": 40,
+     "name": "Done",
+     "x": 124,
+     "y": 490,
+     "w": 36,
+     "h": 36,
      "text": "",
-     "model": ""
+     "model": "",
+     "document": null
     }
    ],
    "edges": [
@@ -634,19 +659,41 @@
    "kinds": [
     {
      "kind": "step",
-     "name": "Step"
+     "name": "A step",
+     "line": "A model does one thing"
     },
     {
      "kind": "check",
-     "name": "Check"
+     "name": "A check",
+     "line": "Goes on when the step before it says it is good, and back when not"
     },
     {
-     "kind": "person",
-     "name": "Ask me"
+     "kind": "look",
+     "name": "Look through my chats",
+     "line": "Finds what you said before"
+    },
+    {
+     "kind": "page",
+     "name": "Read a web page",
+     "line": "Asks you before it goes there"
     },
     {
      "kind": "end",
-     "name": "End"
+     "name": "An end",
+     "line": ""
+    }
+   ],
+   "cloud": [],
+   "spend": "",
+   "currency": "USD",
+   "models": [
+    {
+     "id": "m",
+     "name": "Medium"
+    },
+    {
+     "id": "l",
+     "name": "Large"
     }
    ]
   },
@@ -673,7 +720,8 @@
    ],
    "question": null,
    "ended": "",
-   "result": ""
+   "result": "",
+   "cloud": false
   },
   "search": {
    "text": "",

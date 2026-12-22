@@ -43,8 +43,16 @@ store core-engine/src/main/java/dev/fonebrew/domain/tasks/TaskSource.kt
 store core-engine/src/main/java/dev/fonebrew/domain/tasks/TaskState.kt
 store core-engine/src/main/java/dev/fonebrew/domain/thread/DelegationEvent.kt
 store core-engine/src/main/java/dev/fonebrew/domain/thread/ThreadMarker.kt
+main contracts/kotlin/AuthorityContracts.kt
+main contracts/kotlin/CommonContracts.kt
+main contracts/kotlin/ExecutionContracts.kt
+main contracts/kotlin/LoopActivationContracts.kt
 main contracts/kotlin/LoopAuthoringContracts.kt
+main contracts/kotlin/LoopCompatibilityContracts.kt
 main contracts/kotlin/LoopDefinitionContracts.kt
+main contracts/kotlin/LoopPackageContracts.kt
+main contracts/kotlin/SearchContracts.kt
+main contracts/kotlin/WorkspaceContracts.kt
 main core-engine/src/foss/java/dev/fonebrew/flavor/GeminiNano.kt
 main core-engine/src/main/java/dev/fonebrew/data/AarsoFileEventSink.kt
 main core-engine/src/main/java/dev/fonebrew/data/AgentChoiceStore.kt

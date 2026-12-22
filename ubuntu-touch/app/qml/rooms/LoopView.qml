@@ -17,7 +17,7 @@ Item {
     function node(id) { for (var i = 0; i < l.nodes.length; i++) if (l.nodes[i].id === id) return l.nodes[i]; return null }
     function after(id) { return l.edges.filter(function (e) { return e.from === id }) }
     function edit(o) { o.id = loop; Core.call("loop.edit", o) }
-    readonly property var kinds_: ({"start": qsTr("Start"), "step": qsTr("Step"), "check": qsTr("Check"), "person": qsTr("Asks you"), "tool": qsTr("Uses a tool"), "end": qsTr("End")})
+    readonly property var kinds_: ({"start": qsTr("Start"), "step": qsTr("Step"), "check": qsTr("Check"), "tool": qsTr("Uses a tool"), "end": qsTr("End")})
     WordTabs { id: words; width: parent.width; edge: view.edge; words: [qsTr("Purpose"), qsTr("Steps"), qsTr("Map")]; at: ["purpose", "steps", "map"].indexOf(view.tab); onPicked: view.tab = ["purpose", "steps", "map"][index] }
     Scroll {
         visible: view.tab === "purpose"
@@ -39,7 +39,7 @@ Item {
             Item {
                 width: parent.width; height: Math.max(Hyle.dp(64), sw.height + Hyle.dp(20))
                 Tap { anchors { fill: parent; leftMargin: -Hyle.dp(12); rightMargin: -Hyle.dp(12) } corner: Hyle.dp(16); says: modelData.name; onClicked: step.put(modelData) }
-                Cell { id: mark; width: Hyle.dp(30); height: width; y: Hyle.dp(12); corners: Hyle.cells[["S", "M", "L", "XL"][index % 4]]; color: modelData.kind === "check" ? Hyle.violet : modelData.kind === "person" ? Hyle.high : modelData.kind === "end" ? Hyle.off : Hyle.inset
+                Cell { id: mark; width: Hyle.dp(30); height: width; y: Hyle.dp(12); corners: Hyle.cells[["S", "M", "L", "XL"][index % 4]]; color: modelData.kind === "check" ? Hyle.violet : modelData.kind === "end" ? Hyle.off : Hyle.inset
                     Say { anchors.centerIn: parent; text: modelData.kind === "end" ? "" : index + 1; kind: "small"; color: Hyle.on(parent.color) } }
                 Column { id: sw; anchors { left: mark.right; leftMargin: Hyle.dp(14); right: parent.right; verticalCenter: parent.verticalCenter }
                     Say { width: parent.width; text: modelData.name || view.kinds_[modelData.kind] }
@@ -55,14 +55,16 @@ Item {
         spacing: Hyle.dp(8)
         Say { width: parent.width; visible: text !== ""; text: view.l.problems.length ? view.l.problems[0] : view.l.trial || ""; kind: "small"; color: view.l.problems.length ? Hyle.danger : Hyle.mid }
         Row { spacing: Hyle.dp(8)
-            Pill { text: qsTr("Run it"); glyph: "play"; enabled: view.l.ready === true; onClicked: view.l.params.length ? ask.show() : Core.call("loop.run", {"id": view.loop}, function () { view.started() }) }
+            Pill { text: qsTr("Run it"); glyph: "play"; enabled: view.l.ready === true; onClicked: view.l.params.length || (view.l.cloud || []).length ? ask.show() : Core.call("loop.run", {"id": view.loop}, function () { view.started() }) }
             GlyphButton { glyph: "undo"; says: qsTr("Undo"); enabled: view.l.canUndo === true; onClicked: Core.call("loop.undo", {"id": view.loop}) }
             GlyphButton { glyph: "redo"; says: qsTr("Redo"); enabled: view.l.canRedo === true; onClicked: Core.call("loop.redo", {"id": view.loop}) } }
     }
     Sheet { id: ask; parent: view.shell || view; title: qsTr("Before it starts"); property var said: ({})
-        Repeater { model: view.l.params; Field { label: modelData; onEdited: ask.said[modelData] = text } }
+        Repeater { model: view.l.params; Field { label: modelData.charAt(0).toUpperCase() + modelData.slice(1).replace(/_/g, " "); must: true; onEdited: ask.said[modelData] = text } }
+        Field { id: most; visible: (view.l.cloud || []).length > 0; label: qsTr("Most it may spend, in %1").arg(view.l.currency || ""); hints: Qt.ImhFormattedNumbersOnly; text: view.l.spend || "" }
+        ToggleRow { id: free; visible: (view.l.cloud || []).length > 0; title: qsTr("No spending limit"); note: (view.l.cloud || []).join(", "); onTurned: free.on = on }
         Item { width: 1; height: Hyle.dp(8) }
-        Pill { text: qsTr("Run it"); onClicked: { ask.hide(); Core.call("loop.run", {"id": view.loop, "params": ask.said}, function () { view.started() }) } } }
+        Pill { text: qsTr("Run it"); onClicked: Core.call("loop.run", {"id": view.loop, "params": ask.said, "spend": free.on ? "" : most.text, "noLimit": free.on}, function () { ask.hide(); view.started() }) } }
     Sheet { id: kinds; property string after; parent: view.shell || view; title: qsTr("Add a step")
         Repeater { model: view.l.kinds; MenuRow { text: modelData.name; note: modelData.line || ""; onClicked: { kinds.hide(); view.edit({"act": "add", "kind": modelData.kind, "after": kinds.after}) } } } }
     Sheet {
@@ -71,7 +73,7 @@ Item {
         parent: view.shell || view; title: view.kinds_[of.kind] || ""
         function put(n) { if (!n) return; of = n; sn.text = n.name; st.text = n.text; show() }
         Field { id: sn; label: qsTr("Name") }
-        Field { id: st; visible: step.of.kind === "step" || step.of.kind === "person" || step.of.kind === "tool"; label: step.of.kind === "person" ? qsTr("What it asks you") : qsTr("What to do"); many: true }
+        Field { id: st; visible: step.of.kind === "step" || step.of.kind === "tool"; label: qsTr("What to do"); many: true }
         Flow { visible: step.of.kind === "step"; width: parent.width; spacing: Hyle.dp(4)
             ChoicePill { text: qsTr("Any model"); chosen: !step.of.model; onClicked: { step.hide(); view.edit({"act": "model", "node": step.of.id, "model": ""}) } }
             Repeater { model: view.l.models || []; ChoicePill { text: modelData.name; chosen: step.of.model === modelData.id; onClicked: { step.hide(); view.edit({"act": "model", "node": step.of.id, "model": modelData.id}) } } } }
@@ -87,7 +89,8 @@ Item {
     Sheet { id: when; property string every: "day"; parent: view.shell || view; title: qsTr("When it runs")
         Flow { width: parent.width; spacing: Hyle.dp(8); Repeater { model: [["once", qsTr("Once")], ["day", qsTr("Every day")], ["workday", qsTr("Weekdays")], ["week", qsTr("Every week")]]; ChoicePill { text: modelData[1]; chosen: when.every === modelData[0]; onClicked: when.every = modelData[0] } } }
         Field { id: time; label: qsTr("Time"); hint: "07:30"; must: true; text: view.l.timing ? view.l.timing.time || "" : ""; hints: Qt.ImhTime }
+        Field { id: cap; visible: (view.l.cloud || []).length > 0; label: qsTr("Most it may spend, in %1").arg(view.l.currency || ""); hints: Qt.ImhFormattedNumbersOnly; text: view.l.spend || "" }
         Item { width: 1; height: Hyle.dp(8) }
-        Pill { text: qsTr("Save"); onClicked: Core.call("loop.timing", {"id": view.loop, "every": when.every, "time": time.text, "on": true}, function () { when.hide() }, function (s) { time.wrong = s }) }
+        Pill { text: qsTr("Save"); onClicked: Core.call("loop.timing", {"id": view.loop, "every": when.every, "time": time.text, "spend": cap.text, "on": true}, function () { when.hide() }, function (s) { time.wrong = s }) }
         onOpenChanged: { time.wrong = ""; if (open && view.l.timing && view.l.timing.every) every = view.l.timing.every } }
 }

@@ -23,11 +23,11 @@ Page {
     Scroll {
         visible: room.open === "" && !room.running
         edge: room.edge
-        Row { visible: !!room.l.reading; spacing: Hyle.dp(10); Living { width: Hyle.dp(24) } Say { text: room.l.reading ? room.l.reading.line : ""; kind: "note"; color: Hyle.mid } Pill { text: qsTr("Stop"); tone: "text"; onClicked: Core.call("loops.stopReading", {}) } }
+        Row { visible: !!room.l.reading; spacing: Hyle.dp(10); Living { visible: !!room.l.reading && !room.l.reading.failed; width: Hyle.dp(24) } Say { width: Math.min(implicitWidth, room.width - room.edge * 2 - Hyle.dp(110)); text: room.l.reading ? room.l.reading.line : ""; kind: "note"; color: Hyle.mid } Pill { text: room.l.reading && room.l.reading.failed ? qsTr("Fine") : qsTr("Stop"); tone: "text"; onClicked: Core.call("loops.stopReading", {}) } }
         Panel {
-            visible: !!run.value && run.value.phase === "running"
-            Row { spacing: Hyle.dp(12); Living { width: Hyle.dp(32) } Column { Say { text: run.value ? run.value.name : ""; kind: "title" } Say { text: run.value ? run.value.line : ""; kind: "small"; color: Hyle.mid } } }
-            Pill { text: qsTr("Watch it"); tone: "secondary"; onClicked: room.running = true }
+            visible: !!run.value && (run.value.phase === "running" || run.value.phase === "ended")
+            Row { spacing: Hyle.dp(12); Living { width: Hyle.dp(32); busy: !!run.value && run.value.phase === "running"; light: busy ? run.value.cloud ? Hyle.alien : Hyle.radium : Hyle.off } Column { Say { text: run.value ? run.value.name : ""; kind: "title" } Say { text: run.value ? run.value.ended || run.value.line : ""; kind: "small"; color: Hyle.mid } } }
+            Pill { text: run.value && run.value.phase === "ended" ? qsTr("See what came out") : qsTr("Watch it"); tone: "secondary"; onClicked: room.running = true }
         }
         Heading { visible: room.l.proposed.length > 0; text: qsTr("Found in %1").arg(room.l.proposed.length ? room.l.proposed[0].from : "") }
         Repeater { model: room.l.proposed; Panel {

@@ -64,7 +64,6 @@ Page {
         MenuRow { glyph: "filter"; text: qsTr("Put in a group"); note: one.of.group || ""; onClicked: { one.hide(); name.what = "group"; name.of = one.of; word.text = one.of.group || ""; name.show(); word.input.forceActiveFocus() } }
         MenuRow { glyph: "bookmark"; text: one.of.kept ? qsTr("Take the bookmark off") : qsTr("Bookmark"); onClicked: { one.hide(); Core.call("chats.keep", {"id": one.of.id, "on": !one.of.kept}) } }
         MenuRow { glyph: "down"; text: room.filter === "archived" ? qsTr("Bring it back") : qsTr("Put away"); onClicked: { one.hide(); Core.call("chats.archive", {"id": one.of.id, "on": room.filter !== "archived"}) } }
-        MenuRow { glyph: "delete"; text: qsTr("Delete"); grave: true; onClicked: { one.hide(); room.shell.ask(qsTr("Delete this chat?"), qsTr("Every message and branch of it goes from this phone."), qsTr("Delete"), function () { Core.call("chats.delete", {"id": one.of.id}) }, true) } }
     }
     Sheet {
         id: name

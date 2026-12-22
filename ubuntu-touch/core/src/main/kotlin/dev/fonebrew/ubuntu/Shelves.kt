@@ -101,7 +101,7 @@ internal fun Rooms.shelves(wire: Wire) {
                         day == today.plusDays(7) -> "Next week"
                         else -> day.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH))
                     },
-                    "late" to (day != null && !done && day < today), "from" to (from?.let { title(it, firstWords(t.node(it)?.content.orEmpty())) } ?: ""),
+                    "late" to (day != null && !done && day < today), "from" to (from?.let { title(it, firstWords(t?.node(it)?.content.orEmpty())) } ?: ""),
                 )
             }
             val open = tasks.value.filter { it.state != TaskState.DONE }
