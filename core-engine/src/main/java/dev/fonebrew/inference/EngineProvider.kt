@@ -25,6 +25,8 @@ class EngineProvider(
     private val providers: ProviderStore,
     private val appContext: Context,
     private val meterFor: (dev.fonebrew.domain.cloud.CloudProvider) -> dev.fonebrew.domain.cost.UseMeter? = { null },
+    /** Whether the owner has the confidence view on; cloud models are asked how sure they were only then. */
+    private val wantsLogprobs: () -> Boolean = { false },
 ) {
 
     // Lazily constructed so the native library is only loaded when a local model
@@ -61,7 +63,7 @@ class EngineProvider(
             val provider = pid?.let { providers.byId(it) }
             val key = pid?.let { providers.apiKey(it) }
             if (provider != null && !key.isNullOrBlank()) {
-                CloudEngineFactory.create(provider, key, webSearchEnabled, meterFor(provider))
+                CloudEngineFactory.create(provider, key, webSearchEnabled, meterFor(provider), wantsLogprobs)
             } else {
                 null
             }

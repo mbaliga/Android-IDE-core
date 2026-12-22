@@ -1156,6 +1156,12 @@ fun ChatScreen(
             assembled = state.instrumentsAssembly,
             tokenScores = tokenScores,
             tokenAvailability = tokenAvailability,
+            tokenNote = state.steps.lastOrNull { it.node.role == Role.ASSISTANT && it.node.modelId != null }.let { last ->
+                val spec = state.models.find { it.id == last?.node?.modelId }?.let { container0.modelRegistry.byId(it.id) }
+                dev.fonebrew.domain.inspect.ConfidenceWords.note(
+                    tokenAvailability, spec?.runtime, spec?.providerId?.let { container0.providerStore.byId(it)?.kind }, spec?.displayName,
+                )
+            },
             ledgerTotals = ledgerTotals,
             delegationCounts = state.delegationCounts,
             locale = java.util.Locale.getDefault(),
@@ -1449,7 +1455,7 @@ private fun CompactionSheet(
  *  - [InputOutputCard] over [ledgerTotals] — the on-device usage ledger (Doc 07 "Myself"),
  *    folded down to this one conversation instead of the whole-account view.
  *  - [TokenHeatmap] over the last completed turn's per-token entropy, honest about
- *    [tokenAvailability] when the active engine reports no logprobs (every cloud turn today).
+ *    [tokenAvailability] when the figures are an estimate or the model gave none.
  *
  * "Change scope" has nowhere to go yet: chat has no project-scope *picker* UI at all — this
  * WP wires the ledger reader, not a new scope-selection surface — so it is a documented
@@ -1460,6 +1466,7 @@ private fun InstrumentsPanel(
     assembled: dev.fonebrew.domain.scope.ContextAssembly.Assembled?,
     tokenScores: List<dev.fonebrew.domain.inspect.TokenScore>,
     tokenAvailability: dev.fonebrew.domain.inspect.Availability,
+    tokenNote: String?,
     ledgerTotals: dev.fonebrew.domain.ledger.LedgerAggregations.Totals,
     /** THREAD_TOPOLOGY_PLAN.md WP8's descriptive "delegated N · kept N · reverted N" card. */
     delegationCounts: dev.fonebrew.domain.thread.DelegationCounts.Counts,
@@ -1506,12 +1513,13 @@ private fun InstrumentsPanel(
                 dev.fonebrew.ui.components.InputOutputCard(ledgerTotals, locale, currencyCode, showCost = true)
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
-                Text("Per-token confidence — last turn", style = MaterialTheme.typography.titleSmall)
+                Text("How sure the last answer was, word by word", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(6.dp))
                 dev.fonebrew.ui.components.TokenHeatmap(
                     cells = dev.fonebrew.domain.inspect.TokenInspector.heatmap(tokenScores),
                     availability = tokenAvailability,
                     summary = dev.fonebrew.domain.inspect.TokenInspector.summary(tokenScores, tokenAvailability),
+                    note = tokenNote,
                 )
 
                 // THREAD_TOPOLOGY_PLAN.md WP8: "delegated N · kept N · reverted N" — purely

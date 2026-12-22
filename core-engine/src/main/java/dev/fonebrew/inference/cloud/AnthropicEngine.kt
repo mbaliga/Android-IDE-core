@@ -39,7 +39,7 @@ class AnthropicEngine(
     private val webSearchEnabled: Boolean = false,
 ) : CloudEngine(provider, apiKey) {
 
-    override fun buildRequest(messages: List<MessageNode>, params: SamplingParams): Request {
+    override fun buildRequest(messages: List<MessageNode>, params: SamplingParams, askLogprobs: Boolean): Request {
         val body = buildAnthropicRequestBody(
             messages,
             params,

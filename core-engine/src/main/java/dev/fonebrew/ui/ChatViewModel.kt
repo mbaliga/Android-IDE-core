@@ -1178,10 +1178,11 @@ class ChatViewModel(
             // per-token entropy still exists is this in-memory `tokens` list — captured here, at
             // persist time, or never (see dev.fonebrew.domain.thread.MessageConfidence's own KDoc
             // for why mean-entropy and why "now or never"). Absent (no key at all), not a fake 0,
-            // on a cloud turn or the Echo engine — neither ever reports entropy.
+            // where the model reported nothing (Echo, and cloud models that don't say).
             val confidence = dev.fonebrew.domain.thread.MessageConfidence.fromEntropies(tokens.map { it.entropy })
             val confidenceMeta = confidence?.let {
-                mapOf(dev.fonebrew.domain.thread.MessageConfidence.METADATA_KEY to it.toString())
+                mapOf(dev.fonebrew.domain.thread.MessageConfidence.METADATA_KEY to it.toString()) +
+                    if (tokens.any { t -> t.estimated }) mapOf(dev.fonebrew.domain.thread.MessageConfidence.ESTIMATED_KEY to "true") else emptyMap()
             } ?: emptyMap()
             val assistantNode = Nodes.child(
                 parent = userNode,

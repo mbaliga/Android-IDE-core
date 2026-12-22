@@ -584,7 +584,9 @@ class AppContainer(context: Context) {
 
     /** What each cloud provider has used this month, and where the owner said to stop. */
     val cloudUse: dev.fonebrew.data.CloudUseStore = dev.fonebrew.data.CloudUseStore(context)
-    val engineProvider: EngineProvider = EngineProvider(echoEngine, providerStore, context.applicationContext, cloudUse::meterFor)
+    val engineProvider: EngineProvider = EngineProvider(
+        echoEngine, providerStore, context.applicationContext, cloudUse::meterFor, wantsLogprobs = { sessionStore.entropyColoring.value },
+    )
 
     /** On-device benchmark (docs/design/on-device-benchmark.md): explicit-tap only, local models
      *  only, results kept in a local bounded JSON file. Process-wide so a run survives leaving
