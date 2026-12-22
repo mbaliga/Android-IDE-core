@@ -124,4 +124,20 @@ class AgentEngineTurnSourceTest {
         val r = src.next(listOf(AgentMessage(Role.USER, "u")), TurnLimits(10_000, 1_000))
         assertTrue(r.text.contains("finish"))
     }
+
+    @Test fun `a model on this phone that repeats itself is stopped, and a paid one isn't`() = runTest {
+        val text = "What was wrong: the call.\n" + "After the commit, finish. ".repeat(100)
+        fun source(cloud: Boolean) = AgentEngineTurnSource(ScriptedEngine(listOf(text)), spec(cloud), CancelToken(), priceFor = { UsagePricing.ON_DEVICE })
+        val here = source(false).next(listOf(AgentMessage(Role.USER, "u")), TurnLimits(100_000, 100_000, oneCall = true))
+        assertTrue(here.ranOn)
+        assertTrue(here.text, here.text.length < 100)
+        val there = source(true).next(listOf(AgentMessage(Role.USER, "u")), TurnLimits(100_000, 100_000))
+        assertFalse(there.ranOn)
+        assertEquals(text, there.text)
+
+        val ws = AgentWorkspace(FakeRepo(emptyMap()))
+        val out = AgentSession(BuiltinTools.registry(ws), source(false), oneCall = true).run("o", emptyMap(), ws)
+        assertEquals(StopReason.MALFORMED_LIMIT, out.stop)
+        assertTrue(out.steps.first().calls.single().summary.contains("repeating itself"))
+    }
 }

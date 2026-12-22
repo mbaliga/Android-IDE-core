@@ -278,4 +278,23 @@ class ProjectWorkTest {
         assertTrue(o.steps[2].calls.single().summary.contains("mine.txt"))
         assertTrue(work.commits.isEmpty())
     }
+
+    @Test fun `going back to what already failed is said, with what the tests said last`() {
+        fun price(sum: String) = tool("write_file", "path" to "price.sh", body = "price=\$1\noff=\$2\necho \$(($sum))")
+        val shaken = ArrayList<Boolean>()
+        go(price("price"), tool("run_tests"), price("price"), price("off"), tool("run_tests"), price("price"), tool("finish", "summary" to "x"), phone = true, onAsk = { shaken += it.shakeUp })
+        assertEquals(listOf(false, false, false, true, false, false, true), shaken.take(7))
+        val said = told.joinToString("\n")
+        assertTrue(said.contains("already has exactly this content; nothing changed. The tests still fail, and they say:"))
+        assertTrue(said.contains("You had price.sh exactly like this before"))
+    }
+
+    @Test fun `the dashes or the fence that some models close a file with don't end up in it`() {
+        go(tool("write_file", "path" to "price.sh", body = "echo one\n---"), tool("finish", "summary" to "x"))
+        assertEquals("echo one\n", File(dir, "price.sh").readText())
+        go(tool("write_file", "path" to "price.sh", body = "```sh\necho two\n```"), tool("finish", "summary" to "x"))
+        assertEquals("echo two\n", File(dir, "price.sh").readText())
+        go(tool("write_file", "path" to "new.md", body = "---\ntitle: x\n---"), tool("finish", "summary" to "x"))
+        assertEquals("---\ntitle: x\n---", File(dir, "new.md").readText().trimEnd())
+    }
 }
