@@ -67,6 +67,8 @@ internal fun LoopLibrary(
     canDistill: Boolean,
     unsavedDraft: Boolean,
     syncNote: String?,
+    /** The loop at work right now, if any. */
+    runningId: String?,
     onOpen: (Loop) -> Unit,
     onDuplicate: (Loop) -> Unit,
     onDelete: (Loop) -> Unit,
@@ -109,7 +111,7 @@ internal fun LoopLibrary(
                 }
                 items(loops, key = { it.id }) { loop ->
                     LoopRow(
-                        loop.name.ifBlank { "Untitled loop" }, loopDetail(loop), { onOpen(loop) },
+                        loop.name.ifBlank { "Untitled loop" }, if (loop.id == runningId) "Running now" else loopDetail(loop), { onOpen(loop) },
                         onMore = { haptics.tap(); picked = loop },
                     )
                 }

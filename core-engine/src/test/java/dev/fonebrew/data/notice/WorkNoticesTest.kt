@@ -1,0 +1,37 @@
+package dev.fonebrew.data.notice
+
+import dev.fonebrew.data.BackgroundJobs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WorkNoticesTest {
+    private fun job(id: String, kind: String = "loop", done: Boolean = false, failed: Boolean = false, label: String = "Weekly scaffold check") =
+        BackgroundJobs.Job(id, label, kind, startedAt = 1, finishedAt = if (done) 2 else null, failed = failed)
+
+    @Test fun `only what just ended counts, once`() {
+        val running = listOf(job("a"), job("b"), job("old", done = true))
+        val after = listOf(job("a", done = true), job("b"), job("old", done = true))
+        assertEquals(listOf("a"), WorkNotices.ended(running, after).map { it.id })
+        assertTrue(WorkNotices.ended(after, after).isEmpty())
+    }
+
+    @Test fun `a job that started and ended between two looks was never waited for`() {
+        assertTrue(WorkNotices.ended(emptyList(), listOf(job("a", done = true))).isEmpty())
+    }
+
+    @Test fun `an agent with changes asks for the review, and one with none does not`() {
+        assertEquals("Your review is needed", WorkNotices.of(job("a", "agent", done = true), changes = 3).title)
+        assertEquals("The agent has finished", WorkNotices.of(job("a", "agent", done = true), changes = 0).title)
+        assertEquals("The agent stopped", WorkNotices.of(job("a", "agent", done = true, failed = true)).title)
+    }
+
+    @Test fun `a locked phone never shows the name`() {
+        for (failed in listOf(true, false)) {
+            val n = WorkNotices.of(job("a", done = true, failed = failed))
+            assertEquals("Weekly scaffold check", n.title)
+            assertFalse(n.quiet.contains("scaffold"))
+        }
+    }
+}

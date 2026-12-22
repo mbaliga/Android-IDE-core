@@ -27,7 +27,7 @@ class GenerationService : Service() {
         val notification: Notification =
             Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("Fonebrew")
-                .setContentText("Running a model on-device…")
+                .setContentText("Working. You can leave the app")
                 // Status-bar icons are rendered as a white alpha mask by the platform —
                 // ic_stat_fonebrew is a real alpha-mask asset (see its derivation note),
                 // not a placeholder or a colour bitmap. Actual status-bar rendering is
@@ -62,7 +62,7 @@ class GenerationService : Service() {
         val mgr = getSystemService(NotificationManager::class.java)
         if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
             mgr.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "On-device inference", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CHANNEL_ID, "Working in the background", NotificationManager.IMPORTANCE_LOW),
             )
         }
     }
@@ -71,7 +71,11 @@ class GenerationService : Service() {
         private const val CHANNEL_ID = "fonebrew.generation"
         private const val NOTIF_ID = 1001
 
-        fun start(context: Context) {
+        // Chat, a loop and the agent can overlap; the service stays until the last of them lets go.
+        private val holders = mutableSetOf<String>()
+
+        fun start(context: Context, who: String = "chat") {
+            synchronized(holders) { holders += who }
             val intent = Intent(context, GenerationService::class.java)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -85,7 +89,8 @@ class GenerationService : Service() {
             }
         }
 
-        fun stop(context: Context) {
+        fun stop(context: Context, who: String = "chat") {
+            synchronized(holders) { holders -= who; if (holders.isNotEmpty()) return }
             context.stopService(Intent(context, GenerationService::class.java))
         }
     }

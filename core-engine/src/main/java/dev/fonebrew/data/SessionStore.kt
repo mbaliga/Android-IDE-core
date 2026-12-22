@@ -62,6 +62,19 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
     private val _terminalCtrlCButton = MutableStateFlow(prefs.getBoolean(KEY_TERMINAL_CTRL_C, true))
     val terminalCtrlCButton: StateFlow<Boolean> = _terminalCtrlCButton.asStateFlow()
 
+    /** Whether a finished loop, agent run or reply is announced while the app is off screen. */
+    private val _finishedNotices = MutableStateFlow(prefs.getBoolean(KEY_FINISHED_NOTICES, true))
+    val finishedNotices: StateFlow<Boolean> = _finishedNotices.asStateFlow()
+    fun setFinishedNotices(on: Boolean) {
+        prefs.edit().putBoolean(KEY_FINISHED_NOTICES, on).apply()
+        _finishedNotices.value = on
+    }
+
+    /** Android's own permission question has been shown once; after that only the owner brings it up. */
+    var askedToNotify: Boolean
+        get() = prefs.getBoolean(KEY_ASKED_TO_NOTIFY, false)
+        set(value) = prefs.edit().putBoolean(KEY_ASKED_TO_NOTIFY, value).apply()
+
     private val _spatialMapSeen = MutableStateFlow(prefs.getBoolean(KEY_SPATIAL_MAP, false))
     val spatialMapSeen: StateFlow<Boolean> = _spatialMapSeen.asStateFlow()
 
@@ -427,6 +440,8 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
         private const val KEY_INSTRUMENTS = "instrumentsExpanded"
         private const val KEY_ENTROPY = "entropyColoring"
         private const val KEY_TERMINAL_CTRL_C = "terminalCtrlCButton"
+        private const val KEY_FINISHED_NOTICES = "finishedNotices"
+        private const val KEY_ASKED_TO_NOTIFY = "askedToNotify"
         private const val KEY_SPATIAL_MAP = "spatialMapSeen"
         private const val KEY_THEME_MODE = "themeMode"
         private const val KEY_HEADER_INDICATOR = "headerIndicator"

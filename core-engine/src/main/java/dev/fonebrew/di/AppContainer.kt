@@ -611,8 +611,8 @@ class AppContainer(context: Context) {
             battery = dev.fonebrew.data.benchmark.Probes.androidBattery(context.applicationContext),
             device = { dev.fonebrew.data.benchmark.Probes.androidFingerprint() },
             foreground = object : dev.fonebrew.data.benchmark.ForegroundHold {
-                override fun acquire() = dev.fonebrew.service.GenerationService.start(context.applicationContext)
-                override fun release() = dev.fonebrew.service.GenerationService.stop(context.applicationContext)
+                override fun acquire() = dev.fonebrew.service.GenerationService.start(context.applicationContext, "benchmark")
+                override fun release() = dev.fonebrew.service.GenerationService.stop(context.applicationContext, "benchmark")
             },
         )
 
@@ -637,6 +637,22 @@ class AppContainer(context: Context) {
     // plus the redraw hub, lazy so it is built only once a widget is actually placed.
     val generationStatus: dev.fonebrew.data.GenerationStatus = dev.fonebrew.data.GenerationStatus()
     val agentReview: dev.fonebrew.data.AgentReviewHolder = dev.fonebrew.data.AgentReviewHolder()
+
+    /** For work that outlives the screen that started it: a loop, the agent. Main, as those screens expect. */
+    val workScope: kotlinx.coroutines.CoroutineScope =
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+    val loopRun: dev.fonebrew.ui.loops.LoopRunState = dev.fonebrew.ui.loops.LoopRunState()
+    val agentWork: dev.fonebrew.data.AgentWork = dev.fonebrew.data.AgentWork(
+        scope = workScope,
+        run = { ask, cancel, observer -> agentRepoRunner.runAgent(ask.objective, ask.picks, ask.modelId, budgets = ask.budgets, cancel = cancel, observer = observer) },
+        jobs = backgroundJobs,
+        review = agentReview,
+        keepAlive = { on ->
+            if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "agent")
+            else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "agent")
+        },
+    )
+
     /** Per-widget privacy switches (task titles, loop names), default OFF. */
     val widgetPrivacy: dev.fonebrew.data.WidgetPrivacyStore = dev.fonebrew.data.WidgetPrivacyStore.forContext(context)
     val widgetRoutes: dev.fonebrew.widget.WidgetRouteInbox = dev.fonebrew.widget.WidgetRouteInbox()
@@ -692,8 +708,8 @@ class AppContainer(context: Context) {
                             // Same courtesy the chat gives a resident local model. Whether Android lets a Data
                             // Layer callback start this service is device-only; a refusal is logged by the
                             // service itself and the turn runs without the boost.
-                            dev.fonebrew.service.GenerationService.start(appContext)
-                            AutoCloseable { dev.fonebrew.service.GenerationService.stop(appContext) }
+                            dev.fonebrew.service.GenerationService.start(appContext, "watch")
+                            AutoCloseable { dev.fonebrew.service.GenerationService.stop(appContext, "watch") }
                         } else {
                             AutoCloseable { }
                         }

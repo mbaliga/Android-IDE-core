@@ -11,29 +11,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.fonebrew.FonebrewApp
-import dev.fonebrew.data.AgentRepoRunner
 import dev.fonebrew.domain.agent.AgentBudgets
-import dev.fonebrew.domain.agent.AgentObserver
-import dev.fonebrew.domain.agent.AgentStep
-import dev.fonebrew.domain.agent.CancelToken
 import dev.fonebrew.domain.agent.ContextPick
 import dev.fonebrew.domain.agent.EngineBadge
-import dev.fonebrew.domain.agent.RunTotals
 import dev.fonebrew.domain.diff.ChangeSet
 import dev.fonebrew.domain.format.LocaleFormat
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -46,23 +39,22 @@ import java.util.Locale
 fun AgentFacet() {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val runner = container.agentRepoRunner
-    val scope = rememberCoroutineScope()
+    val work = container.agentWork
+    val now by work.state.collectAsState()
+    val askToNotify = dev.fonebrew.ui.notice.rememberAskToNotify()
     val runnable = remember { container.modelRegistry.allSpecs().filter { container.engineProvider.isRunnable(it) } }
     val currencyCode by container.pricingStore.currencyCode.collectAsState()
     val format: (Long) -> String = { LocaleFormat.currencyMinor(it, currencyCode, Locale.getDefault()) }
 
-    var objective by remember { mutableStateOf("") }
+    var objective by rememberSaveable { mutableStateOf(now.ask?.objective.orEmpty()) }
     var modelId by remember { mutableStateOf(dev.fonebrew.domain.agent.AgentModelDefault.defaultModelId(runnable)) }
     var maxSteps by remember { mutableStateOf(AgentBudgets.DEFAULT_STEPS) }
     val picks = remember { mutableStateListOf<ContextPick>() }
-    var status by remember { mutableStateOf<String?>(null) }
-    var proposal by remember { mutableStateOf<AgentRepoRunner.Proposal?>(null) }
+    val status = now.status
+    val proposal = now.proposal
+    val approved = now.approved
+    val busy = now.busy
     var reviewing by remember { mutableStateOf(false) }
-    var approved by remember { mutableStateOf<ChangeSet?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var cancel by remember { mutableStateOf<CancelToken?>(null) }
-    val liveSteps = remember { mutableStateListOf<AgentStep>() }
-    var liveTotals by remember { mutableStateOf(RunTotals()) }
     var showLog by remember { mutableStateOf(false) }
 
     val hosts by container.gitHostStore.hosts.collectAsState()
@@ -70,13 +62,6 @@ fun AgentFacet() {
     val target = dev.fonebrew.domain.git.AgentTarget.resolve(hosts, chosenId)
     val resolvedHost = (target as? dev.fonebrew.domain.git.AgentTarget.Resolution.Resolved)?.host
     val targetLabel = resolvedHost?.let { dev.fonebrew.domain.git.AgentTarget.label(it) }
-
-    // The home-screen "Agent review" widget follows this tab through AgentReviewHolder (a mirror; the
-    // proposal itself stays here, bound to this screen and the host it was read from). When the tab
-    // leaves composition its proposal and run are gone, so the mirror is cleared with them.
-    DisposableEffect(Unit) {
-        onDispose { container.agentReview.clear() }
-    }
 
     if (hosts.isEmpty()) {
         Hint("Connect a Git host in Settings, Dev. The agent then reads your repository and proposes changes for you to review.")
@@ -100,7 +85,7 @@ fun AgentFacet() {
                 WireButton(
                     dev.fonebrew.domain.git.AgentTarget.label(h),
                     selected = h.id == resolvedHost?.id, enabled = !busy,
-                    onClick = { chosenId = h.id; runner.chosenHostId = h.id; proposal = null; approved = null; status = null; picks.clear(); container.agentReview.clear() },
+                    onClick = { chosenId = h.id; runner.chosenHostId = h.id; picks.clear(); work.clear() },
                 )
             }
         }
@@ -136,48 +121,23 @@ fun AgentFacet() {
             enabled = !busy && objective.isNotBlank() && modelId != null && resolvedHost != null,
             onClick = {
                 val mid = modelId ?: return@WireButton
-                val token = CancelToken()
-                cancel = token; busy = true; proposal = null; approved = null; status = "running…"
-                val onDevice = container.modelRegistry.byId(mid)?.isOnDevice == true
-                container.agentReview.started(onDevice)
-                liveSteps.clear(); liveTotals = RunTotals(); showLog = true
-                scope.launch {
-                    val jobId = container.backgroundJobs.start("Agent: ${objective.take(40)}${if (objective.length > 40) "…" else ""}", "agent")
-                    val result = try {
-                        runner.runAgent(
-                            objective, picks.toList(), mid,
-                            budgets = AgentBudgets(maxSteps = maxSteps), cancel = token,
-                            observer = object : AgentObserver {
-                                override fun onStepStart(number: Int) { status = "step $number…" }
-                                override fun onStep(step: AgentStep, totals: RunTotals) { liveSteps += step; liveTotals = totals }
-                            },
-                        )
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        // Leaving this room cancels the run; without this the job would read "running"
-                        // forever (Chat's background strip, the Agent review widget).
-                        container.agentReview.finished()
-                        container.backgroundJobs.finish(jobId, failed = true)
-                        throw e
-                    }
-                    result.fold(
-                        { p ->
-                            proposal = p
-                            container.agentReview.offer(p, onDevice)
-                            status = (p.log?.outcome?.let { dev.fonebrew.domain.agent.StepLogPresenter.stop(it) } ?: "done") +
-                                " - ${p.changeSet.effective.size} change(s) proposed"
-                            container.backgroundJobs.finish(jobId)
-                        },
-                        { status = "failed: ${it.message}"; container.agentReview.finished(); container.backgroundJobs.finish(jobId, failed = true) },
-                    )
-                    busy = false; cancel = null
-                }
+                showLog = true
+                askToNotify()
+                work.start(
+                    dev.fonebrew.data.AgentWork.Ask(
+                        objective, picks.toList(), mid,
+                        onDevice = container.modelRegistry.byId(mid)?.isOnDevice == true,
+                        budgets = AgentBudgets(maxSteps = maxSteps),
+                    ),
+                )
             },
         )
-        if (busy) WireButton("Stop", onClick = { cancel?.cancel(); status = "stopping after the current step…" })
+        if (busy) WireButton("Stop", onClick = work::stop)
     }
+    if (busy) Hint("You can leave. It carries on, and the changes wait here for you.")
     status?.let { Spacer(Modifier.height(8.dp)); Hint(it) }
     val badge = spec?.let { EngineBadge(it.displayName, cloud = !it.isOnDevice) }
-    if (busy && badge != null) AgentRunLogView(badge, emptyList(), liveSteps, liveTotals, null, format)
+    if (busy && badge != null) AgentRunLogView(badge, emptyList(), now.steps, now.totals, null, format)
     proposal?.let { p ->
         Spacer(Modifier.height(6.dp))
         p.log?.let { log ->
@@ -191,10 +151,10 @@ fun AgentFacet() {
     if (ap != null && resolvedHost != null && !ap.isEmpty) {
         Spacer(Modifier.height(10.dp))
         AgentPublishSheet(
-            runner, resolvedHost, ap, objective,
+            runner, resolvedHost, ap, now.ask?.objective ?: objective,
             proposal?.log?.engine ?: badge ?: EngineBadge("unknown", cloud = false),
             proposal?.rawModelOutput,
-            onDone = { approved = null; proposal = null; status = null; container.agentReview.clear() },
+            onDone = { work.clear() },
         )
     }
 
@@ -211,7 +171,7 @@ fun AgentFacet() {
                     commitLabel = "Approve, then choose where it goes",
                     busy = false,
                     onCancel = { reviewing = false },
-                    onCommit = { a -> if (a.isEmpty) status = "nothing approved; nothing was sent" else approved = a; reviewing = false },
+                    onCommit = { a -> if (a.isEmpty) work.say("Nothing approved, so nothing was sent.") else work.approve(a); reviewing = false },
                 )
             }
         }

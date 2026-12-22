@@ -2,6 +2,8 @@
 
 package dev.fonebrew.ui.rooms
 
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -275,6 +277,26 @@ private fun GeneralSettings(
             fact,
             session::setHeaderIndicator,
         )
+    }
+
+    SettingsSection("While you're away", info = "A loop, the agent and a reply carry on when you leave Fonebrew. This tells you when one finishes or needs you. A locked screen shows only that something finished, never what.") {
+        val tell by session.finishedNotices.collectAsState()
+        var allowed by remember { mutableStateOf(dev.fonebrew.service.WorkNoticePoster.allowed(context)) }
+        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+        SettingsSwitch("Tell me when work finishes", tell && allowed, { on ->
+            session.setFinishedNotices(on)
+            if (on && !allowed && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        })
+        if (tell && !allowed) {
+            SettingsLink("Android is holding these back", {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+                    )
+                }
+            }, "Allow in settings")
+        }
     }
 
     SettingsSection("New chats", info = "Who answers when a conversation starts. You can change it in any chat, from the model name at the top.") {

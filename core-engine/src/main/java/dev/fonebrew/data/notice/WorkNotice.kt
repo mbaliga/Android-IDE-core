@@ -1,0 +1,33 @@
+package dev.fonebrew.data.notice
+
+import dev.fonebrew.data.BackgroundJobs
+
+/**
+ * What to say when something finishes while Fonebrew isn't on screen. [quiet] is what a locked phone
+ * shows: the name of a loop or a document is the owner's business, so it stays off the lock screen.
+ */
+data class WorkNotice(val title: String, val text: String, val quiet: String, val opens: Opens) {
+    enum class Opens { CHAT, AGENT, LOOPS }
+}
+
+object WorkNotices {
+    /** The jobs that were still running in [before] and are done in [after]. */
+    fun ended(before: List<BackgroundJobs.Job>, after: List<BackgroundJobs.Job>): List<BackgroundJobs.Job> {
+        val running = before.filter { it.finishedAt == null }.mapTo(HashSet()) { it.id }
+        return after.filter { it.finishedAt != null && it.id in running }
+    }
+
+    /** [changes] is how many changes an agent's proposal holds, or null when it made none to look at. */
+    fun of(job: BackgroundJobs.Job, changes: Int? = null): WorkNotice = when (job.kind) {
+        "agent" -> when {
+            job.failed -> WorkNotice("The agent stopped", "It ended before it had something to propose.", "Work has stopped", WorkNotice.Opens.AGENT)
+            changes == null || changes == 0 -> WorkNotice("The agent has finished", "It found nothing to change.", "Work has finished", WorkNotice.Opens.AGENT)
+            else -> WorkNotice("Your review is needed", if (changes == 1) "One change is ready. Nothing is written until you say so." else "$changes changes are ready. Nothing is written until you say so.", "Something needs you", WorkNotice.Opens.AGENT)
+        }
+        else ->
+            if (job.failed) WorkNotice(job.label, "It stopped before the end.", "Work has stopped", WorkNotice.Opens.LOOPS)
+            else WorkNotice(job.label, "Finished.", "Work has finished", WorkNotice.Opens.LOOPS)
+    }
+
+    val ANSWER = WorkNotice("Back to your chat", "The model has finished.", "Work has finished", WorkNotice.Opens.CHAT)
+}

@@ -64,7 +64,6 @@ import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.bpmn.Bounds
 import dev.fonebrew.domain.loop.GraphRunLedger
 import dev.fonebrew.domain.loop.GraphRunLog
-import dev.fonebrew.domain.loop.GraphRunResult
 import dev.fonebrew.domain.loop.GraphRunner
 import dev.fonebrew.domain.loop.NodeRunStatus
 import dev.fonebrew.domain.loop.RunPhase
@@ -127,7 +126,6 @@ import dev.fonebrew.domain.loop.ToolSideEffect
 import dev.fonebrew.domain.loop.WorkspaceHit
 import dev.fonebrew.data.loop.LoopEgressMemory
 import dev.fonebrew.data.loop.OkHttpLoopTransport
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -339,25 +337,30 @@ fun LoopRoom(
     // Loops opens on the list of loops; a loop someone asked for opens straight into the editor.
     var inLibrary by rememberSaveable { mutableStateOf(initialLoopId == null) }
 
-    var running by remember { mutableStateOf(false) }
-    var graphResult by remember { mutableStateOf<GraphRunResult?>(null) }
-    var ranNodeIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var runError by remember { mutableStateOf<String?>(null) }
+    // The run belongs to the app, not to this room: it goes on when the room closes. What follows reads
+    // it only while the loop on screen is the one that ran.
+    val work = container.loopRun
+    var draftToken by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    val mine = work.owner == (loopId ?: draftToken)
+    val running = work.running && mine
+    val graphResult = work.result.takeIf { mine }
+    val ranNodeIds = if (mine) work.ranNodeIds else emptySet()
+    val runError = work.error.takeIf { mine }
+    val liveSteps = if (mine) work.steps else emptyList()
+    val runView = if (mine) work.view else RunView.IDLE
+    val runBudget = work.budget.takeIf { mine }
+    val loggedNote = work.note.takeIf { mine }
+    val askToNotify = dev.fonebrew.ui.notice.rememberAskToNotify()
     var savedNote by remember { mutableStateOf<String?>(null) }
     // P3: run sheet (params + budget) + live streaming step list + a cancellable run job.
     var showRunSheet by remember { mutableStateOf(false) }
-    var liveSteps by remember { mutableStateOf<List<GraphStep>>(emptyList()) }
     // Live run view: a pure fold over the GraphRunner event stream (RunViewReducer). `nowMs` only
     // exists so elapsed times tick while a run is in flight.
-    var runView by remember { mutableStateOf(RunView.IDLE) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(running) {
         while (running) { nowMs = System.currentTimeMillis(); delay(200) }
         nowMs = System.currentTimeMillis()
     }
-    var runBudget by remember { mutableStateOf<LoopBudget?>(null) }
-    var runJob by remember { mutableStateOf<Job?>(null) }
-    var loggedNote by remember { mutableStateOf<String?>(null) }
 
     val egressMemory = remember { LoopEgressMemory(context) }
     val currency = remember { dev.fonebrew.domain.cost.CurrencyPref.DEFAULT }
@@ -445,7 +448,7 @@ fun LoopRoom(
                 edges.clear(); edges.addAll(fromBpmnEdges(g))
                 objective = g.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext?.get(EXT_OBJECTIVE).orEmpty()
                 loopId = loop.id; loopName = loop.name; savedNote = null
-                graphResult = null; liveSteps = emptyList(); runView = RunView.IDLE; runError = null
+                if (work.owner != loop.id) work.clear()
                 inLibrary = false
             }
         }
@@ -458,7 +461,7 @@ fun LoopRoom(
         nodes.add(LoopNode("end", BpmnNodeKind.END_EVENT, "End", xPx = 420f * density, yPx = 150f * density))
         edges.add(LoopEdge("start", "step-1")); edges.add(LoopEdge("step-1", "end"))
         objective = ""; loopId = null; loopName = "New loop"; savedNote = null; packageNote = null
-        graphResult = null; liveSteps = emptyList(); runView = RunView.IDLE; runError = null
+        draftToken = UUID.randomUUID().toString(); work.clear()
         inLibrary = false
     }
 
@@ -518,9 +521,9 @@ fun LoopRoom(
     // so, once, via [runForkNote].
     fun forkDraftForEditing() {
         if (forkedThisRun) return
-        if (loopId != null) { loopId = null; loopName = "$loopName (fork)" }
+        if (loopId != null) { loopId = null; loopName = "$loopName, copy" }
         forkedThisRun = true
-        runForkNote = "Editing forked into a new, unsaved draft — the run in progress is unaffected (FB-RAT-PHN-008)."
+        runForkNote = "You are changing a copy. The run goes on with the loop as it was."
     }
     fun guardEdit() {
         if (StagePresenter.shouldForkBeforeEdit(running)) forkDraftForEditing()
@@ -702,9 +705,16 @@ fun LoopRoom(
         // Remember what the user just confirmed so the next sheet can flag NEW hosts. (The gate
         // itself is GraphRunner's: it refuses any tool/host outside [confirmation].)
         egressMemory.remember(loopId, confirmation.hosts)
-        running = true; runError = null; graphResult = null; ranNodeIds = emptySet()
-        liveSteps = emptyList(); runBudget = budget; loggedNote = null
-        runView = RunView.IDLE
+        if (work.running) return
+        work.clear()
+        work.owner = loopId ?: draftToken; work.name = loopName; work.budget = budget; work.running = true
+        // Read once, now: the editor can move on to another loop while this one works.
+        val ranLoopId = loopId
+        val ranName = loopName
+        val ranObjective = objective
+        val ranNodes = nodes.toList()
+        val ranEdges = edges.toList()
+        askToNotify()
         forkedThisRun = false; runForkNote = null // §9: a fresh run gets its own fork-once gate
         // Token deltas can arrive many times a second; folding each into Compose state would
         // thrash recomposition. Coalesce consecutive deltas for the same step and flush at most
@@ -712,7 +722,7 @@ fun LoopRoom(
         var pendingDelta: RunProgress.StepDelta? = null
         var lastFlush = 0L
         fun flushDelta() {
-            pendingDelta?.let { runView = RunViewReducer.reduce(runView, it) }
+            pendingDelta?.let { work.view = RunViewReducer.reduce(work.view, it) }
             pendingDelta = null
             lastFlush = System.currentTimeMillis()
         }
@@ -723,11 +733,12 @@ fun LoopRoom(
                 if (System.currentTimeMillis() - lastFlush >= 80) flushDelta()
             } else {
                 flushDelta()
-                runView = RunViewReducer.reduce(runView, ev)
+                work.view = RunViewReducer.reduce(work.view, ev)
             }
         }
-        runJob = scope.launch {
-            val jobId = container.backgroundJobs.start(loopName.ifBlank { "Loop" }, "loop")
+        work.job = container.workScope.launch {
+            val jobId = container.backgroundJobs.start(ranName.ifBlank { "Loop" }, "loop")
+            dev.fonebrew.service.GenerationService.start(context.applicationContext, "loop")
             runCatching {
                 // Both caches key on spec.id and are populated exactly once per spec per run, so
                 // `engineFor(spec)` (a fresh CloudEngine instance on every call — EngineProvider.kt)
@@ -740,7 +751,7 @@ fun LoopRoom(
                     EngineGenerator(engineForSpec(spec), spec.modelPath, spec.contextWindow)
                 }
                 val fallback = runnable.first()
-                val graph = toBpmnGraph(loopId ?: "loop", loopName, nodes.toList(), edges.toList())
+                val graph = toBpmnGraph(ranLoopId ?: "loop", ranName, ranNodes, ranEdges)
                 // Every document the steps work from, found before the first step: a run that would
                 // have to stop halfway for a missing one does not start.
                 val sources = HashMap<String, DocSearch>()
@@ -775,7 +786,7 @@ fun LoopRoom(
                         // A step made from a document answers from the document: the passages it needs
                         // are looked up again each time it runs.
                         bn.ext[DocLoopKeys.DOC_ID]?.let(sources::get)?.let { doc ->
-                            GroundedGenerator(genFor(spec), doc, DocLoopKeys.sections(bn.ext), Grounding.budget(spec.contextWindow, used = 900), objective)
+                            GroundedGenerator(genFor(spec), doc, DocLoopKeys.sections(bn.ext), Grounding.budget(spec.contextWindow, used = 900), ranObjective)
                         } ?: genFor(spec)
                     },
                     // Tool nodes (docs/design/loop-tools.md): the only network edge is OkHttp behind
@@ -822,27 +833,27 @@ fun LoopRoom(
                     },
                 ).run(
                     graph = graph,
-                    objective = objective,
+                    objective = ranObjective,
                     params = params,
                     budget = budget,
-                    onStep = { step -> liveSteps = liveSteps + step },
+                    onStep = { step -> work.steps = work.steps + step },
                     onEvent = onRunEvent,
                     confirmation = confirmation,
                 ).let { Triple(it, recordingPolicy, fallback) }
             }.fold(
                 { (result, recordingPolicy, fallback) ->
-                    graphResult = result
-                    ranNodeIds = result.steps.map { it.nodeId }.toSet()
-                    liveSteps = result.steps
+                    work.result = result
+                    work.ranNodeIds = result.steps.map { it.nodeId }.toSet()
+                    work.steps = result.steps
                     if (result.steps.isNotEmpty()) {
                         val runId = UUID.randomUUID().toString()
                         val treeNodes = GraphRunLog.toNodes(
-                            objective = objective, result = result, loopRunId = runId, loopId = loopId,
+                            objective = ranObjective, result = result, loopRunId = runId, loopId = ranLoopId,
                             now = System.currentTimeMillis(), idGen = { UUID.randomUUID().toString() },
                         )
                         treeNodes.forEach { container.repository.insert(it) }
                         val entries = GraphRunLedger.toEntries(
-                            result = result, treeNodes = treeNodes, loopId = loopId, runId = runId,
+                            result = result, treeNodes = treeNodes, loopId = ranLoopId, runId = runId,
                             projectId = null, timestampMillis = System.currentTimeMillis(),
                             // Cost epic, last mile: price a loop-run's cloud steps through the
                             // same PricingBook a chat turn uses, keyed by each step's real
@@ -859,7 +870,7 @@ fun LoopRoom(
                             },
                         )
                         entries.forEach { container.ledgerStore.append(it) }
-                        loggedNote = "Logged ${result.steps.size} step(s) to Tree · run $runId"
+                        work.note = "Kept in Tree, with every step"
                     }
                     for (choice in recordingPolicy.recorded) {
                         container.delegationRecorder.record(
@@ -870,10 +881,11 @@ fun LoopRoom(
                     }
                     container.backgroundJobs.finish(jobId)
                 },
-                { runError = it.message; container.backgroundJobs.finish(jobId, failed = true) },
+                { work.error = if (it is kotlinx.coroutines.CancellationException) "You stopped it." else it.message; container.backgroundJobs.finish(jobId, failed = true) },
             )
-            running = false
-            runJob = null
+            work.running = false
+            work.job = null
+            dev.fonebrew.service.GenerationService.stop(context.applicationContext, "loop")
         }
     }
 
@@ -901,6 +913,7 @@ fun LoopRoom(
                 canDistill = runnable.isNotEmpty(),
                 unsavedDraft = pendingRecovery != null,
                 syncNote = syncNote,
+                runningId = work.owner.takeIf { work.running },
                 onOpen = ::loadLoop,
                 onDuplicate = { store.duplicate(it.id) },
                 onDelete = { store.delete(it.id) },
@@ -934,17 +947,18 @@ fun LoopRoom(
                     )
                     if (running) {
                         if (RunViewAction.CANCEL in StagePresenter.legalRunActions(RunViewStateClass.Running)) {
-                            HylePill("Stop", { runJob?.cancel() }, secondary = true, glyph = HyleGlyph.STOP)
+                            HylePill("Stop", { work.stop() }, secondary = true, glyph = HyleGlyph.STOP)
                         }
                     } else {
                         HylePill(
                             "Run",
                             { showRunSheet = true },
-                            enabled = objective.isNotBlank() && runnable.isNotEmpty() && nodes.any { it.kind == BpmnNodeKind.START_EVENT },
+                            enabled = !work.running && objective.isNotBlank() && runnable.isNotEmpty() && nodes.any { it.kind == BpmnNodeKind.START_EVENT },
                             glyph = HyleGlyph.PLAY,
                         )
                     }
                 }
+                if (work.running && !mine) ComposerNotice("${work.name.ifBlank { "Another loop" }} is running. One runs at a time.", "Stop it") { work.stop() }
                 savedNote?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 24.dp))
                 }
@@ -1457,6 +1471,7 @@ fun LoopRoom(
                 // §13: a real named Save supersedes the autosave slot — otherwise the next open
                 // would offer to "recover" content that's already safely saved.
                 store.delete(AUTOSAVE_LOOP_ID)
+                if (work.owner == draftToken) work.owner = id // the run follows its draft into the name it was saved under
                 loopId = id; loopName = name; savedNote = "Saved"; showSave = false
             },
         )
