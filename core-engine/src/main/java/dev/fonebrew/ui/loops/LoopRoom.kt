@@ -107,6 +107,7 @@ import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleWordTabs
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.SheetRow
+import dev.fonebrew.ui.chat.ComposerNotice
 import dev.fonebrew.ui.rooms.RoomHeader
 import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleDropdownField
@@ -945,15 +946,15 @@ fun LoopRoom(
                     }
                 }
                 savedNote?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 24.dp))
                 }
                 packageNote?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 24.dp))
                 }
                 // Glyph-led, not color-alone (owner is red/green colorblind) — same "⚠ " idiom
                 // stopLabel()/UsbFlashPanel already use for a failure elsewhere in this app.
                 templatesError?.let {
-                    Text("⚠ $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp))
+                    Text("⚠ $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 24.dp))
                 }
                 // Import provenance (mirrors the distillation banner below): an imported package's
                 // identity travels in the start event's ext map — the same carrier distillation
@@ -967,7 +968,7 @@ fun LoopRoom(
                                 "on ${prov["importedOn"]}.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp),
                         )
                     }
                 // Provenance surfacing (docs/design/loop-distillation.md step 5): a distilled
@@ -1224,20 +1225,9 @@ fun LoopRoom(
                         }
                     }
 
-                    // Intent View already renders its own Objective editor above — a second one
-                    // here would duplicate it, not complement it (finding: Intent view showed two
-                    // Objective editors). Stage/Graph have no Objective field of their own, so this
-                    // persistent footer is the only place they get one.
-                    if (view != LoopEditorView.INTENT) {
-                        Column(
-                            Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            HyleField(objective, { objective = it }, label = "What should it do?", mandatory = true, singleLine = false, modifier = Modifier.fillMaxWidth())
-                            if (objective.length > 200) {
-                                HylePill("Open full screen", onClick = { fullScreenEditTarget = "objective" })
-                            }
-                        }
+                    // Purpose holds this. The other two only say when it is missing, since Run waits for it.
+                    if (view != LoopEditorView.INTENT && objective.isBlank()) {
+                        ComposerNotice("Run waits for what this should do.", "Say it") { view = LoopEditorView.INTENT }
                     }
                 }
 

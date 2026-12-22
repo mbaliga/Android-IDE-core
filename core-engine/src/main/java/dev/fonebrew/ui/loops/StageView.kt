@@ -1,5 +1,12 @@
 package dev.fonebrew.ui.loops
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,7 +70,7 @@ fun StageView(
     onOpenPlaces: (String) -> Unit = {},
 ) {
     val colors = LocalHyleColors.current
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
         if (!narrative.hasStartEvent) {
             Text(
                 "Nothing here yet. Add a step to begin.",
@@ -125,16 +132,29 @@ private fun StageCardItem(
         StagePresenter.StageKind.GATEWAY -> "Choice"
         StagePresenter.StageKind.TASK -> "Step"
     }
-    HylePanel(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), onClick = onTap) {
+    // Only what the name doesn't already say: a step called "Start" needs no "Start" under it.
+    val facts = listOfNotNull(
+        kindLabel.takeIf { row.kind == StagePresenter.StageKind.GATEWAY || (row.kind != StagePresenter.StageKind.TASK && !it.equals(row.title, ignoreCase = true)) },
+        row.modelChip,
+        "Repeats until it does".takeIf { row.hasBoundedCycle },
+    ).joinToString(" · ")
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable(onClickLabel = "Change this step", onClick = onTap)) {
+        // One line runs through every step, in order; a choice is an open ring on it.
+        Canvas(Modifier.width(24.dp).fillMaxHeight()) {
+            val x = 6.dp.toPx()
+            val y = 26.dp.toPx()
+            val top = if (row.kind == StagePresenter.StageKind.START) y else 0f
+            val bottom = if (row.kind == StagePresenter.StageKind.END) y else size.height
+            drawLine(colors.hairline, Offset(x, top), Offset(x, bottom), strokeWidth = 1.5.dp.toPx())
+            drawCircle(colors.ink, radius = 8.dp.toPx(), center = Offset(x, y))
+            if (row.kind == StagePresenter.StageKind.GATEWAY) drawCircle(colors.violet, radius = 4.5.dp.toPx(), center = Offset(x, y), style = Stroke(2.dp.toPx()))
+            else drawCircle(if (row.kind == StagePresenter.StageKind.TASK) colors.violet else colors.textMid, radius = 4.5.dp.toPx(), center = Offset(x, y))
+        }
+        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(row.title, style = MaterialTheme.typography.titleMedium, color = colors.textHigh)
-                    if (row.hasBoundedCycle) {
-                        Text(" ↺ repeats", style = MaterialTheme.typography.labelSmall, color = colors.cyan, modifier = Modifier.padding(start = 4.dp))
-                    }
-                }
-                Text(kindLabel + (row.modelChip?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(row.title, style = MaterialTheme.typography.titleMedium, color = colors.textHigh)
+                if (facts.isNotEmpty()) Text(facts, style = MaterialTheme.typography.bodySmall, color = colors.textMid)
                 if (places != null) {
                     Text(
                         places, style = MaterialTheme.typography.bodyMedium, color = colors.violet,
@@ -173,18 +193,19 @@ private fun StageCardItem(
             }
         }
         if (row.gatewayBranches.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 4.dp)) {
                 for (b in row.gatewayBranches) {
                     Text(
-                        (if (b.isRepeat) "↺ " else "") + "${b.label} → ${b.targetTitle}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (b.isRepeat) colors.cyan else MaterialTheme.colorScheme.primary,
+                        if (b.isRepeat) "${b.label}: back to ${b.targetTitle}" else "${b.label}: ${b.targetTitle}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMid,
                     )
                 }
             }
             row.rejoinsAtTitle?.let {
-                Text("rejoins at “$it”", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                Text("Then on to $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             }
+        }
         }
     }
 }
@@ -197,10 +218,10 @@ private fun UnstructuredRegionCard(row: StagePresenter.UnstructuredRegionRow, on
     HylePanel(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("⚠", color = colors.violet, modifier = Modifier.padding(end = 6.dp)) // glyph first, colorblind rule
-            Text("Unstructured region — “${row.gatewayTitle}”", style = MaterialTheme.typography.titleSmall, color = colors.violet)
+            Text("Branches that cross, at ${row.gatewayTitle}", style = MaterialTheme.typography.titleSmall, color = colors.violet)
         }
         Text(
-            "This branch structure can't be shown as simple nested steps (a branch crosses into a sibling branch). Every node is listed below — nothing is hidden or flattened.",
+            "One branch joins another partway, so these can't be shown in a single order. Every step is listed here, and Map shows how they connect.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
