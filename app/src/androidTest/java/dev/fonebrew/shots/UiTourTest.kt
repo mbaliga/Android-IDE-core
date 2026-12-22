@@ -89,7 +89,10 @@ class UiTourTest {
     }
 
     private fun tap(label: String) {
-        byLabel(label).performClick()
+        val node = byLabel(label)
+        // A page stays where it was scrolled to, and a tap on something out of sight lands nowhere.
+        runCatching { node.performScrollTo() }
+        node.performClick()
         runCatching { compose.waitForIdle() }
     }
 
@@ -265,6 +268,6 @@ class UiTourTest {
 
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 20
+        const val MIN_SHOTS = 40
     }
 }
