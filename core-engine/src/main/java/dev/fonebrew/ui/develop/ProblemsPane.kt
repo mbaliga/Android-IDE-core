@@ -35,38 +35,39 @@ fun ProblemsPane() {
     var command by remember { mutableStateOf("") }
     var path by remember { mutableStateOf("") }
     var language by remember { mutableStateOf("python") }
-    val project = projects.firstOrNull()
+    val open by container.projectDesk.selected.collectAsState()
+    val project = open ?: projects.firstOrNull()
 
     Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (project == null) {
-            Text("Open or clone a project first (Develop → Project). The language server runs in a project's folder.")
+            Text("Open or start a project first. The language server runs in its folder.")
             return@Column
         }
-        Text("Project: ${project.name}")
-        HyleField(command, { command = it }, label = "Server command (e.g. pylsp)", modifier = Modifier.fillMaxWidth())
-        HyleField(language, { language = it }, label = "Language id (python, typescript)", modifier = Modifier.fillMaxWidth())
-        HyleField(path, { path = it }, label = "File to check (path in the project)", modifier = Modifier.fillMaxWidth())
+        Hint("In ${project.name}. The app brings no language server: install one, then type the command that starts it.")
+        HyleField(command, { command = it }, label = "Command that starts it", placeholder = "pylsp", modifier = Modifier.fillMaxWidth())
+        HyleField(language, { language = it }, label = "Language", modifier = Modifier.fillMaxWidth())
+        HyleField(path, { path = it }, label = "File to check", placeholder = "src/app.py", modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HylePill("Start", { service.start(project, command, language.trim().ifEmpty { "plaintext" }) })
-            HylePill("Check file", { service.checkFile(project, path.trim()) })
-            HylePill("Restart", { service.restart() })
-            HylePill("Stop", { service.stop() })
+            HylePill("Check the file", secondary = true, onClick = { service.checkFile(project, path.trim()) })
+            HylePill("Restart", secondary = true, onClick = { service.restart() })
+            HylePill("Stop", secondary = true, onClick = { service.stop() })
         }
         message?.let { Text(it) }
         val s = session
         if (s == null) {
-            Text("No language server is running.")
+            Text("None is running.")
             return@Column
         }
         val state by s.client.state.collectAsState()
         val problems by s.client.problems.collectAsState()
-        Text("Server: ${s.command} — ${state.name.lowercase().replace('_', ' ')}")
-        if (state == LspSessionState.CRASHED) Text("The server stopped unexpectedly. Restart replays the open files.")
-        if (problems.isEmpty()) Text("No diagnostics received yet.")
+        Text("${s.command}: ${state.name.lowercase().replace('_', ' ')}")
+        if (state == LspSessionState.CRASHED) Text("It stopped by itself. Restart gives it the open files again.")
+        if (problems.isEmpty()) Text("Nothing reported yet.")
         problems.values.forEach { doc ->
             val file = doc.uri.substringAfterLast('/')
-            Text(file + if (doc.current) "" else " (stale — the file changed after this analysis)")
-            if (doc.items.isEmpty()) Text("  no problems reported")
+            Text(file + if (doc.current) "" else " (from before the file last changed)")
+            if (doc.items.isEmpty()) Text("  No problems")
             doc.items.forEach { d ->
                 val sev = when (d.severity) { 1 -> "error"; 2 -> "warning"; 3 -> "info"; 4 -> "hint"; else -> "note" }
                 Text("  $sev ${d.startLine + 1}:${d.startCharacter + 1} ${d.message}" + (d.source?.let { " [$it]" } ?: ""))

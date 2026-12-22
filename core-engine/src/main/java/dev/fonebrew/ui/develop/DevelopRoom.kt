@@ -157,16 +157,16 @@ internal fun BuildsFacet() {
 
     Text("${host.owner}/${host.repo}", style = MaterialTheme.typography.titleSmall)
     Text(
-        "APKs your CI produced. Tests show as a badge. Install is sideload-only (Play forbids in-app installs).",
+        "What your Git host has built, ready to install on this phone.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(8.dp))
 
     when (val list = builds) {
-        null -> Hint("Loading…")
+        null -> Hint("Asking your Git host")
         else -> if (list.isEmpty()) {
-            Hint("No builds found — push a release or set up the apk-dist branch on your repo.")
+            Hint("None yet. A release, or a branch called apk-dist with an APK in it, shows up here.")
         } else {
             for (build in list.take(8)) {
                 var checks by remember(build.id) { mutableStateOf<dev.fonebrew.domain.builds.ChecksSummary?>(null) }
@@ -175,14 +175,14 @@ internal fun BuildsFacet() {
                 WireBox {
                     Text(build.name, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "${build.version} · ${build.source.name.lowercase().replace('_', ' ')}" +
-                            (if (build.sizeBytes > 0) " · ${build.sizeBytes / (1024 * 1024)} MB" else ""),
+                        "${build.version}, ${build.source.name.lowercase().replace('_', ' ')}" +
+                            (if (build.sizeBytes > 0) ", ${build.sizeBytes / (1024 * 1024)} MB" else ""),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     checks?.let { c ->
                         Text(
-                            "checks: ${c.conclusion.name.lowercase()}  (✓${c.passed} ✗${c.failed})",
+                            "Checks: ${c.conclusion.name.lowercase()}. ${c.passed} passed, ${c.failed} failed",
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
@@ -190,7 +190,7 @@ internal fun BuildsFacet() {
                     val url = container.buildsRepo.findApkUrl(build)
                     val p = prog
                     when {
-                        url == null -> Hint("no APK url")
+                        url == null -> Hint("There is no file to install")
                         p == null -> WireButton("Install") {
                             prog = 0f
                             scope.launch {
@@ -199,7 +199,7 @@ internal fun BuildsFacet() {
                                 }
                             }
                         }
-                        p < 0f -> Text("✗ install failed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        p < 0f -> Text("It could not be installed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                         else -> Text("${(p * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
                     }
                 }
@@ -316,8 +316,8 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
         running = true; outputBuf.setLength(0); output = ""; summary = null
         scope.launch {
             repo.exec(host, identityFor(host), store.knownHosts.value, recipe, { outputBuf.append(it); output = outputBuf.toString() }).fold(
-                { code -> summary = parse?.invoke(outputBuf.toString(), code) ?: "exit $code" },
-                { summary = "failed: ${it.message} — is the host trusted? connect once in Settings, Dev." },
+                { code -> summary = parse?.invoke(outputBuf.toString(), code) ?: if (code == 0) "Done" else "It ended with code $code" },
+                { summary = "That failed. ${it.message}. If you have never connected to this machine, do it once in Settings, Dev." },
             )
             running = false
         }
@@ -329,7 +329,7 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
             fqbn = dev.fonebrew.domain.device.Fqbn(fqbn.trim()),
             port = dev.fonebrew.domain.device.SerialPort(port.trim()),
         )
-    }.getOrElse { summary = "invalid FQBN/port: ${it.message}"; null }
+    }.getOrElse { summary = "The board or the port isn't written right. ${it.message}"; null }
 
     if (hasHosts) {
         Text("Host", style = MaterialTheme.typography.labelMedium)
@@ -342,9 +342,9 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
         HardwareModes.available(usbAvailable).forEach { m ->
             val label = when (m) {
                 HardwareMode.PI -> "Raspberry Pi"
-                HardwareMode.ARDUINO -> "Arduino (via Pi)"
-                HardwareMode.ESP -> "ESP-OTA"
-                HardwareMode.USB -> "This phone (USB)"
+                HardwareMode.ARDUINO -> "Arduino through a Pi"
+                HardwareMode.ESP -> "ESP board"
+                HardwareMode.USB -> "This phone's USB"
             }
             WireButton(label, selected = mode == m, onClick = { mode = m })
         }
@@ -362,18 +362,18 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
         Hint(
             "This runs over SSH and no machine is saved yet. Add one in Settings, Dev, and connect once to trust it. " +
                 "Then a Pi, or an Arduino plugged into it, shows up here." +
-                if (usbAvailable) " \"This phone (USB)\" is the one that needs no host at all." else "",
+                if (usbAvailable) " This phone's USB needs no other machine." else "",
         )
     } else when (mode) {
         HardwareMode.PI -> {
             WireButton("Open the terminal", onClick = onOpenTerminal)
         }
         HardwareMode.ARDUINO -> {
-            com.asystemofcells.hyle.cells.HyleField(fqbn, { fqbn = it }, label = "FQBN (packager:arch:board)", modifier = Modifier.fillMaxWidth())
+            com.asystemofcells.hyle.cells.HyleField(fqbn, { fqbn = it }, label = "Board, as arduino-cli names it", modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
-            com.asystemofcells.hyle.cells.HyleField(port, { port = it }, label = "Serial port on the host", modifier = Modifier.fillMaxWidth())
+            com.asystemofcells.hyle.cells.HyleField(port, { port = it }, label = "Port on that machine", modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
-            com.asystemofcells.hyle.cells.HyleField(sketch, { sketch = it }, label = "Sketch path on the host", modifier = Modifier.fillMaxWidth())
+            com.asystemofcells.hyle.cells.HyleField(sketch, { sketch = it }, label = "Where the sketch is on that machine", modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 WireButton("List boards", enabled = !running, onClick = {
@@ -389,7 +389,7 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
                         runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.upload(t, sketch.trim())) { o, _ -> uploadSummary(o) }
                     }
                 })
-                WireButton("Compile & upload", enabled = !running, onClick = {
+                WireButton("Compile and upload", enabled = !running, onClick = {
                     arduinoTarget()?.let { t ->
                         runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.compileAndUpload(t, sketch.trim())) { o, _ -> uploadSummary(o) }
                     }
@@ -397,11 +397,11 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
             }
         }
         HardwareMode.ESP -> {
-            com.asystemofcells.hyle.cells.HyleField(espIp, { espIp = it }, label = "ESP device IP", modifier = Modifier.fillMaxWidth())
+            com.asystemofcells.hyle.cells.HyleField(espIp, { espIp = it }, label = "Address of the ESP board", modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
-            com.asystemofcells.hyle.cells.HyleField(espBin, { espBin = it }, label = "Firmware .bin path on the host", modifier = Modifier.fillMaxWidth())
+            com.asystemofcells.hyle.cells.HyleField(espBin, { espBin = it }, label = "Where the .bin file is on that machine", modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
-            WireButton(if (running) "Flashing…" else "Flash over network", enabled = !running && espIp.isNotBlank() && espBin.isNotBlank(), onClick = {
+            WireButton(if (running) "Writing" else "Write it over the network", enabled = !running && espIp.isNotBlank() && espBin.isNotBlank(), onClick = {
                 runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.espOta(espIp.trim(), espBin.trim()), null)
             })
         }
@@ -409,7 +409,7 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
     }
     summary?.let {
         Spacer(Modifier.height(8.dp))
-        Text(it, style = MaterialTheme.typography.bodyMedium, color = if (it.startsWith("✓")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+        Text(it, style = MaterialTheme.typography.bodyMedium)
     }
     if (output.isNotBlank()) {
         Spacer(Modifier.height(8.dp))
@@ -417,7 +417,19 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
             Text(output, style = MaterialTheme.typography.labelSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
         }
     }
+    if (usbAvailable) FlipperSection {
+        val term = container.terminalSession
+        if (term.mode.value != dev.fonebrew.data.remote.TerminalSessionHolder.FLIPPER) term.switchTo(dev.fonebrew.data.remote.TerminalSessionHolder.FLIPPER)
+        onOpenTerminal()
+    }
 }
+
+/** The Flipper's own command line, in the terminal. That is all this build does with one. */
+@Composable
+private fun FlipperSection(onOpen: () -> Unit) = dev.fonebrew.ui.rooms.SettingsSection(
+    "Flipper Zero",
+    info = "Plug it in with a USB cable. You type commands to it and read what it answers. Whatever the terminal is running now ends when you switch to it. Putting apps or firmware on a Flipper isn't in this build.",
+) { dev.fonebrew.ui.rooms.SettingsLink("Open its console", onOpen) }
 
 /**
  * Direct-USB flashing (agentic-ide #4) — the on-phone panel. Lists attached USB devices, takes a
@@ -477,17 +489,16 @@ private fun UsbFlashPanel() {
 
     fun runFlash(overrideBoardCheck: Boolean) {
         val board = boards.firstOrNull { it.device.deviceName == selected }?.device ?: return
-        busy = true; progress = "requesting USB permission…"; mismatch = null
+        busy = true; progress = "Asking for the USB cable"; mismatch = null
         scope.launch {
             try {
-                if (!flasher.requestPermission(board)) { progress = "USB permission denied"; return@launch }
+                if (!flasher.requestPermission(board)) { progress = "Android didn't let the app use the cable."; return@launch }
                 val uri = hexUri
                 val hex = if (uri != null) {
-                    flasher.readHex(uri).getOrElse { progress = "can't read that .hex — ${it.message}"; return@launch }
+                    flasher.readHex(uri).getOrElse { progress = "That file can't be read. ${it.message}"; return@launch }
                 } else {
                     runCatching { java.io.File(hexPath.trim()).readText() }.getOrElse {
-                        progress = "can't read ${hexPath.trim()} — ${it.message}. Only files inside this " +
-                            "app's own storage are readable by path; use Choose .hex for anything else."
+                        progress = "${hexPath.trim()} can't be read. ${it.message}. Choose the file instead."
                         return@launch
                     }
                 }
@@ -500,7 +511,7 @@ private fun UsbFlashPanel() {
                     // A wrong-board refusal is recoverable and gets its own confirm affordance; every
                     // other failure is just a message. Nothing was written in either case.
                     if (e is dev.fonebrew.data.device.UsbFlasher.BoardMismatch) mismatch = e
-                    progress = if (e is dev.fonebrew.data.device.UsbFlasher.BoardMismatch) e.message else "failed: ${e.message}"
+                    progress = if (e is dev.fonebrew.data.device.UsbFlasher.BoardMismatch) e.message else "That failed. ${e.message}"
                 }
             } finally {
                 busy = false
@@ -519,13 +530,13 @@ private fun UsbFlashPanel() {
     } else {
         boards.forEach { b ->
             WireButton(
-                (if (b.cdc) "✓ " else "✗ ") + b.label,
+                b.label + if (b.cdc) "" else ", which the phone can't open",
                 selected = b.device.deviceName == selected,
                 onClick = { selected = b.device.deviceName },
             )
         }
         Spacer(Modifier.height(4.dp))
-        Hint("A tick means the phone can open it. What kind of board it is gets checked before anything is written.")
+        Hint("What kind of board it is gets checked before anything is written.")
     }
     }
 
@@ -534,7 +545,7 @@ private fun UsbFlashPanel() {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         dev.fonebrew.domain.device.usb.AvrParts.BOARDS.forEach { b ->
             WireButton(
-                verdictMark(b.verdict) + " " + b.displayName,
+                b.displayName,
                 selected = expected?.displayName == b.displayName,
                 onClick = { expected = b; mismatch = null },
             )
@@ -575,33 +586,17 @@ private fun UsbFlashPanel() {
 
     Spacer(Modifier.height(8.dp))
     WireButton(
-        if (busy) "Writing…" else "Write to the board",
+        if (busy) "Writing" else "Write to the board",
         enabled = !busy && selected != null && (hexUri != null || hexPath.isNotBlank()),
         onClick = { runFlash(overrideBoardCheck = false) },
     )
     mismatch?.let { m ->
-        Spacer(Modifier.height(8.dp))
-        WireBox {
-            Text("Wrong board", style = MaterialTheme.typography.labelMedium)
-            Text(
-                "The board answered as a ${m.found.name}; this .hex is marked as being for a " +
-                    "${m.expected.name}. Nothing has been written — the signature is read before program " +
-                    "mode is entered. If the label is wrong and you know what's plugged in, flash it anyway.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            WireButton("Flash anyway — I know this board", enabled = !busy, onClick = { runFlash(overrideBoardCheck = true) })
-        }
+        AskSheet(
+            "This isn't the board the file is for", "It says it is a ${m.found.name}, and the file is for a ${m.expected.name}. Nothing has been written.",
+            "Write it anyway", { mismatch = null; runFlash(overrideBoardCheck = true) }, { mismatch = null },
+        )
     }
-    progress?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = if (it.startsWith("done")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
-}
-
-/** ✓ flashable from this phone · ⚠ right protocol, missing driver/adapter · ✗ protocol this app doesn't speak. */
-private fun verdictMark(verdict: dev.fonebrew.domain.device.usb.UsbFlashVerdict): String = when (verdict) {
-    dev.fonebrew.domain.device.usb.UsbFlashVerdict.SUPPORTED -> "✓"
-    dev.fonebrew.domain.device.usb.UsbFlashVerdict.NEEDS_ADAPTER -> "⚠"
-    dev.fonebrew.domain.device.usb.UsbFlashVerdict.WRONG_PROTOCOL -> "✗"
+    progress?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium) }
 }
 
 /** The picked document's own name, for the "Picked: …" line — a SAF uri's path is not showable. */
@@ -616,14 +611,14 @@ private fun hexDisplayName(context: android.content.Context, uri: android.net.Ur
 private fun compileSummary(out: String): String {
     val r = dev.fonebrew.domain.device.ArduinoCli.parseCompile(out)
     return if (r.ok) {
-        "✓ compiled" + (r.size?.programBytes?.let { " · $it bytes" } ?: "")
+        "Compiled" + (r.size?.programBytes?.let { ", $it bytes" } ?: "")
     } else {
         val first = r.errors.firstOrNull()
-        "✗ ${r.errors.size} error(s)" + (first?.let { " — ${it.file}:${it.line} ${it.message}" } ?: "")
+        "It did not compile" + (first?.let { ". ${it.file}, line ${it.line}: ${it.message}" } ?: "")
     }
 }
 
 private fun uploadSummary(out: String): String {
     val r = dev.fonebrew.domain.device.ArduinoCli.parseUpload(out)
-    return if (r.ok) "✓ uploaded" else "✗ upload failed"
+    return if (r.ok) "Uploaded" else "The upload failed"
 }

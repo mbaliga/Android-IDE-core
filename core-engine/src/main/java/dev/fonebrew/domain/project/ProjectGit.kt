@@ -221,6 +221,9 @@ class ProjectGit(
             }
         }
 
+    /** Says where a project that was started here goes from now on. It had no such place before; one it has is never replaced. */
+    suspend fun addRemote(path: String, url: String, name: String = "origin") = withContext(io) { client.addRemote(path, name, url) }
+
     /** Pushes [branch] (default: the current one) to [remote], setting upstream tracking when it has none. */
     suspend fun push(path: String, remote: String = "origin", branch: String? = null, force: Boolean = false, onEvent: (TransferEvent) -> Unit = {}): PushResult {
         val b = branch ?: repo(path) { it.currentBranch() } ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached; check out a branch to push")

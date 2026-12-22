@@ -120,12 +120,12 @@ fun RunPanel() {
             l.events().collect { event ->
                 when (event) {
                     is ExecutionEvent.OutputChunk -> output = (output + event.text).takeLast(60_000)
-                    is ExecutionEvent.StateChanged -> { status = event.newState.name.lowercase().replace('_', ' ') + (event.reason?.let { " - $it" } ?: ""); }
+                    is ExecutionEvent.StateChanged -> { status = event.newState.name.lowercase().replace('_', ' ') + (event.reason?.let { ". $it" } ?: ""); }
                     is ExecutionEvent.ReceiptReady -> outcome = RunOutcomes.from(event.receipt, t ?: RunTarget.Local, command)
                     is ExecutionEvent.HeartbeatReceived -> {}
                 }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = "lost the run's event stream: ${e.message}" }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = "The app lost sight of the run. ${e.message}" }
         wbJob?.cancel()
         busy = false; live = null
     }
@@ -219,37 +219,22 @@ fun RunPanel() {
 
     when (val g = gate) {
         null, Preflight.Allowed -> {}
-        is Preflight.NeedsGrant -> {
-            Spacer(Modifier.height(8.dp))
-            WireBox {
-                Text("Allow ${target?.label} to run commands?", style = MaterialTheme.typography.bodyMedium)
-                Hint("This covers running commands on ${target?.label} and nothing else.")
-                Spacer(Modifier.height(6.dp))
-                WireButton("Allow", onClick = {
-                    val t = target ?: return@WireButton
-                    driver.grant(t)
-                    gate = null
-                    begin()      // re-asks authority for real; a confirmation-required target will then show its own prompt
-                })
+        is Preflight.NeedsGrant -> AskSheet("Allow ${target?.label} to run commands?", "This covers running commands there and nothing else.", "Allow", {
+            target?.let { t ->
+                driver.grant(t)
+                gate = null
+                begin()      // re-asks authority for real; a confirmation-required target will then show its own prompt
             }
-        }
-        is Preflight.NeedsConfirmation -> {
-            Spacer(Modifier.height(8.dp))
-            WireBox {
-                Text("Run this on ${target?.label}?", style = MaterialTheme.typography.bodyMedium)
-                Hint("It runs outside this phone, so Fonebrew asks every time.")
-                Spacer(Modifier.height(6.dp))
-                WireButton("Run it", onClick = { target?.let { launch(it, Confirmation(g.promptRef)) } })
-            }
-        }
+        }, { gate = null })
+        is Preflight.NeedsConfirmation -> AskSheet("Run this on ${target?.label}?", "$command\n\nIt runs outside this phone, so Fonebrew asks every time.", "Run it", { target?.let { launch(it, Confirmation(g.promptRef)) } }, { gate = null })
     }
 
     error?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     outcome?.let { o ->
         Spacer(Modifier.height(8.dp))
         WireBox {
-            Text((if (o.succeeded) "✓ " else "✗ ") + o.exitState.name.lowercase().replace('_', ' '), style = MaterialTheme.typography.bodyMedium)
-            Text(o.targetLabel + (o.durationMs?.let { " · ${it / 1000.0}s" } ?: "") + " · receipt ${o.receiptId}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (o.succeeded) "It worked" else "It did not work: " + o.exitState.name.lowercase().replace('_', ' '), style = MaterialTheme.typography.bodyMedium)
+            Text(o.targetLabel + (o.durationMs?.let { ", ${it / 1000.0} s" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     writeBack?.let { wb ->
@@ -258,9 +243,9 @@ fun RunPanel() {
             WriteBackState.NotApplicable -> ""
             WriteBackState.Pending -> "Files: waiting for the run to finish before copying results back."
             is WriteBackState.Skipped -> "Files: ${wb.why}."
-            is WriteBackState.Failed -> "Files: could not be copied back - ${wb.why}."
+            is WriteBackState.Failed -> "Files: could not be copied back. ${wb.why}."
             is WriteBackState.Done -> "Files: ${wb.report.updated.size} updated, ${wb.report.created.size} new" +
-                (if (wb.report.conflicts.isNotEmpty()) ", ${wb.report.conflicts.size} NOT written because you changed them meanwhile (${wb.report.conflicts.take(3).joinToString()})" else "") +
+                (if (wb.report.conflicts.isNotEmpty()) ", ${wb.report.conflicts.size} not written, because you changed them meanwhile (${wb.report.conflicts.take(3).joinToString()})" else "") +
                 (if (wb.report.skipped.isNotEmpty()) ", ${wb.report.skipped.size} skipped" else "") + "."
         }.ifBlank { "" })
     }
@@ -277,14 +262,14 @@ fun RunPanel() {
         Text("Recent runs", style = MaterialTheme.typography.labelMedium)
         recent.forEach { e ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text((e.finalState?.lowercase()?.replace('_', ' ') ?: "may still be running") + " · " + e.commandLabel.take(40), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                if (e.finalState == null && !busy) WireButton("Reattach", onClick = {
+                Text(e.commandLabel.take(40) + ". " + (e.finalState?.lowercase()?.replace('_', ' ') ?: "May still be running"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                if (e.finalState == null && !busy) WireButton("Follow it", onClick = {
                     scope.launch {
                         val provider = if (e.targetId == RunTarget.Termux.targetId) container.termuxExecutionProvider else container.localExecutionProvider
                         val handle = provider.reconnect(ReconnectTokenHandle(e.reconnectToken))
                         if (handle == null) { error = "That run can no longer be found."; return@launch }
                         output = ""; outcome = null; error = null; gate = null
-                        status = handle.state.name.lowercase().replace('_', ' ') + (handle.stateReason?.let { " - $it" } ?: "")
+                        status = handle.state.name.lowercase().replace('_', ' ') + (handle.stateReason?.let { ". $it" } ?: "")
                         if (handle.state != ExecutionState.TARGET_STATE_UNKNOWN || e.targetId == RunTarget.Termux.targetId) follow(Launch.Started(handle, provider), null, null)
                     }
                 })

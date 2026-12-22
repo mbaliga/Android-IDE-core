@@ -4,7 +4,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
@@ -95,29 +94,23 @@ fun AgentFacet() {
     Spacer(Modifier.height(6.dp))
     com.asystemofcells.hyle.cells.HyleField(objective, { objective = it }, label = "What should change?", singleLine = false, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
-    Text("Model", style = MaterialTheme.typography.labelMedium)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        runnable.forEach { s ->
-            WireButton((if (s.isOnDevice) "⌂ " else "☁ ") + s.displayName.removePrefix("☁").trim(), selected = s.id == modelId, enabled = !busy, onClick = { modelId = s.id })
-        }
-    }
+    ModelPick(runnable, modelId, enabled = !busy) { modelId = it }
     val spec = runnable.firstOrNull { it.id == modelId }
-    spec?.let { Hint(EngineBadge(it.displayName.removePrefix("☁").trim(), cloud = !it.isOnDevice).let { b -> "${b.glyph} ${b.label}" }) }
     if (spec == null && dev.fonebrew.domain.agent.AgentModelDefault.needsExplicitCloudChoice(runnable)) {
-        Hint("No on-device model is available. Choosing a ☁ model sends the files the agent reads to that provider - pick one to continue.")
+        Hint("There is no model on this phone that can do this. A cloud one gets the files the agent reads, so pick it yourself to go on.")
     }
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text("Step cap: $maxSteps (max ${AgentBudgets.HARD_MAX_STEPS})", style = MaterialTheme.typography.labelMedium)
-        WireButton("−", enabled = !busy && maxSteps > 1, onClick = { maxSteps-- })
-        WireButton("+", enabled = !busy && maxSteps < AgentBudgets.HARD_MAX_STEPS, onClick = { maxSteps++ })
+        Text("At most $maxSteps steps", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        WireButton("Fewer", enabled = !busy && maxSteps > 1, onClick = { maxSteps-- })
+        WireButton("More", enabled = !busy && maxSteps < AgentBudgets.HARD_MAX_STEPS, onClick = { maxSteps++ })
     }
     Spacer(Modifier.height(6.dp))
     if (!busy) AgentContextPicker(if (resolvedHost != null) runner.repoView() else null, picks, spec?.contextWindow ?: 4096)
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         WireButton(
-            if (busy) "Working…" else "Run",
+            if (busy) "Working" else "Run",
             enabled = !busy && objective.isNotBlank() && modelId != null && resolvedHost != null,
             onClick = {
                 val mid = modelId ?: return@WireButton
@@ -161,20 +154,15 @@ fun AgentFacet() {
 
     if (reviewing) {
         val p = proposal
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { reviewing = false },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                dev.fonebrew.ui.ide.ReviewSheet(
-                    changeSet = p?.changeSet ?: ChangeSet(emptyList()),
-                    title = "Review - agent changes" + (targetLabel?.let { " from $it" } ?: ""),
-                    commitLabel = "Approve, then choose where it goes",
-                    busy = false,
-                    onCancel = { reviewing = false },
-                    onCommit = { a -> if (a.isEmpty) work.say("Nothing approved, so nothing was sent.") else work.approve(a); reviewing = false },
-                )
-            }
+        WholePage({ reviewing = false }) {
+            dev.fonebrew.ui.ide.ReviewSheet(
+                changeSet = p?.changeSet ?: ChangeSet(emptyList()),
+                title = "What the agent suggests" + (targetLabel?.let { " for $it" } ?: ""),
+                commitLabel = "Keep what's on",
+                busy = false,
+                onCancel = { reviewing = false },
+                onCommit = { a -> if (a.isEmpty) work.say("Nothing approved, so nothing was sent.") else work.approve(a); reviewing = false },
+            )
         }
     }
 }

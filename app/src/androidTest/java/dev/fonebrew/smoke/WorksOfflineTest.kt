@@ -134,6 +134,7 @@ class WorksOfflineTest {
             compose.onAllNodesWithContentDescription("Develop").onLast().performClick()
             tap("See the agent work")
             waitFor("the practice project's agent", hasText("What should it do?"))
+            tap("Model")
             tap(provider.displayName)
             picture("44-agent-start")
             tap("Start")

@@ -7,12 +7,15 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Crash journal for unsaved editor buffers: one small JSON file per (project, path) under
+ * Crash journal for the unsaved editor buffers of ONE project: one small JSON file per path under
  * [dir] (inside app-private storage, NOT inside the working tree, so a draft can never be committed
  * by accident). Writes are atomic (temp + rename); a corrupt file reads as "no draft".
+ *
+ * Every project used to share one folder, so a README in two of them was one draft. [shared] is that
+ * folder: it is still read, so nothing kept there is lost, and never written.
  */
-class FileDraftJournal(private val dir: File) : DraftJournal {
-    private fun fileFor(path: String): File {
+class FileDraftJournal(private val dir: File, private val shared: File? = null) : DraftJournal {
+    private fun fileFor(path: String, dir: File = this.dir): File {
         val h = MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
         return File(dir, "$h.json")
     }
@@ -25,11 +28,14 @@ class FileDraftJournal(private val dir: File) : DraftJournal {
         if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
     }
 
-    override fun get(path: String): Draft? = runCatching {
-        val o = JSONObject(fileFor(path).readText())
-        if (o.getString("path") != path) return null
-        Draft(path, o.optString("base").takeIf { it.isNotEmpty() && it != "null" }, o.getString("text"), o.optLong("at"))
+    override fun get(path: String): Draft? = (read(fileFor(path)) ?: shared?.let { read(fileFor(path, it)) })?.takeIf { it.path == path }
+
+    private fun read(f: File): Draft? = runCatching {
+        val o = JSONObject(f.readText())
+        Draft(o.getString("path"), o.optString("base").takeIf { it.isNotEmpty() && it != "null" }, o.getString("text"), o.optLong("at"))
     }.getOrNull()
 
-    override fun clear(path: String) { fileFor(path).delete() }
+    override fun clear(path: String) { fileFor(path).delete(); shared?.let { fileFor(path, it).delete() } }
+
+    override fun paths(): Set<String> = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { read(it)?.path }.toSet()
 }

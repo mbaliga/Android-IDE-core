@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.fonebrew.FonebrewApp
-import dev.fonebrew.domain.builds.ApkClaim
 import dev.fonebrew.domain.builds.AppRole
 import dev.fonebrew.domain.builds.BuildArtifactType
 import dev.fonebrew.domain.builds.CiRunRecord
@@ -52,59 +51,59 @@ internal fun SelfBuildSection(host: GitHost) {
         if (artifact != null && result.resultCode == Activity.RESULT_OK && uri != null) {
             scope.launch {
                 runCatching { container.buildsRepo.exportArtifact(context, artifact, uri) }
-                    .onSuccess { notes = notes + ("export" to "Exported ${artifact.entry.name} (re-verified against its SHA-256 as it was written).") }
-                    .onFailure { notes = notes + ("export" to "Export failed: ${it.message}. Nothing usable was written by Fonebrew.") }
+                    .onSuccess { notes = notes + ("export" to "${artifact.entry.name} is exported, and was checked again as it was written.") }
+                    .onFailure { notes = notes + ("export" to "The export failed: ${it.message}. Don't use the file.") }
             }
         }
     }
 
     Spacer(Modifier.height(12.dp))
-    Text("Self-build", style = MaterialTheme.typography.titleSmall)
+    Text("Fonebrew, built by your Git host", style = MaterialTheme.typography.titleSmall)
     Hint(
-        "Start one from Run → a CI target → \"Self-build (phone + watch)\". It builds, tests and signs this app on the host's CI; " +
-            "it never publishes to a store. Install and export are separate steps below, and every APK is checked from the file itself first.",
+        "Start one in Develop, Audit: pick your Git host under Run a command, then Build Fonebrew. It builds, tests and signs this app there and never publishes it. " +
+            "Each file is checked before you can install or export it.",
     )
     if (runs.isEmpty()) {
-        Hint("No CI runs started from this phone yet.")
+        Hint("None started from this phone yet.")
         return
     }
     for (run in runs) {
         WireBox {
             Text("${run.sourceSha.take(7)} on ${run.ref}", style = MaterialTheme.typography.bodyMedium)
             Text(
-                "run " + (run.runId?.toString() ?: "not confirmed yet") + " · dispatched ${run.dispatchedAt}",
+                "Run " + (run.runId?.toString() ?: "not confirmed yet") + ", started ${run.dispatchedAt}",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             notes[run.reconnectToken]?.let { Hint(it) }
-            WireButton("Fetch and verify results", enabled = run.runId != null) {
-                notes = notes + (run.reconnectToken to "Fetching…")
+            WireButton("Get the results and check them", enabled = run.runId != null) {
+                notes = notes + (run.reconnectToken to "Getting them")
                 scope.launch {
                     val outcome = runCatching { fetchAndJudge(container, context.applicationContext, host, run) }
                     outcome.onSuccess { (files, pair) ->
                         fetched = fetched + (run.reconnectToken to files)
-                        notes = notes + (run.reconnectToken to (pair ?: "Fetched ${files.size} files."))
-                    }.onFailure { notes = notes + (run.reconnectToken to "Not fetched: ${it.message}. Nothing was stored as usable.") }
+                        notes = notes + (run.reconnectToken to (pair ?: "${files.size} files, checked."))
+                    }.onFailure { notes = notes + (run.reconnectToken to "They could not be had: ${it.message}. Nothing was kept.") }
                 }
             }
             for (item in fetched[run.reconnectToken].orEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(item.artifact.entry.name, style = MaterialTheme.typography.bodySmall)
-                Hint(item.decision?.message ?: "${item.artifact.entry.type.manifestName} · ${item.artifact.entry.size / 1024} KB · SHA-256 verified")
+                Hint(item.decision?.message ?: "${item.artifact.entry.type.manifestName}, ${item.artifact.entry.size / 1024} KB, checked")
                 androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
                     if (item.decision != null) {
                         WireButton("Install", enabled = item.decision.mayLaunch && item.artifact.entry.apk?.role != AppRole.WATCH) {
                             scope.launch {
                                 val d = withContext(Dispatchers.IO) { container.apkInstaller.launchInstall(item.staged!!, item.artifact.entry.apk) }
-                                notes = notes + (run.reconnectToken to (if (d.mayLaunch) "Handed to the system installer: ${d.message}" else d.message))
+                                notes = notes + (run.reconnectToken to (if (d.mayLaunch) "Android is asked to install it. ${d.message}" else d.message))
                             }
                         }
                     }
-                    WireButton("Export…") {
+                    WireButton("Export") {
                         pendingExport = item.artifact
                         exportLauncher.launch(container.buildsRepo.artifactExportIntent(item.artifact))
                     }
                 }
-                if (item.artifact.entry.apk?.role == AppRole.WATCH) Hint("A watch APK is not installed from the phone's installer; export it and install it on the watch.")
+                if (item.artifact.entry.apk?.role == AppRole.WATCH) Hint("This one is for the watch. Export it and install it there.")
             }
         }
     }
@@ -137,8 +136,8 @@ private suspend fun fetchAndJudge(
     }
     val summary = pairs.joinToString(" ") { (flavor, v) ->
         when (v) {
-            PairVerdict.Matched -> "$flavor phone+watch: same application ID and signing key."
-            is PairVerdict.Mismatched -> "$flavor phone+watch MISMATCH: ${v.problems.joinToString("; ")}."
+            PairVerdict.Matched -> "The $flavor phone and watch apps belong together."
+            is PairVerdict.Mismatched -> "The $flavor phone and watch apps don't belong together: ${v.problems.joinToString(", ")}."
         }
     }.ifBlank { null }
     judged to summary

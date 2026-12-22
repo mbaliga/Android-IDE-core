@@ -212,4 +212,6 @@ interface DraftJournal {
     fun put(draft: Draft)
     fun get(path: String): Draft?
     fun clear(path: String)
+    /** Every path that has a draft. */
+    fun paths(): Set<String> = emptySet()
 }

@@ -52,7 +52,7 @@ class ProjectAgentWork(
     private val git: ProjectGit,
     private val pathOf: (ProjectRecord) -> String,
     private val workspaceOf: (ProjectRecord) -> ProjectWorkspace,
-    private val journal: () -> DraftJournal,
+    private val journalOf: (ProjectRecord) -> DraftJournal,
     private val commands: () -> CommandPort,
     private val identity: () -> Identity?,
     /** Lets the agent start commands on `phone` or `termux`, because the person said so on the way in. */
@@ -180,9 +180,10 @@ class ProjectAgentWork(
             },
             opening = { work?.opening(ask.objective) ?: dev.fonebrew.domain.agent.Opening.NONE },
         ) { view ->
+            val drafts = journalOf(ask.project)
             ProjectWork(
-                ask.project.id, path, view, ProjectEditApplier(files, journal(), saveOpenBuffers = true), git, commands(), identity, ask.orders,
-                notMine = ProjectWork.dirtyFiles(before), unsaved = { journal().get(it) != null },
+                ask.project.id, path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, commands(), identity, ask.orders,
+                notMine = ProjectWork.dirtyFiles(before), unsaved = { drafts.get(it) != null },
             ).also { work = it }.registry()
         }
         val w = work
