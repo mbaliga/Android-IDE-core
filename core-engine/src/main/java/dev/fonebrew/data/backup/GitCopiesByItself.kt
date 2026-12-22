@@ -8,6 +8,7 @@ import android.content.Context
 import dev.fonebrew.domain.backup.CopiesKept
 import dev.fonebrew.domain.backup.CopyEvery
 import dev.fonebrew.domain.backup.CopySchedule
+import dev.fonebrew.service.JobIds
 import dev.fonebrew.service.QuietJobService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,10 +73,10 @@ class GitCopiesByItself(
 
         fun wakeUp(app: Context, on: Boolean) {
             val jobs = app.getSystemService(JobScheduler::class.java) ?: return
-            if (!on) { jobs.cancel(QuietJobService.GIT); return }
-            if (jobs.getPendingJob(QuietJobService.GIT) != null) return
+            if (!on) { jobs.cancel(JobIds.GIT); return }
+            if (jobs.getPendingJob(JobIds.GIT) != null) return
             jobs.schedule(
-                JobInfo.Builder(QuietJobService.GIT, ComponentName(app, QuietJobService::class.java))
+                JobInfo.Builder(JobIds.GIT, ComponentName(app, QuietJobService::class.java))
                     .setPeriodic(LOOK_EVERY_MS).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setRequiresBatteryNotLow(true).build(),
             )
         }

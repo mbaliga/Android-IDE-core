@@ -13,6 +13,7 @@ import dev.fonebrew.domain.organise.ChatFacts
 import dev.fonebrew.domain.organise.Organise
 import dev.fonebrew.domain.organise.Tidying
 import dev.fonebrew.domain.tree.MessageTree
+import dev.fonebrew.service.JobIds
 import dev.fonebrew.service.QuietJobService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -91,10 +92,10 @@ class Organiser(
     /** Has Android look once a day, for as long as this is on. */
     fun schedule(context: Context) {
         val jobs = context.applicationContext.getSystemService(JobScheduler::class.java) ?: return
-        if (!store.state.value.on) { jobs.cancel(QuietJobService.TIDY); return }
-        if (jobs.getPendingJob(QuietJobService.TIDY) != null) return
+        if (!store.state.value.on) { jobs.cancel(JobIds.TIDY); return }
+        if (jobs.getPendingJob(JobIds.TIDY) != null) return
         jobs.schedule(
-            JobInfo.Builder(QuietJobService.TIDY, ComponentName(context.applicationContext, QuietJobService::class.java))
+            JobInfo.Builder(JobIds.TIDY, ComponentName(context.applicationContext, QuietJobService::class.java))
                 .setPeriodic(24L * 60 * 60 * 1000).setRequiresCharging(true).setRequiresDeviceIdle(true).build(),
         )
     }

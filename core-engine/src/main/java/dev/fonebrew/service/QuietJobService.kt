@@ -15,8 +15,8 @@ class QuietJobService : JobService() {
         val container = (application as? FonebrewApp)?.containerOrNull ?: return false
         work[params.jobId] = container.workScope.launch {
             when (params.jobId) {
-                GIT -> container.gitCopiesByItself.save()
-                TIDY -> container.organiser.whileItCharges()
+                JobIds.GIT -> container.gitCopiesByItself.save()
+                JobIds.TIDY -> container.organiser.whileItCharges()
             }
             jobFinished(params, false)
         }
@@ -27,10 +27,5 @@ class QuietJobService : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         work.remove(params.jobId)?.cancel()
         return false
-    }
-
-    companion object {
-        const val GIT = 4108
-        const val TIDY = 4109
     }
 }
