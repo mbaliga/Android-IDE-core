@@ -425,6 +425,9 @@ class AppContainer(context: Context) {
         )
     }
 
+    /** Loops being worked on, with changes that aren't saved yet. On this phone only. */
+    val loopDrafts: dev.fonebrew.data.LoopDraftStore by lazy { dev.fonebrew.data.LoopDraftStore(context, loopStore) }
+
     /** Connected Git hosts (watched) + their Keystore-encrypted tokens, and the
      *  thin REST transport that talks only to the user's host. */
     val gitHostStore: dev.fonebrew.data.GitHostStore = dev.fonebrew.data.GitHostStore(context)

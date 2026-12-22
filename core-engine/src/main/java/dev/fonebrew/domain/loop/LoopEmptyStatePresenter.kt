@@ -8,11 +8,8 @@ package dev.fonebrew.domain.loop
  * still has the seeded starter pattern on it isn't empty either; the card is honest onboarding,
  * not a nag that reappears whenever the draft happens to be momentarily bare.
  *
- * [savedLoopCount] is caller-filtered: [dev.fonebrew.ui.loops] reserves one LoopStore id
- * (`AUTOSAVE_LOOP_ID`, LoopRoom.kt) for its own debounced draft autosave — that slot is UI-
- * private bookkeeping, never a loop the user asked for, so it must not count toward "has the
- * user saved anything." Pure decision, no Compose/Context — LoopRoom is the one call site
- * (owner-verified: no device/emulator in this build).
+ * Loops being worked on and not saved are kept elsewhere ([LoopDraftShelf]), so they never count as saved.
+ * Pure decision, no Compose/Context — LoopRoom is the one call site.
  */
 object LoopEmptyStatePresenter {
     fun shouldShow(savedLoopCount: Int, canvasNodeCount: Int): Boolean =

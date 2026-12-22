@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,6 +72,7 @@ import dev.fonebrew.domain.loop.RunProgress
 import dev.fonebrew.domain.loop.RunView
 import dev.fonebrew.domain.loop.RunViewReducer
 import dev.fonebrew.domain.loop.EditHistory
+import dev.fonebrew.domain.loop.KeptDraft
 import dev.fonebrew.domain.loop.GraphStep
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.LoopBudget
@@ -80,11 +82,6 @@ import dev.fonebrew.domain.loop.LoopState
 import dev.fonebrew.domain.loop.RecordingGatewayPolicy
 import dev.fonebrew.domain.loop.StepTokens
 import dev.fonebrew.domain.loop.authoring.ConnectionDraftState
-import dev.fonebrew.domain.loop.authoring.DraftLifecycleMachine
-import dev.fonebrew.domain.loop.authoring.DraftLifecycleState
-import dev.fonebrew.domain.loop.authoring.DraftEditJournal
-import dev.fonebrew.domain.loop.authoring.contentIdempotencyKey
-import dev.fonebrew.domain.loop.authoring.shouldShowRecoveryBanner
 import dev.fonebrew.domain.loop.authoring.GatewayConditionPresenter
 import dev.fonebrew.domain.loop.authoring.RunViewAction
 import dev.fonebrew.domain.loop.authoring.RunViewStateClass
@@ -110,6 +107,7 @@ import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.SheetRow
 import dev.fonebrew.ui.chat.ComposerNotice
 import dev.fonebrew.ui.rooms.RoomHeader
+import dev.fonebrew.ui.rooms.SettingsNote
 import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleDropdownField
 import com.asystemofcells.hyle.cells.HyleField
@@ -137,11 +135,6 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private const val DEFAULT_PROPOSER_PROMPT =
-    "You are the proposer. Produce the best possible attempt at the objective."
-private const val DEFAULT_CRITIC_PROMPT =
-    "You are the critic. Find concrete flaws against the objective; begin your reply with APPROVE only if it fully meets it."
-
 /** Icon+label for a run's stop reason (CORE_PHASES.md P3 "summary row") — never red (§1.4). */
 private fun stopLabel(reason: String): Pair<String, String> = when {
     RunSummaryPresenter.stopLabel(reason) != null -> RunSummaryPresenter.stopLabel(reason)!!
@@ -168,68 +161,13 @@ private fun stepMeta(step: GraphStep): String = RunSummaryPresenter.toolStepLine
     append(" · ").append(step.durationMs).append("ms")
 }
 
-/** An editor node: a BPMN kind + free position + (for tasks) its own instructions and model. */
-private data class LoopNode(
-    val id: String,
-    val kind: BpmnNodeKind,
-    val label: String,
-    val role: String = "",
-    val xPx: Float,
-    val yPx: Float,
-    val systemPrompt: String = "",
-    val modelId: String? = null,
-    /** Everything in a loaded node's BPMN `ext` this editor doesn't have a named field for —
-     *  chiefly a distilled loop's start-event provenance (source/pattern/distilledBy/
-     *  distilledOn/summary, see [dev.fonebrew.domain.loop.Distiller]). Carried through untouched
-     *  so editing and re-saving a distilled loop doesn't silently drop where it came from. */
-    val provenanceExt: Map<String, String> = emptyMap(),
-)
-
-/** A connector; [label] drives gateway branching ("approve" / "refine" / "else" by name — see
- *  [dev.fonebrew.domain.loop.ConditionGatewayPolicy]). [condition] is the gateway condition
- *  editor's free-form condition text (`GatewayConditionPresenter`/`TouchConnectionGrammar`);
- *  it round-trips honestly as a BPMN `conditionExpression` but only actually drives branching
- *  when it's literally "approved"/"!approved" — [ConditionGatewayPolicy] has no expression
- *  evaluator, so anything else is authored for legibility, not evaluated. */
-private val LoopNode.isTool: Boolean get() = kind == BpmnNodeKind.SERVICE_TASK && !provenanceExt[ToolNodes.EXT_TOOL].isNullOrBlank()
-
-private data class LoopEdge(val from: String, val to: String, val label: String? = null, val condition: String? = null) {
-    val accent: Boolean get() = label != null && !label.equals("else", ignoreCase = true)
-}
-
 private enum class NodeStatus { IDLE, ACTIVE, DONE }
-
-private fun loopStateLabel(s: LoopState) = when (s) {
-    LoopState.RUNNING -> "Running"
-    LoopState.RETIRED -> "Retired"
-    LoopState.UNUSED -> "Draft"
-}
-
-private fun isEvent(kind: BpmnNodeKind) =
-    kind == BpmnNodeKind.START_EVENT || kind == BpmnNodeKind.END_EVENT
 
 /** `LOOP_PHONE_AUTHORING_SPEC.md` §3, `FB-RAT-PHN-001` — Intent/Stage/Graph as the top-level
  *  segmented views; Node Sheet and Run stay contextual sheet/dialog surfaces, not a fourth/fifth
  *  tab (unchanged from today — [configNodeId]/[showRunSheet] already work that way). Stage is
  *  the default per §3.2 ("the primary phone editing view"). */
 private enum class LoopEditorView { INTENT, STAGE, GRAPH }
-
-/** Everything about a loop that editing can change. */
-private data class LoopDraft(val nodes: List<LoopNode>, val edges: List<LoopEdge>, val objective: String)
-
-/** Reserved [dev.fonebrew.data.LoopStore] id for the §13 autosave slot — deliberately distinct
- *  from any real (user-named) [Loop.id] so it never collides with, and is always filtered out of,
- *  the Loops list ([LoadLoopDialog]). Two reserved ext keys smuggle the objective text and the
- *  original (real) loop id through the same BPMN `ext` carrier provenance already uses, onto the
- *  start event only, and are stripped back out the moment a draft is restored — see
- *  [dev.fonebrew.ui.loops] `writeAutosave`/`restoreFromAutosave` in [LoopRoom]. */
-private const val AUTOSAVE_LOOP_ID = "__draft_autosave__"
-/** Where a saved loop keeps what it is for: the start event, beside its provenance. */
-private const val EXT_OBJECTIVE = "objective"
-
-private const val EXT_AUTOSAVE_OBJECTIVE = "__autosaveObjective"
-private const val EXT_AUTOSAVE_ORIGINAL_LOOP_ID = "__autosaveOriginalLoopId"
-private val AUTOSAVE_RESERVED_EXT_KEYS = setOf(EXT_AUTOSAVE_OBJECTIVE, EXT_AUTOSAVE_ORIGINAL_LOOP_ID)
 
 /** §3.4 Node Sheet depth — fields the underlying node model can carry honestly (as free-form
  *  `ext`, exactly like distillation/import provenance already does) but that this editor has no
@@ -242,47 +180,6 @@ private val NODE_SHEET_EXT_KEYS = setOf("sideEffectClass", "timeoutSeconds", "ma
 
 /** The document maker, open on [docId] or on the choice of one. */
 private data class MakingFrom(val docId: String?)
-
-/** Saved positions carry no screen size, so a loop drawn elsewhere can land with its steps on top of
- *  each other. Spreads them until none overlap and leaves a loop that already fits alone. */
-private fun spaced(nodes: List<LoopNode>, density: Float): List<LoopNode> {
-    val factor = LoopSpacing.factor(nodes.map { it.xPx to it.yPx }, 172f * density, 88f * density)
-    return if (factor == 1f) nodes else nodes.map { it.copy(xPx = it.xPx * factor, yPx = it.yPx * factor) }
-}
-
-/** Editor graph → BPMN (positions + per-node prompt/model travel in extension elements). */
-private val NAMED_EXT_KEYS = setOf("systemPrompt", "model", "role")
-
-private fun toBpmnGraph(id: String, name: String, nodes: List<LoopNode>, edges: List<LoopEdge>): BpmnGraph =
-    BpmnGraph(
-        id = id, name = name,
-        nodes = nodes.map { n ->
-            BpmnNode(
-                id = n.id, kind = n.kind, name = n.label,
-                bounds = Bounds(n.xPx.toDouble(), n.yPx.toDouble()),
-                // Named fields first, then whatever carried through unrecognised (a distilled
-                // loop's provenance) — named fields win if a key somehow collides.
-                ext = n.provenanceExt + buildMap {
-                    if (n.systemPrompt.isNotBlank()) put("systemPrompt", n.systemPrompt)
-                    n.modelId?.let { put("model", it) }
-                    if (n.role.isNotBlank()) put("role", n.role)
-                },
-            )
-        },
-        edges = edges.mapIndexed { i, e -> BpmnEdge(id = "edge-$i", sourceId = e.from, targetId = e.to, name = e.label, condition = e.condition) },
-    )
-
-private fun fromBpmnNodes(g: BpmnGraph): List<LoopNode> = g.nodes.map { b ->
-    LoopNode(
-        id = b.id, kind = b.kind, label = b.name, role = b.ext["role"].orEmpty(),
-        xPx = b.bounds.x.toFloat(), yPx = b.bounds.y.toFloat(),
-        systemPrompt = b.ext["systemPrompt"].orEmpty(), modelId = b.ext["model"],
-        provenanceExt = b.ext.filterKeys { it !in NAMED_EXT_KEYS },
-    )
-}
-
-private fun fromBpmnEdges(g: BpmnGraph): List<LoopEdge> =
-    g.edges.map { LoopEdge(it.sourceId, it.targetId, it.name, it.condition) }
 
 /**
  * The Loop editor: a free-form **graph** editor on a dot-grid canvas (docs/design/workflow-builder.md).
@@ -317,39 +214,29 @@ fun LoopRoom(
     val density = LocalDensity.current.density
     val store = container.loopStore
     val savedLoops by store.loops.collectAsState()
-    // Excludes the UI-private autosave slot (AUTOSAVE_LOOP_ID) — see LoopEmptyStatePresenter's
-    // KDoc for why that reservation must never count as "the user has saved a loop."
-    val visibleLoopCount = savedLoops.count { it.id != AUTOSAVE_LOOP_ID }
-
-    val nodes = remember {
-        mutableStateListOf(
-            LoopNode("start", BpmnNodeKind.START_EVENT, "Start", xPx = 40f * density, yPx = 150f * density),
-            LoopNode("proposer", BpmnNodeKind.TASK, "Proposer", "proposer", 150f * density, 70f * density, DEFAULT_PROPOSER_PROMPT, runnable.firstOrNull()?.id),
-            LoopNode("critic", BpmnNodeKind.TASK, "Critic", "critic", 360f * density, 150f * density, DEFAULT_CRITIC_PROMPT, runnable.getOrNull(1)?.id ?: runnable.firstOrNull()?.id),
-            LoopNode("gate", BpmnNodeKind.EXCLUSIVE_GATEWAY, "Approved?", xPx = 560f * density, yPx = 150f * density),
-            LoopNode("end", BpmnNodeKind.END_EVENT, "End", xPx = 700f * density, yPx = 250f * density),
-        )
+    // What was open when this room last closed, or Android closed the app, with the changes nobody saved.
+    val drafts = container.loopDrafts
+    val shelf by drafts.shelf.collectAsState()
+    val first = remember {
+        val model = runnable.firstOrNull()?.id
+        drafts.shelf.value.open?.let { Placed.kept(it, store::get, density, model) } ?: Placed.blank(density, model)
     }
-    val edges = remember {
-        mutableStateListOf(
-            LoopEdge("start", "proposer"),
-            LoopEdge("proposer", "critic"),
-            LoopEdge("critic", "gate"),
-            LoopEdge("gate", "end", "approve"),
-            LoopEdge("gate", "proposer", "refine"),
-        )
-    }
-
-    var objective by remember { mutableStateOf("") }
-    var loopId by remember { mutableStateOf<String?>(null) }
-    var loopName by remember { mutableStateOf("Untitled loop") }
+    val nodes = remember { mutableStateListOf<LoopNode>().apply { addAll(first.now.nodes) } }
+    val edges = remember { mutableStateListOf<LoopEdge>().apply { addAll(first.now.edges) } }
+    var objective by remember { mutableStateOf(first.now.objective) }
+    var loopId by remember { mutableStateOf(first.loopId) }
+    var loopName by remember { mutableStateOf(first.name) }
+    /** The loop as it is saved, to tell what isn't; null for one that never was. */
+    var asSaved by remember { mutableStateOf(first.before) }
+    /** What came back with changes in it, so the page can say so until something is done. */
+    var cameBack by remember { mutableStateOf(first.now.takeIf { first.changed }) }
     // Loops opens on the list of loops; a loop someone asked for opens straight into the editor.
     var inLibrary by rememberSaveable { mutableStateOf(initialLoopId == null) }
 
     // The run belongs to the app, not to this room: it goes on when the room closes. What follows reads
     // it only while the loop on screen is the one that ran.
     val work = container.loopRun
-    var draftToken by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    var draftToken by remember { mutableStateOf(first.token) }
     val mine = work.owner == (loopId ?: draftToken)
     val running = work.running && mine
     val graphResult = work.result.takeIf { mine }
@@ -405,7 +292,7 @@ fun LoopRoom(
     var templatesError by remember { mutableStateOf<String?>(null) }
 
     // §3 five-view IA: Intent | Stage | Graph, Stage default (§3.2).
-    var view by remember { mutableStateOf(LoopEditorView.STAGE) }
+    var view by rememberSaveable { mutableStateOf(LoopEditorView.STAGE) }
     // §3.2 stage-editing verbs: a blocked reorder/insert names why, rather than failing silently.
     var stageActionNote by remember { mutableStateOf<String?>(null) }
     var stageDeleteTargetId by remember { mutableStateOf<String?>(null) }
@@ -415,36 +302,30 @@ fun LoopRoom(
     // forkDraftForEditing/guardEdit below. Cleared whenever a fresh run starts.
     var forkedThisRun by remember { mutableStateOf(false) }
     var runForkNote by remember { mutableStateOf<String?>(null) }
-    // §13 persistence/interruption/recovery. The REAL, process-death-surviving mechanism is the
-    // simpler pair below it — writeAutosave/restoreFromAutosave over the real LoopStore
-    // (AUTOSAVE_LOOP_ID) — and a prior autosave is offered back explicitly on reopen, never
-    // silently restored, never silently discarded (this lane's own refinement of §13's literal
-    // "MUST be restored" for a surface where an unannounced silent restore would be exactly the
-    // kind of invisible influence this app's legibility thesis exists to avoid). DraftLifecycleMachine
-    // + DraftEditJournal are mounted alongside it, load-bearing in the two ways that are actually
-    // safe for a per-keystroke UI: (1) [contentIdempotencyKey] makes the journal's dedup a real,
-    // content-derived no-op (not a fresh random key defeating FB-RAT-COM-006 every debounce), and
-    // (2) [shouldShowRecoveryBanner] gates the recovery banner on the machine's own DirtyJournaled
-    // state, not the `pendingRecovery != null` check alone. What this mount deliberately does NOT
-    // do: gate the debounced autosave write itself on the machine's Edit/AcceptEdit verdict —
-    // Edit is illegal from DirtyJournaled (DraftPersistenceLifecycleTest pins this), and a rapid
-    // typing burst revisits DirtyJournaled on every keystroke before the previous debounce's
-    // AcceptEdit ever lands, so gating the write on "Edit was Advanced" would silently drop every
-    // autosave in a burst but the last uncancelled one — a real regression, not a refinement.
-    var draftLifecycle by remember { mutableStateOf<DraftLifecycleState>(DraftLifecycleState.DraftClean) }
-    val draftJournal = remember { DraftEditJournal() }
-    var pendingRecovery by remember { mutableStateOf<Loop?>(null) }
     var autosaveArmed by remember { mutableStateOf(false) }
 
     // Undo looks at the whole draft, so it covers every way of changing one: menus, dragging, typing.
-    val history = remember { EditHistory<LoopDraft>() }
-    var canUndo by remember { mutableStateOf(false) }
+    val history = remember { EditHistory<LoopDraft>().apply { first.before?.let(::settle); settle(first.now) } }
+    var canUndo by remember { mutableStateOf(history.canUndo) }
     var canRedo by remember { mutableStateOf(false) }
     fun draft() = LoopDraft(nodes.toList(), edges.toList(), objective)
-    fun newHistory() { history.startOver(); canUndo = false; canRedo = false }
     fun show(d: LoopDraft?) {
         if (d != null) { nodes.clear(); nodes.addAll(d.nodes); edges.clear(); edges.addAll(d.edges); objective = d.objective }
         canUndo = history.canUndo; canRedo = history.canRedo
+    }
+    /** Writes down what is on screen, so it is here next time whatever closes the app. */
+    fun keepNow() {
+        drafts.keep(draft().keep(loopId ?: draftToken, loopId, loopName, asSaved, System.currentTimeMillis()))
+    }
+    /** Puts another loop in the editor. The one it takes the place of keeps its changes. */
+    fun place(p: Placed, keepFirst: Boolean = true) {
+        if (keepFirst) keepNow()
+        history.startOver(); p.before?.let(history::settle); history.settle(p.now)
+        show(p.now)
+        loopId = p.loopId; draftToken = p.token; loopName = p.name; asSaved = p.before
+        cameBack = p.now.takeIf { p.before != null && p.changed }
+        savedNote = null; packageNote = null; inLibrary = false
+        if (work.owner != (p.loopId ?: p.token)) work.clear()
     }
 
     val scope = rememberCoroutineScope()
@@ -455,44 +336,34 @@ fun LoopRoom(
     // one ImportLoopPackageDialog; this keeps what happens AFTER approval one path too, so the
     // two entry points can't silently drift apart.
     fun applyImportedPackage(graph: BpmnGraph, importedObjective: String, provenanceExt: Map<String, String>) {
-        newHistory()
-        nodes.clear(); nodes.addAll(fromBpmnNodes(LoopProvenance.cleaned(graph)))
-        edges.clear(); edges.addAll(fromBpmnEdges(graph))
-        // Merge import provenance into the start event, same carrier distillation uses.
-        val startIdx = nodes.indexOfFirst { it.kind == BpmnNodeKind.START_EVENT }
-        val seal = LoopProvenance.seal(toBpmnGraph("", "", nodes.toList(), edges.toList()), importedObjective)
-        if (startIdx >= 0) nodes[startIdx] = nodes[startIdx].copy(provenanceExt = nodes[startIdx].provenanceExt + provenanceExt + (LoopProvenance.SEAL to seal))
-        objective = importedObjective
-        loopId = null // a fresh local draft — Save mints this device's own id, per LOOP_IMPORT_ACTIVATION_CONTRACT.md §8 (installed vs. locally edited are distinct)
-        loopName = graph.name.ifBlank { "Imported loop" }
-        inLibrary = false
-        packageNote = "Imported “${provenanceExt["importedLoopId"]}” — review and Save to keep it."
+        val came = fromBpmnNodes(LoopProvenance.cleaned(graph))
+        val ways = fromBpmnEdges(graph)
+        // Where it came from goes on its start, and so does the finding about its signature.
+        val seal = LoopProvenance.seal(toBpmnGraph("", "", came, ways), importedObjective)
+        val start = came.indexOfFirst { it.kind == BpmnNodeKind.START_EVENT }
+        val all = came.mapIndexed { i, n -> if (i == start) n.copy(provenanceExt = n.provenanceExt + provenanceExt + (LoopProvenance.SEAL to seal)) else n }
+        // Saving gives it an id of this phone's own.
+        place(Placed(null, UUID.randomUUID().toString(), graph.name.ifBlank { "Loop from a file" }, LoopDraft(all, ways, importedObjective), null))
+        packageNote = "Opened from its file. Read its steps, then save it to keep it."
     }
 
     fun loadLoop(loop: Loop) {
-        loop.bpmnXml?.let { xml ->
-            runCatching { BpmnArchive.read(xml) }.getOrNull()?.let { g ->
-                newHistory()
-                nodes.clear(); nodes.addAll(spaced(fromBpmnNodes(g), density))
-                edges.clear(); edges.addAll(fromBpmnEdges(g))
-                objective = g.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext?.get(EXT_OBJECTIVE).orEmpty()
-                loopId = loop.id; loopName = loop.name; savedNote = null
-                if (work.owner != loop.id) work.clear()
-                inLibrary = false
-            }
-        }
+        // The one in the editor stays as it is, with everything there is to undo.
+        if (loop.id == loopId) { inLibrary = false; return }
+        val model = runnable.firstOrNull()?.id
+        val p = shelf.of(loop.id)?.takeIf { it.changed }?.let { Placed.kept(it, store::get, density, model) } ?: Placed.saved(loop, density)
+        p?.let { place(it) }
     }
-    /** A new loop: what goes in, one step, what comes out. */
-    fun startBlank() {
-        newHistory()
-        nodes.clear(); edges.clear()
-        nodes.add(LoopNode("start", BpmnNodeKind.START_EVENT, "Start", xPx = 40f * density, yPx = 150f * density))
-        nodes.add(LoopNode("step-1", BpmnNodeKind.TASK, "First step", "worker", 170f * density, 120f * density, "", runnable.firstOrNull()?.id))
-        nodes.add(LoopNode("end", BpmnNodeKind.END_EVENT, "End", xPx = 420f * density, yPx = 150f * density))
-        edges.add(LoopEdge("start", "step-1")); edges.add(LoopEdge("step-1", "end"))
-        objective = ""; loopId = null; loopName = "New loop"; savedNote = null; packageNote = null
-        draftToken = UUID.randomUUID().toString(); work.clear()
-        inLibrary = false
+
+    fun openDraft(kept: KeptDraft) {
+        if (kept.key == (loopId ?: draftToken)) { inLibrary = false; return }
+        Placed.kept(kept, store::get, density, runnable.firstOrNull()?.id)?.let { place(it) }
+    }
+
+    /** Lets go of a loop's unsaved changes. When it is the one in the editor, the editor starts afresh. */
+    fun letGo(key: String) {
+        if (key == (loopId ?: draftToken)) { place(Placed.blank(density, runnable.firstOrNull()?.id), keepFirst = false); inLibrary = true }
+        drafts.letGo(key)
     }
 
     fun pushLoops() {
@@ -526,18 +397,6 @@ fun LoopRoom(
             onInitialLoopConsumed()
         }
     }
-    // §13: on (re)entering this room, offer any left-over autosave back explicitly — once, so
-    // dismissing it (Restore or Discard) doesn't re-prompt on every later recomposition. A
-    // leftover autosave IS, definitionally, journaled content the machine never saw an AcceptEdit
-    // for — so this also seeds draftLifecycle at DirtyJournaled, the real state
-    // [shouldShowRecoveryBanner] checks (see [pendingRecovery]'s declaration above for why the
-    // decision isn't left to this nullable check alone).
-    LaunchedEffect(Unit) {
-        store.get(AUTOSAVE_LOOP_ID)?.let {
-            pendingRecovery = it
-            draftLifecycle = DraftLifecycleState.DirtyJournaled
-        }
-    }
     fun nodeById(id: String) = nodes.firstOrNull { it.id == id }
 
     // ── §9 FB-RAT-PHN-008: fork before mutating an active run's draft ──────────────────────
@@ -551,7 +410,7 @@ fun LoopRoom(
     // so, once, via [runForkNote].
     fun forkDraftForEditing() {
         if (forkedThisRun) return
-        if (loopId != null) { loopId = null; loopName = "$loopName, copy" }
+        if (loopId != null) { loopId = null; draftToken = UUID.randomUUID().toString(); loopName = "$loopName, copy"; asSaved = null }
         forkedThisRun = true
         runForkNote = "You are changing a copy. The run goes on with the loop as it was."
     }
@@ -656,76 +515,14 @@ fun LoopRoom(
         nodes.add(src.copy(id = newId, label = "${src.label} copy", xPx = src.xPx + 40f * density, yPx = src.yPx + 40f * density))
     }
 
-    // ── §13 persistence, interruption, and recovery ─────────────────────────────────────────
-
-    /** Debounced autosave target: the live draft, serialised exactly like a real Save, plus two
-     *  reserved-key ext fields on the start event carrying [objective] and the real [loopId] (if
-     *  any) through the one BPMN `ext` carrier this editor already has — see [AUTOSAVE_LOOP_ID].
-     *  An empty draft clears any stale autosave rather than persisting a blank one. */
-    fun writeAutosave() {
-        if (nodes.isEmpty()) { store.delete(AUTOSAVE_LOOP_ID); return }
-        val graph = currentGraph()
-        val startIdx = graph.nodes.indexOfFirst { it.kind == BpmnNodeKind.START_EVENT }
-        val stamped = if (startIdx >= 0) {
-            val s = graph.nodes[startIdx]
-            val extra = buildMap {
-                put(EXT_AUTOSAVE_OBJECTIVE, objective)
-                loopId?.let { put(EXT_AUTOSAVE_ORIGINAL_LOOP_ID, it) }
-            }
-            graph.nodes.toMutableList().also { it[startIdx] = s.copy(ext = s.ext + extra) }
-        } else graph.nodes
-        val now = System.currentTimeMillis()
-        store.save(
-            Loop(
-                id = AUTOSAVE_LOOP_ID, name = loopName, bpmnXml = BpmnArchive.write(graph.copy(nodes = stamped)),
-                state = LoopState.UNUSED, createdAt = now, updatedAt = now,
-            ),
-        )
-    }
-
-    /** Explicit recovery only — never a silent restore, never a silent discard (this lane's own
-     *  refinement of §13's literal wording; see the state-var block above for why). Resolves
-     *  draftLifecycle back to DraftClean alongside clearing [pendingRecovery] — the recovery
-     *  decision is now made, so [shouldShowRecoveryBanner] correctly stops showing the banner. */
-    fun restoreFromAutosave(autosave: Loop) {
-        val xml = autosave.bpmnXml ?: return
-        val g = runCatching { BpmnArchive.read(xml) }.getOrNull() ?: return
-        val startExt = g.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext.orEmpty()
-        newHistory()
-        nodes.clear(); nodes.addAll(fromBpmnNodes(g).map { it.copy(provenanceExt = it.provenanceExt - AUTOSAVE_RESERVED_EXT_KEYS) })
-        edges.clear(); edges.addAll(fromBpmnEdges(g))
-        objective = startExt[EXT_AUTOSAVE_OBJECTIVE] ?: objective
-        loopId = startExt[EXT_AUTOSAVE_ORIGINAL_LOOP_ID]
-        loopName = autosave.name.ifBlank { loopName }
-        savedNote = "Your unsaved draft is back."
-        inLibrary = false
-        pendingRecovery = null
-        draftLifecycle = (DraftLifecycleMachine.apply(draftLifecycle, DraftLifecycleMachine.Event.AcceptEdit) as? DraftLifecycleMachine.Result.Advanced)?.state ?: DraftLifecycleState.DraftClean
-    }
-
-    // §13's `DRAFT_CLEAN --Edit--> DIRTY_JOURNALED --AcceptEdit--> DRAFT_CLEAN` table, walked on
-    // every debounced autosave cycle: every edit is journaled immediately (never deferred to an
-    // eventual commit) under a key derived from the actual content ([contentIdempotencyKey]), so
-    // a debounce firing over an objective that hasn't actually changed (only nodes/edges moved)
-    // is a real FB-RAT-COM-006 dedup no-op, not a fresh entry from a random key — then, debounced
-    // so this isn't a write per keystroke, actually written to the real, process-death-surviving
-    // [LoopStore] autosave slot, which is treated as the "accept" event. Skips entirely while an
-    // unresolved recovery prompt is showing, and skips the very first firing (the just-opened/
-    // just-loaded pristine draft is not itself an "edit"). draftLifecycle's transitions here are
-    // applied unconditionally (never gated on the machine's verdict) — see the state-var block
-    // above for exactly why gating the write on it would be a regression, not a refinement.
-    LaunchedEffect(nodes.toList(), edges.toList(), objective) {
-        if (!autosaveArmed) { autosaveArmed = true; history.settle(draft()); return@LaunchedEffect }
-        if (pendingRecovery != null) return@LaunchedEffect
-        draftLifecycle = (DraftLifecycleMachine.apply(draftLifecycle, DraftLifecycleMachine.Event.Edit) as? DraftLifecycleMachine.Result.Advanced)?.state ?: draftLifecycle
-        draftJournal.append(idempotencyKey = contentIdempotencyKey("objective", objective), fieldPath = "objective", newValueJson = objective)
-        // The first look at a loop is where undo can go back to, so it is taken before anything changes.
-        if (!history.canUndo) { history.settle(draft()); canUndo = history.canUndo }
+    // A change is written down once the typing or dragging pauses, and again on the way out of the room.
+    LaunchedEffect(nodes.toList(), edges.toList(), objective, loopId) {
+        if (!autosaveArmed) { autosaveArmed = true; return@LaunchedEffect }
         delay(400)
         history.settle(draft()); canUndo = history.canUndo; canRedo = history.canRedo
-        writeAutosave()
-        draftLifecycle = (DraftLifecycleMachine.apply(draftLifecycle, DraftLifecycleMachine.Event.AcceptEdit) as? DraftLifecycleMachine.Result.Advanced)?.state ?: draftLifecycle
+        keepNow()
     }
+    DisposableEffect(Unit) { onDispose { keepNow() } }
 
     /** Starts the loop on screen. [dev.fonebrew.ui.loops.LoopRunner] does the running, so it goes on when this room closes. */
     fun startRun(params: Map<String, String>, budget: LoopBudget?, confirmation: RunConfirmation) {
@@ -772,18 +569,16 @@ fun LoopRoom(
             dev.fonebrew.ui.rooms.RunsScreen(onBack = { showRuns = false }, onOpenChat = onOpenChat)
         } else if (inLibrary) {
             LoopLibrary(
-                // §13's autosave slot is a reserved recovery carrier, not a loop the user picked.
-                loops = savedLoops.filterNot { it.id == AUTOSAVE_LOOP_ID }.sortedByDescending { it.updatedAt },
+                loops = savedLoops.sortedByDescending { it.updatedAt },
+                drafts = shelf.unsaved, onDraft = ::openDraft, onDropDraft = { letGo(it.key) },
                 canDistill = runnable.isNotEmpty(),
-                unsavedDraft = pendingRecovery != null,
                 syncNote = syncNote,
                 runningId = work.owner.takeIf { work.running },
                 onOpen = ::loadLoop,
                 onDuplicate = { store.duplicate(it.id) },
-                onDelete = { store.delete(it.id); container.loopsByThemselves.remove(it.id) },
-                onContinueDraft = { pendingRecovery?.let(::restoreFromAutosave) },
+                onDelete = { letGo(it.id); store.delete(it.id); container.loopsByThemselves.remove(it.id) },
                 onFromDocument = { makingFrom = MakingFrom(null) },
-                onBlank = { startBlank() },
+                onBlank = { place(Placed.blank(density, runnable.firstOrNull()?.id)) },
                 onTemplate = { showTemplates = true },
                 onImport = { showImportPackage = true },
                 onPush = ::pushLoops,
@@ -797,8 +592,9 @@ fun LoopRoom(
             )
         } else {
             Column(Modifier.fillMaxSize()) {
+                val here = draft()
                 RoomHeader(
-                    loopName,
+                    loopName, subtitle = if (here != asSaved) "Not saved yet" else null,
                     onBack = { inLibrary = true },
                     actions = {
                         if (canUndo || canRedo) HyleGlyphButton(HyleGlyph.UNDO, "Undo", { guardEdit(); show(history.undo(draft())) }, enabled = canUndo)
@@ -832,7 +628,7 @@ fun LoopRoom(
                 }
                 if (work.running && !mine) ComposerNotice("${work.name.ifBlank { "Another loop" }} is running. One runs at a time.", "Stop it") { work.stop() }
                 work.question?.takeIf { mine }?.let { q -> Box(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) { LoopQuestionPanel(q, work::answer) } }
-                savedNote?.let {
+                savedNote?.takeIf { here == asSaved }?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 24.dp))
                 }
                 packageNote?.let {
@@ -877,39 +673,7 @@ fun LoopRoom(
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
                         )
                     }
-                // §13: an unresolved autosave from before — explicit Restore/Discard, never a
-                // silent choice either way. Shown when [shouldShowRecoveryBanner] says so, not
-                // `pendingRecovery != null` alone — see that function's KDoc.
-                pendingRecovery?.takeIf { shouldShowRecoveryBanner(hasPendingRecovery = true, lifecycle = draftLifecycle) }?.let { rec ->
-                    HylePanel(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                        Text("An unsaved draft was left from before this room last closed.", style = MaterialTheme.typography.bodySmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                            HylePill("Restore", onClick = { restoreFromAutosave(rec) })
-                            TextButton(onClick = {
-                                store.delete(AUTOSAVE_LOOP_ID)
-                                pendingRecovery = null
-                                draftLifecycle = (DraftLifecycleMachine.apply(draftLifecycle, DraftLifecycleMachine.Event.AcceptEdit) as? DraftLifecycleMachine.Result.Advanced)?.state ?: DraftLifecycleState.DraftClean
-                            }) { Text("Discard") }
-                        }
-                    }
-                }
-                // Live, honest readout of the journal this mount actually keeps — real entries,
-                // real count, never a placeholder. Only shown while the debounced cycle above has
-                // this draft DirtyJournaled (mid-debounce or waiting on the write), so it reads as
-                // the transient "saving" state it is rather than a permanent fixture; the count is
-                // deliberately session-scoped, not "since last durable save" (the in-memory
-                // DraftEditJournal isn't Room-backed — see its KDoc — so it cannot describe a
-                // *prior* session's history, which is exactly why this line isn't the recovery
-                // banner above: entriesSoFar() would always read 0 there, since journaling is
-                // skipped for as long as that banner is unresolved).
-                if (pendingRecovery == null && draftLifecycle is DraftLifecycleState.DirtyJournaled) {
-                    Text(
-                        "Draft kept on this phone",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMid,
-                        modifier = Modifier.padding(horizontal = 24.dp),
-                    )
-                }
+                if (loopId != null && cameBack == here) SettingsNote("Your changes are still here. Undo goes back to the saved loop.", Modifier.padding(horizontal = 24.dp))
                 runForkNote?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = colors.violet, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
                 }
@@ -972,7 +736,7 @@ fun LoopRoom(
                         // canvas is bare. Shown only per LoopEmptyStatePresenter — no saved loop
                         // AND no node on the canvas — and gone the instant either stops being
                         // true, so it's onboarding, not a nag.
-                        if (dev.fonebrew.domain.loop.LoopEmptyStatePresenter.shouldShow(visibleLoopCount, nodes.size)) {
+                        if (dev.fonebrew.domain.loop.LoopEmptyStatePresenter.shouldShow(savedLoops.size, nodes.size)) {
                             LoopEmptyStateCard(
                                 onBrowseTemplates = { showTemplates = true },
                                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
@@ -1336,11 +1100,10 @@ fun LoopRoom(
                         createdAt = existing?.createdAt ?: now, updatedAt = now, lastRunAt = existing?.lastRunAt,
                     ),
                 )
-                // §13: a real named Save supersedes the autosave slot — otherwise the next open
-                // would offer to "recover" content that's already safely saved.
-                store.delete(AUTOSAVE_LOOP_ID)
+                drafts.letGo(loopId ?: draftToken)
                 if (work.owner == draftToken) work.owner = id // the run follows its draft into the name it was saved under
-                loopId = id; loopName = name; savedNote = "Saved"; showSave = false
+                loopId = id; loopName = name; asSaved = draft(); savedNote = "Saved"; showSave = false
+                keepNow()
             },
         )
     }
@@ -1351,6 +1114,9 @@ fun LoopRoom(
             SheetRow("Save", HyleGlyph.CHECK, if (objective.isBlank()) "Say what it should do first" else null, enabled = objective.isNotBlank(), onClick = { close(); showSave = true })
             // §9 FB-RAT-PHN-008: an explicit fork during a run. Editing without it still forks (guardEdit).
             if (running && !forkedThisRun) SheetRow("Edit a copy while it runs", HyleGlyph.EDIT, onClick = { close(); forkDraftForEditing() })
+            asSaved?.takeIf { loopId != null && it != draft() }?.let { was ->
+                SheetRow("Go back to how it was saved", HyleGlyph.UNDO, "Undo brings your changes back", onClick = { close(); guardEdit(); history.settle(draft()); show(was) })
+            }
             SheetRow("Share as a file", HyleGlyph.UP, if (nodes.isEmpty()) "It has no steps yet" else null, enabled = nodes.isNotEmpty(), onClick = { close(); showExportPackage = true })
         }
     }
