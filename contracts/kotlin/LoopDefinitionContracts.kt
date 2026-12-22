@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // LoopDefinitionContracts.kt — the "loops" domain's canonical LoopDefinition wire-shape data
 // classes: identity, node/gateway/edge graph, budgets, binding slots, capability requests,
