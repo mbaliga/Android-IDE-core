@@ -101,6 +101,10 @@ android {
             // R8 — a library's own isMinifyEnabled is a no-op; :core-engine instead ships a
             // consumerProguardFiles rule carrying the same intent forward.
             isMinifyEnabled = false
+            // Off so that the same commit gives the same APK wherever it is built (docs/reproducible-builds.md):
+            // the crunched pictures depend on the machine, and the commit note on having the .git folder.
+            isCrunchPngs = false
+            vcsInfo.include = false
             if (uploadKeystore != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -153,6 +157,10 @@ android {
             )
         }
     }
+
+    // A list of dependencies encrypted for Google, different on every build. Only an app store wants it, so
+    // it stays in the Play bundle and out of the APKs.
+    dependenciesInfo { includeInApk = false }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

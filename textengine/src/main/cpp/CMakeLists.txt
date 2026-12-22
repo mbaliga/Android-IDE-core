@@ -11,10 +11,14 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# The debug variant defaults to -O0, which makes a page take a minute. No absolute path of the build
-# machine may end up in the binary (docs/reproducible-builds.md).
-add_compile_options(-O3 -fvisibility=hidden -ffunction-sections -fdata-sections
-    -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=build)
+# The debug variant defaults to -O0, which makes a page take a minute.
+add_compile_options(-O3 -fvisibility=hidden -ffunction-sections -fdata-sections)
+
+# The same commit must give the same bytes wherever it is built (docs/reproducible-builds.md): no path
+# of the build machine in the library, and no id made from one.
+add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=src -ffile-prefix-map=${CMAKE_BINARY_DIR}=build
+    -ffile-prefix-map=${CMAKE_ANDROID_NDK}=ndk)
+add_link_options(-Wl,--build-id=none)
 
 set(LEPT ${CMAKE_CURRENT_SOURCE_DIR}/leptonica/src)
 file(GLOB LEPT_SRC CONFIGURE_DEPENDS ${LEPT}/*.c)
@@ -80,7 +84,7 @@ target_link_libraries(tess PUBLIC lept)
 
 add_library(fonebrew_text SHARED text_jni.cpp)
 target_link_libraries(fonebrew_text PRIVATE tess)
-target_link_options(fonebrew_text PRIVATE -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,max-page-size=16384)
+target_link_options(fonebrew_text PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384)
 if(ANDROID)
     target_link_libraries(fonebrew_text PRIVATE log)
 endif()
