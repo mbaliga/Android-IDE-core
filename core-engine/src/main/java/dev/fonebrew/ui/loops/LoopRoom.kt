@@ -1345,7 +1345,7 @@ fun LoopRoom(
             SheetRow("Save", HyleGlyph.CHECK, if (objective.isBlank()) "Say what it should do first" else null, enabled = objective.isNotBlank(), onClick = { close(); showSave = true })
             // §9 FB-RAT-PHN-008: an explicit fork during a run. Editing without it still forks (guardEdit).
             if (running && !forkedThisRun) SheetRow("Edit a copy while it runs", HyleGlyph.EDIT, onClick = { close(); forkDraftForEditing() })
-            SheetRow("Share as a file", HyleGlyph.UP, enabled = nodes.isNotEmpty(), onClick = { close(); showExportPackage = true })
+            SheetRow("Share as a file", HyleGlyph.UP, if (nodes.isEmpty()) "It has no steps yet" else null, enabled = nodes.isNotEmpty(), onClick = { close(); showExportPackage = true })
         }
     }
 
