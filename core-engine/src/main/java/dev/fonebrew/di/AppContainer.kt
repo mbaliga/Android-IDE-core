@@ -26,6 +26,8 @@ import dev.fonebrew.inference.EngineProvider
 import dev.fonebrew.inference.InferenceEngine
 import dev.fonebrew.inference.ModelRegistry
 import dev.fonebrew.inference.echoDevSpecs
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Manual, constructor-based dependency wiring — deliberately no annotation-
@@ -728,6 +730,37 @@ class AppContainer(context: Context) {
         return try { local.loadModel(here.modelPath!!, here.contextWindow); dev.fonebrew.data.OnPhoneJudge(here.displayName, local) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
     }
 
+    /** Files a cloud model's use that belongs to no turn of a chat: amounts only, under [under]. */
+    private suspend fun countCloud(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine, under: String) {
+        val u = (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 } ?: return
+        spec.providerId?.let { freeTierUsageStore.record(it, u.inputTokens.toLong(), u.outputTokens.toLong()) }
+        ledgerStore.append(
+            dev.fonebrew.domain.ledger.LedgerCapture.singleTurn(
+                System.currentTimeMillis(), under, java.util.UUID.randomUUID().toString(), null, spec.id, spec.providerId ?: "cloud",
+                dev.fonebrew.domain.ledger.Tier.CLOUD, u.inputTokens.toLong(), u.outputTokens.toLong(),
+                u.toAdviceCost(pricingStore.book.value.priceFor(engine.tokenizerId)).moneyMinor, 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
+            ),
+        )
+    }
+
+    private val chatBusy: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = generationStatus.state.map { it.phase != dev.fonebrew.data.GenerationStatus.Phase.IDLE }.distinctUntilChanged()
+
+    /** Small jobs of writing for the app itself, by a model on this phone. */
+    val onPhoneWriter: dev.fonebrew.data.OnPhoneWriter by lazy {
+        dev.fonebrew.data.OnPhoneWriter(
+            modelRegistry::allSpecs, { sessionStore.activeModelId.value }, { engineProvider.engineFor(it) }, chatBusy,
+        ) { spec, engine -> countCloud(spec, engine, "tidying") }
+    }
+
+    /** Suggests names, tags and groups for chats, beside the tree and never in it. */
+    val organiser: dev.fonebrew.data.organise.Organiser by lazy {
+        dev.fonebrew.data.organise.Organiser(workScope, repository, sessionStore, dev.fonebrew.data.organise.OrganiseStore(context), onPhoneWriter)
+    }
+    fun startOrganiser() = organiser.watch(chatBusy) { sessionStore.activeLeafId.value }
+
+    val branchNoteStore: dev.fonebrew.data.BranchNoteStore by lazy { dev.fonebrew.data.BranchNoteStore(context) }
+
     /** The chat that is never kept. Everything it is handed is here to see: models, and a count of cloud amounts. */
     val incognito: dev.fonebrew.data.incognito.IncognitoChat by lazy {
         dev.fonebrew.data.incognito.IncognitoChat(
@@ -737,18 +770,7 @@ class AppContainer(context: Context) {
                 if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "incognito")
                 else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "incognito")
             },
-            count = { spec, engine ->
-                (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 }?.let { u ->
-                    spec.providerId?.let { freeTierUsageStore.record(it, u.inputTokens.toLong(), u.outputTokens.toLong()) }
-                    ledgerStore.append(
-                        dev.fonebrew.domain.ledger.LedgerCapture.singleTurn(
-                            System.currentTimeMillis(), dev.fonebrew.data.incognito.IncognitoChat.USAGE_ID, java.util.UUID.randomUUID().toString(), null,
-                            spec.id, spec.providerId ?: "cloud", dev.fonebrew.domain.ledger.Tier.CLOUD, u.inputTokens.toLong(), u.outputTokens.toLong(),
-                            u.toAdviceCost(pricingStore.book.value.priceFor(engine.tokenizerId)).moneyMinor, 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
-                        ),
-                    )
-                }
-            },
+            count = { spec, engine -> countCloud(spec, engine, dev.fonebrew.data.incognito.IncognitoChat.USAGE_ID) },
         )
     }
 

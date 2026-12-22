@@ -1,3 +1,5 @@
+> **Settled 2026-12-22:** built as Option B with its own screen. The open questions below were answered in `chats-completion.md`.
+
 # Design: Incognito chats — transient, delete-on-exit conversations
 
 > Status: **design only, no code.** The message tree's whole architecture is

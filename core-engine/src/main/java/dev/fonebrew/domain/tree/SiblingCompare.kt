@@ -2,7 +2,7 @@ package dev.fonebrew.domain.tree
 
 /**
  * THREAD_TOPOLOGY_PLAN.md WP2's "compare" presenter — the read model behind "Compare alternatives"
- * on the pager row ([PathView.Step.isBranchPoint]) and `ui/CompareSheet`'s stacked cards. Turns a
+ * on the pager row ([PathView.Step.isBranchPoint]) and `ui/chat/VersionsSheet`'s stacked cards. Turns a
  * branch point's raw sibling children into one comparable summary per alternative: what it opens
  * with, how far it's been taken, which models produced it, and whether it's the one currently
  * active on the visible path — everything the sheet needs to let a human *pick*, never a computed
@@ -55,6 +55,12 @@ object SiblingCompares {
         val turnCount: Int,
         val lastUpdatedAt: Long,
         val modelIds: List<String>,
+        /** The opening turn itself: all of it, when it was written and by what. */
+        val text: String = "",
+        val writtenAt: Long = lastUpdatedAt,
+        val modelId: String? = null,
+        val fromPerson: Boolean = false,
+        val words: Int = text.split(Regex("\\s+")).count { it.isNotEmpty() },
     )
 
     /**
@@ -84,6 +90,10 @@ object SiblingCompares {
                 turnCount = segment.size,
                 lastUpdatedAt = segment.lastOrNull()?.createdAt ?: child.createdAt,
                 modelIds = segment.mapNotNull { it.modelId }.distinct(),
+                text = child.content,
+                writtenAt = child.createdAt,
+                modelId = child.modelId,
+                fromPerson = child.role == dev.fonebrew.domain.Role.USER,
             )
         }
         return Compare(branchNodeId = branchNodeId, alternatives = alternatives)

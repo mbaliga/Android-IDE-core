@@ -299,6 +299,8 @@ fun TurnActionsSheet(
     onSpawn: () -> Unit,
     onRewind: () -> Unit,
     onReRunWithModels: () -> Unit,
+    /** Null when this turn was only ever written once. */
+    onVersions: (() -> Unit)?,
     onMarkVersion: () -> Unit,
     onMarkChapter: () -> Unit,
     onStartSessionHere: () -> Unit,
@@ -341,6 +343,7 @@ fun TurnActionsSheet(
             }
         }
         SheetHeading("Go another way from here")
+        if (onVersions != null) SheetRow("See its versions", HyleGlyph.COPY, "Every one, with any two side by side", onClick = onVersions)
         SheetRow("Branch", HyleGlyph.TREE, "Same chat, different route", onClick = onBranch)
         SheetRow("Copy to a new chat", detail = "With everything before it", onClick = onFork)
         SheetRow("Start a new chat from a summary", onClick = onSpawn)

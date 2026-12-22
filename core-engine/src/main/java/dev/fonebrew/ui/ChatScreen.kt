@@ -1083,6 +1083,8 @@ fun ChatScreen(
             readingAloud = speakingStepId == step.node.id,
             // Still null while the engine starts; only a certain "no" turns the row off.
             readAloudAvailable = ttsAvailable != false,
+            onVersions = state.steps.getOrNull(state.steps.indexOfFirst { it.node.id == step.node.id } - 1)
+                ?.takeIf { it.isBranchPoint }?.let { from -> { actionStep = null; viewModel.openCompare(from.node.id) } },
             onReadAloud = { readAloud(step) },
             onStopReadAloud = {
                 readAloud.stop()
@@ -1138,12 +1140,15 @@ fun ChatScreen(
         }
     }
 
-    // THREAD_TOPOLOGY_PLAN.md WP2: "Compare alternatives" — stacked cards for every sibling at a
-    // branch point, reached from the pager row's new TextButton.
+    // Every version of one turn, reached from the row that steps through them and from a turn's own menu.
     val compareSheet by viewModel.compareSheet.collectAsState()
     compareSheet?.let { compare ->
-        CompareSheet(
+        val notes by viewModel.branchNotes.collectAsState()
+        val writing by viewModel.summingUp.collectAsState()
+        dev.fonebrew.ui.chat.VersionsSheet(
             compare = compare,
+            nameOf = { id -> modelName(state.models.find { it.id == id }?.displayName ?: id.substringAfter(':')) },
+            notes = notes, writing = writing, onSumUp = viewModel::sumUpBranch,
             onContinue = { leafId -> viewModel.branchFrom(leafId); viewModel.closeCompare() },
             onDismiss = { viewModel.closeCompare() },
         )
@@ -1814,7 +1819,7 @@ private fun MessageTurn(
                 HyleGlyphButton(HyleGlyph.BACK, "Previous version", { onSwitch(-1) }, enabled = enabled, size = 44.dp, glyphSize = 18.dp)
                 Text("${step.activeAlternative} of ${step.alternativeCount}", style = MaterialTheme.typography.bodyMedium, color = LocalHyleColors.current.textMid)
                 HyleGlyphButton(HyleGlyph.FORWARD, "Next version", { onSwitch(+1) }, enabled = enabled, size = 44.dp, glyphSize = 18.dp)
-                HylePill("Compare", onCompare, enabled = enabled, tone = HylePillTone.TEXT, height = 44.dp)
+                HylePill("Versions", onCompare, enabled = enabled, tone = HylePillTone.TEXT, height = 44.dp)
                 HylePill("Choose for me", onChooseForMe, enabled = chooseForMeEnabled, tone = HylePillTone.TEXT, height = 44.dp)
             }
         }

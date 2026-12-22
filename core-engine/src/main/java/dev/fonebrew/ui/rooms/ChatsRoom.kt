@@ -3,6 +3,7 @@
 package dev.fonebrew.ui.rooms
 
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -126,6 +128,13 @@ fun ChatsRoom(
     }
 
     // Reorders through the JVM-tested library path; RECENT is already the list's own order.
+    val organiser = container.organiser
+    val organised by organiser.store.state.collectAsState()
+    var tidying by rememberSaveable { mutableStateOf(false) }
+    var tag by rememberSaveable { mutableStateOf<String?>(null) }
+    if (tag != null && organised.tags.none { (id, l) -> tag in l && id in titles && id !in archived }) tag = null
+    if (tidying) { TidyScreen(titles) { tidying = false }; return }
+
     fun sorted(list: List<Conversations.Summary>): List<Conversations.Summary> {
         if (sort == ConvSort.RECENT) return list
         val order = LibConversations.sort(
@@ -149,7 +158,7 @@ fun ChatsRoom(
         val from = lineage[conv.rootId]
         ChatRow(
             title = conv.title,
-            detail = chatDetail(conv, projects[conv.rootId].takeIf { tab != ChatsTab.PROJECTS }, from, from?.let { titles[it.srcRootId] }),
+            detail = chatDetail(conv, projects[conv.rootId].takeIf { tab != ChatsTab.PROJECTS }, from, from?.let { titles[it.srcRootId] }, tags = organised.tags[conv.rootId].orEmpty()),
             mark = when {
                 conv.branchCount > 1 -> ConversationMark.BRANCHED
                 conv.nodeCount <= 1 -> ConversationMark.EMPTY
@@ -175,6 +184,7 @@ fun ChatsRoom(
         onSelect = { tab = tabs[it] },
         actions = {
             HyleGlyphButton(HyleGlyph.SEARCH, "Search everything", onOpenSearch)
+            if (conversations.isNotEmpty()) HyleGlyphButton(HyleGlyph.EDIT, "Tidy up", { tidying = true })
             // Images are browsed newest first and projects by name, so an order doesn't apply there.
             if (tab != ChatsTab.IMAGES && tab != ChatsTab.PROJECTS && shown.size > 1) {
                 HyleGlyphButton(HyleGlyph.FILTER, "Sort chats", { sorting = true })
@@ -185,7 +195,7 @@ fun ChatsRoom(
             val list = when (tab) {
                 // Doc §6.4: a tab is a preset over the shared query language.
                 ChatsTab.STARRED -> shown.filterByPreset(ChatsPreset.STARRED, starred, projects)
-                else -> shown
+                else -> shown.filter { tab != ChatsTab.ALL || tag == null || tag in organised.tags[it.rootId].orEmpty() }
             }
             val empty = when {
                 tab == ChatsTab.IMAGES && imageNodes.isEmpty() -> "Pictures you make in a chat show up here."
@@ -219,7 +229,14 @@ fun ChatsRoom(
                                 item(key = "project-${project.orEmpty()}") { GroupName(project ?: "Not in a project") }
                                 rows(members)
                             }
-                        else -> rows(sorted(list))
+                        else -> {
+                            if (tab == ChatsTab.ALL) item(key = "tidy") {
+                                val waiting = organised.waiting.keys.count { it in titles }
+                                if (waiting > 0) HylePill(if (waiting == 1) "One chat could be tidied" else "$waiting chats could be tidied", { tidying = true }, tone = HylePillTone.TEXT)
+                                Tags(organised.tags.filterKeys { it in titles && it !in archived }.values.flatten(), tag) { tag = if (tag == it) null else it }
+                            }
+                            rows(sorted(list))
+                        }
                     }
                 }
             }
@@ -300,15 +317,27 @@ internal fun chatDetail(
     from: ThreadChains.LineagePointer?,
     fromTitle: String?,
     whenText: String = relativeTime(conv.lastUpdatedAt),
+    tags: List<String> = emptyList(),
 ): String = listOfNotNull(
     whenText,
     project,
+    tags.takeIf { it.isNotEmpty() }?.joinToString(", "),
     if (conv.branchCount > 1) "${conv.branchCount} branches" else null,
     from?.let {
         val verb = if (it.lineageKind == TreeFork.LineageKind.SPAWN) "Started" else "Forked"
         "$verb from ${fromTitle ?: "an earlier chat"}"
     },
 ).joinToString("  ·  ")
+
+/** The tags chats carry, most used first. Tapping one shows only its chats; tapping it again shows all. */
+@Composable
+private fun Tags(all: List<String>, chosen: String?, onPick: (String) -> Unit) {
+    val top = all.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(10)
+    if (top.isEmpty()) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+        top.forEach { t -> HyleChoicePill(t == chosen, { onPick(t) }, t) }
+    }
+}
 
 private fun glyphFor(action: String): HyleGlyph = when (action) {
     "toggle_star" -> HyleGlyph.BOOKMARK

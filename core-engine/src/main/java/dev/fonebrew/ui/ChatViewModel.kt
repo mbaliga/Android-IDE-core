@@ -339,6 +339,8 @@ class ChatViewModel(
     private val chatLimits: dev.fonebrew.data.ChatLimitStore? = null,
     private val freeAllowance: dev.fonebrew.data.FreeAllowanceStore? = null,
     private val pickUp: PickUpStore? = null,
+    private val writer: dev.fonebrew.data.OnPhoneWriter? = null,
+    private val branchNoteStore: dev.fonebrew.data.BranchNoteStore? = null,
 ) : ViewModel() {
 
     /** The question an answer was cut off for before a word of it was written, when the app was closed. */
@@ -2555,6 +2557,28 @@ class ChatViewModel(
         }
     }
 
+    val branchNotes: StateFlow<Map<String, dev.fonebrew.domain.tree.BranchNote>> = branchNoteStore?.notes ?: MutableStateFlow(emptyMap())
+    private val _summingUp = MutableStateFlow<Set<String>>(emptySet())
+    val summingUp: StateFlow<Set<String>> = _summingUp.asStateFlow()
+
+    /** A line or two on what a branch came to, by a model on this phone, or its own last words when there is none. */
+    fun sumUpBranch(alt: dev.fonebrew.domain.tree.SiblingCompares.Alternative) {
+        val store = branchNoteStore ?: return
+        if (alt.childId in _summingUp.value) return
+        _summingUp.value += alt.childId
+        viewModelScope.launch {
+            try {
+                val tree = repository.tree()
+                val branch = dev.fonebrew.domain.tree.BranchNotes.segment(tree, alt.childId, alt.leafId)
+                val asked = tree.node(alt.childId)?.parentId?.let { tree.node(it) }?.content
+                val note = writer?.write(dev.fonebrew.domain.tree.BranchNotes.question(asked, branch), maxTokens = 90)
+                    ?.let { dev.fonebrew.domain.tree.BranchNote(it.text, alt.leafId, it.by) }
+                    ?: dev.fonebrew.domain.tree.BranchNotes.lastWords(branch, alt.leafId)
+                note?.let { store.set(alt.childId, it) }
+            } finally { _summingUp.value -= alt.childId }
+        }
+    }
+
     fun closeCompare() {
         _compareSheet.value = null
     }
@@ -2848,6 +2872,8 @@ class ChatViewModel(
                     chatLimits = c.chatLimitStore,
                     freeAllowance = c.freeAllowanceStore,
                     pickUp = c.pickUpStore,
+                    writer = c.onPhoneWriter,
+                    branchNoteStore = c.branchNoteStore,
                 )
             }
         }
