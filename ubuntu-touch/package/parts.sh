@@ -37,4 +37,12 @@ cp "$work/x/usr/share/doc/busybox-static/copyright" "$to/licences/busybox.txt"
 echo "BusyBox $(cat "$work/version") as built by Ubuntu. Its source: https://launchpad.net/ubuntu/+source/busybox" >>"$to/licences/busybox.txt"
 cp -rL "$to/jre/legal" "$to/licences/java"
 rm -rf "$to/jre/legal"
+# What the libraries' own licences ask to be passed on.
+for jar in "$to"/jars/*.jar; do
+  name=$(basename "$jar" .jar)
+  for f in $(unzip -Z1 "$jar" | grep -iE '^(META-INF/)?(LICENSE|LICENCE|NOTICE|COPYING)[^/]*$' || true); do
+    mkdir -p "$to/licences/libraries/$name"
+    unzip -p "$jar" "$f" >"$to/licences/libraries/$name/$(basename "$f")"
+  done
+done
 du -sh "$to"/*
