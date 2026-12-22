@@ -46,6 +46,7 @@ object System {
 }
 
 object Math {
+    fun exp(a: Double) = kotlin.math.exp(a)
     fun max(a: Int, b: Int) = maxOf(a, b)
     fun max(a: Long, b: Long) = maxOf(a, b)
     fun min(a: Int, b: Int) = minOf(a, b)

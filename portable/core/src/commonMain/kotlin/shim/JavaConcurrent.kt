@@ -57,3 +57,10 @@ class ThreadLocalRandom private constructor() {
     fun nextInt(bound: Int): Int = kotlin.random.Random.nextInt(bound)
     companion object { private val one = ThreadLocalRandom(); fun current() = one }
 }
+
+enum class TimeUnit(private val ns: Long) {
+    NANOSECONDS(1), MICROSECONDS(1_000), MILLISECONDS(1_000_000), SECONDS(1_000_000_000), MINUTES(60_000_000_000), HOURS(3_600_000_000_000), DAYS(86_400_000_000_000);
+    fun toNanos(n: Long) = n * ns
+    fun toMillis(n: Long) = if (ns >= 1_000_000) n * (ns / 1_000_000) else n * ns / 1_000_000
+    fun toSeconds(n: Long) = if (ns >= 1_000_000_000) n * (ns / 1_000_000_000) else toNanos(n) / 1_000_000_000
+}

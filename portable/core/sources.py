@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mirrors the app's shared Kotlin into a build folder, as sources.txt says. Usage: sources.py OUT [--js] [--tests]"""
+"""Mirrors the app's shared Kotlin into a build folder, as sources.txt says. Usage: sources.py OUT [--js] [--app] [--tests]"""
 import os, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -11,15 +11,16 @@ def rules(name):
         line = line.rstrip("\n")
         if not line.strip() or line.startswith("#"):
             continue
-        parts = [p.strip() for p in line.split(" | ")]
+        parts = [p.strip() for p in (line + " ").split(" | ")]
         out.append((n, parts[0], parts[1:]))
     return out
 
 def main():
-    dest = sys.argv[1]; js = "--js" in sys.argv; name = "tests.txt" if "--tests" in sys.argv else "sources.txt"
+    dest = sys.argv[1]; js = "--js" in sys.argv; name = ("app-" if "--app" in sys.argv else "") + ("tests.txt" if "--tests" in sys.argv else "sources.txt")
     rs = rules(name); files = []; bad = []
     for _, kind, a in rs:
         if kind == "root":
+            if a[0].endswith(".kt"): files.append(os.path.join(REPO, a[0])); continue
             for d, _, fs in os.walk(os.path.join(REPO, a[0])):
                 files += [os.path.join(d, f) for f in fs if f.endswith(".kt")]
     rel = {os.path.relpath(f, REPO).replace(os.sep, "/"): f for f in files}
@@ -34,6 +35,8 @@ def main():
             hit = [r for r in texts if r.endswith("/" + a[0])]
             if len(hit) != 1 or a[1] not in texts[hit[0]]: bad.append(f"{name}:{n}: {a[0]} no longer holds the text to change"); continue
             texts[hit[0]] = texts[hit[0]].replace(a[1], a[2] if len(a) > 2 else "")
+        if kind == "each":
+            for r in texts: texts[r] = texts[r].replace(a[0], a[1])
     if bad:
         sys.exit("\n".join(bad))
     keep = set()

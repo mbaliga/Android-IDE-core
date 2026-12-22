@@ -192,6 +192,9 @@ class FileOutputStream(f: File, append: Boolean = false) : FilterOutputStream(Ho
 }
 class FileDescriptor { fun sync() {} }
 class RandomAccessFile(private val path: String, mode: String) : Closeable {
+    constructor(f: File, mode: String) : this(f.path, mode)
+    fun readFully(b: ByteArray) = readFully(b, 0, b.size)
+    fun readFully(b: ByteArray, off: Int, len: Int) { var d = 0; while (d < len) { val n = read(b, off + d, len - d); if (n < 0) throw EOFException(); d += n } }
     private var at = 0L
     init { if (mode == "r") io { Host.read(path, 0, 0) } }
     fun length(): Long = Host.stat(path, true)?.size ?: 0
@@ -222,6 +225,7 @@ class File(p: String) : Comparable<File> {
     fun setLastModified(ms: Long): Boolean = ok { Host.utime(path, ms / 1000, (ms % 1000 * 1_000_000).toInt()) }
     fun canRead() = exists()
     fun canWrite() = exists()
+    fun canExecute() = (st()?.mode ?: 0) and 64 != 0
     fun mkdir(): Boolean = ok { Host.mkdir(path) }
     fun mkdirs(): Boolean { if (exists()) return false; parentFile?.let { if (!it.exists()) it.mkdirs() }; return mkdir() }
     fun delete(): Boolean = ok { if (Host.stat(path, false)?.kind == 'd') Host.rmdir(path) else Host.unlink(path) }
@@ -250,4 +254,21 @@ class File(p: String) : Comparable<File> {
             while (true) { try { return (Host.realpath(at).trimEnd('/') + tail.joinToString("") { "/$it" }).ifEmpty { "/" } } catch (_: HostFileError) { if (at == "/" || at.isEmpty()) return p; tail.addFirst(at.substringAfterLast('/')); at = at.substringBeforeLast('/').ifEmpty { "/" } } }
         }
     }
+}
+
+class PushbackInputStream(private val i: InputStream, size: Int = 1) : InputStream() {
+    private val back = ArrayDeque<Int>()
+    fun unread(b: Int) { back.addLast(b and 0xff) }
+    override fun read(): Int = back.removeLastOrNull() ?: i.read()
+    override fun read(b: ByteArray, off: Int, len: Int): Int { if (len == 0) return 0; val x = back.removeLastOrNull() ?: return i.read(b, off, len); b[off] = x.toByte(); return 1 }
+    override fun available() = back.size + i.available()
+    override fun close() = i.close()
+}
+
+/** Writes characters through to a stream; a [flush] hands on what is held. */
+class BufferedWriter(private val o: OutputStream) : Writer() {
+    private val held = StringBuilder()
+    override fun write(s: String) { held.append(s); if (held.length > 8192) flush() }
+    override fun flush() { if (held.isNotEmpty()) { o.write(held.toString().encodeToByteArray()); held.clear() }; o.flush() }
+    override fun close() { flush(); o.close() }
 }

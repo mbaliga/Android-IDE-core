@@ -11,7 +11,6 @@ root | contracts/kotlin
 
 skip | domain/authority/AuditedAuthorityEngine.kt | needs data/ReceiptStore (Room)
 skip | domain/execution/CiActionsExecutionProvider.kt | needs data/GitTransport (OkHttp)
-skip | domain/mode/GestureModeDefaults.kt | needs an Android library
 skip | domain/execution/LocalProcessExecutionProvider.kt | starts processes, which iOS does not allow
 skip | domain/language/ProcessLspTransport.kt | starts processes
 skip | domain/runtime/termux/ | Termux is an Android app

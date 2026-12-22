@@ -105,6 +105,13 @@ class PriorityQueue<T>(private val order: Comparator<in T>) : AbstractMutableCol
 }
 
 class Currency private constructor(val currencyCode: String, val defaultFractionDigits: Int) {
+    /** The sign people in [l]'s country use: a dollar is "$" at home and "US$" elsewhere. */
+    fun getSymbol(l: Locale): String = when (currencyCode) {
+        "USD" -> if (l.country in setOf("US", "", "IN", "PK", "BR", "MX", "ES", "DE", "FR", "IT", "JP", "GB") || l.country.isEmpty()) "$" else "US$"
+        "EUR" -> "€"; "GBP" -> "£"; "INR" -> "₹"; "JPY" -> if (l.language == "ja") "￥" else "¥"; "CNY" -> if (l.language == "zh") "¥" else "CN¥"; "KRW" -> "₩"; "VND" -> "₫"; "ILS" -> "₪"; "PHP" -> "₱"; "NGN" -> "₦"; "UAH" -> "₴"; "TRY" -> "₺"; "BRL" -> "R$"
+        "CAD" -> if (l.country == "CA") "$" else "CA$"; "AUD" -> if (l.country == "AU") "$" else "A$"; "MXN" -> if (l.country == "MX") "$" else "MX$"; "NZD" -> if (l.country == "NZ") "$" else "NZ$"; "HKD" -> "HK$"; "TWD" -> "NT$"
+        else -> currencyCode
+    }
     companion object {
         private val none = setOf("BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF")
         private val three = setOf("BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND")

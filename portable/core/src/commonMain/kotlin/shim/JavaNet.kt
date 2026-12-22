@@ -3,6 +3,9 @@
 package java.net
 
 class URISyntaxException(input: String, reason: String) : Exception("$reason: $input")
+open class SocketException(m: String? = null) : java.io.IOException(m)
+class SocketTimeoutException(m: String? = null) : java.io.IOException(m)
+class UnknownHostException(m: String? = null) : java.io.IOException(m)
 
 object URLEncoder {
     fun encode(s: String, cs: String): String = buildString {

@@ -205,3 +205,13 @@ class ZipInputStream(i: InputStream) : InputStream() {
     override fun read() = body?.read() ?: -1
     override fun read(b: ByteArray, off: Int, len: Int) = body?.read(b, off, len) ?: -1
 }
+
+class GZIPOutputStream(private val o: OutputStream) : OutputStream() {
+    private val crc = CRC32(); private var n = 0L; private var open = true
+    private val d = DeflaterOutputStream(object : OutputStream() { override fun write(b: Int) = o.write(b); override fun write(b: ByteArray, off: Int, len: Int) = o.write(b, off, len) }, Deflater(-1, true))
+    init { o.write(byteArrayOf(0x1f, 0x8b.toByte(), 8, 0, 0, 0, 0, 0, 0, 0)) }
+    override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+    override fun write(b: ByteArray, off: Int, len: Int) { crc.update(b, off, len); n += len; d.write(b, off, len) }
+    fun finish() { if (!open) return; open = false; d.finish(); for (v in listOf(crc.value, n)) for (s in 0..3) o.write((v ushr (8 * s)).toInt() and 0xff) }
+    override fun close() { finish(); o.close() }
+}

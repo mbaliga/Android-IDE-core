@@ -20,6 +20,9 @@ class ByteBuffer private constructor(private val b: ByteArray, private var p: In
     fun putLong(v: Long): ByteBuffer = num(v, 8)
     fun getInt(): Int = num(4).toInt()
     fun getLong(): Long = num(8)
+    fun putFloat(v: Float): ByteBuffer = putInt(v.toRawBits())
+    fun getFloat(): Float = Float.fromBits(getInt())
+    val float: Float get() = getFloat()
     fun getInt(at: Int): Int { val q = p; p = at; return getInt().also { p = q } }
     private fun num(v: Long, n: Int): ByteBuffer { for (i in 0 until n) b[p + i] = (v shr (8 * (if (little) i else n - 1 - i))).toByte(); p += n; return this }
     private fun num(n: Int): Long { var v = 0L; for (i in 0 until n) v = v or ((b[p + i].toLong() and 0xff) shl (8 * (if (little) i else n - 1 - i))); p += n; return v }

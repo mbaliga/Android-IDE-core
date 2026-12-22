@@ -10,3 +10,11 @@ class TemporaryFolder {
     fun newFolder(): File = java.nio.file.Files.createTempDirectory(root.toPath(), "junit").toFile()
     fun newFolder(vararg n: String): File = File(root, n.joinToString("/")).also { it.mkdirs() }
 }
+
+/** Nothing calls a rule here, so a test class calls [up] and [down] itself. */
+open class TestWatcher {
+    protected open fun starting(description: org.junit.runner.Description) {}
+    protected open fun finished(description: org.junit.runner.Description) {}
+    fun up() = starting(org.junit.runner.Description())
+    fun down() = finished(org.junit.runner.Description())
+}

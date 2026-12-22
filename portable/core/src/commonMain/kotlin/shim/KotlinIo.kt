@@ -39,3 +39,5 @@ fun File.copyTo(target: File, overwrite: Boolean = false): File { if (target.exi
 fun File.relativeTo(base: File): File = File(base.toPath().relativize(toPath()).toString())
 fun File.walkTopDown(): Sequence<File> = sequence { yield(this@walkTopDown); if (Host.stat(path, false)?.kind == 'd') for (f in listFiles().orEmpty()) yieldAll(f.walkTopDown()) }
 fun Reader.buffered(size: Int = 8192): BufferedReader = this as? BufferedReader ?: BufferedReader(this)
+fun java.io.OutputStream.bufferedWriter() = java.io.BufferedWriter(this)
+fun java.io.File.bufferedWriter() = java.io.BufferedWriter(java.io.FileOutputStream(this))
