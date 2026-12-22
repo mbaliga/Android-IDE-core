@@ -43,4 +43,8 @@ which the OpenStore accepts without a person looking at it first. What follows f
 Speaking and listening, words in photos, videos, making pictures, and USB. They use Android's own parts, or
 libraries that haven't been built for this phone.
 
+The Android app also has these, which the window doesn't show yet: colour in the editor,
+choosing several chats at once, copies of chats in a Git repository, and theme files of your own. One file with a
+copy of everything works both ways between the two.
+
 Nothing here has run on a real Ubuntu Touch phone yet.

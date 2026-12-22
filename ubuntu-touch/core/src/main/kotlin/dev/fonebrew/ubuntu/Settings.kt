@@ -4,6 +4,7 @@ package dev.fonebrew.ubuntu
 
 import dev.fonebrew.data.ProviderModels
 import dev.fonebrew.data.ThemePackAssets
+import dev.fonebrew.data.search.semantic.EmbeddingModelCatalog
 import dev.fonebrew.domain.cloud.CloudProvider
 import dev.fonebrew.domain.cloud.KnownProvider
 import dev.fonebrew.domain.cloud.OfferedModel
@@ -12,11 +13,14 @@ import dev.fonebrew.domain.extension.ThemeColors
 import dev.fonebrew.domain.ledger.Tier
 import dev.fonebrew.domain.remote.HostKey
 import dev.fonebrew.domain.remote.RemoteHost
+import dev.fonebrew.domain.search.semantic.SemanticIndexState
 import dev.fonebrew.service.AtWork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -62,14 +66,44 @@ internal fun Rooms.settings(wire: Wire) {
     }
 
     // ---- models on this phone
+    // Search by meaning reads everything with a small model of its own, on this phone.
+    val small = EmbeddingModelCatalog.entries.first()
+    val getsSmall = "embed:${small.id}"
+    fun meaning(): String {
+        val status = c.semanticSearchService.status.value
+        val d = c.downloadCenter.active.value[getsSmall]
+        return when {
+            !c.semanticSettings.enabled.value -> "Finds what you meant, and not only the words you typed. It needs a small model, ${gb(small.sizeBytes)} to download."
+            d != null && d.failed -> "The download stopped: ${d.progress.error}. Turn this off and on to try again."
+            d != null -> "Getting its model, ${gb(d.progress.downloadedBytes)} of ${gb(small.sizeBytes)}"
+            c.embeddingModelStore.models.value.none { it.name == small.fileName } -> "Its model isn't here yet. Turn this off and on to get it."
+            status.loadError != null || status.indexError != null -> "Its model doesn't work on this phone, so search goes by words."
+            else -> when (val at = status.index) { is SemanticIndexState.Building -> "Reading your chats, ${at.done} of ${at.total}"; else -> "Everything is read, on this phone." }
+        }
+    }
+    wire.op("search.meaning") { a ->
+        if (a.on("on")) {
+            c.semanticSettings.setModelFile(small.fileName); c.semanticSettings.setEnabled(true)
+            if (c.embeddingModelStore.models.value.none { it.name == small.fileName }) {
+                c.embeddingModelStore.expectVerification(small.fileName, small.sha256)
+                c.downloadCenter.enqueue(getsSmall, small.url, small.fileName, c.embeddingModelDownloader)
+            }
+        } else {
+            // Off gives its room back too.
+            c.semanticSettings.setEnabled(false); c.downloadCenter.cancel(getsSmall)
+            withContext(Dispatchers.IO) { c.semanticSearchService.clear(); c.embeddingModelStore.delete(small.fileName) }
+        }
+        null
+    }
     wire.topic("here") {
-        whenAny(c.localModelStore.models, s.activeModelId, c.chooser.choices, c.providerStore.providers) {
+        whenAny(c.localModelStore.models, s.activeModelId, c.chooser.choices, c.providerStore.providers, c.semanticSettings.enabled, c.semanticSearchService.status, c.downloadCenter.active.map { it[getsSmall] }.distinctUntilChanged(), c.embeddingModelStore.models) {
             val names = c.modelRegistry.allSpecs().associateBy { it.modelPath }
             obj(
                 "rows" to c.localModelStore.models.value.map { m ->
                     val spec = names[m.path]
                     obj("id" to (spec?.id ?: "local:${m.name}"), "name" to (chat.uiState.value.models.firstOrNull { it.id == spec?.id }?.displayName ?: spec?.displayName ?: m.name).let(::modelName), "line" to gb(m.sizeBytes), "on" to (spec != null && spec.id == s.activeModelId.value))
                 },
+                "meaning" to obj("on" to c.semanticSettings.enabled.value, "line" to meaning()),
                 "free" to "${gb(app.applicationContext.filesDir.usableSpace)} free",
                 "choose" to c.chooser.choices.value.let { ch ->
                     obj("on" to ch.on, "askFirst" to ch.askFirst, "seats" to c.chooser.everyone().map { obj("id" to it.modelId, "name" to it.name, "cloud" to it.cloud, "on" to ch.lets(it), "goodAt" to it.goodAt) })

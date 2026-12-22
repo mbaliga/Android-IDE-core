@@ -25,6 +25,7 @@ Item {
         Item { width: 1; height: Hyle.dp(16) }
         ModelSizes { shell: tab.shell; titled: false; offer: sizes.value || ({"choices": []}); onWentAway: tab.where = "cloud" }
         Pill { text: qsTr("Use a model file I have"); tone: "text"; flush: true; onClicked: tab.shell.pickFile("document", function (p) { Core.call("models.import", {"path": p}, function (r) { tab.shell.tell(r.line) }) }) }
+        ToggleRow { visible: !!tab.h.meaning; title: qsTr("Search by meaning"); note: tab.h.meaning ? tab.h.meaning.line : ""; on: tab.h.meaning !== undefined && tab.h.meaning.on; onTurned: Core.call("search.meaning", {"on": on}) }
         Say { width: parent.width; text: tab.h.free || ""; kind: "small"; color: Hyle.mid }
     }
     Scroll {

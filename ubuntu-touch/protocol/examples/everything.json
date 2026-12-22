@@ -782,6 +782,10 @@
       "goodAt": ""
      }
     ]
+   },
+   "meaning": {
+    "on": false,
+    "line": "Finds what you meant, and not only the words you typed. It needs a small model, 84 MB to download."
    }
   },
   "git": {
