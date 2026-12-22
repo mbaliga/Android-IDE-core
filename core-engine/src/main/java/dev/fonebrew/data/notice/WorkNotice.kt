@@ -1,4 +1,4 @@
-package dev.fonebrew.domain.notice
+package dev.fonebrew.data.notice
 
 import dev.fonebrew.data.BackgroundJobs
 

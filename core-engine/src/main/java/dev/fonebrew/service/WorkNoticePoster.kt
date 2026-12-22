@@ -13,8 +13,8 @@ import dev.fonebrew.core_engine.R
 import dev.fonebrew.data.AgentReviewHolder
 import dev.fonebrew.data.BackgroundJobs
 import dev.fonebrew.data.GenerationStatus
-import dev.fonebrew.domain.notice.WorkNotice
-import dev.fonebrew.domain.notice.WorkNotices
+import dev.fonebrew.data.notice.WorkNotice
+import dev.fonebrew.data.notice.WorkNotices
 import dev.fonebrew.widget.WidgetDestination
 import dev.fonebrew.widget.WidgetRender
 import dev.fonebrew.widget.WidgetRoute
