@@ -90,7 +90,9 @@ static QString coreProgram(const QString &app, QStringList *arguments) {
     QDir(temp).removeRecursively();
     QDir().mkpath(temp);
     // The shell and its tools in the package, the only ones a confined app may run.
-    qputenv("FONEBREW_TOOLS", QFile::encodeName(core + QStringLiteral("tools")));
+    const QByteArray tools = QFile::encodeName(core + QStringLiteral("tools"));
+    qputenv("FONEBREW_TOOLS", tools);
+    qputenv("PATH", tools + ':' + qgetenv("PATH"));
     *arguments = QStringList{
         // A phone's memory goes to the model, so the core gives back what it doesn't use.
         QStringLiteral("-XX:+UseSerialGC"), QStringLiteral("-XX:MaxRAMPercentage=20"), QStringLiteral("-XX:MinHeapFreeRatio=10"), QStringLiteral("-XX:MaxHeapFreeRatio=30"),
