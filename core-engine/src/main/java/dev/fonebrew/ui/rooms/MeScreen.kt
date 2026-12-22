@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
@@ -36,7 +37,7 @@ fun MeScreen(onClose: () -> Unit) {
     val providers by container.providerStore.providers.collectAsState()
     val imageProviders by container.imageProviderStore.providers.collectAsState()
     val hosts by container.gitHostStore.hosts.collectAsState()
-    val entries by container.ledgerStore.entries().collectAsState(initial = emptyList())
+    val entries by remember { container.ledgerStore.entries() }.collectAsState(initial = emptyList())
     val currency by container.pricingStore.currencyCode.collectAsState()
     val locale = Locale.getDefault()
 

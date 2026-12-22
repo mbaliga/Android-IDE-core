@@ -45,6 +45,7 @@ import dev.fonebrew.domain.council.WhoAnswers
 import dev.fonebrew.domain.docs.DocMetadata
 import dev.fonebrew.domain.docs.DocRef
 import dev.fonebrew.domain.model.ModelSpec
+import dev.fonebrew.domain.model.Runtime
 import dev.fonebrew.domain.tree.Conversations
 import dev.fonebrew.domain.tree.MessageTree
 import dev.fonebrew.ui.ComposerMode
@@ -74,9 +75,13 @@ fun ParticipantsScreen(
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val store = container.councilStore
     val voices by store.participants.collectAsState()
-    val specs = remember { container.modelRegistry.allSpecs().filter { container.engineProvider.isRunnable(it) } }
+    val specs = remember { container.modelRegistry.allSpecs().filter { it.runtime != Runtime.ECHO_DEV && container.engineProvider.isRunnable(it) } }
     val activeId by container.sessionStore.activeModelId.collectAsState()
     val active = remember(activeId) { activeId?.let { container.modelRegistry.byId(it) } }
+
+    // Kept across redraws: a tree is never equal to the last one, so watching a new flow each time
+    // would redraw this page without end.
+    val tree by remember { container.repository.observeTree() }.collectAsState(MessageTree(emptyList()))
 
     // The voices are shared by every chat; which are in is this chat's, so one that has a single
     // model shows them all as out, whoever was asked elsewhere.
@@ -145,7 +150,7 @@ fun ParticipantsScreen(
                 SettingsNote("With two models or more, they can all answer the same message.")
             }
         }
-        if (conversationId != null) SharedHere(container.repository.observeTree().collectAsState(MessageTree(emptyList())).value, conversationId)
+        if (conversationId != null) SharedHere(tree, conversationId)
     }
 }
 
