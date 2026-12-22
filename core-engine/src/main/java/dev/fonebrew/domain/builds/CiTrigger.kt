@@ -39,6 +39,49 @@ object CiTrigger {
         )
     }
 
+    fun dispatchCorrelated(
+        host: GitHost,
+        workflowId: String,
+        ref: String,
+        token: String,
+        nonce: String,
+        sourceSha: String,
+    ): GitRequest {
+        require(host.kind == GitHostKind.GITHUB)
+        require(nonce.matches(Regex("[a-f0-9]{32}")) && isCommitSha(sourceSha))
+        return dispatch(host, workflowId, ref, token).copy(body = JSONObject().apply {
+            put("ref", ref)
+            put("inputs", JSONObject().put("fonebrew_nonce", nonce).put("source_sha", sourceSha))
+        }.toString())
+    }
+
+    fun workflow(host: GitHost, token: String, workflowId: String): GitRequest =
+        GitRequest("GET", "${actionsBase(host)}/workflows/${enc(workflowId)}", headers(host, token), null)
+
+    fun actor(host: GitHost, token: String): GitRequest =
+        GitRequest("GET", "${GitContentsApi.apiBase(host)}/user", headers(host, token), null)
+
+    fun commit(host: GitHost, token: String, ref: String): GitRequest =
+        GitRequest("GET", "${actionsBase(host).removeSuffix("/actions")}/commits/${enc(ref)}", headers(host, token), null)
+
+    fun correlatedRuns(host: GitHost, token: String, workflowId: String, branch: String, headSha: String): GitRequest =
+        GitRequest(
+            "GET",
+            "${actionsBase(host)}/workflows/${enc(workflowId)}/runs" +
+                "?event=workflow_dispatch&branch=${enc(branch)}&head_sha=${enc(headSha)}&per_page=100",
+            headers(host, token), null,
+        )
+
+    fun run(host: GitHost, token: String, runId: Long): GitRequest =
+        GitRequest("GET", "${actionsBase(host)}/runs/$runId", headers(host, token), null)
+
+    fun cancel(host: GitHost, token: String, runId: Long): GitRequest =
+        GitRequest("POST", "${actionsBase(host)}/runs/$runId/cancel", headers(host, token), null)
+
+    fun isCommitSha(value: String): Boolean = value.matches(Regex("[0-9a-fA-F]{40}"))
+
+    fun parseRun(json: String): WorkflowRun? = runCatching { readRun(JSONObject(json)) }.getOrNull()
+
     /**
      * GET recent workflow runs, optionally filtered by [workflowId] and [branch].
      * Pass null to list all runs across all workflows.
@@ -87,24 +130,28 @@ object CiTrigger {
         val out = ArrayList<WorkflowRun>()
         for (i in 0 until arr.length()) {
             val r = arr.optJSONObject(i) ?: continue
-            val conclusion = r.optString("conclusion").takeIf { it.isNotBlank() }
-            out.add(
-                WorkflowRun(
-                    id = r.optLong("id"),
-                    name = r.optString("name"),
-                    workflowName = r.optString("display_title").ifEmpty { r.optString("name") },
-                    headBranch = r.optString("head_branch"),
-                    event = r.optString("event"),
-                    status = r.optString("status"),
-                    conclusion = conclusion,
-                    createdAt = r.optString("created_at").ifEmpty { r.optString("run_started_at") },
-                    updatedAt = r.optString("updated_at"),
-                    htmlUrl = r.optString("html_url"),
-                ),
-            )
+            out.add(readRun(r))
         }
         return out
     }
+
+    private fun readRun(r: JSONObject): WorkflowRun = WorkflowRun(
+        id = r.optLong("id"),
+        name = r.optString("name"),
+        workflowName = r.optString("display_title").ifEmpty { r.optString("name") },
+        headBranch = r.optString("head_branch"),
+        event = r.optString("event"),
+        status = r.optString("status"),
+        conclusion = r.optString("conclusion").takeIf { it.isNotBlank() && it != "null" },
+        createdAt = r.optString("created_at").ifEmpty { r.optString("run_started_at") },
+        updatedAt = r.optString("updated_at"),
+        htmlUrl = r.optString("html_url"),
+        headSha = r.optString("head_sha"),
+        workflowId = r.optLong("workflow_id"),
+        actorId = r.optJSONObject("actor")?.optLong("id") ?: 0,
+        repo = r.optJSONObject("repository")?.optString("full_name").orEmpty(),
+        attempt = r.optInt("run_attempt"),
+    )
 
     // ---- helpers ----
 
@@ -145,4 +192,9 @@ data class WorkflowRun(
     val createdAt: String,
     val updatedAt: String,
     val htmlUrl: String,
+    val headSha: String = "",
+    val workflowId: Long = 0,
+    val actorId: Long = 0,
+    val repo: String = "",
+    val attempt: Int = 0,
 )

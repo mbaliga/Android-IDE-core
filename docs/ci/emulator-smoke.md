@@ -22,14 +22,14 @@ the app on an emulator and drives it.
    and an assistant turn (`echo: ...`) renders. This is the markdown path that once crashed every send.
 3. **Regular shell** - each of the five bottom-tab destinations (Chat, Chats, Projects, Develop,
    Settings) composes, checked by a marker only that destination contains.
-4. **JNI is lazy** - after launch and after an Echo send, `/proc/self/maps` holds no `libaarso_*`.
+4. **JNI is lazy** - after launch and after an Echo send, `/proc/self/maps` holds no `libfonebrew_*`.
    The smoke APK has none to load, so an eager `System.loadLibrary` would also crash (1) and (2).
 
 State is seeded through the public setters the UI itself calls (`setOnboardingDone`,
 `InteractionModeBridge.setMode`, `setActiveModelId`). No test-only seam was added to production code.
 
 The job also fails if the result XML shows fewer than 3 tests (a green `connectedAndroidTest` that
-ran nothing is not a pass), or if the smoke APK contains any `libaarso_*` / arm64 lib.
+ran nothing is not a pass), or if the smoke APK contains any `libfonebrew_*` / arm64 lib.
 
 ## What it does NOT prove
 

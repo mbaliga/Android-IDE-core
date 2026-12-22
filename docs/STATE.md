@@ -367,7 +367,7 @@ one of these up, update its KDoc (drop the PARKED line) instead of leaving it st
 - `domain.integrations` — fully parked (`AssayImportLane`, `CsAppImportLane`, `SarifResults`,
   `ImportReceiptBuilder`). Zero consumers anywhere in this repo, not just no UI. Awaits an
   import-pipeline UI (validate → preview → import) for an Assay/CSApp source.
-- `domain.language` — fully parked (`DapSessionMachine`, `DiagnosticsOwnership`,
+- `domain.language` — **no longer fully parked (Wave 5, §18):** `LspSessionMachine`, `DiagnosticsOwnership`, `LanguageUriMapper` now have a consumer (`LspClient`); `DapSessionMachine` and `ToolchainDeliveryLegality` remain parked. Original note: (`DapSessionMachine`, `DiagnosticsOwnership`,
   `LanguageUriMapper`, `LspSessionMachine`, `ToolchainDeliveryLegality`). Awaits an owner decision
   on which LSP host to run against on a phone.
 - `domain.workspace` — parked (see the Workspace Kernel seams above); its members only
@@ -510,3 +510,86 @@ storage also OFF). Hidden rows read "Task (title hidden here)" / "Loop run (name
 carry due words, state glyphs, counts and spend. Chat-derived task titles stay hidden regardless. The six
 widgets are **OWNER-UNVERIFIED on a device or launcher**, including the new switches (do they flip a placed
 widget at once; do hidden rows read sensibly at 2x1).
+
+---
+
+## 14. Desktop replacement — Wave 1: editor and Git on the phone (2026-11-29)
+
+Plan of record: `docs/plans/desktop-replacement/` (brief: `EXECUTION_BRIEF.md`; ledger: `PROGRESS.md`).
+Status of everything below: **implemented_unverified** — JVM, real-`git http-backend` and emulator-compile
+evidence only; nothing here has been used on a phone.
+
+**What exists now (Develop → Project, the first Develop tab):**
+- **Projects** are Git working trees in app-private storage (`filesDir/projects/trees/<generated-dir>`),
+  listed by `ProjectRegistry`. All file access goes through the small `ProjectWorkspace` port
+  (`domain/project`, adapter `data/project/PrivateProjectWorkspace`): relative paths only, content-digest
+  compare-and-set saves, `.git` protected, symlink escape refused. It is not a file manager and there is no
+  all-files access; a Fylz-backed adapter is backlog.
+- **Git** (`ProjectGit`, over the clean-room engine; no JGit): clone with recursive pinned submodules
+  (checked out as nested `.git` directories — the engine refuses `.git` files), status with ahead/behind,
+  stage/unstage/discard, commit (never under an invented identity), branches, fetch/pull/push. A pull that
+  **diverges merges**: clean → merge commit; conflicting → a conflict state in `.git` (ours/theirs/base per
+  region, whole-file or per-region choices, continue, abort) that survives process death.
+- **Access** (`GitAccessStore`, Keystore-encrypted): HTTPS logins per exact host, SSH private keys (paste;
+  optionally bound to hosts), commit identity. SSH host keys are trusted only when pinned in the existing
+  known-hosts record; an unknown or **changed** key is refused and shown with its fingerprint(s) for the user
+  to decide — no credential is sent before that.
+- **Editor**: `DocumentSession` on the existing editor engine (rope buffer, encoding/BOM/line endings
+  preserved, undo/redo). One save path: compare-and-set against the revision the buffer started from;
+  external changes (terminal, pull, agent) are detected on resume and on save, never overwritten silently;
+  unsaved text is journaled (`FileDraftJournal`) and offered back after a crash. Ctrl+S saves.
+- **Agent**: the same agent loop over the project (`ProjectAgentRepo`), hunks applied through the same
+  buffer/save path (`ProjectEditApplier`), and `git_status/stage/commit/pull/push` registered into the same
+  tool registry, so the per-class consent policy asks before every write or network call. Discard,
+  force-push and abort are not offered to the agent. (Dispatch-time authority/receipts for these calls is F05,
+  Wave 2.)
+- **Terminal (S03)**: the grid draws whole graphemes and wide characters once (`TerminalRowLayout`), a
+  focused grid takes hardware keys through `KeyEncoder` (Ctrl+K stays with the app, Ctrl+Shift+V pastes), and
+  mouse events are reported only while the program asked for them.
+
+**Evidence:** `ProjectGitFlowTest` runs clone → edit → stage → commit → push → remote divergence → pull →
+conflict → resolve → continue → push against a real `git http-backend` with the git CLI as oracle (`fsck`,
+server-side parents and content), plus abort, clean merge, fast-forward protection, branches and a pinned
+submodule. Emulator smoke additionally renders the Project tab and runs the workspace + Git engine on the
+Android runtime. **Not verified:** touch feel, IME, real network/SSH hosts, TalkBack, large repositories.
+
+
+---
+
+## 15. Desktop replacement — Wave 2: run things (2026-12-02)
+
+Status of everything below: **implemented_unverified** (JVM with a real POSIX shell, real `git`/`tar`/compilers, and CI; nothing has run on a phone or in a real Termux).
+
+- **Termux layer** (`domain/runtime/termux`): paths normalised against the known Termux prefix (no `eval`, `$PREFIX`/`~` expanded by us), argv-safe job protocol, collision-proof correlation (128-bit ids + nonce, PendingIntent made unique by data URI and counter), the plugin's `err` channel (Activity.RESULT_OK == -1 means the plugin ran) kept separate from the command's exit status.
+- **Providers**: `TermuxExecutionProvider` (live output, confirmed cancel, unknown-not-failed, reattach after app restart via `RunJournal`) and a rewritten `LocalProcessExecutionProvider` (Android shell, drain-while-running, bounded spool, confirmed cancel).
+- **One guarded launch path** (`GuardedLauncher`): authority is evaluated at every dispatch under the caller's own principal; agent and Loops are separate from the user; watched targets start only with a confirmation for the exact prompt just issued; receipts are persisted by the launcher. A source-scan test keeps screens from starting Termux or providers directly.
+- **Develop → Audit → Run** (`RunPanel`): pick This phone / Termux / SSH / CI, pick a project, run in its files, live output, stop, write-back summary, reattach to recent runs. `Allow the agent here` / `Allow Loops here` are explicit and per target.
+- **Agent/Loop**: `run_command` as an agent tool (per-call consent + the agent's own grant) and as a Loop tool (`ToolSideEffect.EXECUTE`: listed on the run-start sheet, needs the Loops grant). Command output is delimited as untrusted data.
+- **Recipes**: Python (venv + native package), TypeScript (build/test/serve + in-app loopback preview), C, Rust — with fixture projects under `assets/recipes/`; toolchain state lives in a per-project directory (`$FONEBREW_ENV`) that survives re-mirroring.
+- **Persisted state**: run journal, drafts and project list are versioned JSON files with tolerant readers; Room is unchanged (v11 on main and on the merge), so there is no migration in this wave.
+- **Ported compile-only** (no new work): Kindle setup, Workdeck. Dropped from the donor and recorded in PROGRESS: SAF mirror, workspace handoff/coordinator, Windows-compat bridge, browser harness.
+
+## 16. Desktop replacement — Wave 3: cloud builds and self-maintenance (2026-12-04)
+
+Status of everything below: **implemented_unverified** (JVM tests and CI; nothing has run on a phone or against a real Actions run).
+
+- **I06 + I08** (built by the parallel lane, merged here): Actions dispatch correlated to the exact request (nonce, actor, workflow, ref, source SHA), durable reconnect journal, typed and hash-verified artifact retrieval into app-private storage with system-picker export. Publisher authenticity is **not** verified; integrity and compatibility are.
+- **I09**: `InstallGate`/`SelfBuild` judge an APK from the file itself before the one system-installer launch point; upgrade only for same package + same signing key + newer version; a phone/watch pair must share application ID and key; `-Pfonebrew.stableSigning=true` signs with the stable key and never falls back; `self-build.yml` builds, tests and signs phone + watch for both flavors from a phone-dispatched, correlated run and never publishes.
+- **Honest gaps**: the first stable-signed install replaces an app signed with another key (data lost unless exported); the workflow needs four signing secrets; none of it has run for real. One local full-suite run failed once on `GitCheckIgnoreInteropTest` (`git init` killed, exit 137); cause not established, passes in isolation (see PROGRESS.md).
+
+## 17. Desktop replacement — Wave 4: the Flipper loop (2026-12-04)
+
+Status of everything below: **implemented_unverified** (JVM tests and CI; no Flipper, USB port or real Actions run was available). Pinned to official firmware **1.5.1**, RPC **0.25**, app SDK API **88.2**, f7.
+
+- **Transport, identity, RPC (parallel lane, merged here):** lossless CDC reads/writes with bounded stalls and detach handling; a Flipper is identified by an actual `device_info` reply on the same permissioned link, never by VID/PID alone (both STM32 IDs are shared); a pinned protobuf RPC session with framing, command IDs, `has_next` and status handling; `flipper-build.yml` builds a pinned reference `.fap` and a firmware update package with a manifest.
+- **Main lane:** Storage/App/Update RPC with vectors from the pinned schemas; a Flipper serial console on the existing terminal (one device lease: console, RPC and update never share the link); `.fap` deploy with temp-write, MD5 compare, replace, launch/stop that report only what was observed, and a device-error read; firmware update that unpacks the `.tgz` on the phone, stages and MD5-checks each file, requests the update and verifies it only by a **new** attachment reporting the expected firmware; `FlipperLoopRecipe` (build → fetch → validate → deploy → launch) over injected ports.
+- **Honest gaps:** the full Loop has no UI entry point yet; the console is Flipper-only (no generic serial console); five protocol assumptions that need a real device are listed in PROGRESS.md (app start by path, remote exit support, update layout, idle-vs-detach wording, MD5 as the device's only digest). Integrity checks do not establish who published an app or firmware.
+
+## 18. Desktop replacement — Wave 5: panes, display access, language server, status (2026-12-05)
+
+Status: **implemented_unverified** (JVM tests and CI; no phone, external display, keyboard, TalkBack or language-server install was available).
+
+- **S02 docked panes.** `domain/layout/Workbench` is one controller over the existing `PaneLayout` model (editor, terminal, problems) with resize, split, close, maximise, focus, undo and per-display persistence; the Develop → **Workbench** tab renders it (`ui/layout/DockedWorkbench`). The terminal pane is the same live session as the Terminal tab. PR #22 was a porting-plan doc plus `PointerLayoutMachine`; nothing from it was kept as a second layout machine.
+- **S10 (phone + external display only).** Keyboard shortcuts, focus routing, context menus, TalkBack labels and per-display layouts live in the Workbench UI; the layout is stored per display fingerprint so attach/detach restores the right one. Kindle/Workdeck were not touched.
+- **L14 language server.** `LspClient` (framing, handshake, versioned full-text sync, pushed diagnostics with stale-drop, completion call, crash detection, restart with document replay) over a transport; `ProcessLspTransport` runs a command the user types in the project folder; Develop → Workbench → Problems pane shows diagnostics. **No server ships.** How `pylsp` or `typescript-language-server` gets onto the phone (Termux, bundled runtime) is undecided. Tested against an in-memory fake and a real stdio Python stub, not a real server. No completion UI; the debugger is backlog.
+- **Status tab.** Develop → **Status** lists what works, where it runs and how far it was checked (`domain/layout/Capabilities`). Nothing is marked device-verified. S01/R03 are only partly covered: the list is hand-written, not a versioned evidence matrix that downgrades stale evidence.

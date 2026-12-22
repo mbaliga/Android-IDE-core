@@ -16,9 +16,9 @@ Status: wave-2 lane H1. Plan first; committed before code, updated at the end wi
    returns 0 (the pre-existing "nothing loaded" answer) — it never touches a freed handle. It never
    takes the generate mutex, so it cannot deadlock against generate, from inside or outside the flow.
    `ModelNative` gains `countTokens(handle, utf8)` so the seam is JNI-free and testable.
-2. **CPU guard for libaarso_sd.** The sd module is built with the same forced
+2. **CPU guard for libfonebrew_sd.** The sd module is built with the same forced
    `-march=armv8.2-a+dotprod+i8mm+fp16` as llama. `SdImageEngine`'s static initialiser now runs
-   `CpuFeatureCheck` BEFORE `System.loadLibrary("aarso_sd")` via a pure, injectable
+   `CpuFeatureCheck` BEFORE `System.loadLibrary("fonebrew_sd")` via a pure, injectable
    `SdNativeLoader`. A missing feature yields a typed `UnsupportedCpuException` with an
    image-specific, legible message. The initialiser records the failure instead of throwing (a
    throwing static init becomes `ExceptionInInitializerError`, and every later use of the class a

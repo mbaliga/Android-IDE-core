@@ -24,7 +24,7 @@ fun signingValue(prop: String, env: String): String? =
 
 // CI-only emulator-smoke ABI (docs/ci/emulator-smoke.md). GitHub-hosted runners are x86_64, the
 // shipped app is arm64-v8a only. -Pfonebrew.smokeAbi=x86_64 swaps the ABI filter AND drops the
-// native engine build for that one invocation, so the smoke APK carries no libaarso_*.so at all
+// native engine build for that one invocation, so the smoke APK carries no libfonebrew_*.so at all
 // (which also makes every eager JNI load a hard crash the smoke test would catch). Absent -> the
 // property is null -> arm64-v8a + the full native build, exactly as before. Never set for release.
 val smokeAbi: String? = providers.gradleProperty("fonebrew.smokeAbi").orNull?.takeIf { it.isNotBlank() }
@@ -69,7 +69,21 @@ android {
         }
     }
 
+    // I09 stable signing identity. A self-build (phone-triggered CI run) must sign its debug APKs with
+    // the SAME key every time, or Android treats each build as a different app and an "upgrade" would
+    // have to wipe the data. Opt-in (-Pfonebrew.stableSigning=true) so an ordinary local build keeps the
+    // machine's debug key, and it FAILS rather than falling back: a runner that mints its own debug key
+    // is exactly the bug this exists to prevent. The phone and watch modules read the same
+    // FONEBREW_KEYSTORE_* contract, which is what makes a built pair share a signer.
+    val stableSigning = providers.gradleProperty("fonebrew.stableSigning").orNull == "true"
+    require(!stableSigning || uploadKeystore != null) {
+        "fonebrew.stableSigning=true needs the FONEBREW_KEYSTORE_FILE/_PASSWORD/_ALIAS/_KEY_PASSWORD signing environment"
+    }
+
     buildTypes {
+        if (stableSigning) {
+            debug { signingConfig = signingConfigs.getByName("release") }
+        }
         release {
             // Deliberately NOT minified: llama_jni.cpp (inside :core-engine's AAR) resolves
             // the streaming sink by name (GetMethodID("onToken")) — R8 renaming would kill
@@ -149,6 +163,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.kotlinx.coroutines.core)
     // InteractionMode appears in InteractionModeBridge.setMode's signature; core-engine keeps it
     // `implementation`, so the test names it itself.
     androidTestImplementation("com.asystemofcells:interaction-mode:0.1.0")

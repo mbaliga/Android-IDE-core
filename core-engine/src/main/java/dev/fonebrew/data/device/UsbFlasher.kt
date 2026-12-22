@@ -1,12 +1,7 @@
 package dev.fonebrew.data.device
 
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
-import android.hardware.usb.UsbManager
 import android.net.Uri
 import dev.fonebrew.contracts.devices.BoardRef
 import dev.fonebrew.contracts.devices.CatalogRef
@@ -16,10 +11,9 @@ import dev.fonebrew.domain.device.usb.AvrParts
 import dev.fonebrew.domain.device.usb.BootloaderProtocol
 import dev.fonebrew.domain.device.usb.IntelHex
 import dev.fonebrew.domain.device.usb.Stk500
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.resume
 
 /**
  * Direct-USB flashing (agentic-ide #4): discover attached boards, get USB permission, identify what
@@ -34,42 +28,22 @@ import kotlin.coroutines.resume
  * protocol), and not a CH340/CP210x/FTDI board of any kind (no CDC interface to claim).
  * [AvrParts] is the table; [flash] refuses the rest by name rather than by timeout.
  *
- * **Owner-verified only** — there is no board, USB host or emulator in this build environment, so
- * nothing below has ever moved a byte over a real cable (rule 6).
+ * Physical USB behavior is pending owner verification.
  */
 class UsbFlasher(private val context: Context) {
 
-    private val manager: UsbManager? = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+    private val usb = AndroidUsbHost(context)
 
     data class Board(val device: UsbDevice, val label: String, val cdc: Boolean)
 
-    /** Attached USB devices, flagged for whether they look CDC-flashable. */
-    fun attached(): List<Board> =
-        manager?.deviceList?.values?.map {
-            Board(it, "${it.productName ?: it.deviceName} (${"%04X".format(it.vendorId)}:${"%04X".format(it.productId)})", CdcUsbSerialLink.isCdc(it))
-        }.orEmpty()
-
-    fun hasPermission(device: UsbDevice): Boolean = manager?.hasPermission(device) == true
-
-    /** Request USB permission for [device] (suspends until the user answers). */
-    suspend fun requestPermission(device: UsbDevice): Boolean {
-        val mgr = manager ?: return false
-        if (mgr.hasPermission(device)) return true
-        return suspendCancellableCoroutine { cont ->
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(c: Context, intent: Intent) {
-                    if (intent.action != ACTION_PERMISSION) return
-                    context.unregisterReceiver(this)
-                    if (cont.isActive) cont.resume(intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false))
-                }
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            val pi = PendingIntent.getBroadcast(context, 0, Intent(ACTION_PERMISSION).setPackage(context.packageName), flags)
-            context.registerReceiver(receiver, IntentFilter(ACTION_PERMISSION), Context.RECEIVER_NOT_EXPORTED)
-            cont.invokeOnCancellation { runCatching { context.unregisterReceiver(receiver) } }
-            mgr.requestPermission(device, pi)
-        }
+    /** Attached USB devices, flagged for whether they expose a CDC transport. */
+    fun attached(): List<Board> = usb.attached().map {
+        Board(it, "${it.productName ?: it.deviceName} (${"%04X".format(it.vendorId)}:${"%04X".format(it.productId)})", CdcUsbSerialLink.isCdc(it))
     }
+
+    fun hasPermission(device: UsbDevice): Boolean = usb.hasPermission(device)
+
+    suspend fun requestPermission(device: UsbDevice): Boolean = usb.requestPermission(device)
 
     /**
      * The connected board is flashable and is a real part, but it is not the part the `.hex` was
@@ -128,7 +102,7 @@ class UsbFlasher(private val context: Context) {
      *    wrong for anything else; it now comes from the identified part, alongside a flash-size
      *    check the old path did not make at all.
      *
-     * Owner-verified only: no board here (rule 6).
+     * Physical flashing is pending owner verification.
      */
     suspend fun flash(
         device: UsbDevice,
@@ -137,13 +111,10 @@ class UsbFlasher(private val context: Context) {
         allowBoardMismatch: Boolean = false,
         onProgress: (String) -> Unit,
     ): Result<Unit> = runCatching {
-        val mgr = manager ?: error("no USB service")
-        require(mgr.hasPermission(device)) { "no USB permission for the device" }
         onProgress("parsing .hex…")
         val image = IntelHex.parse(hexText)
         require(image.size > 0) { "empty .hex" }
-        val link = CdcUsbSerialLink.open(mgr, device) ?: error("not a CDC board (clone chips need a vendor driver)")
-        try {
+        usb.withCdcLink(device) { link ->
             onProgress("resetting & syncing…")
             val stk = Stk500(link)
             stk.connect()
@@ -178,10 +149,8 @@ class UsbFlasher(private val context: Context) {
             onProgress("flashing ${image.size} bytes to a ${part.name} in ${pages.size} pages…")
             stk.program(pages)
             onProgress("done — flashed ${pages.size} pages to a ${part.name}.")
-        } finally {
-            link.close()
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     /**
      * Runs the expected-vs-found check through [WrongBoardPreflight] — the JVM-tested matcher
@@ -203,8 +172,4 @@ class UsbFlasher(private val context: Context) {
             BoardRef(CatalogRef.UNCATALOGED, found.name),
             listOf(BoardRef(CatalogRef.UNCATALOGED, expected.name)),
         )
-
-    private companion object {
-        const val ACTION_PERMISSION = "dev.fonebrew.USB_PERMISSION"
-    }
 }

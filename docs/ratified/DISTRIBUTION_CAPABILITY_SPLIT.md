@@ -44,7 +44,7 @@ which is actually a free policy choice:
 |---|---|---|---|---|
 | (a) | **Interpreter/VM lane** — a bundled Node/CPython (or similar) runtime executing **downloaded scripts**, not compiled/native code | **Yes** — an explicit Play policy carve-out | Yes | Google Play's policy on executable code distinguishes interpreted/scripted content run by an already-reviewed interpreter from downloaded compiled/native/DEX code; the interpreter itself ships in the reviewed APK, only data (source text) is downloaded |
 | (b) | **Play Dynamic-Feature-delivered native code** | **Yes** — ships *through* Play itself | Yes (also usable outside Play, though the mechanism exists specifically for Play) | Delivered via the Play Feature Delivery / Play Asset Delivery pipeline — Google reviews and signs the delivered module; this is not "downloading executable code" in the sense Play's policy prohibits, because Play itself is the delivery and integrity-verification path |
-| (c) | **APK-bundled `jniLibs` executables** | Yes | Yes | Both flavors ship native `.so`/executable content *inside* the APK itself, versioned with app releases (this repo's own `libaarso_llama.so`/`libaarso_sd.so` are exactly this) — nothing is downloaded at runtime, so no exec-of-downloaded-content question even arises |
+| (c) | **APK-bundled `jniLibs` executables** | Yes | Yes | Both flavors ship native `.so`/executable content *inside* the APK itself, versioned with app releases (this repo's own `libfonebrew_llama.so`/`libfonebrew_sd.so` are exactly this) — nothing is downloaded at runtime, so no exec-of-downloaded-content question even arises |
 | (d) | **Termux-style linker tricks** (`system_linker_exec` and similar) | **No — PROHIBITED** | **No — PROHIBITED** | Fragile (depends on OS-version-specific linker behavior that Android has actively closed off release over release) and Play-toxic even as a concept; prohibited on **both** flavors by this document, not merely discouraged on Play — see §3's flavor-independent framing |
 | (e) | **Downloaded-native-exec** (fetch a compiled binary at runtime, then `execve()`/mmap-exec it) | No | **Also no — impossible, not merely policy-forbidden** | Android's W^X/SELinux exec restriction (targetSdk 29+) blocks this at the **OS level**, on every flavor, full/sideload included — see §3 for the full platform fact and why the sideload SKU is not an escape valve |
 
@@ -130,7 +130,7 @@ Play or was sideloaded via the `full` flavor's own distribution path. Consequenc
   reviews and can reject the *declaration itself* pre-install, but the underlying execution is
   impossible on both.
 - This directly grounds §1's table: mechanism (c) (APK-bundled `jniLibs`, e.g. this repo's own
-  `libaarso_llama.so`/`libaarso_sd.so`) works on both flavors precisely *because* the executable
+  `libfonebrew_llama.so`/`libfonebrew_sd.so`) works on both flavors precisely *because* the executable
   content ships inside the APK's own package-signed, non-writable storage at install time — it
   never touches app-writable storage as an executable artifact, so W^X never enters the picture.
   Mechanisms (a)/(b) work for the analogous reason: (a)'s downloaded content is *data* (interpreted

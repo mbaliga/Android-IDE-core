@@ -161,8 +161,8 @@ app/  (Kotlin + Compose, manual DI)
                    ChatScreen, loops/LoopRoom, develop/DevelopRoom, codelens/, theme/, aeon/(=hyle)
     di/AppContainer.kt
   src/full/ , src/play/   flavor-specific (ApkInstaller, ModelCatalog, InvocationFeatures)
-  src/main/cpp/  llama_jni.cpp + CMake + llama.cpp submodule  → libaarso_llama.so
-sdengine/   separate module: stable-diffusion.cpp submodule + sd_jni.cpp → libaarso_sd.so
+  src/main/cpp/  llama_jni.cpp + CMake + llama.cpp submodule  → libfonebrew_llama.so
+sdengine/   separate module: stable-diffusion.cpp submodule + sd_jni.cpp → libfonebrew_sd.so
 hyle/       design-system module (Hyle.kt)        hyle-probe/  AGSL feel-test probes
 .github/workflows/ci.yml   JVM tests (both flavors + :hyle), flake-retry, native build off
 docs/  design/ (per-feature) · play/ (store compliance) · brand/ (logo) · status.md · HANDOFF.md

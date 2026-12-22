@@ -24,7 +24,7 @@ plugins {
 
 // CI-only emulator-smoke ABI (docs/ci/emulator-smoke.md). GitHub-hosted runners are x86_64, the
 // shipped app is arm64-v8a only. -Pfonebrew.smokeAbi=x86_64 swaps the ABI filter AND drops the
-// native engine build for that one invocation, so the smoke APK carries no libaarso_*.so at all
+// native engine build for that one invocation, so the smoke APK carries no libfonebrew_*.so at all
 // (which also makes every eager JNI load a hard crash the smoke test would catch). Absent -> the
 // property is null -> arm64-v8a + the full native build, exactly as before. Never set for release.
 val smokeAbi: String? = providers.gradleProperty("fonebrew.smokeAbi").orNull?.takeIf { it.isNotBlank() }

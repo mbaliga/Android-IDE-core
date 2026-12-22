@@ -7,7 +7,7 @@ name: Emulator smoke
 # ABI: the shipped app is arm64-v8a only, GitHub runners are x86_64. The smoke build passes
 # -Pfonebrew.smokeAbi=x86_64, which swaps the ABI filter and drops the native engine build for
 # THAT invocation only (property absent -> arm64-v8a + full native build, unchanged). So the
-# smoke APK carries no libaarso_*.so; Echo-only launch must not need one.
+# smoke APK carries no libfonebrew_*.so; Echo-only launch must not need one.
 
 on:
   workflow_dispatch:
@@ -113,14 +113,14 @@ jobs:
           echo "all gradle attempts failed"; exit 1
 
       - name: Prove the smoke APK carries no native engine libs
-        # If a libaarso_*.so ever lands in the x86_64 APK the "JNI is lazy" claim in
+        # If a libfonebrew_*.so ever lands in the x86_64 APK the "JNI is lazy" claim in
         # docs/ci/emulator-smoke.md would silently stop being what is tested.
         run: |
           APK=$(ls app/build/outputs/apk/full/debug/*.apk | head -1)
           echo "APK: $APK"
           unzip -l "$APK" | grep -E 'lib/' || true
-          if unzip -l "$APK" | grep -q 'libaarso_'; then
-            echo "::error::smoke APK contains libaarso_*.so - the smoke ABI route is not doing what it claims"; exit 1
+          if unzip -l "$APK" | grep -q 'libfonebrew_'; then
+            echo "::error::smoke APK contains libfonebrew_*.so - the smoke ABI route is not doing what it claims"; exit 1
           fi
           if unzip -l "$APK" | grep -q 'lib/arm64-v8a/'; then
             echo "::error::smoke APK contains arm64-v8a libs"; exit 1

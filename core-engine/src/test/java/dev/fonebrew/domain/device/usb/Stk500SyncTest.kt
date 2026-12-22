@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.device.usb
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,6 +56,17 @@ class Stk500SyncTest {
         Stk500(link, delayMs = {}).connect(retries = 2)
         assertEquals("each attempt clears stale bytes first", 2, link.drains)
         assertEquals("one reset for the whole sync phase, not one per attempt", listOf(true, false), link.dtr)
+    }
+
+    @Test fun `a cancelled sync attempt stops without retrying`() = runBlocking {
+        val recorded = RecordingLink(emptyList())
+        val scanner = object : SerialLink by recorded {
+            override suspend fun read(n: Int, timeoutMs: Long): ByteArray =
+                throw CancellationException("cancelled during USB read")
+        }
+        val failure = runCatching { Stk500(scanner, delayMs = {}).connect(retries = 3) }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        assertEquals(1, recorded.drains)
     }
 
     @Test fun `only the handshake overrides the read budget`() = runBlocking {

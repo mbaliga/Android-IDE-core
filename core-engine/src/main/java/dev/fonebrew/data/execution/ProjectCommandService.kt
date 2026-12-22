@@ -1,0 +1,59 @@
+package dev.fonebrew.data.execution
+
+import dev.fonebrew.contracts.execution.ExecutionEvent
+import dev.fonebrew.contracts.execution.ExecutionReceipt
+import dev.fonebrew.data.project.ProjectRegistry
+import dev.fonebrew.domain.execution.CommandOutcome
+import dev.fonebrew.domain.execution.CommandPort
+import dev.fonebrew.domain.execution.LaunchSource
+import dev.fonebrew.domain.execution.Preflight
+import dev.fonebrew.domain.execution.ProjectLaunch
+import dev.fonebrew.domain.execution.ProjectRef
+import dev.fonebrew.domain.execution.ProjectRunner
+import dev.fonebrew.domain.execution.RunTarget
+import dev.fonebrew.domain.project.ProjectWorkspace
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Runs a command for a NON-human caller (the agent, a Loop): it picks the project and target by
+ * name, goes through [ProjectRunner] → the guarded launcher under that caller's own principal (so a
+ * refusal is the normal, expected answer until the user has allowed that caller on that target), and
+ * turns the receipt into a short, bounded, honest text. It never prompts and never confirms
+ * anything on a person's behalf: a target that needs a fresh confirmation is simply refused to a
+ * caller that cannot show one.
+ */
+class ProjectCommandService(
+    private val registry: ProjectRegistry,
+    private val workspaceFor: (dev.fonebrew.data.project.ProjectRecord) -> ProjectWorkspace,
+    private val runner: ProjectRunner,
+) : CommandPort {
+
+    override suspend fun run(source: LaunchSource, command: String, target: String, project: String?, waitSeconds: Int): CommandOutcome {
+        require(source == LaunchSource.AGENT || source == LaunchSource.LOOP) { "this service is for the agent and Loops; people go through the Run panel" }
+        val t = when (target.trim().lowercase()) { "phone", "local", "this phone" -> RunTarget.Local; "termux" -> RunTarget.Termux
+            else -> return CommandOutcome(CommandOutcome.Kind.UNAVAILABLE, "unknown target '$target' (use 'phone' or 'termux')") }
+        val rec = (if (project.isNullOrBlank()) registry.projects.value.firstOrNull() else registry.projects.value.firstOrNull { it.name.equals(project, true) })
+            ?: return CommandOutcome(CommandOutcome.Kind.UNAVAILABLE, if (project.isNullOrBlank()) "there is no project on this phone to run in" else "no project named '$project'")
+        val ref = ProjectRef(rec.name, registry.directoryOf(rec).absolutePath, workspaceFor(rec))
+        return when (val r = runner.run(ref, source, t, command, wallClockSeconds = (waitSeconds.toLong() + 30).coerceIn(30, 1800))) {
+            is ProjectLaunch.Refused -> CommandOutcome(CommandOutcome.Kind.REFUSED, when (val w = r.why) {
+                is Preflight.NeedsGrant -> "not allowed: the user has not allowed ${if (source == LaunchSource.AGENT) "the agent" else "Loops"} to run commands on ${t.label}. They can allow it under Develop → Audit → Run."
+                is Preflight.NeedsConfirmation -> "not allowed here: ${t.label} needs the user to confirm each run themselves, and a ${if (source == LaunchSource.AGENT) "tool call" else "loop step"} cannot confirm for them."
+                Preflight.Allowed -> "refused"
+            })
+            is ProjectLaunch.Unavailable -> CommandOutcome(CommandOutcome.Kind.UNAVAILABLE, r.reason)
+            is ProjectLaunch.Started -> {
+                var receipt: ExecutionReceipt? = null
+                val done = withTimeoutOrNull(waitSeconds.coerceIn(1, 1800) * 1000L) {
+                    r.started.events().takeWhile { ev -> if (ev is ExecutionEvent.ReceiptReady) receipt = ev.receipt; ev !is ExecutionEvent.ReceiptReady }.collect { }
+                    true
+                }
+                val rc = receipt
+                if (done == null || rc == null) CommandOutcome(CommandOutcome.Kind.STILL_RUNNING, "the command is still running after $waitSeconds seconds; it keeps running and its result is recorded when it ends. Do not start it again.")
+                else CommandOutcome(CommandPort.describe(rc.exitState), "${rc.exitState.name.lowercase().replace('_', ' ')} on ${t.label}\n" + (rc.logs.excerpt ?: "(no output)"))
+            }
+        }
+    }
+}

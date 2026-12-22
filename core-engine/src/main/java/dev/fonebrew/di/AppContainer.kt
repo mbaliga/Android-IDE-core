@@ -139,6 +139,16 @@ class AppContainer(context: Context) {
      *  every grant [dev.fonebrew.ui.develop.RunFacet] issues is scoped to this id. Seeded once,
      *  in-memory (matches [grantStore]/[principalStore] themselves -- no persistence need yet,
      *  same "no consumer wired in yet" pattern this file used before something needed it). */
+    /** The agent and Loops are not "you": a grant the user gave themselves never covers them. */
+    val agentPrincipal: dev.fonebrew.contracts.authority.Principal = dev.fonebrew.contracts.authority.Principal(
+        principalId = "agent.local", kind = dev.fonebrew.contracts.authority.PrincipalKind.LOCAL_AGENT_PERSONA, displayName = "The agent",
+        parentPrincipalId = "user.local", status = dev.fonebrew.contracts.authority.PrincipalStatus.ACTIVE, createdAtUtc = java.time.Instant.now(),
+    ).also { principalStore.add(it) }
+    val loopPrincipal: dev.fonebrew.contracts.authority.Principal = dev.fonebrew.contracts.authority.Principal(
+        principalId = "loop.local", kind = dev.fonebrew.contracts.authority.PrincipalKind.LOOP_RUN, displayName = "Loops",
+        parentPrincipalId = "user.local", status = dev.fonebrew.contracts.authority.PrincipalStatus.ACTIVE, createdAtUtc = java.time.Instant.now(),
+    ).also { principalStore.add(it) }
+
     val localUserPrincipal: dev.fonebrew.contracts.authority.Principal = dev.fonebrew.contracts.authority.Principal(
         principalId = "user.local",
         kind = dev.fonebrew.contracts.authority.PrincipalKind.USER,
@@ -170,8 +180,55 @@ class AppContainer(context: Context) {
      *  singleton (stateless besides its own run bookkeeping); SSH/CI providers are per-target by
      *  construction (a distinct host each), so [runSessionDriver] builds those itself rather than
      *  this file baking in one host. */
-    val localExecutionProvider: dev.fonebrew.domain.execution.LocalProcessExecutionProvider =
-        dev.fonebrew.domain.execution.LocalProcessExecutionProvider()
+    val localExecutionProvider: dev.fonebrew.domain.execution.LocalProcessExecutionProvider by lazy {
+        dev.fonebrew.domain.execution.LocalProcessExecutionProvider(
+            // commands from the app may only run inside project trees and the terminal home (canonical-path checked)
+            allowedRoots = listOf(java.io.File(context.applicationContext.filesDir, "projects/trees"), java.io.File(context.applicationContext.filesDir, "terminal/home")),
+            journal = runJournal,
+            spillDir = java.io.File(context.applicationContext.filesDir, "runs/logs"),
+        )
+    }
+
+    /** Durable memory of started runs: what lets a relaunched app say what a job is REALLY doing. */
+    val runJournal: dev.fonebrew.data.execution.FileRunJournal by lazy {
+        dev.fonebrew.data.execution.FileRunJournal(java.io.File(context.applicationContext.filesDir, "runs/journal"))
+    }
+
+    /** The one RUN_COMMAND hop into the user's Termux (correlated, nonce-checked; runtime owner-verified). */
+    val termuxTransport: dev.fonebrew.data.runtime.AndroidTermuxTransport by lazy { dev.fonebrew.data.runtime.AndroidTermuxTransport(context.applicationContext) }
+    val termuxJobRunner: dev.fonebrew.domain.runtime.termux.TermuxJobRunner by lazy { dev.fonebrew.domain.runtime.termux.TermuxJobRunner(termuxTransport) }
+    val termuxExecutionProvider: dev.fonebrew.domain.execution.TermuxExecutionProvider by lazy {
+        dev.fonebrew.domain.execution.TermuxExecutionProvider(
+            runner = termuxJobRunner, readiness = termuxTransport::readiness, journal = runJournal,
+            architecture = { runtimeProfiles.termuxReceipt.value?.architecture ?: "aarch64" },
+        )
+    }
+    val workspaceMirror: dev.fonebrew.domain.runtime.termux.WorkspaceMirror by lazy { dev.fonebrew.domain.runtime.termux.WorkspaceMirror(termuxTransport) }
+
+    /** What Termux can actually do, as last observed (fresh for 30 minutes; every capability earned by its own check). */
+    val runtimeProfiles: dev.fonebrew.domain.runtime.RuntimeProfileRegistry by lazy {
+        val health = dev.fonebrew.data.runtime.AndroidRuntimeHealthProbe(context.applicationContext)
+        dev.fonebrew.domain.runtime.RuntimeProfileRegistry(
+            readinessHint = { (termuxTransport.readiness() as? dev.fonebrew.domain.execution.TermuxExecutionProvider.Readiness.NotReady)?.why },
+            probe = {
+                val r = termuxTransport.run(dev.fonebrew.domain.runtime.termux.TermuxRun(dev.fonebrew.domain.runtime.termux.TermuxPaths.SH, listOf("-c", dev.fonebrew.domain.runtime.termux.TermuxProbe.SCRIPT), timeoutMs = 120_000))
+                if (r.ok) dev.fonebrew.domain.runtime.termux.TermuxProbe.parse(r.stdout) else null
+            },
+            health = { health.inspect().let { dev.fonebrew.domain.runtime.RuntimeProfileRegistry.RuntimeHealth(it.batteryPercent, it.charging, it.thermalState) } },
+        )
+    }
+
+    /** For the agent and Loops: runs a command under THEIR principal (never the user's), through the same guarded launcher. */
+    val commandService: dev.fonebrew.data.execution.ProjectCommandService by lazy {
+        dev.fonebrew.data.execution.ProjectCommandService(projectRegistry, ::projectWorkspace, projectRunner)
+    }
+
+    /** Runs a command IN a project (this phone: its directory; Termux: a mirrored per-run copy), only ever through the guarded launcher. */
+    val projectRunner: dev.fonebrew.domain.execution.ProjectRunner by lazy {
+        dev.fonebrew.domain.execution.ProjectRunner(
+            launcher = { req, c -> runSessionDriver.launch(req, c) }, preflight = { req -> runSessionDriver.preflight(req) }, mirror = workspaceMirror,
+        )
+    }
 
     // Placeholder until the Phase 2 local embedder lands (§5b). Cold-start
     // logging is live regardless (§5c).
@@ -359,17 +416,42 @@ class AppContainer(context: Context) {
     val gitTransport: dev.fonebrew.data.GitTransport = dev.fonebrew.data.GitTransport()
     val gitBackup: dev.fonebrew.data.GitBackup by lazy { dev.fonebrew.data.GitBackup(repository, gitTransport) }
     val gitBrowse: dev.fonebrew.data.GitBrowse = dev.fonebrew.data.GitBrowse(gitTransport)
-    /** The real git engine's network facade (clone/fetch/pull/push; docs/design/git-transport.md). Tokens stay
-     *  in [gitHostStore] and are handed over per host, only after a 401. SSH has no key store yet (a later
-     *  package), so ssh:// remotes are refused until one is wired. Runtime is owner-verified. */
+    /** HTTPS logins, SSH keys and the pending host-key decision for project Git (Keystore-encrypted). */
+    val gitAccessStore: dev.fonebrew.data.project.GitAccessStore by lazy { dev.fonebrew.data.project.GitAccessStore(context) }
+
+    /** The real git engine's network facade (clone/fetch/pull/push; docs/design/git-transport.md).
+     *  HTTPS credentials come ONLY after a 401, per exact host: first the connected Git hosts' tokens
+     *  ([gitHostStore]), then the saved logins ([gitAccessStore]). SSH uses the saved keys, and a host
+     *  key is trusted only when pinned in [remoteHostStore]'s known hosts (the same record SSH terminals
+     *  use); an unknown or CHANGED key is refused and surfaced through [gitAccessStore.pendingTrust] for
+     *  the user to decide. Runtime is owner-verified. */
     val gitClient: dev.fonebrew.domain.gitcore.client.GitClient by lazy {
         dev.fonebrew.domain.gitcore.client.GitClient(
             dev.fonebrew.domain.gitcore.JvmFileSystem(),
             dev.fonebrew.data.gitcore.GitTransports(
-                dev.fonebrew.data.gitcore.GitHostCredentialProvider({ gitHostStore.hosts.value }, { gitHostStore.token(it) }),
+                credentials = dev.fonebrew.domain.project.ChainedCredentialProvider(
+                    dev.fonebrew.data.gitcore.GitHostCredentialProvider({ gitHostStore.hosts.value }, { gitHostStore.token(it) }),
+                    dev.fonebrew.domain.project.SavedHttpsCredentialProvider({ gitAccessStore.logins.value }, { gitAccessStore.loginSecret(it) }),
+                ),
+                sshKeys = dev.fonebrew.domain.project.SavedSshKeyProvider({ gitAccessStore.keys.value }, { gitAccessStore.keyMaterial(it) }),
+                knownHosts = { remoteHostStore.knownHosts.value },
+                hostKeyPolicy = dev.fonebrew.domain.project.PromptingHostKeyPolicy { gitAccessStore.setPendingTrust(it) },
             ),
         )
     }
+
+    /** Projects: Git working trees in app-private storage (not shared storage; see ProjectWorkspace). */
+    val projectRegistry: dev.fonebrew.data.project.ProjectRegistry by lazy {
+        dev.fonebrew.data.project.ProjectRegistry(java.io.File(context.applicationContext.filesDir, "projects"))
+    }
+    /** Crash journal for unsaved editor buffers; lives beside, never inside, the working trees. */
+    val draftJournal: dev.fonebrew.data.project.FileDraftJournal by lazy {
+        dev.fonebrew.data.project.FileDraftJournal(java.io.File(context.applicationContext.filesDir, "projects/drafts"))
+    }
+    /** The single door for project Git: Develop → Project and the agent's git_* tools both call this. */
+    val projectGit: dev.fonebrew.domain.project.ProjectGit by lazy { dev.fonebrew.domain.project.ProjectGit(gitClient) }
+    fun projectWorkspace(p: dev.fonebrew.data.project.ProjectRecord): dev.fonebrew.domain.project.ProjectWorkspace =
+        dev.fonebrew.data.project.PrivateProjectWorkspace(p.id, projectRegistry.directoryOf(p))
     val buildsRepo: BuildsRepo = BuildsRepo(gitTransport, gitHostStore)
     /** Push/pull loop .bpmn files to the user's Git host (P6 made real). */
     val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo =
@@ -406,14 +488,18 @@ class AppContainer(context: Context) {
         dev.fonebrew.data.execution.RunSessionDriver(
             authorityEngine = authorityEngine,
             principalId = localUserPrincipal.principalId,
+            agentPrincipalId = agentPrincipal.principalId,
+            loopPrincipalId = loopPrincipal.principalId,
             grantStore = grantStore,
             receiptStore = receiptStore,
             localProvider = localExecutionProvider,
+            termuxProvider = { termuxExecutionProvider },
             remoteHostStore = remoteHostStore,
             newSshTransport = ::newSshTransport,
             gitHostStore = gitHostStore,
             gitTransport = gitTransport,
             producer = dev.fonebrew.contracts.common.ProducerRef(name = "core-engine", version = "1.0.0"),
+            ciJournal = dev.fonebrew.domain.builds.FileCiRunJournal(java.io.File(context.filesDir, "ci-runs")),
         )
     }
 
@@ -427,7 +513,30 @@ class AppContainer(context: Context) {
             newTransport = ::newSshTransport,
             onLiveCount = terminalKeeper::onLiveCount,
             platform = dev.fonebrew.data.terminal.AndroidTerminalPlatform(context.applicationContext as android.app.Application),
+            flipperLauncher = dev.fonebrew.data.terminal.SessionLauncher { _, io ->
+                flipperDevice.openConsole(flipperScope, io)
+            },
         )
+    }
+
+    /** L14: the one language-server session (explicit command, selected project folder; nothing auto-starts). */
+    val lspService: dev.fonebrew.data.language.LspService by lazy {
+        dev.fonebrew.data.language.LspService(
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+            projectRegistry, ::projectWorkspace,
+        )
+    }
+
+    /** S02: the one docked-pane workbench (layout, focus, undo) shared across tab switches and displays. */
+    val workbenchHolder: dev.fonebrew.ui.layout.WorkbenchHolder by lazy {
+        dev.fonebrew.ui.layout.WorkbenchHolder(dev.fonebrew.ui.layout.SharedPreferencesLayoutStore(context.applicationContext))
+    }
+
+    private val flipperScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    /** H02/H06/H07: the one device lease and USB glue for a Flipper. Lazy: nothing touches USB until used. */
+    internal val flipperDevice: dev.fonebrew.data.device.FlipperDeviceService by lazy {
+        dev.fonebrew.data.device.FlipperDeviceService(context.applicationContext)
     }
 
     /** Mirrors the live terminal-session count onto the keep-alive foreground service (full flavor). */

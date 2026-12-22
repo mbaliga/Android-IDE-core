@@ -125,7 +125,7 @@
 - **Gate:** `./gradlew :app:testFullDebugUnitTest :app:testPlayDebugUnitTest :hyle:test` — green.
 - **Native build:** restored — the orphan carve had dropped the `llama.cpp` /
   `stable-diffusion.cpp` submodule pointers (core was silently unbuildable). Now builds with real
-  engines (`libaarso_llama.so` 5 MB + `libaarso_sd.so` 55 MB). Fetch pattern if it breaks again:
+  engines (`libfonebrew_llama.so` 5 MB + `libfonebrew_sd.so` 55 MB). Fetch pattern if it breaks again:
   git-proxy blocks out-of-scope GitHub, but `codeload.github.com` tarballs work — pull the pinned
   commits (`app/src/main/cpp/llama.cpp` @ `5343f450`, `sdengine/.../stable-diffusion.cpp` @
   `cfbc19d1`, SD's `ggml` @ `0ce7ad34`).

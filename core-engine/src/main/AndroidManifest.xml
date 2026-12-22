@@ -18,6 +18,12 @@
     <!-- §7 heavy tiers (overlay bubble, screen capture) live in the FULL flavor's
          manifest overlay — the play build ships without those permissions. -->
 
+    <!-- User-granted bridge into Termux RUN_COMMAND; Fonebrew never assumes it is granted. -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+    <!-- Signature-scoped bridge: Fylz owns all user-file and Kindle-storage operations. -->
+    <uses-permission android:name="io.github.mbaliga.fylz.permission.OPERATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- Package-visibility declaration (API 30+) for the composer's Camera row (W1 — vision
          input): TakePicture launches the device's own camera app via this implicit intent; no
          CAMERA permission is declared here since the system camera app owns the hardware, not
@@ -26,6 +32,11 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
+        <package android:name="com.termux" />
+        <package android:name="io.github.mbaliga.fylz" />
+        <package android:name="io.github.mbaliga.foto_xplorr" />
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="rikka.shizuku" />
     </queries>
 
     <!--
@@ -36,7 +47,7 @@
       would resolve against THIS module's namespace (dev.fonebrew.core_engine) — one level off
       from where the actual moved classes still live (dev.fonebrew.*, unchanged by the move).
     -->
-    <application android:allowBackup="false" android:supportsRtl="true">
+    <application android:allowBackup="false" android:supportsRtl="true" android:networkSecurityConfig="@xml/network_security_config">
 
         <!-- configChanges: docking, undocking, rotation and keyboard attach are delivered to
              MainActivity.onConfigurationChanged / Compose instead of restarting it (docked-layout
@@ -239,6 +250,32 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/fileprovider_paths" />
         </provider>
+    
+        <activity
+            android:name="dev.fonebrew.ui.workdeck.WorkdeckControllerActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name="dev.fonebrew.ui.kindle.KindleSetupActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Receives Termux RUN_COMMAND PendingIntent results. Non-exported: the explicit
+             PendingIntent is the only authority Termux receives. -->
+        <service
+            android:name="dev.fonebrew.data.runtime.TermuxResultService"
+            android:exported="false" />
+
+        <service
+            android:name="dev.fonebrew.service.WorkdeckService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name="dev.fonebrew.data.kindle.FylzOperationResultReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

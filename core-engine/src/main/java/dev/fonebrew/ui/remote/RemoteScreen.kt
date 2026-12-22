@@ -237,6 +237,8 @@ fun RemoteScreen(onClose: () -> Unit) {
                 (
                     if (termMode == TerminalSessionHolder.PHONE) {
                         "Currently on this phone."
+                    } else if (termMode == TerminalSessionHolder.FLIPPER) {
+                        "Currently on the USB-attached Flipper."
                     } else {
                         "Currently on ${termAlias ?: "a remote host"}."
                     }
@@ -277,7 +279,7 @@ fun RemoteScreen(onClose: () -> Unit) {
                 }
             }
             termConnecting -> Text(
-                if (termMode == TerminalSessionHolder.PHONE) "opening…" else "connecting to ${termAlias ?: "host"}…",
+                when (termMode) { TerminalSessionHolder.PHONE -> "opening…"; TerminalSessionHolder.FLIPPER -> "opening the Flipper console…"; else -> "connecting to ${termAlias ?: "host"}…" },
                 color = MaterialTheme.colorScheme.outline,
             )
             termClosed -> {
