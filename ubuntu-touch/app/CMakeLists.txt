@@ -21,5 +21,5 @@ endif()
 target_compile_options(fonebrew PRIVATE -Wall -Wextra)
 target_link_libraries(fonebrew Qt5::Core Qt5::Gui Qt5::Qml Qt5::Quick)
 
-install(TARGETS fonebrew RUNTIME DESTINATION bin)
+install(TARGETS fonebrew RUNTIME DESTINATION .)
 install(DIRECTORY qml assets DESTINATION .)

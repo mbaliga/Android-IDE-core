@@ -16,14 +16,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  core:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
+  # On an arm64 machine, like the phones: what is built here can also be run here.
+  phone:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env: { CLICKABLE_NON_INTERACTIVE: "1" }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { submodules: false, persist-credentials: false }
       - id: shared
-        run: echo "at=$(git rev-parse HEAD:shared-libraries)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "at=$(git rev-parse HEAD:shared-libraries)" >> "$GITHUB_OUTPUT"
+          git submodule update --init --depth 1 core-engine/src/main/cpp/llama.cpp
       # Three small files of a private repository, read with the same token as ci.yml.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -36,8 +40,16 @@ jobs:
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with: { distribution: temurin, java-version: "21" }
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
-      - name: Compile and test
-        run: ./gradlew -p ubuntu-touch/core test jars --continue --console=plain
       - name: The list of shared files is current
-        if: always()
         run: python3 -I ubuntu-touch/core/scripts/core_files.py --check
+      - name: Compile and test the core
+        run: ./gradlew -p ubuntu-touch/core jars test --continue --console=plain
+      - name: The runtime, the jars and the tools
+        run: ubuntu-touch/package/parts.sh
+      - name: Clickable
+        run: pipx install clickable-ut==8.10.0
+      - name: The package for 24.04, checked by click-review
+        working-directory: ubuntu-touch
+        run: clickable build --arch arm64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: { name: fonebrew-ubuntu-touch-arm64, path: ubuntu-touch/build/click/*/*.click, if-no-files-found: error }

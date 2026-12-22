@@ -1,0 +1,33 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Gathers what the package needs besides C++, for the processor this runs on: the core's jars, a small
+# Java runtime with only the modules they use, the header the model library needs, and a shell with tools.
+#   package/parts.sh          writes ubuntu-touch/build/parts/<arch>
+# Needs a JDK 21 in JAVA_HOME, and apt for busybox (Ubuntu's own static build, checked by apt's signatures).
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+arch=$(dpkg --print-architecture)
+to=$here/build/parts/$arch
+rm -rf "$to"
+mkdir -p "$to/jni" "$to/tools" "$to/licences"
+
+cp -r "$here/core/build/jars" "$to/jars"
+
+# What the jars ask for, as jdeps sees it, and what they only ask for by name while running.
+modules=$("$JAVA_HOME/bin/jdeps" --multi-release 21 --ignore-missing-deps --print-module-deps --class-path "$to/jars/*" "$to"/jars/*.jar)
+modules=$modules,jdk.crypto.ec,jdk.unsupported
+echo "modules: $modules"
+"$JAVA_HOME/bin/jlink" --add-modules "$modules" --output "$to/jre" --strip-java-debug-attributes --no-header-files --no-man-pages --compress=zip-6 --generate-cds-archive
+cp -r "$JAVA_HOME/include/." "$to/jni/"
+
+# Ubuntu Touch lets a package run only its own programs, so the shell and the usual tools come along.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+(cd "$work" && apt-get download busybox-static && dpkg-deb -x busybox-static_*.deb x && dpkg-deb -f busybox-static_*.deb Version >version)
+cp "$work/x/bin/busybox" "$to/tools/busybox" 2>/dev/null || cp "$work/x/usr/bin/busybox" "$to/tools/busybox"
+for name in $("$to/tools/busybox" --list); do [ "$name" = busybox ] || ln -s busybox "$to/tools/$name"; done
+cp "$work/x/usr/share/doc/busybox-static/copyright" "$to/licences/busybox.txt"
+echo "BusyBox $(cat "$work/version") as built by Ubuntu. Its source: https://launchpad.net/ubuntu/+source/busybox" >>"$to/licences/busybox.txt"
+cp -rL "$to/jre/legal" "$to/licences/java"
+rm -rf "$to/jre/legal"
+du -sh "$to"/*
