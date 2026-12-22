@@ -16,6 +16,8 @@ object TreeOutline {
         val onActivePath: Boolean,
         val isLeaf: Boolean,
         val childCount: Int,
+        /** How many times the chat split on the way here; the outline steps in by this, not by [depth]. */
+        val forks: Int = 0,
     ) {
         val isBranchPoint: Boolean get() = childCount > 1
     }
@@ -24,12 +26,13 @@ object TreeOutline {
         val onPath: Set<String> =
             activeLeafId?.let { tree.pathToRoot(it).mapTo(HashSet()) { n -> n.id } } ?: emptySet()
         val out = mutableListOf<Row>()
-        fun walk(node: MessageNode, depth: Int) {
+        fun walk(node: MessageNode, depth: Int, forks: Int) {
             val children = tree.childrenOf(node.id)
-            out += Row(node, depth, node.id in onPath, children.isEmpty(), children.size)
-            for (c in children) walk(c, depth + 1)
+            out += Row(node, depth, node.id in onPath, children.isEmpty(), children.size, forks)
+            val below = if (children.size > 1) forks + 1 else forks
+            for (c in children) walk(c, depth + 1, below)
         }
-        tree.roots().forEach { walk(it, 0) }
+        tree.roots().forEach { walk(it, 0, 0) }
         return out
     }
 }

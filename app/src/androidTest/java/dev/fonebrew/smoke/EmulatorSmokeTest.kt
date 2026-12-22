@@ -140,7 +140,7 @@ class EmulatorSmokeTest {
         // its labels as contentDescription, which is how the clicks below find it.
         val destinations = listOf(
             "Chats" to hasText("Starred"),
-            "Projects" to hasText("To-do"),
+            "To-do" to hasText("Add a task"),
             "Develop" to hasText("Hardware"),
             "Settings" to hasText("General"),
             "Chat" to hasSetTextAction(),

@@ -1,7 +1,7 @@
 package dev.fonebrew.ui.rooms
 
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,11 +32,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleGlyph
@@ -265,20 +266,14 @@ private fun ChainListView(chains: List<ThreadChains.Chain>, onOpen: (String) -> 
 
 @Composable
 private fun ChainCard(chain: ThreadChains.Chain, onOpen: (String) -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(vertical = 6.dp),
-    ) {
+    Column(Modifier.fillMaxWidth()) {
         if (chain.isMultiRoot) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
                 Text(
-                    "⑂ ${chain.rootCount} conversations",
+                    "${chain.rootCount} chats, one family",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -321,7 +316,7 @@ private fun ChainLinkRow(link: ThreadChains.ChainLink, indent: Boolean, onOpen: 
                         CustomAccessibilityAction("Open chain link actions") { menuOpen = true; true },
                     )
                 }
-                .padding(start = if (indent) 24.dp else 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = if (indent) 16.dp else 0.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -364,63 +359,43 @@ private fun ChainLinkRow(link: ThreadChains.ChainLink, indent: Boolean, onOpen: 
 
 @Composable
 private fun TreeNodeRow(row: TreeOutline.Row, enabled: Boolean, onTap: () -> Unit) {
-    // IntrinsicSize so the depth rails stretch to the node card's height.
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 2.dp)) {
-        // Depth guides: one quiet rail per ancestor level.
-        repeat(row.depth) {
-            Box(
-                Modifier
-                    .padding(start = 7.dp, end = 8.dp)
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.outline),
-            )
+    val c = LocalHyleColors.current
+    // One step in per fork and not per message, or a long chat would march off the screen.
+    val who = when (row.node.role) {
+        Role.USER -> "You"
+        Role.ASSISTANT -> "Model"
+        Role.SYSTEM -> "System"
+    }
+    val image = row.node.metadata.containsKey(Conversations.IMAGE_KEY)
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+            .clickable(enabled = enabled, onClick = onTap)
+            .semantics { stateDescription = if (row.onActivePath) "In this chat" else "Another branch" }
+            .padding(start = 12.dp * minOf(row.forks, 6)),
+    ) {
+        // The thread itself: solid and marked where this chat runs, faint where a branch left it.
+        Canvas(Modifier.width(20.dp).fillMaxHeight()) {
+            val x = 5.dp.toPx()
+            val y = 22.dp.toPx()
+            drawLine(if (row.onActivePath) c.violet.copy(alpha = 0.5f) else c.hairline, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5.dp.toPx())
+            drawCircle(c.ink, radius = 6.dp.toPx(), center = Offset(x, y))
+            if (row.onActivePath) drawCircle(c.violet, radius = 4.dp.toPx(), center = Offset(x, y))
+            else drawCircle(c.textMid, radius = 3.5.dp.toPx(), center = Offset(x, y), style = Stroke(1.5.dp.toPx()))
         }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(
-                    if (row.onActivePath) LocalHyleColors.current.violetDim else MaterialTheme.colorScheme.surfaceVariant,
-                )
-                .clickable(enabled = enabled, onClick = onTap)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            val role = when (row.node.role) {
-                Role.USER -> "you"
-                Role.ASSISTANT -> "model"
-                Role.SYSTEM -> "system"
-            }
-            Row {
-                Text(
-                    buildString {
-                        append(role)
-                        if (row.node.metadata.containsKey(Conversations.IMAGE_KEY)) append(" · image")
-                        if (row.isBranchPoint) append("  ⑂ ${row.childCount}")
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (row.onActivePath) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-                if (row.onActivePath) {
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "in this chat",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
+        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
             Text(
-                row.node.content.ifBlank {
-                    if (row.node.metadata.containsKey(Conversations.IMAGE_KEY)) "(image)" else "…"
+                buildString {
+                    append(who)
+                    if (image) append(", image")
+                    if (row.isBranchPoint) append(" · ${row.childCount} ways on from here")
                 },
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = c.textMid,
+            )
+            Text(
+                row.node.content.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: if (image) "Image" else "…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (row.onActivePath) c.textHigh else c.textMid,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
     }
