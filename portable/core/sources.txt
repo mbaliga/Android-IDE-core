@@ -33,11 +33,11 @@ swap | domain/workspace/grep/SearchInFiles.kt | RuntimeException(null, null, fal
 js   | domain/agent/AgentMemory.kt | .*?\\n<<<END_RESULT>>>", RegexOption.DOT_MATCHES_ALL) | [\\s\\S]*?\\n<<<END_RESULT>>>")
 js   | domain/organise/Organise.kt | Regex("```.*", RegexOption.DOT_MATCHES_ALL) | Regex("```[\\s\\S]*")
 swap | domain/gitcore/FileSystemPort.kt | Files.createDirectories(p(to).parent) | p(to).parent?.let { Files.createDirectories(it) }
-js   | domain/contracts/IdGenerator.kt | String(chars) | chars.concatToString()
-js   | domain/loop/DocumentExtract.kt | String(Character.toChars(code)) | Character.toString(code)
-js   | domain/remote/term/ScreenBuffer.kt | String(Character.toChars(cp)) | Character.toString(cp)
-js   | domain/docs/OfficeReaders.kt | .append(ch, start, length) | .appendRange(ch, start, start + length)
-js   | domain/record/sessions/SessionImport.kt | line.append(chunk, from, i - from) | line.appendRange(chunk, from, i)
-js   | domain/record/sessions/SessionImport.kt | line.append(chunk, from, n - from) | line.appendRange(chunk, from, n)
+swap | domain/contracts/IdGenerator.kt | String(chars) | chars.concatToString()
+swap | domain/loop/DocumentExtract.kt | String(Character.toChars(code)) | Character.toString(code)
+swap | domain/remote/term/ScreenBuffer.kt | String(Character.toChars(cp)) | Character.toString(cp)
+swap | domain/docs/OfficeReaders.kt | .append(ch, start, length) | .appendRange(ch, start, start + length)
+swap | domain/record/sessions/SessionImport.kt | line.append(chunk, from, i - from) | line.appendRange(chunk, from, i)
+swap | domain/record/sessions/SessionImport.kt | line.append(chunk, from, n - from) | line.appendRange(chunk, from, n)
 js   | domain/record/RunRecordFile.kt | (private val values: () -> Collection<String>) : (String) -> String { | (private val values: () -> Collection<String>) {
 js   | domain/record/RunRecordFile.kt | override fun invoke(text: String): String { | operator fun invoke(text: String): String {

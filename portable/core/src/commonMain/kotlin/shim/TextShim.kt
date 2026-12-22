@@ -20,8 +20,6 @@ object Charsets {
 fun String.toByteArray(charset: Charset = Charsets.UTF_8): ByteArray = charset.encode(this)
 fun String(bytes: ByteArray, charset: Charset = Charsets.UTF_8): String = charset.decode(bytes, 0, bytes.size)
 fun String(bytes: ByteArray, off: Int, len: Int, charset: Charset = Charsets.UTF_8): String = charset.decode(bytes, off, len)
-fun String(chars: CharArray): String = chars.concatToString()
-fun String(chars: CharArray, off: Int, len: Int): String = chars.concatToString(off, off + len)
 fun String(codePoints: IntArray, off: Int, len: Int): String = buildString { for (i in off until off + len) appendCodePoint(codePoints[i]) }
 fun ByteArray.toString(charset: Charset): String = String(this, charset)
 
@@ -31,7 +29,9 @@ fun Char.lowercase(locale: Locale): String = lowercase()
 fun Char.uppercase(locale: Locale): String = uppercase()
 fun Char.titlecase(locale: Locale): String = titlecase()
 
-fun String.codePointAt(i: Int): Int = cpAt(i)
+// Kotlin for iPhone keeps two of these to itself under the exact names, so ours take a wider type.
+fun CharSequence.codePointAt(i: Int): Int = cpAt(i)
+fun <T : Appendable> T.appendCodePoint(cp: Int): T { for (c in Character.toChars(cp)) append(c); return this }
 fun String.codePointBefore(i: Int): Int = cpBefore(i)
 fun String.codePointCount(from: Int, to: Int): Int {
     var n = 0; var i = from
@@ -51,9 +51,7 @@ fun CharSequence.codePoints(): java.util.stream.IntStream {
 }
 fun Char.isJavaIdentifierStart() = isLetter() || this == '_' || this == '$'
 fun Char.isJavaIdentifierPart() = isLetterOrDigit() || this == '_' || this == '$'
-fun StringBuilder.append(c: CharArray, off: Int, len: Int): StringBuilder = appendRange(c, off, off + len)
 fun StringBuilder.delete(from: Int, to: Int): StringBuilder = deleteRange(from, minOf(to, length))
-fun StringBuilder.appendCodePoint(cp: Int): StringBuilder { for (c in Character.toChars(cp)) append(c); return this }
 
 fun String.format(vararg args: Any?): String = Printf.format(this, args)
 fun String.format(locale: Locale?, vararg args: Any?): String = Printf.format(this, args)

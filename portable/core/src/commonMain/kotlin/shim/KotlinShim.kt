@@ -24,9 +24,6 @@ annotation class JvmName(val name: String)
 @Target(AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY_GETTER, AnnotationTarget.PROPERTY_SETTER)
 annotation class Synchronized
 
-@Target(AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY_GETTER, AnnotationTarget.PROPERTY_SETTER, AnnotationTarget.CONSTRUCTOR)
-annotation class Throws(vararg val exceptionClasses: kotlin.reflect.KClass<out Throwable>)
-
 @PublishedApi internal val everyLock = HostLock()
 
 /** One lock for the whole program. Coarse, and it cannot deadlock against itself. */
@@ -142,7 +139,6 @@ object Integer {
 open class VirtualMachineError(message: String? = null) : Error(message)
 /** Never thrown here: a stack that runs out ends the program on this platform. */
 class StackOverflowError(message: String? = null) : VirtualMachineError(message)
-class OutOfMemoryError(message: String? = null) : VirtualMachineError(message)
 class InterruptedException(message: String? = null) : Exception(message)
 class CloneNotSupportedException(message: String? = null) : Exception(message)
 class SecurityException(message: String? = null, cause: Throwable? = null) : RuntimeException(message, cause)
