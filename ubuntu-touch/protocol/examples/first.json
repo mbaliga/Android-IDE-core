@@ -1,0 +1,19 @@
+{
+ "topics": {
+  "chat": {
+   "chat": "",
+   "title": "",
+   "modelLine": "",
+   "place": "",
+   "steps": [],
+   "writing": false,
+   "docs": [],
+   "attachments": [],
+   "voices": [],
+   "mode": "single",
+   "needsModel": true,
+   "waits": true,
+   "note": "No model yet"
+  }
+ }
+}
