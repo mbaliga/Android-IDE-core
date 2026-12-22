@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -98,9 +99,6 @@ import dev.fonebrew.domain.tree.Sources
 import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.cells.FileImage
-import com.asystemofcells.hyle.cells.HyleFocusLens
-import com.asystemofcells.hyle.cells.HyleLensActions
-import com.asystemofcells.hyle.cells.HyleLensHeading
 import com.asystemofcells.hyle.cells.HyleRadialMenu
 import com.asystemofcells.hyle.cells.HyleRadialMenuItem
 import com.asystemofcells.hyle.cells.HyleSealedLens
@@ -164,6 +162,7 @@ import dev.fonebrew.ui.chat.RunningSheet
 import dev.fonebrew.ui.chat.RunningStrip
 import dev.fonebrew.ui.chat.TurnActionsSheet
 import dev.fonebrew.ui.chat.appendSpoken
+import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.modelLine
 import dev.fonebrew.ui.chat.rememberDictation
 import dev.fonebrew.ui.chat.runningLine
@@ -413,7 +412,7 @@ fun ChatScreen(
     // this popup only handles the composer-insertion half.
     val participants by container0.councilStore.participants.collectAsState()
     val mentionTargets = remember(participants) {
-        participants.map { p -> MentionTarget(p.name, "council participant", "@${p.name} ") }
+        participants.filter { it.on }.map { p -> MentionTarget(p.name, "Ask just this voice", "@${p.name} ") }
     }
     val mentionMatches = matchMentions(input, mentionTargets)
 
@@ -729,6 +728,7 @@ fun ChatScreen(
                                 card = card,
                                 enabled = state.genPhase == GenPhase.IDLE,
                                 onContinue = { card.nodeId?.let { viewModel.branchFrom(it) } },
+                                onOpenPlaces = { readingPlaces = it },
                             )
                         }
                         item("council-actions") {
@@ -1001,32 +1001,29 @@ fun ChatScreen(
         }
     }
 
-    // Interaction model is locked once a chat starts (IA §B4): changing it branches with a summary.
-    // Grown as a HyleFocusLens (the app's own material — see docs/LENS.md) rather than a generic
-    // platform AlertDialog, matching every other confirmation in this app; this one had been
-    // missed in the earlier lens migration (owner-flagged: "the modal did not make it as I wished
-    // for it to").
+    // Who answers is settled once a chat starts (IA §B4): changing it carries on in a new branch.
     val pendingMode by viewModel.pendingInteractionChange.collectAsState()
-    HyleFocusLens(
-        visible = pendingMode != null,
-        onDismiss = { viewModel.cancelInteractionChange() },
-    ) {
-        val mode = pendingMode ?: return@HyleFocusLens
-        val label = when (mode) {
-            ComposerMode.MODELS -> "Council · models"
-            ComposerMode.PERSONAS -> "Council · personas"
-            else -> "Single"
-        }
-        HyleLensHeading(
-            title = "Switch to $label?",
-            body = "The interaction model is locked once a conversation starts. Switching " +
-                "starts a new branch and summarizes everything so far into it — your " +
-                "current thread stays intact on the tree.",
-        )
-        HyleLensActions {
-            TextButton(onClick = { viewModel.cancelInteractionChange() }) { Text("Cancel") }
-            Spacer(Modifier.width(8.dp))
-            HylePill("Branch & switch", onClick = { viewModel.confirmInteractionChange() })
+    pendingMode?.let { mode ->
+        ChatSheet({ viewModel.cancelInteractionChange() }) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Text(
+                    when (mode) {
+                        ComposerMode.MODELS -> "Carry on with all your models?"
+                        ComposerMode.PERSONAS -> "Carry on with your voices?"
+                        else -> "Carry on with one model?"
+                    },
+                    style = MaterialTheme.typography.headlineSmall, color = LocalHyleColors.current.textHigh, textAlign = TextAlign.Center,
+                )
+                Text(
+                    "This starts a new branch with a summary of the chat so far. The chat itself stays as it is.",
+                    style = MaterialTheme.typography.bodyMedium, color = LocalHyleColors.current.textMid, textAlign = TextAlign.Center,
+                )
+                HylePill("Start the branch", { viewModel.confirmInteractionChange() }, height = 56.dp)
+                HylePill("Take me back", { viewModel.cancelInteractionChange() }, tone = HylePillTone.TEXT)
+            }
         }
     }
 
@@ -1781,7 +1778,7 @@ private fun verdictLabel(grade: Int): String = when (grade) {
 
 /** One council voice (§4b): agent label, its answer, and a "continue with this". */
 @Composable
-private fun CouncilCardView(card: CouncilCard, enabled: Boolean, onContinue: () -> Unit) {
+private fun CouncilCardView(card: CouncilCard, enabled: Boolean, onContinue: () -> Unit, onOpenPlaces: (List<DocPlace>) -> Unit) {
     val c = LocalHyleColors.current
     Column(
         Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(24.dp)).padding(horizontal = 20.dp, vertical = 16.dp),
@@ -1793,6 +1790,7 @@ private fun CouncilCardView(card: CouncilCard, enabled: Boolean, onContinue: () 
             style = MaterialTheme.typography.bodyLarge,
             color = if (card.text.isBlank()) c.textMid else c.textHigh,
         )
+        if (card.places.isNotEmpty() || card.missing.isNotEmpty()) PlacesFooter(card.places, card.missing, onOpenPlaces)
         if (card.done && card.nodeId != null) HylePill("Continue with this", onContinue, enabled = enabled, secondary = true)
     }
 }

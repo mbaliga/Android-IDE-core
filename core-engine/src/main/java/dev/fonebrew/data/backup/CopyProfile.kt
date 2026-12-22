@@ -7,6 +7,7 @@ import dev.fonebrew.data.Participant
 import dev.fonebrew.data.docs.DocRecord
 import dev.fonebrew.data.entity.TaskEntity
 import dev.fonebrew.domain.docs.DocKind
+import dev.fonebrew.domain.docs.DocMetadata
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.LoopState
 import dev.fonebrew.domain.tasks.TaskSource
@@ -44,7 +45,7 @@ data class CopyProfile(
                 .put("dueAt", dueAt ?: 0L).put("startAt", startAt ?: 0L).put("endAt", endAt ?: 0L).put("dependsOn", JSONArray(dependsOn)).put("tags", JSONArray(tags))
                 .put("source", source.name).put("sourceRef", sourceRef ?: "").put("createdAt", createdAt).put("updatedAt", updatedAt).put("doneAt", doneAt ?: 0L)
         })
-        .put("councilParticipants", arr(council) { it.put("id", id).put("name", name).put("instructions", instructions).put("modelId", modelId ?: "").put("memory", memory) })
+        .put("councilParticipants", arr(council) { it.put("id", id).put("name", name).put("instructions", instructions).put("modelId", modelId ?: "").put("memory", memory).put("documents", DocMetadata.encodeRefs(documents)).put("on", on) })
         .put("documents", arr(documents) {
             it.put("id", id).put("title", title).put("kind", kind.name).put("units", units).put("words", words).put("addedAt", addedAt).put("original", original ?: "")
         })
@@ -86,7 +87,10 @@ data class CopyProfile(
                     )
                 },
                 council = list(o, "councilParticipants") { p ->
-                    Participant(p.text("id") ?: "copy-${p.getString("name").hashCode()}", p.getString("name"), p.optString("instructions"), p.text("modelId"), p.optString("memory"))
+                    Participant(
+                        p.text("id") ?: "copy-${p.getString("name").hashCode()}", p.getString("name"), p.optString("instructions"), p.text("modelId"), p.optString("memory"),
+                        DocMetadata.decodeRefs(p.optString("documents")), p.optBoolean("on", true),
+                    )
                 },
                 documents = if (old) emptyList() else list(o, "documents") { d ->
                     DocRecord(d.getString("id"), d.optString("title"), DocKind.valueOf(d.getString("kind")), d.optInt("units"), d.optInt("words"), d.optLong("addedAt"), d.text("original"))

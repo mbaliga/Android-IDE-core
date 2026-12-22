@@ -24,6 +24,11 @@ import dev.fonebrew.domain.docs.DocPlace
 import dev.fonebrew.domain.docs.DocRef
 import dev.fonebrew.domain.docs.DocumentLoopPlanner
 import dev.fonebrew.domain.docs.ProposedLoop
+import dev.fonebrew.domain.ledger.InteractionModel
+import dev.fonebrew.domain.ledger.LedgerEntry
+import dev.fonebrew.domain.ledger.Provenance
+import dev.fonebrew.domain.ledger.Status
+import dev.fonebrew.domain.ledger.Tier
 import dev.fonebrew.domain.voice.VoicePhase
 import dev.fonebrew.ui.MainActivity
 import dev.fonebrew.voicepreview.showVoicePreview
@@ -127,6 +132,10 @@ class UiTourTest {
         back()
         stop("02-chat-documents") { tap("Add to this message"); tap("A document") }
         back()
+        stop("02-chat-who") { tap("This conversation"); tap("Who answers") }
+        stop("02-chat-voice") { tap("Skeptic") }
+        back()
+        back()
         stop("02-chats") { room("Chats") }
         stop("02-chats-projects") { tap("Projects") }
         back()
@@ -136,6 +145,10 @@ class UiTourTest {
         stop("03-settings-cloud-key") { tap("Groq") }
         runCatching { tap("On this phone") }
         for (t in listOf("Models", "Dev", "About")) stop("03-settings-${t.lowercase()}") { tap(t) }
+        stop("03-settings-me") { tap("General"); tap("Me · Myself · I") }
+        back()
+        stop("03-settings-free") { tap("Models"); tap("Cloud, your key"); tap("Free tiers") }
+        back()
         back()
         stop("04-todo") { room("To-do") }
         back()
@@ -184,6 +197,14 @@ class UiTourTest {
         add("tour-4", "tour-3", Role.ASSISTANT, "Sunday morning, if you're at Vittala by seven.", 5_100_000)
         add("tour-5", null, Role.USER, "Turn these notes into a checklist", 90_000_000)
         add("tour-6", "tour-5", Role.ASSISTANT, "- Book the hall\n- Confirm the caterer\n- Print the badges", 89_000_000)
+        suspend fun used(node: String, model: String, provenance: Provenance, tokensIn: Long, tokensOut: Long, cost: Long) = container.ledgerStore.append(
+            LedgerEntry(
+                now, null, "tour-1", node, model, if (provenance == Provenance.LOCAL) "on-device" else "groq", provenance, InteractionModel.SINGLE, null,
+                tokensIn, tokensOut, cost, 900, if (provenance == Provenance.LOCAL) Tier.ON_DEVICE else Tier.CLOUD, Status.COMPLETE, estimated = true,
+            ),
+        )
+        used("tour-2", "local:Qwen3 4B", Provenance.LOCAL, 18_400, 6_200, 0)
+        used("tour-4", "cloud:Llama 3.3 70B", Provenance.CLOUD, 2_900, 1_100, 1)
         container.sessionStore.setConversationProject("tour-5", "Launch day")
         container.sessionStore.toggleBookmark("tour-1")
     }

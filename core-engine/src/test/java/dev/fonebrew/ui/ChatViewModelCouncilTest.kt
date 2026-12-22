@@ -1,6 +1,12 @@
 package dev.fonebrew.ui
 
 import dev.fonebrew.data.Participant
+import dev.fonebrew.data.docs.DocumentLookup
+import dev.fonebrew.domain.docs.DocKind
+import dev.fonebrew.domain.docs.DocRef
+import dev.fonebrew.domain.docs.DocSearch
+import dev.fonebrew.domain.docs.DocSection
+import dev.fonebrew.domain.docs.ReadDocument
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.tree.Conversations
 import dev.fonebrew.ui.chatharness.CLOUD_SPEC
@@ -20,7 +26,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 
@@ -187,16 +192,11 @@ class ChatViewModelCouncilTest {
 
         val replies = h.nodes().ofRole(Role.ASSISTANT)
         assertEquals(listOf("Ada"), replies.map { it.metadata["agent"] })
-        assertEquals("model B exploded", vm.uiState.value.error)
+        assertEquals("Bo didn't answer: model B exploded", vm.uiState.value.error)
         assertEquals(GenPhase.IDLE, vm.uiState.value.genPhase)
         assertNull("no streaming panel is left behind", vm.uiState.value.councilCards.firstOrNull { !it.done })
     }
 
-    // FINDING (P2b): sendCouncil wraps the whole voice loop in ONE try/catch, so the first member
-    // that throws ends the fan-out and every later member is silently never asked. The lane brief
-    // says a failing member must not poison the others. Production code is unchanged here (seam-only
-    // lane); reported to the owner as a defect to fix with a per-voice try/catch.
-    @Ignore("DEFECT sendCouncil: one failing voice aborts all later voices (single try around the loop); needs per-voice catch")
     @Test fun `a failing member does not stop the members after it`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         h.personas(ada, bo)
@@ -208,6 +208,41 @@ class ChatViewModelCouncilTest {
         vm.send("q"); settle()
 
         assertEquals(listOf("Bo"), h.nodes().ofRole(Role.ASSISTANT).map { it.metadata["agent"] })
+        assertEquals("Ada didn't answer: A exploded", vm.uiState.value.error)
+    }
+
+    @Test fun `a member that is turned off is kept and not asked`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.personas(ada, bo)
+        h.councilStore.turnOn(setOf("p2"))
+        h.echoB.script = toks("Bo alone")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.setComposerMode(ComposerMode.PERSONAS)
+
+        vm.send("q"); settle()
+
+        assertEquals(listOf("Bo"), h.nodes().ofRole(Role.ASSISTANT).map { it.metadata["agent"] })
+        assertEquals(0, h.echoA.generateCalls)
+        assertEquals(listOf("Ada", "Bo"), h.councilStore.participants.value.map { it.name })
+    }
+
+    @Test fun `a member reads its own files and the others don't see them`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val plan = ReadDocument("Site plan", DocKind.TEXT, listOf(DocSection("Page 1", "Every scaffold is inspected every seven days by a competent person.")), 1)
+        h.documents = DocumentLookup { id -> if (id == "plan") DocSearch(id, plan) else null }
+        h.personas(ada.copy(documents = listOf(DocRef("plan", "Site plan"), DocRef("gone", "Old plan"))), bo)
+        h.echoA.script = toks("a"); h.echoB.script = toks("b")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.setComposerMode(ComposerMode.PERSONAS)
+
+        vm.send("How often is a scaffold inspected?"); settle()
+
+        assertTrue(h.echoA.prompts.single().last().content.contains("every seven days"))
+        assertEquals("How often is a scaffold inspected?", h.echoB.prompts.single().last().content)
+        val cards = vm.uiState.value.councilCards
+        assertEquals(listOf("Page 1"), cards.first { it.agent == "Ada" }.places.map { it.label })
+        assertEquals(listOf("Old plan"), cards.first { it.agent == "Ada" }.missing.map { it.title })
+        assertTrue(cards.first { it.agent == "Bo" }.places.isEmpty())
     }
 
     @Test fun `the foreground service is started once for the fan-out and stopped after, also when a member fails`() = runTest(main.dispatcher) {
@@ -297,7 +332,7 @@ class ChatViewModelCouncilTest {
 
         vm.send("what is this?"); settle()
 
-        assertEquals("no voice in this council can see images — switch model or remove the photo", vm.uiState.value.error)
+        assertEquals("None of the voices here can see pictures. Take the photo off, or give one a model that can.", vm.uiState.value.error)
         assertTrue(h.nodes().isEmpty())
         assertEquals(0, h.service.starts)
         assertEquals(0, h.echoA.generateCalls + h.echoB.generateCalls)

@@ -10,6 +10,7 @@ import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.AttachmentStore
 import dev.fonebrew.data.docs.DocumentLookup
 import dev.fonebrew.domain.docs.DocMetadata
+import dev.fonebrew.domain.docs.DocPlace
 import dev.fonebrew.domain.docs.DocRef
 import dev.fonebrew.domain.docs.DocSearch
 import dev.fonebrew.domain.docs.Grounding
@@ -142,6 +143,9 @@ data class CouncilCard(
     val text: String,
     val done: Boolean,
     val nodeId: String?,
+    /** What this voice was given to read, and any document it should have had and didn't. */
+    val places: List<DocPlace> = emptyList(),
+    val missing: List<DocRef> = emptyList(),
 )
 
 /**
@@ -749,7 +753,12 @@ class ChatViewModel(
                 if (leafNode != null && leafNode.role == Role.USER) {
                     tree.childrenOf(leafNode.id)
                         .filter { it.metadata.containsKey("agent") }
-                        .map { CouncilCard(it.metadata["agent"] ?: "voice", it.content, true, it.id) }
+                        .map {
+                            CouncilCard(
+                                it.metadata["agent"] ?: "voice", it.content, true, it.id,
+                                DocMetadata.decodePlaces(it.metadata[DocMetadata.PLACES_KEY]), DocMetadata.decodeRefs(it.metadata[DocMetadata.MISSING_KEY]),
+                            )
+                        }
                 } else {
                     emptyList()
                 }
@@ -1264,6 +1273,8 @@ class ChatViewModel(
         val spec: ModelSpec,
         val engine: InferenceEngine,
         val systemPrompt: String?,
+        /** Read by this voice alone, on top of the chat's own documents. */
+        val documents: List<DocRef> = emptyList(),
     )
 
     private fun councilVoices(): List<Voice> {
@@ -1277,14 +1288,15 @@ class ChatViewModel(
             // Persona council = the editable roster (IA §B4): each member runs its own model
             // (or the chat's active model) with its instructions + long-term memory folded in.
             val activeSpec = activeModelId.value?.let { registry.byId(it) }
-            councilStore.participants.value.ifEmpty {
+            val roster = councilStore.participants.value
+            roster.filter { it.on }.ifEmpty { roster }.ifEmpty {
                 dev.fonebrew.domain.council.Council.defaultAgents.map {
                     dev.fonebrew.data.Participant("d-${it.name}", it.name, it.systemPrompt)
                 }
             }.mapNotNull { p ->
                 val spec = (p.modelId?.let { registry.byId(it) } ?: activeSpec) ?: return@mapNotNull null
                 val engine = engines.engineFor(spec) ?: return@mapNotNull null
-                Voice(p.name, spec, engine, dev.fonebrew.data.CouncilStore.systemPromptFor(p))
+                Voice(p.name, spec, engine, dev.fonebrew.data.CouncilStore.systemPromptFor(p), p.documents)
             }
         }
     }
@@ -1300,7 +1312,7 @@ class ChatViewModel(
         val allVoices = councilVoices()
         if (allVoices.isEmpty()) {
             transient.value = transient.value.copy(
-                error = if (transient.value.modelDiversity) "no runnable models for a model-diversity council — download/add at least two" else "active model not runnable",
+                error = if (transient.value.modelDiversity) "There are no models to ask yet. Add two in Settings, Models." else "The model for this chat can't run on this phone.",
             )
             return
         }
@@ -1316,7 +1328,7 @@ class ChatViewModel(
         val attachments = _pendingAttachments.value
         if (attachments.isNotEmpty() && voices.none { it.spec.supportsVision }) {
             transient.value = transient.value.copy(
-                error = "no voice in this council can see images — switch model or remove the photo",
+                error = "None of the voices here can see pictures. Take the photo off, or give one a model that can.",
             )
             return
         }
@@ -1362,39 +1374,49 @@ class ChatViewModel(
                 val basePath = repository.path(userNode.id)
                 val cards = voices.map { CouncilCard(it.label, "", false, null) }.toMutableList()
                 transient.value = transient.value.copy(councilStreaming = cards.toList(), genPhase = GenPhase.GENERATING)
+                val failed = ArrayList<String>()
                 for ((i, voice) in voices.withIndex()) {
                     if (stopRequested) break // stop skips the remaining voices
-                    voice.engine.loadModel(voice.spec.modelPath ?: "(dev)", voice.spec.contextWindow)
-                    if (stopRequested) break
-                    val grounded = ground(basePath, basePath, voice.spec)
-                    val msgs = buildList {
-                        voice.systemPrompt?.let { add(MessageNode("council-sys-$i", null, Role.SYSTEM, it, createdAt = System.currentTimeMillis())) }
-                        addAll(grounded.path)
-                    }
-                    val sb = StringBuilder()
-                    collectCancellable {
-                        voice.engine.generate(msgs, SamplingParams()).collect { tok ->
-                            sb.append(tok.text)
-                            cards[i] = cards[i].copy(text = sb.toString())
-                            transient.value = transient.value.copy(councilStreaming = cards.toList())
+                    // One voice that can't answer never silences the ones after it.
+                    try {
+                        voice.engine.loadModel(voice.spec.modelPath ?: "(dev)", voice.spec.contextWindow)
+                        if (stopRequested) break
+                        val grounded = ground(basePath, basePath, voice.spec, voice.documents)
+                        val msgs = buildList {
+                            voice.systemPrompt?.let { add(MessageNode("council-sys-$i", null, Role.SYSTEM, it, createdAt = System.currentTimeMillis())) }
+                            addAll(grounded.path)
                         }
+                        val sb = StringBuilder()
+                        collectCancellable {
+                            voice.engine.generate(msgs, SamplingParams()).collect { tok ->
+                                sb.append(tok.text)
+                                cards[i] = cards[i].copy(text = sb.toString())
+                                transient.value = transient.value.copy(councilStreaming = cards.toList())
+                            }
+                        }
+                        if (sb.isBlank() && stopRequested) break
+                        val node = Nodes.child(
+                            parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(),
+                            now = System.currentTimeMillis(), modelId = voice.spec.id,
+                            metadata = buildMap {
+                                put("council", userNode.id)
+                                put("agent", voice.label)
+                                if (stopRequested) put("stopped", "true")
+                                putAll(grounded.metadata)
+                            },
+                        )
+                        repository.insert(node)
+                        repository.setTokenCount(node.id, voice.spec.tokenizerId, runCatching { voice.engine.countTokens(sb.toString()) }.getOrDefault(0))
+                        cards[i] = cards[i].copy(done = true, nodeId = node.id)
+                    } catch (c: kotlinx.coroutines.CancellationException) {
+                        throw c
+                    } catch (t: Throwable) {
+                        failed += "${voice.label} didn't answer: ${t.message ?: "something went wrong"}"
+                        cards[i] = cards[i].copy(text = "", done = true)
                     }
-                    if (sb.isBlank() && stopRequested) break
-                    val node = Nodes.child(
-                        parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(),
-                        now = System.currentTimeMillis(), modelId = voice.spec.id,
-                        metadata = buildMap {
-                            put("council", userNode.id)
-                            put("agent", voice.label)
-                            if (stopRequested) put("stopped", "true")
-                            putAll(grounded.metadata)
-                        },
-                    )
-                    repository.insert(node)
-                    repository.setTokenCount(node.id, voice.spec.tokenizerId, runCatching { voice.engine.countTokens(sb.toString()) }.getOrDefault(0))
-                    cards[i] = cards[i].copy(done = true, nodeId = node.id)
                     transient.value = transient.value.copy(councilStreaming = cards.toList())
                 }
+                if (failed.isNotEmpty()) transient.value = transient.value.copy(error = failed.joinToString("\n"))
                 // Leaf stays at the user node: the panel is now held simultaneously.
                 transient.value = transient.value.copy(councilStreaming = null, genPhase = GenPhase.IDLE)
             } catch (t: Throwable) {
@@ -2192,11 +2214,11 @@ class ChatViewModel(
      * to read. A document that has since been deleted is named in the reply's metadata, never
      * silently skipped.
      */
-    private suspend fun ground(written: List<MessageNode>, fullPath: List<MessageNode>, spec: ModelSpec): Grounded {
+    private suspend fun ground(written: List<MessageNode>, fullPath: List<MessageNode>, spec: ModelSpec, own: List<DocRef> = emptyList()): Grounded {
         // Every spoken message carries its note each time, so the start of the prompt stays the same
         // from turn to turn and a model on this phone can pick up where it left off.
         val path = written.map { if (it.metadata[Conversations.SPOKEN_KEY] == "true") it.copy(content = it.content + SPOKEN_NOTE) else it }
-        val refs = DocMetadata.current(fullPath.map { it.metadata })
+        val refs = (DocMetadata.current(fullPath.map { it.metadata }) + own).distinctBy { it.id }
         val asked = path.lastOrNull { it.role == Role.USER } ?: return Grounded(path)
         if (refs.isEmpty()) return Grounded(path)
         val found = refs.mapNotNull { ref -> documents?.search(ref.id) }
