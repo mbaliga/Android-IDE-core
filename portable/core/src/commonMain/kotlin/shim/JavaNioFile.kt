@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // java.nio.file for one kind of disk: absolute '/' paths on a POSIX file system.
 @file:Suppress("unused", "PackageDirectoryMismatch", "UNUSED_PARAMETER")
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 @file:Suppress("unused", "PackageDirectoryMismatch", "EXTENSION_SHADOWED_BY_MEMBER")
 
 package kotlin.collections

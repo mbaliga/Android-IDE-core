@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The few things the shared code needs from the machine under it. Everything else in this folder is plain
 // Kotlin. One actual per target: iosMain (Foundation, POSIX, zlib) and jsMain (Node, used only for tests).
 package dev.fonebrew.portable

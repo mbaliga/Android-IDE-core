@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The JVM corners of the Kotlin standard library and java.lang that the shared code leans on, for targets
 // with no JVM. Declared in the kotlin packages so the shared files compile unchanged (their names are
 // visible there without an import). Compiled with -Xallow-kotlin-package.

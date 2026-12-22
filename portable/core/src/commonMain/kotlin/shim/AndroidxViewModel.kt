@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package androidx.lifecycle.viewmodel
 
 import androidx.lifecycle.ViewModel

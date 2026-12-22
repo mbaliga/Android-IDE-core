@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.phone
 
 import dev.fonebrew.domain.docs.DocumentReader
@@ -16,6 +17,10 @@ object Phone {
     var video: VideoPort? = null
     var ears: FileEars? = null
     var signer: SignPort? = null
+    /** Asks the phone to look in on "git" or "tidy" work from time to time while the app is closed, or to stop. */
+    var quietWork: (what: String, on: Boolean) -> Unit = { _, _ -> }
+    /** When the next loop that runs by itself is due, or null. The phone is asked to look in from then on. */
+    var nextLoop: (at: Long?) -> Unit = { }
     /** Lists a model that only repeats what it is told, for tests and pictures of the app. Never on in a build people get. */
     var standInModel = false
     var pdf: PdfPages? = null

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Mirrors the app's shared Kotlin into a build folder, as sources.txt says. Usage: sources.py OUT [--js] [--app] [--tests]"""
 import os, shutil, sys
 
@@ -37,6 +38,12 @@ def main():
             texts[hit[0]] = texts[hit[0]].replace(a[1], a[2] if len(a) > 2 else "")
         if kind == "each":
             for r in texts: texts[r] = texts[r].replace(a[0], a[1])
+        if kind == "open":  # what the Android app keeps to itself, and the iPhone's screens use from another module
+            hit = [r for r in texts if r.endswith("/" + a[0])]
+            if len(hit) != 1 or "\ninternal " not in texts[hit[0]]: bad.append(f"{name}:{n}: {a[0]} keeps nothing to itself"); continue
+            texts[hit[0]] = texts[hit[0]].replace("\ninternal ", "\n")
+    if js:  # Kotlin's Node library already has an org.w3c.dom, the browser's
+        for r in texts: texts[r] = texts[r].replace("org.w3c.dom", "org.w3c.domx")
     if bad:
         sys.exit("\n".join(bad))
     keep = set()

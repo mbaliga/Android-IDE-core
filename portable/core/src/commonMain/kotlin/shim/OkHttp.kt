@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The part of OkHttp that Fonebrew uses, over HostNet.
 package okhttp3
 

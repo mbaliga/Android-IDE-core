@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // NSURLSession under okhttp3's stand-in. Nothing is cached, no cookies are kept, and nothing is logged.
 @file:OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 @file:Suppress("unused", "PackageDirectoryMismatch")
 @file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
 

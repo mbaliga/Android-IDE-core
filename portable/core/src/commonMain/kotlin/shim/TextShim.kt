@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 @file:Suppress("unused", "PackageDirectoryMismatch", "UNUSED_PARAMETER", "EXTENSION_SHADOWED_BY_MEMBER")
 
 package kotlin.text

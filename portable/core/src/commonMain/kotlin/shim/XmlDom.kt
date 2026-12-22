@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 @file:Suppress("unused", "PackageDirectoryMismatch")
 package org.w3c.dom
 import org.xml.sax.XmlScan

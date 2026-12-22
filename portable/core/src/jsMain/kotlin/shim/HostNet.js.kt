@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.portable
 
 /** Node, for tests: whatever the test put in [fake] answers. */

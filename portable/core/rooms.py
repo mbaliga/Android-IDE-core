@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Writes the tables for data/dao and data/entity, which Room writes on Android. Usage: rooms.py OUT.kt
 
 Reads each entity's fields and each DAO's annotations out of the app's own source, so a new column or question

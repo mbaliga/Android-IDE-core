@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 @file:Suppress("unused", "PackageDirectoryMismatch")
 package java.util
 /** java.util.Random's documented generator, so seeded tests see the same numbers. */

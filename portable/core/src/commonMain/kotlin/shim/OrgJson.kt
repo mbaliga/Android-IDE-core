@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // org.json, written fresh against its documented behaviour (keys keep the order they were put in, as on
 // Android), so that the shared code's readers and writers compile unchanged.
 @file:Suppress("unused", "PackageDirectoryMismatch")

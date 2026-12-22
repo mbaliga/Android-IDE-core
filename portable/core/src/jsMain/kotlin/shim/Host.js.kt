@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Node under the shared code, so its tests can run on any machine. Not shipped in any app.
 @file:Suppress("UNUSED_PARAMETER", "UnsafeCastFromDynamic")
 

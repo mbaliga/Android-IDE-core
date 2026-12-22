@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The network under okhttp3's stand-in: one request at a time, handed to the platform's own HTTP client.
 package dev.fonebrew.portable
 

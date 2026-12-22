@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The kotlin.io helpers the JVM standard library adds to java.io.
 @file:Suppress("unused", "PackageDirectoryMismatch")
 

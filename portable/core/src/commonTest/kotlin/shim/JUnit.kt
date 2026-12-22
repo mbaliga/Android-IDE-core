@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Enough of JUnit 4 for the app's own domain tests to run on the iPhone's compiler as they are.
 @file:Suppress("unused", "PackageDirectoryMismatch", "UNUSED_PARAMETER")
 

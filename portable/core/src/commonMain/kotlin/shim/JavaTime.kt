@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // java.time as far as the shared code goes: ISO instants, days, a zone's offset, and a handful of patterns.
 @file:Suppress("unused", "PackageDirectoryMismatch", "UNUSED_PARAMETER")
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // iOS under the shared code: POSIX for files, zlib for compression, Foundation for language and time.
 @file:OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 

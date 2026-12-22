@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // A small XML reader with SAX and DOM faces. No DTDs, no entities beyond the five and numbers, no network.
 @file:Suppress("unused", "PackageDirectoryMismatch", "UNUSED_PARAMETER")
 

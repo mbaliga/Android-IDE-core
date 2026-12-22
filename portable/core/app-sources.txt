@@ -10,8 +10,14 @@ root | core-engine/src/main/java/dev/fonebrew/ui/loops/LoopRunState.kt
 root | core-engine/src/main/java/dev/fonebrew/ui/loops/LoopRunner.kt
 root | core-engine/src/main/java/dev/fonebrew/ui/loops/StagePresenter.kt
 root | core-engine/src/main/java/dev/fonebrew/ui/loops/RunLiveFormat.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/loops/LoopWords.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/loops/LoopSpacing.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/loops/LoopEditing.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/develop/project/ProjectController.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/develop/project/OpenFile.kt
 root | core-engine/src/main/java/dev/fonebrew/ui/state
 root | core-engine/src/main/java/dev/fonebrew/ui/search/Answerer.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/search/SearchResultsPresenter.kt
 
 skip | data/device/ | USB
 skip | data/kindle/ | the Kindle link is Android only
@@ -39,7 +45,6 @@ skip | data/execution/ProjectCommandService.kt | commands on the phone
 skip | data/gitcore/SshGitTransport.kt | SSH
 skip | data/loop/Ed25519.kt | BouncyCastle; iOS signs itself
 skip | data/loop/LoopKeys.kt | Android's key store
-skip | data/loop/LoopsByThemselves.kt | Android's job scheduler
 skip | data/video/VideoReader.kt | Android's media classes
 skip | data/backup/CopiesByItself.kt | Android's job scheduler
 skip | inference/LlamaCppEngine.kt | JNI; src/ has its own
@@ -71,3 +76,29 @@ swap | data/project/PrivateProjectWorkspace.kt | .parent | .parent!!
 swap | data/project/GitAccessStore.kt | JSONArray(prefs.getString(KEY_LOGINS, "[]")) | JSONArray(prefs.getString(KEY_LOGINS, "[]")!!)
 swap | data/project/GitAccessStore.kt | JSONArray(prefs.getString(KEY_KEYS, "[]")) | JSONArray(prefs.getString(KEY_KEYS, "[]")!!)
 swap | data/record/RunRecords.kt | import kotlinx.coroutines.asCoroutineDispatcher |
+
+open | ui/loops/LoopWords.kt
+open | ui/loops/LoopSpacing.kt
+open | ui/loops/LoopEditing.kt
+swap | data/backup/GitCopiesByItself.kt | import android.app.job.JobInfo |
+swap | data/backup/GitCopiesByItself.kt | import android.app.job.JobScheduler |
+swap | data/backup/GitCopiesByItself.kt | import android.content.ComponentName |
+swap | data/backup/GitCopiesByItself.kt | import dev.fonebrew.service.QuietJobService |
+swap | data/backup/GitCopiesByItself.kt | val jobs = app.getSystemService(JobScheduler::class.java) ?: return | dev.fonebrew.phone.Phone.quietWork("git", on); /*
+swap | data/backup/GitCopiesByItself.kt | .setPeriodic(LOOK_EVERY_MS).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setRequiresBatteryNotLow(true).build(), | */ (Unit
+swap | data/organise/Organiser.kt | import android.app.job.JobInfo |
+swap | data/organise/Organiser.kt | import android.app.job.JobScheduler |
+swap | data/organise/Organiser.kt | import android.content.ComponentName |
+swap | data/organise/Organiser.kt | import dev.fonebrew.service.QuietJobService |
+swap | data/organise/Organiser.kt | val jobs = context.applicationContext.getSystemService(JobScheduler::class.java) ?: return | dev.fonebrew.phone.Phone.quietWork("tidy", store.state.value.on); /*
+swap | data/organise/Organiser.kt | .setPeriodic(24L * 60 * 60 * 1000).setRequiresCharging(true).setRequiresDeviceIdle(true).build(), | */ (Unit
+swap | data/loop/LoopsByThemselves.kt | import android.app.job.JobInfo |
+swap | data/loop/LoopsByThemselves.kt | import android.app.job.JobScheduler |
+swap | data/loop/LoopsByThemselves.kt | import android.content.ComponentName |
+swap | data/loop/LoopsByThemselves.kt | import dev.fonebrew.service.LoopJobService |
+swap | data/loop/LoopsByThemselves.kt | val android = app.getSystemService(JobScheduler::class.java) ?: return |
+swap | data/loop/LoopsByThemselves.kt | if (next == null) { android.cancel(JOB); return } | dev.fonebrew.phone.Phone.nextLoop(next); if (next == null) return
+swap | data/loop/LoopsByThemselves.kt | android.schedule( | /*
+swap | data/loop/LoopsByThemselves.kt | .setMinimumLatency(wait).setOverrideDeadline(wait + SLACK_MS).build(), | */ (Unit
+js   | data/record/RunRecords.kt | clock, SecretRemover(secrets)) | clock, SecretRemover(secrets).let { r -> { s: String -> r.invoke(s) } })
+js   | data/record/RunRecords.kt | SecretRemover(secrets().toList().let { known -> { known } })) | SecretRemover(secrets().toList().let { known -> { known } }).let { r -> { s: String -> r.invoke(s) } })

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The Android types the shared app layer names. What they do here: files in the app's own folder, settings in
 // small JSON files, pictures and web addresses as far as the shared code looks into them.
 package android.content

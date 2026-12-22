@@ -50,6 +50,7 @@ skip | ui/chatharness/FakeAndroid.kt | src/commonTest has its own
 skip | data/RealModelChoiceTest.kt | needs a model
 skip | data/project/RealModelAgentTest.kt | needs a model
 skip | data/AgentPublisherGitTest.kt | drives the git program
+skipjs | data/backup/GitCopiesByItselfTest.kt | runBlocking
 skipjs | data/organise/OrganiserTest.kt | runBlocking
 skipjs | data/project/ProjectAgentTest.kt | runBlocking
 skipjs | data/project/ProjectWorkTest.kt | runBlocking

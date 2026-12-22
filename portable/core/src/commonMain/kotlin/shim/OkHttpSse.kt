@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package okhttp3.sse
 
 import java.io.IOException
