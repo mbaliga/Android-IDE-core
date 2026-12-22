@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Full (sideload) flavor overlay: the §7 tiers Play reviews hardest — the
+  Sideload overlay, used by the full and foss builds: the §7 tiers Play reviews hardest — the
   always-on overlay bubble and screen-capture OCR. The play flavor ships
-  without these permissions, services, or the ML Kit dependency.
+  without these permissions and services.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">

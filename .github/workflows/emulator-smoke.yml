@@ -7,7 +7,7 @@ name: Emulator smoke
 # ABI: the shipped app is arm64-v8a only, GitHub runners are x86_64. The smoke build passes
 # -Pfonebrew.smokeAbi=x86_64, which swaps the ABI filter and drops the native engine build for
 # THAT invocation only (property absent -> arm64-v8a + full native build, unchanged). So the
-# smoke APK carries no libfonebrew_*.so; Echo-only launch must not need one.
+# smoke APK carries no model engine; Echo-only launch must not need one.
 
 on:
   workflow_dispatch:
@@ -70,12 +70,12 @@ jobs:
           packages: platform-tools
 
       - name: Install pinned platform, build-tools and NDK
-        # No CMake and no native compile in this job. The NDK is still installed because the
-        # modules declare ndkVersion and AGP resolves it for packaging; skipping it is a guess
-        # this job should not make silently.
+        # The two model engines are not compiled in this job. The small text reader (:textengine) is,
+        # for x86_64, because the emulator is the only place CI can see it read a picture on Android.
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" \
+                     "ndk;28.2.13676358" "cmake;3.31.6"
 
       - name: Add swap space
         # Gradle + a 2-vCPU emulator on a ~7 GB runner is tight. Size the swapfile to the space
@@ -101,14 +101,14 @@ jobs:
           sudo swapon "$TARGET/swapfile"
           free -h
 
-      - name: Build smoke APKs (x86_64, no native engine)
+      - name: Build smoke APKs (x86_64, no model engine)
         # Retry for the transient Maven Central / plugin-portal 403s that hit GitHub runners
         # (same reason ci.yml retries). This is the build, not the test; the test step below
         # does not retry.
         run: |
           for attempt in 1 2 3; do
             echo "::group::gradle attempt $attempt"
-            if ./gradlew --no-daemon $SMOKE_GRADLE_ARGS :app:assembleFullDebug :app:assembleFullDebugAndroidTest; then
+            if ./gradlew --no-daemon $SMOKE_GRADLE_ARGS :app:assembleFullDebug :app:assembleFullDebugAndroidTest :app:assembleFossDebug; then
               echo "::endgroup::"; exit 0
             fi
             echo "::endgroup::"
@@ -117,19 +117,23 @@ jobs:
           done
           echo "all gradle attempts failed"; exit 1
 
-      - name: Prove the smoke APK carries no native engine libs
+      - name: Prove the smoke APK carries no model engine
         # If a libfonebrew_*.so ever lands in the x86_64 APK the "JNI is lazy" claim in
         # docs/ci/emulator-smoke.md would silently stop being what is tested.
         run: |
           APK=$(ls app/build/outputs/apk/full/debug/*.apk | head -1)
           echo "APK: $APK"
           unzip -l "$APK" | grep -E 'lib/' || true
-          if unzip -l "$APK" | grep -q 'libfonebrew_'; then
-            echo "::error::smoke APK contains libfonebrew_*.so - the smoke ABI route is not doing what it claims"; exit 1
+          if unzip -l "$APK" | grep 'libfonebrew_' | grep -qv 'libfonebrew_text.so'; then
+            echo "::error::smoke APK contains a model engine - the smoke ABI route is not doing what it claims"; exit 1
           fi
           if unzip -l "$APK" | grep -q 'lib/arm64-v8a/'; then
             echo "::error::smoke APK contains arm64-v8a libs"; exit 1
           fi
+
+      - name: Prove the foss APK holds no closed Google library
+        # The dependency check (:app:checkNoTrackers) reads what Gradle resolves. This reads what was built.
+        run: python3 .github/scripts/no_closed_google.py app/build/outputs/apk/foss/debug/*.apk
 
       - name: AVD cache
         id: avd-cache

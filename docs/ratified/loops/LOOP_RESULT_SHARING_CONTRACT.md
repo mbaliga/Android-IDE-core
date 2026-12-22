@@ -1,6 +1,6 @@
 # Loop Result Sharing Contract
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document's own sections), with one named exception carried at its true
 status: `FB-RAT-RES-007` is **DEFERRED** (`docs/non_ratified/DEFERRED_DECISIONS.md`), called out

@@ -4,6 +4,7 @@ import android.content.Context
 import dev.fonebrew.data.ProviderStore
 import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.domain.model.Runtime
+import dev.fonebrew.flavor.GeminiNano
 import dev.fonebrew.inference.cloud.CloudEngineFactory
 
 /**
@@ -13,7 +14,7 @@ import dev.fonebrew.inference.cloud.CloudEngineFactory
  *  - ECHO_DEV    → the shared echo stand-in.
  *  - LOCAL_GGUF  → the native engine once built; null until then.
  *  - AICORE_NANO → the on-device Gemini Nano engine; only ever listed by
- *                  [ModelRegistry] once [dev.fonebrew.ui.onboarding.AiCoreAvailability] confirmed
+ *                  [ModelRegistry] once [GeminiNano.worksHere] confirmed
  *                  it, but real device support is only proven on first load — surfaced through
  *                  the normal load-error path, same as a GGUF that turns out corrupt.
  *  - CLOUD       → a provider engine, but only when an API key is stored; without
@@ -40,7 +41,7 @@ class EngineProvider(
     // Lazily constructed for the same reason — AICore is only touched once a chat actually
     // needs it, so a device without the SDK/service never pays for it.
     private val aiCore: InferenceEngine? by lazy {
-        runCatching { AiCoreEngine(appContext) }.getOrNull()
+        runCatching { GeminiNano.engine(appContext) }.getOrNull()
     }
 
     /**
@@ -80,7 +81,9 @@ class EngineProvider(
         spec.runtime == Runtime.LOCAL_GGUF && llama == null ->
             cpuSupport.blockReason ?: "native engine unavailable on this device"
         spec.runtime == Runtime.LOCAL_GGUF -> "no model file"
-        spec.runtime == Runtime.AICORE_NANO -> "Gemini Nano unavailable on this device"
+        spec.runtime == Runtime.AICORE_NANO -> 
+            if (GeminiNano.IN_THIS_BUILD) "Gemini Nano unavailable on this device"
+            else "This build has no Google libraries, and Gemini Nano needs one"
         spec.runtime == Runtime.CLOUD -> "add an API key for this provider in Settings"
         else -> "not runnable"
     }

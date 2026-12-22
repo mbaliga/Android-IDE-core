@@ -578,7 +578,8 @@ class AppContainer(context: Context) {
         providerStore,
         localModelStore,
         devSpecs = if (BuildConfig.DEBUG) echoDevSpecs() else emptyList(),
-        aiCoreEnabled = { sessionStore.aiCoreEnabled.value },
+        // A copy brought over from another build may say yes; only a build that has it lists it.
+        aiCoreEnabled = { dev.fonebrew.flavor.GeminiNano.IN_THIS_BUILD && sessionStore.aiCoreEnabled.value },
     )
 
     /** What each cloud provider has used this month, and where the owner said to stop. */

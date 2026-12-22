@@ -10,3 +10,9 @@
 [submodule "shared-libraries"]
 	path = shared-libraries
 	url = https://github.com/mbaliga/Shared-Libraries-asoc.git
+[submodule "textengine/src/main/cpp/tesseract"]
+	path = textengine/src/main/cpp/tesseract
+	url = https://github.com/tesseract-ocr/tesseract.git
+[submodule "textengine/src/main/cpp/leptonica"]
+	path = textengine/src/main/cpp/leptonica
+	url = https://github.com/DanBloomberg/leptonica.git

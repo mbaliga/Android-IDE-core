@@ -32,16 +32,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleModePicker
 import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import com.asystemofcells.interactionmode.InteractionMode
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.DeviceInfo
 import dev.fonebrew.domain.catalog.ModelCatalogMapper
 import dev.fonebrew.domain.catalog.ModelSizing
+import dev.fonebrew.flavor.GeminiNano
 import dev.fonebrew.flavor.InvocationFeatures
 import dev.fonebrew.ui.chat.ModelSizes
 import dev.fonebrew.ui.mode.InteractionModeOptions
-import dev.fonebrew.ui.onboarding.AiCoreAvailability
 import kotlinx.coroutines.launch
 
 /**
@@ -139,10 +140,12 @@ private fun ModelPage(onUseKey: () -> Unit) {
     }
     val downloads by container.downloadCenter.active.collectAsState()
     val builtInOn by container.sessionStore.aiCoreEnabled.collectAsState()
-    var builtIn by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { builtIn = AiCoreAvailability.probe(context.applicationContext) }
+    // Null until it's asked. Asking can make Android fetch Google's model, so it waits for a tap.
+    var builtIn by remember { mutableStateOf<Boolean?>(null) }
+    var looking by remember { mutableStateOf(false) }
+    if (looking) LaunchedEffect(Unit) { builtIn = GeminiNano.worksHere(context.applicationContext); looking = false }
 
-    if (builtIn) {
+    if (builtIn == true) {
         PageTitle("Your phone has a model already")
         Text("Gemini Nano is built in, with nothing to download.", style = MaterialTheme.typography.bodyLarge, color = c.textMid)
         if (builtInOn) {
@@ -161,8 +164,14 @@ private fun ModelPage(onUseKey: () -> Unit) {
         onResume = container.downloadCenter::retry,
         onCancel = container.downloadCenter::cancel,
         onUseKey = onUseKey,
-        title = if (builtIn) "Or download a stronger one" else "Pick a model to talk to",
+        title = if (builtIn == true) "Or download a stronger one" else "Pick a model to talk to",
     )
+    if (GeminiNano.IN_THIS_BUILD && builtIn != true) {
+        HylePill(
+            when { looking -> "Looking for one"; builtIn == false -> "This phone has none built in"; else -> "Does this phone have one built in?" },
+            { looking = true }, enabled = !looking && builtIn == null, tone = HylePillTone.TEXT,
+        )
+    }
 }
 
 @Composable

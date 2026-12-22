@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // ExecutionContracts.kt — the "execution" domain's shared wire-shape data classes,
 // lifecycle state machine, and provider contract interface.

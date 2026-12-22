@@ -158,7 +158,7 @@ internal fun SettingsRoom(
                         SettingsTab.GENERAL -> GeneralSettings(onShowSpatialMap, open, close, extraGlobalRows)
                         SettingsTab.MODELS -> ModelsSettings(viewModel, open, close)
                         SettingsTab.DEV -> DevSettings(open, close, onOpenTerminal)
-                        SettingsTab.ABOUT -> AboutSettings()
+                        SettingsTab.ABOUT -> AboutSettings(open, close)
                     }
                 }
             } }
@@ -472,7 +472,7 @@ private fun DevSettings(
  *  constant from a specific :app. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AboutSettings() {
+private fun AboutSettings(openOverlay: (@Composable () -> Unit) -> Unit, closeOverlay: () -> Unit) {
     val context = LocalContext.current
     val appVersionName = remember(context) { dev.fonebrew.ui.appVersion(context) }
     Text(
@@ -502,6 +502,8 @@ private fun AboutSettings() {
             Modifier
         },
     )
+
+    SettingsLink("What leaves this phone", { openOverlay { WhatLeavesScreen(onClose = closeOverlay) } }, "Every connection, listed")
 
     SettingsSection("What this build can do") { dev.fonebrew.ui.develop.CapabilitiesFacet() }
 

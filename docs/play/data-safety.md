@@ -1,19 +1,31 @@
 # Data safety form — answers (truthful, verifiable from the dependency list)
 
-**Does your app collect or share any of the required user data types?** → **No.**
+> **Which build this is for.** This form is for the Play build (`play`). No analytics library was
+> found in any build, and `:app:checkNoTrackers` fails the build if one appears. The Play build does
+> include Google Play services (for the watch link) and AICore (for Gemini Nano). Before you submit,
+> check Google's current data disclosure for each library that the dependency report lists, because
+> you answer for them too. The open build (`foss`) carries neither library, and isn't on Play.
+
+**Does your app collect or share any of the required user data types?** → **No**, for the Play
+build, once the library check above is done.
 
 Rationale the form may ask you to confirm:
 
 - **Collection**: none. Conversations, downloaded models, embeddings, and
   preferences live in app-private storage (Room/SharedPreferences/files) on the
   device. Nothing is transmitted to the developer — there is no backend.
-- **Sharing**: none. No analytics, ads, or crash-reporting SDKs (verify:
-  `gradle/libs.versions.toml` — Compose, Room, OkHttp, ML Kit [full flavor
-  only, on-device], a markdown renderer).
-- **Network traffic exists only as user actions**: (1) model downloads the user
+- **Sharing**: none by Fonebrew. No analytics, ads, or crash-reporting SDKs
+  (check the `:core-engine:checkLicense` report for the `play` flavor, because
+  `gradle/libs.versions.toml` doesn't show what a library brings with it, and
+  `:app:checkNoTrackers`, which fails the build if one appears). Words in
+  pictures are read by Tesseract on the phone.
+- **Network traffic exists only as user actions** (the whole list:
+  `docs/network.md`), chiefly: (1) model downloads the user
   taps (Hugging Face URLs), (2) requests to cloud AI providers the user has
   configured with their own API key — chat content goes to that provider, by
-  explicit per-use choice, under that provider's policy. The app marks every
+  explicit per-use choice, under that provider's policy, (3) the Git hosts, SSH
+  hosts and local AI servers that the user connects.
+  The app marks every
   cloud provider as a "watched object" in the UI.
 - **API keys**: encrypted at rest with Android Keystore (AES-GCM,
   `security/KeystoreSecret.kt`), sent only to the provider they belong to.

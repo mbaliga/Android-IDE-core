@@ -1,6 +1,6 @@
 # Userland and git-engine proposals (PROPOSED - NOT IN FORCE)
 
-> **License:** `LICENSE-PENDING` - see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `GPL-3.0-or-later` - see `LICENSING.md`.
 
 **Status of everything in this file: PROPOSED. Nothing here is ratified, nothing is in force, no code
 may rely on it.** The owner ratifies or rejects each proposal; until a proposal is ratified into

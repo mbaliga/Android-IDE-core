@@ -592,3 +592,18 @@ Status: **implemented_unverified** (JVM tests and CI; no phone, external display
 - **S10 (phone + external display only).** Keyboard shortcuts, focus routing, context menus, TalkBack labels and per-display layouts live in the Workbench UI; the layout is stored per display fingerprint so attach/detach restores the right one. Kindle/Workdeck were not touched.
 - **L14 language server.** `LspClient` (framing, handshake, versioned full-text sync, pushed diagnostics with stale-drop, completion call, crash detection, restart with document replay) over a transport; `ProcessLspTransport` runs a command the user types in the project folder; Develop → Workbench → Problems pane shows diagnostics. **No server ships.** How `pylsp` or `typescript-language-server` gets onto the phone (Termux, bundled runtime) is undecided. Tested against an in-memory fake and a real stdio Python stub, not a real server. No completion UI; the debugger is backlog.
 - **Status tab.** Develop → **Status** lists what works, where it runs and how far it was checked (`domain/layout/Capabilities`). Nothing is marked device-verified. S01/R03 are only partly covered: the list is hand-written, not a versioned evidence matrix that downgrades stale evidence.
+
+---
+
+## 19. No Google in the open build, and a list of every connection (2026-12-22)
+
+- **ML Kit is gone from every build.** Words in pictures (scans, photos, the screen) are read by Tesseract 5 in
+  a new module, `:textengine`, built from source with its English data bundled. Checked on the JVM's host with
+  drawn text and on the CI emulator; reading quality on real photos is owner-verified.
+- **A third flavor, `foss`** (`dev.fonebrew.foss`): the sideload build without Gemini Nano and the watch link.
+  Google-only code is in `core-engine/src/google`. Gates and what is left for F-Droid: `docs/fdroid.md`.
+- **What leaves this phone**: `domain/privacy/NetworkUses.kt` is the one list; the page in Settings, About and
+  `docs/network.md` are written from it, and `NetworkUsesTest` fails when code that can open a connection isn't
+  on it. `NothingLeavesTest` reads Android's own byte count on the emulator.
+- **Reproducible builds**: settings, script and the two-machine CI comparison are in `docs/reproducible-builds.md`.
+- Onboarding no longer asks Android about Gemini Nano by itself (that can start a download); it waits for a tap.

@@ -1,6 +1,6 @@
 # Browser Web Studio Specification
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document's own sections), with named exceptions carried at their true
 status: `FB-RAT-WEB-010` is **PROPOSED, not yet ratified** (§9); `FB-RAT-LBX-009` and

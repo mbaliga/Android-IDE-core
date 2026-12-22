@@ -1,0 +1,11 @@
+Fonebrew runs open AI models on your phone. Pick one that fits your phone, download it once, and it works with no connection and no account.
+
+- Every retry and change of direction in a chat is kept, and you can go back to any of them.
+- Add PDFs, Word files, spreadsheets and photos of pages, and ask about them.
+- Turn steps you repeat into loops, with limits on time and spending.
+- Work on code: clone a repository, edit, run commands, and let an agent propose changes you review.
+- Bring your own model file, or add a cloud provider with your own key. The cloud is always marked, and never the default.
+
+There is no server, no analytics and no advertising. Settings, About, What leaves this phone lists every connection the app can make, next to Android's own count of what it has sent.
+
+This build has no Google libraries, so it has no Gemini Nano and no watch link.

@@ -87,7 +87,8 @@ class EmulatorSmokeTest {
     private fun loadedFonebrewNativeLibs(): List<String> =
         File("/proc/self/maps").readLines()
             .map { it.substringAfterLast(' ') }
-            .filter { it.substringAfterLast('/').startsWith("libfonebrew_") }
+            // Reading a picture loads the small text library, and a test before this one may have done that.
+            .filter { it.substringAfterLast('/').startsWith("libfonebrew_") && !it.endsWith("/libfonebrew_text.so") }
             .distinct()
 
     private fun assertNoNativeEngineLoaded(where: String) {

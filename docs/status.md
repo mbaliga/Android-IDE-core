@@ -176,7 +176,7 @@ controls; it presents material whose physics you read for yourself.
 | Hyle design system | `ui/aeon/Aeon.kt` (package `ui.hyle`), `ui/theme/` | HyleButton, HyleChip, HyleField, etc. |
 | Theme engine | `ui/theme/{HyleColors,AccentRamp,ThemePicker,Texture}` | Light/Dark/System; free accent; grain texture; WCAG AA enforced |
 | Keystore encryption | `security/KeystoreSecret` | AES-GCM; keys never logged |
-| Screen capture/OCR | `service/ScreenCaptureService`, ML Kit | full flavor only |
+| Screen capture/OCR | `service/ScreenCaptureService`, Tesseract (`:textengine`) | full flavor only |
 | Bubble overlay | `service/OverlayService` | full flavor only |
 | §7 invocation | `service/VoiceInteraction*`, `data/SharedIntake` | assist gesture, share sheet, PROCESS_TEXT |
 | Hyle Probe | `:hyle-probe` module | 5 feel-test tabs: radiant glow, glass+sand, ferrofluid bead, Lens, Hyle atoms |

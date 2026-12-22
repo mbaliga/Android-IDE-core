@@ -22,14 +22,20 @@ the app on an emulator and drives it.
    and an assistant turn (`echo: ...`) renders. This is the markdown path that once crashed every send.
 3. **Regular shell** - each of the five bottom-tab destinations (Chat, Chats, Projects, Develop,
    Settings) composes, checked by a marker only that destination contains.
-4. **JNI is lazy** - after launch and after an Echo send, `/proc/self/maps` holds no `libfonebrew_*`.
+4. **JNI is lazy** - after launch and after an Echo send, `/proc/self/maps` holds no model
+   engine (`libfonebrew_*`, except the small text reader, which another test loads).
    The smoke APK has none to load, so an eager `System.loadLibrary` would also crash (1) and (2).
 
 State is seeded through the public setters the UI itself calls (`setOnboardingDone`,
 `InteractionModeBridge.setMode`, `setActiveModelId`). No test-only seam was added to production code.
 
 The job also fails if the result XML shows fewer than 3 tests (a green `connectedAndroidTest` that
-ran nothing is not a pass), or if the smoke APK contains any `libfonebrew_*` / arm64 lib.
+ran nothing is not a pass), or if the smoke APK contains a model engine or an arm64 lib.
+
+Two more things only this job can see: `PictureWordsOnAndroidTest` reads words out of pictures and a scanned
+PDF with Tesseract built for x86_64, and `NothingLeavesTest` reads Android's own count of the bytes the app
+sent while a chat is answered on the phone and every room is opened (zero), then checks the counter with one
+packet of its own, and that a cloud chat contacts only the provider that was picked.
 
 ## What it does NOT prove
 
