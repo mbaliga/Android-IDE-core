@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // LanguageLaneContracts.kt — the "language lane" domain's shared shapes (WP-9). Like WP-6's
 // search domain, no ratified spec doc or schema corpus for language lanes existed before this

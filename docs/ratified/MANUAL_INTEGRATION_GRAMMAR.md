@@ -1,6 +1,6 @@
 # Manual Integration Grammar — the `integration` domain
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document). **Scope:** the `integration` domain named in the WP-1 task
 brief — the one shared grammar every cross-app import lane (CSApp's file lane, Assay's repo lane)

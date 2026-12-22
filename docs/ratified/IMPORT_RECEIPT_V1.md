@@ -1,6 +1,6 @@
 # Import Receipt v1 — the durable record of one confirmed import
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document). **Scope:** `ImportReceipt` — step 6 ("Receipt") of the
 six-step manual import grammar (INT-011, `docs/ratified/MANUAL_INTEGRATION_GRAMMAR.md` §2).

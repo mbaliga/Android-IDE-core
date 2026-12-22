@@ -1,6 +1,6 @@
 # Rejected Alternatives Register
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `GPL-3.0-or-later` — see `LICENSING.md`.
 
 **What this is.** The stable-ID record of design alternatives the Fonebrew ratification register
 considered and rejected. A rejection here is not a stigma on the idea — it is a decision, with a
