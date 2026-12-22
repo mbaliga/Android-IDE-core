@@ -89,6 +89,8 @@ class UiTourTest {
     @Test
     fun tour() {
         shell("mkdir -p $DIR")
+        shell("settings put global hide_error_dialogs 1")
+        shell("am force-stop com.google.android.apps.nexuslauncher")
         container.interactionMode.setMode(InteractionMode.ASOC)
         container.sessionStore.setSpatialMapSeen(true)
         scenario = ActivityScenario.launch(MainActivity::class.java)

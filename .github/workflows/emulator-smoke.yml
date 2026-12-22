@@ -135,7 +135,7 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-api${{ env.API_LEVEL }}-google_apis-x86_64-pixel_6-v1
+          key: avd-api${{ env.API_LEVEL }}-google_apis-x86_64-pixel_6-6g-v2
 
       - name: Create AVD and snapshot (cache miss only)
         if: steps.avd-cache.outputs.cache-hit != 'true'
@@ -145,7 +145,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          ram-size: 3072M
+          ram-size: 6144M
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
@@ -160,6 +160,10 @@ jobs:
           #!/usr/bin/env bash
           set -u
           adb logcat -c || true
+          # A slow runner makes the emulator's own launcher stop answering, and the system's box
+          # about it then covers every picture and swallows every tap.
+          adb shell settings put global hide_error_dialogs 1 || true
+          adb shell am force-stop com.google.android.apps.nexuslauncher || true
           ./gradlew --no-daemon $SMOKE_GRADLE_ARGS :app:connectedFullDebugAndroidTest
           rc=$?
           adb logcat -d -v threadtime > "$GITHUB_WORKSPACE/emulator-logcat.txt" || true
@@ -187,7 +191,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          ram-size: 3072M
+          ram-size: 6144M
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true

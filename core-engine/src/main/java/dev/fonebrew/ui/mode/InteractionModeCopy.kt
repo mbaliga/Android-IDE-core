@@ -19,6 +19,6 @@ val InteractionModeOptions: List<HyleModeOption> = listOf(
     HyleModeOption(
         id = "ASOC",
         title = "asoc",
-        description = "Chat in the middle, a room on every side. Swipe between them, or tap the map.",
+        description = "Chat in the middle, a room on every side.",
     ),
 )

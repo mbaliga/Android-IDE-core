@@ -444,11 +444,7 @@ private fun DevSettings(
 @Composable
 private fun AboutSettings() {
     val context = LocalContext.current
-    val appVersionName = remember(context) {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "?"
-    }
+    val appVersionName = remember(context) { dev.fonebrew.ui.appVersion(context) }
     Text(
         "Fonebrew $appVersionName\n\n" +
             "Your conversations, models and keys live on this phone. No analytics, no telemetry. " +

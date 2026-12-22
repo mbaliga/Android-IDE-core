@@ -31,7 +31,7 @@ import dev.fonebrew.ui.Object3dGenScope
 fun composerPlaceholder(state: ChatUiState): String = when {
     state.imageMode -> "Describe an image"
     state.object3dMode -> "Describe a 3D object"
-    state.sendWaitsForModel -> "Your first message can wait here"
+    state.sendWaitsForModel -> "Write now, send later"
     !state.engineAvailable -> "This model can't run yet"
     state.genPhase != GenPhase.IDLE -> "Type your next message"
     else -> "Message"

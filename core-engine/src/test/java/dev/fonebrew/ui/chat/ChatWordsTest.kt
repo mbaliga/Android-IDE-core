@@ -62,7 +62,7 @@ class ChatWordsTest {
 
     @Test fun `the field says why it waits`() {
         assertEquals("Message", composerPlaceholder(ready))
-        assertEquals("Your first message can wait here", composerPlaceholder(waiting))
+        assertEquals("Write now, send later", composerPlaceholder(waiting))
     }
 
     @Test fun `spoken words join what was typed with one space`() {
