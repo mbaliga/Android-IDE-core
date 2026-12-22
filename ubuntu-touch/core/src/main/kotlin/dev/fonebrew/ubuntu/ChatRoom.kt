@@ -9,12 +9,15 @@ import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.cost.ChatLimit
 import dev.fonebrew.domain.cost.ChatLimits
 import dev.fonebrew.domain.cost.CloudUse
+import dev.fonebrew.domain.council.AnswerCost
+import dev.fonebrew.domain.council.Asked
 import dev.fonebrew.domain.device.FitVerdict
 import dev.fonebrew.domain.device.ModelFit
 import dev.fonebrew.domain.docs.DocMetadata
 import dev.fonebrew.domain.docs.DocPlace
 import dev.fonebrew.domain.docs.DocRef
 import dev.fonebrew.domain.docs.Grounding
+import dev.fonebrew.domain.docs.roughTokens
 import dev.fonebrew.domain.tree.Attachments
 import dev.fonebrew.domain.tree.Conversations
 import dev.fonebrew.domain.tree.PathView
@@ -227,6 +230,23 @@ internal fun Rooms.chatRoom(wire: Wire) {
         val root = openRootNow() ?: say("There is nothing to write down yet.")
         val id = c.chatRecords.write(root, vm.chatNames.value[root] ?: titleOf(root)) ?: say("There is nothing to write down yet.")
         obj("path" to recordFile(id, true).path)
+    }
+    // What several answers would cost, for the sheet where that is chosen. Nothing is said when all of it is on this phone.
+    wire.op("chat.costs") {
+        val path = c.sessionStore.activeLeafId.value?.let { c.repository.path(it) }.orEmpty()
+        val chat = path.sumOf { roughTokens(it.content) }
+        val documents = DocMetadata.current(path.map { it.metadata })
+        val specs = c.modelRegistry.allSpecs().filter { it.runtime != dev.fonebrew.domain.model.Runtime.ECHO_DEV && c.engineProvider.isRunnable(it) }
+        val active = c.sessionStore.activeModelId.value?.let(c.modelRegistry::byId)
+        fun asked(s: dev.fonebrew.domain.model.ModelSpec, told: Int, reads: Boolean) =
+            Asked(modelName(s.displayName), s.isOnDevice, c.engineProvider.engineFor(s)?.tokenizerId, told + if (reads) Grounding.budget(s.contextWindow, chat) else 0)
+        fun said(all: List<Asked>) = all.takeIf { l -> l.any { !it.onDevice } }
+            ?.let { AnswerCost.of(it, chat, c.pricingStore.book.value).short { m -> "${c.pricingStore.currencyCode.value} ${java.math.BigDecimal(m).movePointLeft(2)}" } }?.replaceFirstChar { it.uppercase() }.orEmpty()
+        val voices = c.councilStore.participants.value.filter { it.on }
+        obj(
+            "voices" to said(voices.mapNotNull { v -> (specs.firstOrNull { it.id == v.modelId } ?: active)?.let { asked(it, roughTokens(dev.fonebrew.data.CouncilStore.systemPromptFor(v)), documents.isNotEmpty() || !v.documents.isNullOrEmpty()) } }),
+            "models" to said(specs.map { asked(it, 0, documents.isNotEmpty()) }),
+        )
     }
     wire.op("chat.again") { a -> vm.tryAgain(a.must("id")) }
     wire.op("chat.branch") { a -> vm.branchFrom(a.must("id")) }

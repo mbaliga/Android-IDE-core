@@ -126,5 +126,6 @@ sourceSets.main { resources.srcDir(stamp) }
 
 tasks.test {
     useJUnit()
-    testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    timeout = java.time.Duration.ofMinutes(8)
+    testLogging { events("passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

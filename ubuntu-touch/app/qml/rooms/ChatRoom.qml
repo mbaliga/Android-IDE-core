@@ -252,11 +252,12 @@ FocusScope {
         id: council
         parent: room
         title: qsTr("Who answers")
+        property var costs: ({})
         MenuRow { text: qsTr("One voice"); chosen: room.chat.mode === "single"; onClicked: { council.hide(); Core.call("chat.mode", {"mode": "single"}) } }
-        MenuRow { text: qsTr("A council of voices"); note: qsTr("One model, several points of view"); chosen: room.chat.mode === "council"; onClicked: { council.hide(); Core.call("chat.mode", {"mode": "council"}) } }
-        MenuRow { text: qsTr("A council of models"); note: qsTr("Every model you have answers"); chosen: room.chat.mode === "models"; onClicked: { council.hide(); Core.call("chat.mode", {"mode": "models"}) } }
+        MenuRow { text: qsTr("A council of voices"); note: council.costs.voices || qsTr("One model, several points of view"); chosen: room.chat.mode === "council"; onClicked: { council.hide(); Core.call("chat.mode", {"mode": "council"}) } }
+        MenuRow { text: qsTr("A council of models"); note: council.costs.models || qsTr("Every model you have answers"); chosen: room.chat.mode === "models"; onClicked: { council.hide(); Core.call("chat.mode", {"mode": "models"}) } }
         LinkRow { title: qsTr("The voices"); value: qsTr("Names and instructions"); onClicked: { council.hide(); room.shell.open("rooms/Voices.qml") } }
-        onOpenChanged: if (!open && room.chat.branchFor) room.shell.ask(qsTr("Start a new branch?"), qsTr("Who answers is settled once a chat has begun. This carries on in a branch, with a summary of what was said."), qsTr("Branch"), function () { Core.call("chat.confirmMode", {}) })
+        onOpenChanged: if (open) Core.call("chat.costs", {}, function (r) { council.costs = r }); else if (room.chat.branchFor) room.shell.ask(qsTr("Start a new branch?"), qsTr("Who answers is settled once a chat has begun. This carries on in a branch, with a summary of what was said."), qsTr("Branch"), function () { Core.call("chat.confirmMode", {}) })
     }
     Connections {
         target: topic
