@@ -136,6 +136,10 @@ fun RegularShell() {
                 developTabRequest = DEVELOP_TAB_AGENT
                 destination = RegularDestination.DEVELOP
             }
+            WidgetDestination.PROJECTS -> {
+                developTabRequest = dev.fonebrew.ui.develop.DEVELOP_TAB_PROJECT
+                destination = RegularDestination.DEVELOP
+            }
             WidgetDestination.LOOPS -> showLoops = true
             WidgetDestination.MODELS -> {
                 settingsTabRequest = SettingsTab.MODELS

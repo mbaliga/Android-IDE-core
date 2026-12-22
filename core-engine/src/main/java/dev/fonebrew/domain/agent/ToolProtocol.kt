@@ -1,5 +1,7 @@
 package dev.fonebrew.domain.agent
 
+import dev.fonebrew.domain.drift.ActKind
+
 /**
  * The plain-text tool protocol. A model asks for a tool with one block per call:
  *
@@ -26,7 +28,15 @@ data class ParsedTurn(val calls: List<RawCall>, val errors: List<ToolError>) {
 object ToolCallParser {
     const val OPEN = "<<<TOOL"
     const val END = "<<<END>>>"
-    private val HEADER = Regex("^<<<TOOL\\s+([A-Za-z0-9_]{1,40})\\s*>>>\\s*$")
+    // Some models write the call the way they were taught elsewhere: name(), or name(path: a, end: 3).
+    private val HEADER = Regex("^<<<TOOL\\s+([A-Za-z0-9_]{1,40})\\s*(?:\\(([^()]*)\\))?\\s*>>>\\s*$")
+    // And some leave marks off the end of it. Nothing a file would hold looks like this.
+    private val ENDS = Regex("^<{0,3}\\s*/?END\\s*>{2,3}$")
+
+    /** Whether [line] ends a block. */
+    fun endsBlock(line: String): Boolean = line.trim().let { it == END || (it.length in 5..12 && ENDS.matches(it)) }
+
+    private val INLINE = Regex("([A-Za-z_][A-Za-z0-9_]{0,30})\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^,]*)")
     private val KEY = Regex("^([A-Za-z_][A-Za-z0-9_]{0,30})\\s*:\\s?(.*)$")
 
     fun parse(modelText: String): ParsedTurn {
@@ -42,11 +52,11 @@ object ToolCallParser {
             val m = HEADER.matchEntire(line)
             // Find the terminator even for a bad header so one bad block cannot swallow the next.
             var j = i + 1
-            while (j < lines.size && lines[j].trim() != END) {
+            while (j < lines.size && !endsBlock(lines[j])) {
                 if (lines[j].trim().startsWith(OPEN)) break
                 j++
             }
-            val closed = j < lines.size && lines[j].trim() == END
+            val closed = j < lines.size && endsBlock(lines[j])
             if (m == null) {
                 errors += ToolError(idx, null, "malformed block header; write <<<TOOL name>>>")
                 i = if (closed) j + 1 else j
@@ -64,6 +74,7 @@ object ToolCallParser {
             val body = if (sep >= 0) inner.subList(sep + 1, inner.size).joinToString("\n") else null
             val args = LinkedHashMap<String, String>()
             var bad: String? = null
+            for (kv in INLINE.findAll(m.groupValues[2])) args[kv.groupValues[1]] = kv.groupValues[2].trim().trim('"', '\'')
             for (h in head) {
                 if (h.isBlank()) continue
                 val km = KEY.matchEntire(h)
@@ -92,11 +103,24 @@ data class ToolArgs(val text: Map<String, String>, val ints: Map<String, Int>, v
     fun int(name: String): Int? = ints[name]
 }
 
+/** What a tool wrote: [before] null for a new file, [after] null for a deleted one. */
+data class Wrote(val path: String, val before: String?, val after: String?)
+
 /** A tool's result. [ok] false = a tool error fed back to the model. [data] is the untrusted payload. */
-data class ToolResult(val ok: Boolean, val summary: String, val data: String = "") {
+data class ToolResult(
+    val ok: Boolean, val summary: String, val data: String = "", val wrote: Wrote? = null, val committed: String? = null,
+    /** The app's own word on what usually comes next. Shown to the model outside the result, because a result is only data. */
+    val next: String? = null,
+    /** After a call that went wrong: the tool that will do instead. A model held to a grammar can't pick the first one again until that one has worked. */
+    val instead: String? = null,
+    /** The model did something it had already done, so its next answer should be allowed to differ more. */
+    val again: Boolean = false,
+) {
     companion object {
-        fun ok(summary: String, data: String = "") = ToolResult(true, summary, data)
-        fun error(message: String) = ToolResult(false, message, message)
+        fun ok(summary: String, data: String = "", wrote: Wrote? = null, committed: String? = null, next: String? = null, again: Boolean = false) =
+            ToolResult(true, summary, data, wrote, committed, next, again = again)
+        fun error(message: String, data: String = message, next: String? = null, instead: String? = null, again: Boolean = false) =
+            ToolResult(false, message, data, next = next, instead = instead, again = again)
     }
 }
 
@@ -108,6 +132,14 @@ class ToolSpec(
     val takesBody: Boolean = false,
     /** Ends the run after this call (finish). */
     val terminal: Boolean = false,
+    /** What a call to it counts as when the run's course is watched. */
+    val kind: ActKind = if (effect == SideEffect.READ_LOCAL) ActKind.READ else ActKind.OTHER,
+    /** What goes inside the block, written out once, for a model that copies better than it reads. */
+    val sample: String? = null,
+    /** A line the body has to have in it, between its two halves. */
+    val bodySplit: String? = null,
+    /** Whether something has happened in this run that a standing yes to this tool didn't cover, so that this call is asked for. */
+    val askAgain: () -> Boolean = { false },
     val execute: suspend (ToolArgs) -> ToolResult,
 )
 
@@ -119,6 +151,8 @@ data class ConsentPolicy(
     val writeLocal: Consent = Consent.PER_CALL,
     val network: Consent = Consent.PER_CALL,
     val destructive: Consent = Consent.DENY,
+    /** Tools the person allowed for the whole of this run when they started it. By name, never by class. */
+    val allowedForRun: Set<String> = emptySet(),
 ) {
     fun forEffect(e: SideEffect): Consent = when (e) {
         SideEffect.READ_LOCAL -> readLocal
@@ -128,7 +162,8 @@ data class ConsentPolicy(
     }
 }
 
-data class ConsentRequest(val tool: String, val effect: SideEffect, val argsSummary: String)
+/** [detail] is what the call carries, whole: the command itself, the new text of a file, the commit message. */
+data class ConsentRequest(val tool: String, val effect: SideEffect, val argsSummary: String, val detail: String? = null)
 
 /** Asked once per call for a [Consent.PER_CALL] tool. The default refuses everything. */
 fun interface ConsentGate {
@@ -153,6 +188,28 @@ class ToolRegistry {
     sealed interface Validated {
         data class Ok(val spec: ToolSpec, val args: ToolArgs) : Validated
         data class Bad(val message: String) : Validated
+    }
+
+    /**
+     * Puts what the model wrote where it belongs, when there is only one place it can go: words in a body
+     * for a tool that takes one argument, or an argument where the body should be. Anything less certain
+     * is left as it is, for [validate] to send back.
+     */
+    fun settle(call: RawCall): RawCall {
+        val spec = specs[call.name] ?: return call
+        val known = spec.params.map { it.name }.toSet()
+        val missing = spec.params.filter { it.required && call.args[it.name].isNullOrEmpty() }
+        val strange = call.args.keys.filter { it !in known }
+        return when {
+            !spec.takesBody && call.body != null && call.body.isBlank() -> call.copy(body = null)
+            !spec.takesBody && call.body != null && strange.isEmpty() && missing.size == 1 && missing[0].type == ParamType.TEXT ->
+                call.copy(args = call.args + (missing[0].name to call.body.trim().replace(Regex("\\s*\\n\\s*"), " ")), body = null)
+            spec.takesBody && call.body == null && strange.size == 1 && missing.isEmpty() ->
+                call.copy(args = call.args - strange[0], body = call.args.getValue(strange[0]))
+            !spec.takesBody && call.body == null && strange.size == 1 && missing.size == 1 && missing[0].type == ParamType.TEXT ->
+                call.copy(args = (call.args - strange[0]) + (missing[0].name to call.args.getValue(strange[0])))
+            else -> call
+        }
     }
 
     /** Never throws: unknown tools, missing/unknown/ill-typed arguments and body mismatches are [Validated.Bad]. */
@@ -186,5 +243,11 @@ class ToolRegistry {
     fun describe(): String = all.joinToString("\n") { s ->
         val ps = s.params.joinToString(", ") { it.name + if (it.required) "" else "?" } + if (s.takesBody) ", body" else ""
         "- ${s.name}($ps): ${s.doc}"
+    }
+
+    /** The same list with each tool's block written out, for a model that needs to see one. */
+    fun describeWithSamples(): String = all.joinToString("\n\n") { s ->
+        val optional = s.params.filter { !it.required }.takeIf { it.isNotEmpty() }?.joinToString(", ", " You can add: ") { it.name }.orEmpty()
+        "${s.name}: ${s.doc}.$optional\n${ToolCallParser.OPEN} ${s.name}>>>\n${s.sample?.let { "$it\n" }.orEmpty()}${ToolCallParser.END}"
     }
 }

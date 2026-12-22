@@ -1,0 +1,94 @@
+name: Agent with a real model
+
+# Runs the app's own agent, with real files, tests and Git, against models of the size a phone holds.
+# The engine is the app's own code around llama.cpp, built for this runner's processor, so the prompt, the
+# grammar and the sampling are the app's too. The table lands in the run's summary. A model's wrong answer never fails this: the number is what it is for. It says nothing about a
+# phone's speed, heat or memory.
+
+on:
+  workflow_dispatch:
+  push:
+    # Six runners for up to an hour, so other branches ask for it by hand.
+    branches: ["claude/fonebrew-agent"]
+    paths:
+      - ".github/workflows/agent-real-model.yml"
+      - "core-engine/src/test/java/dev/fonebrew/data/project/RealModelAgentTest.kt"
+      - "core-engine/src/main/java/dev/fonebrew/domain/agent/**"
+      - "core-engine/src/main/java/dev/fonebrew/domain/project/ProjectWork.kt"
+      - "core-engine/src/main/cpp/llama_jni.cpp"
+
+concurrency:
+  group: agent-real-model-${{ github.ref }}
+  # An hour of six runners is worth finishing. A later push waits, and replaces any other that waits.
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        # From core-engine/src/main/assets/model_catalog.json: the ones an ordinary phone has room for.
+        model:
+          - { name: qwen2.5-3b, url: "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf" }
+          - { name: gemma-3-4b, url: "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf" }
+          - { name: qwen2.5-7b, url: "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf" }
+          # Not in the catalogue: made for code, to see whether they should be.
+          - { name: qwen2.5-coder-3b, url: "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf" }
+          - { name: qwen2.5-coder-7b, url: "https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf" }
+          - { name: qwen3-4b, url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+          token: ${{ secrets.CORE_SUBMODULE_TOKEN || github.token }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Use the Maven Central mirror
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install the Android platform
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.31.6"
+      - name: Build the app's engine for this machine
+        run: |
+          cmake -S desktop/spikes/S-FB3 -B /tmp/engine -DCMAKE_BUILD_TYPE=Release > /tmp/cmake.log 2>&1 || { tail -40 /tmp/cmake.log; exit 1; }
+          cmake --build /tmp/engine --target fonebrew_llama -j 4 > /tmp/build.log 2>&1 || { tail -60 /tmp/build.log; exit 1; }
+      - name: Keep the model between runs
+        uses: actions/cache@v4
+        with:
+          path: /tmp/model.gguf
+          key: model-${{ matrix.model.name }}-q4
+      - name: Get the model
+        run: |
+          [ -s /tmp/model.gguf ] || curl -fL --retry 3 -o /tmp/model.gguf "${{ matrix.model.url }}"
+          ls -l /tmp/model.gguf
+      - name: Compile the test
+        run: |
+          for attempt in 1 2 3; do ./gradlew --no-daemon :core-engine:compileFullDebugUnitTestKotlin && exit 0; sleep $((attempt * 20)); done; exit 1
+      - name: Let the agent work
+        env:
+          FONEBREW_MODEL_FILE: /tmp/model.gguf
+          LD_LIBRARY_PATH: /tmp/engine
+          FONEBREW_MODEL_WINDOW: "8192"
+          FONEBREW_MODEL_REPORT: /tmp/report.md
+        run: |
+          touch /tmp/report.md.talk; tail -f /tmp/report.md.talk &
+          ./gradlew --no-daemon :core-engine:testFullDebugUnitTest --tests '*RealModelAgentTest*'
+          { echo "### ${{ matrix.model.name }}"; cat /tmp/report.md; } | tee -a "$GITHUB_STEP_SUMMARY"

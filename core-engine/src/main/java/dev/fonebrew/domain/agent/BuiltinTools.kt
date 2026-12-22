@@ -17,6 +17,10 @@ object BuiltinTools {
         .register(listDir(ws)).register(readFile(ws)).register(search(ws))
         .register(proposeChange(ws)).register(proposeDelete(ws)).register(finish(ws))
 
+    /** For work on the files themselves: the reading tools and finish. The writing ones come from the project. */
+    fun readingRegistry(ws: AgentWorkspace, beforeFinish: () -> String? = { null }): ToolRegistry = ToolRegistry()
+        .register(listDir(ws)).register(readFile(ws)).register(search(ws)).register(finish(ws, beforeFinish))
+
     private inline fun <T> confined(raw: String, allowRoot: Boolean = false, f: (String) -> T, err: (String) -> T): T =
         when (val r = AgentPaths.confine(raw, allowRoot)) {
             is AgentPaths.Result.Ok -> f(r.path)
@@ -25,7 +29,7 @@ object BuiltinTools {
 
     private fun listDir(ws: AgentWorkspace) = ToolSpec(
         "list_dir", SideEffect.READ_LOCAL, "list a directory of the repo ('' or . for the root)",
-        listOf(ParamSpec("path", required = false)),
+        listOf(ParamSpec("path", required = false)), sample = "path: .",
     ) { a ->
         confined(a.text("path"), allowRoot = true, f = { p ->
             when (val r = ws.listDir(p)) {
@@ -44,7 +48,7 @@ object BuiltinTools {
 
     private fun readFile(ws: AgentWorkspace) = ToolSpec(
         "read_file", SideEffect.READ_LOCAL, "read a text file; optional 1-based inclusive line range start..end",
-        listOf(ParamSpec("path"), ParamSpec("start", ParamType.INT, required = false), ParamSpec("end", ParamType.INT, required = false)),
+        listOf(ParamSpec("path"), ParamSpec("start", ParamType.INT, required = false), ParamSpec("end", ParamType.INT, required = false)), sample = "path: README.md",
     ) { a ->
         confined(a.text("path"), f = { p ->
             when (val f = ws.fetch(p)) {
@@ -70,7 +74,7 @@ object BuiltinTools {
     private fun search(ws: AgentWorkspace) = ToolSpec(
         "search", SideEffect.READ_LOCAL,
         "case-insensitive text search over paths you have listed and files you have read (not the whole repo)",
-        listOf(ParamSpec("query")),
+        listOf(ParamSpec("query")), sample = "query: total",
     ) { a ->
         val q = a.text("query").trim()
         if (q.length < 2 || q.length > 100) return@ToolSpec ToolResult.error("query must be 2 to 100 characters")
@@ -97,7 +101,7 @@ object BuiltinTools {
     private fun proposeChange(ws: AgentWorkspace) = ToolSpec(
         "propose_change", SideEffect.READ_LOCAL,
         "propose the COMPLETE new content of one file (new or existing); nothing is written until the user approves",
-        listOf(ParamSpec("path")), takesBody = true,
+        listOf(ParamSpec("path")), takesBody = true, sample = "path: notes.txt\n---\nevery line of the new file",
     ) { a ->
         confined(a.text("path"), f = { p ->
             val body = a.body.orEmpty()
@@ -117,7 +121,7 @@ object BuiltinTools {
 
     private fun proposeDelete(ws: AgentWorkspace) = ToolSpec(
         "propose_delete", SideEffect.READ_LOCAL, "propose deleting one file; nothing is deleted until the user approves",
-        listOf(ParamSpec("path")),
+        listOf(ParamSpec("path")), sample = "path: notes.txt",
     ) { a ->
         confined(a.text("path"), f = { p ->
             when (val f = ws.fetch(p)) {
@@ -132,10 +136,12 @@ object BuiltinTools {
         }, err = { ToolResult.error(it) })
     }
 
-    private fun finish(ws: AgentWorkspace) = ToolSpec(
+    /** [before] can hold the end back with a reason, for work that is plainly half done. */
+    private fun finish(ws: AgentWorkspace, before: () -> String? = { null }) = ToolSpec(
         "finish", SideEffect.READ_LOCAL, "end the run with a short summary of what you did and why",
-        listOf(ParamSpec("summary")), terminal = true,
+        listOf(ParamSpec("summary")), terminal = true, sample = "summary: What was wrong, and what you changed.",
     ) { a ->
+        before()?.let { return@ToolSpec ToolResult.error(it) }
         ws.setFinish(a.text("summary").take(1_000))
         ToolResult.ok("finished")
     }

@@ -1,0 +1,234 @@
+package dev.fonebrew.data
+
+import dev.fonebrew.data.project.ProjectRecord
+import dev.fonebrew.domain.agent.AgentBudgets
+import dev.fonebrew.domain.agent.AgentMode
+import dev.fonebrew.domain.agent.AgentObserver
+import dev.fonebrew.domain.agent.AgentStep
+import dev.fonebrew.domain.agent.CancelToken
+import dev.fonebrew.domain.agent.ConsentGate
+import dev.fonebrew.domain.agent.ConsentPolicy
+import dev.fonebrew.domain.agent.ConsentRequest
+import dev.fonebrew.domain.agent.RunTotals
+import dev.fonebrew.domain.agent.StepLogPresenter
+import dev.fonebrew.domain.agent.StopReason
+import dev.fonebrew.domain.diff.ChangeSet
+import dev.fonebrew.domain.drift.CourseGate
+import dev.fonebrew.domain.drift.CourseWatch
+import dev.fonebrew.domain.drift.DriftSign
+import dev.fonebrew.domain.drift.OnTaskJudge
+import dev.fonebrew.domain.drift.RunWatcher
+import dev.fonebrew.domain.execution.CommandPort
+import dev.fonebrew.domain.gitcore.Identity
+import dev.fonebrew.domain.model.ModelSpec
+import dev.fonebrew.domain.project.DraftJournal
+import dev.fonebrew.domain.project.ProjectAgentRepo
+import dev.fonebrew.domain.project.ProjectEditApplier
+import dev.fonebrew.domain.project.ProjectGit
+import dev.fonebrew.domain.project.ProjectWork
+import dev.fonebrew.domain.project.ProjectWorkspace
+import dev.fonebrew.domain.project.WorkOrders
+import dev.fonebrew.inference.InferenceEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The agent working on a project on this phone: it changes files, runs the tests, fixes what fails and
+ * commits. It lives as long as the app does, so leaving the screen doesn't end it, and it waits for the
+ * person whenever it needs a yes.
+ */
+class ProjectAgentWork(
+    private val scope: CoroutineScope,
+    private val runner: AgentRepoRunner,
+    private val git: ProjectGit,
+    private val pathOf: (ProjectRecord) -> String,
+    private val workspaceOf: (ProjectRecord) -> ProjectWorkspace,
+    private val journal: () -> DraftJournal,
+    private val commands: () -> CommandPort,
+    private val identity: () -> Identity?,
+    /** Lets the agent start commands on `phone` or `termux`, because the person said so on the way in. */
+    private val allowCommands: (target: String) -> Unit,
+    private val judge: suspend (ModelSpec, InferenceEngine) -> OnTaskJudge?,
+    private val jobs: BackgroundJobs,
+    private val keepAlive: (Boolean) -> Unit = {},
+) {
+    data class Ask(
+        val project: ProjectRecord,
+        val objective: String,
+        val modelId: String,
+        val onDevice: Boolean,
+        val orders: WorkOrders,
+        val ownBranch: Boolean,
+        val budgets: AgentBudgets,
+        val askJudge: Boolean = false,
+    )
+
+    /** What the person has to answer before the run goes on. */
+    sealed interface Question {
+        data class Allow(val request: ConsentRequest) : Question
+        data class GoOn(val sign: DriftSign) : Question
+    }
+
+    data class Outcome(
+        val changes: ChangeSet,
+        val commits: List<String>,
+        /** Null when the tests never ran, or something changed after they did. */
+        val testsPassed: Boolean?,
+        val stop: StopReason?,
+        val words: String,
+        val summary: String?,
+        val recordId: String?,
+        val undone: Boolean = false,
+    )
+
+    data class State(
+        val ask: Ask? = null,
+        val busy: Boolean = false,
+        val status: String? = null,
+        val branch: String? = null,
+        val steps: List<AgentStep> = emptyList(),
+        val totals: RunTotals = RunTotals(),
+        val question: Question? = null,
+        val outcome: Outcome? = null,
+    )
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+    private var cancel: CancelToken? = null
+    private var job: Job? = null
+    private var answer: CompletableDeferred<Boolean>? = null
+    private var work: ProjectWork? = null
+
+    /** Starts [ask] unless a run is already going. */
+    fun start(ask: Ask): Boolean {
+        if (_state.value.busy) return false
+        val token = CancelToken(); cancel = token; work = null
+        _state.value = State(ask = ask, busy = true, status = "Starting")
+        val short = ask.objective.lineSequence().first().take(40)
+        val jobId = jobs.start("Agent on ${ask.project.name}: $short", "agent-project")
+        keepAlive(true)
+        job = scope.launch {
+            var failed = true
+            try {
+                failed = !go(ask, token, jobId)
+            } catch (e: CancellationException) {
+                _state.update { it.copy(status = "Stopped") }
+                throw e
+            } catch (e: Throwable) {
+                _state.update { it.copy(status = "It stopped: ${e.message ?: e.javaClass.simpleName}") }
+            } finally {
+                _state.update { it.copy(busy = false, question = null) }
+                cancel = null; answer = null
+                keepAlive(false)
+                jobs.finish(jobId, failed)
+            }
+        }
+        return true
+    }
+
+    private suspend fun go(ask: Ask, token: CancelToken, jobId: String): Boolean {
+        val path = pathOf(ask.project)
+        val before = git.status(path)
+        check(before.operation == null) { "a merge is unfinished in this project. Finish or cancel it first" }
+        check(before.files.none { it.staged != null }) { "you have changes ready to commit. Commit them or take them back first, so they don't end up in the agent's commit" }
+        val branch = if (ask.ownBranch) ProjectWork.branchName(ask.objective, git.branches(path).local).also { git.createBranch(path, it) } else before.branch
+        _state.update { it.copy(branch = branch) }
+        if (ask.orders.testsAllowed && ask.orders.testCommand != null) allowCommands(ask.orders.testTarget)
+
+        val files = workspaceOf(ask.project)
+        val result = runner.runAgentOn(
+            onIo(ProjectAgentRepo(files)), ask.objective, emptyList(), ask.modelId, ask.budgets, token,
+            object : AgentObserver {
+                override fun onStepStart(number: Int) { _state.update { it.copy(status = "Step $number") } }
+                override fun onStep(step: AgentStep, totals: RunTotals) { _state.update { it.copy(steps = it.steps + step, totals = totals) } }
+            },
+            gate = ConsentGate { request ->
+                // A yes to a command on this phone is also the yes the launcher looks for.
+                wait(Question.Allow(request), jobId).also { yes -> if (yes && (request.tool == ProjectWork.COMMAND || request.tool == ProjectWork.TEST)) allowCommands(ask.orders.testTarget) }
+            },
+            subject = AgentRepoRunner.Subject(ask.project.name, branch),
+            mode = AgentMode.WORK,
+            policy = ConsentPolicy(allowedForRun = ask.orders.allowedTools),
+            course = { spec, engine ->
+                CourseWatch(
+                    RunWatcher(objective = ask.objective), CourseGate { sign -> wait(Question.GoOn(sign), jobId) },
+                    if (ask.askJudge) judge(spec, engine) else null,
+                )
+            },
+            opening = { work?.opening(ask.objective) ?: dev.fonebrew.domain.agent.Opening.NONE },
+        ) { view ->
+            ProjectWork(
+                ask.project.id, path, view, ProjectEditApplier(files, journal(), saveOpenBuffers = true), git, commands(), identity, ask.orders,
+                notMine = ProjectWork.dirtyFiles(before), unsaved = { journal().get(it) != null },
+            ).also { work = it }.registry()
+        }
+        val w = work
+        return result.fold(
+            { p ->
+                val out = p.log?.outcome
+                val words = out?.let { StepLogPresenter.stop(it) } ?: "Done"
+                _state.update {
+                    it.copy(status = words, outcome = Outcome(w?.changes() ?: ChangeSet(emptyList()), w?.commits.orEmpty(), w?.lastTestPassed, out?.stop, words, out?.summary, p.recordId))
+                }
+                out?.stop == StopReason.FINISHED
+            },
+            { e ->
+                val words = "It stopped: ${e.message ?: e.javaClass.simpleName}"
+                _state.update { it.copy(status = words, outcome = w?.takeIf { x -> !x.changes().isEmpty }?.let { x -> Outcome(x.changes(), x.commits, x.lastTestPassed, null, words, null, null) }) }
+                false
+            },
+        )
+    }
+
+    private suspend fun wait(q: Question, jobId: String): Boolean {
+        val d = CompletableDeferred<Boolean>()
+        answer = d
+        _state.update { it.copy(question = q) }
+        jobs.waiting(jobId, true)
+        return try { d.await() } finally {
+            answer = null
+            jobs.waiting(jobId, false)
+            _state.update { it.copy(question = null) }
+        }
+    }
+
+    fun answer(yes: Boolean) { answer?.complete(yes) }
+
+    /** Lets the step in hand finish, then stops. What it changed so far stays, and can be put back. */
+    fun stop() {
+        cancel?.cancel()
+        answer?.complete(false)
+        _state.update { it.copy(status = "Stopping after this step") }
+    }
+
+    /** Leaves only [kept] of what the run changed. Commits stay in the history. */
+    suspend fun keep(kept: ChangeSet): List<ProjectEditApplier.Result> {
+        val w = work ?: return emptyList()
+        val done = withContext(Dispatchers.IO) { w.keep(kept) }
+        val left = done.filter { it !is ProjectEditApplier.Result.Applied }
+        _state.update { s ->
+            s.copy(
+                status = if (left.isEmpty()) (if (done.isEmpty()) "Everything it changed stays." else "Put back ${done.size} file${if (done.size == 1) "" else "s"}.") else "Some files changed since, so they were left alone.",
+                outcome = s.outcome?.copy(changes = w.changes(), undone = w.changes().isEmpty),
+            )
+        }
+        return done
+    }
+
+    fun clear() { if (!_state.value.busy) { work = null; _state.value = State() } }
+
+    /** Reading a tree and a file is disk work; the run itself is on the main thread, as the app's other runs are. */
+    private fun onIo(repo: dev.fonebrew.domain.agent.AgentRepo) = object : dev.fonebrew.domain.agent.AgentRepo {
+        override suspend fun list(path: String) = withContext(Dispatchers.IO) { repo.list(path) }
+        override suspend fun read(path: String) = withContext(Dispatchers.IO) { repo.read(path) }
+    }
+}

@@ -18,6 +18,7 @@ object RunCommandPresets {
         "Cargo.toml" to "cargo test",
         "go.mod" to "go test ./...",
         "Makefile" to "make test",
+        "test.sh" to "sh test.sh",
     )
 
     /** Best-effort guess at a repo's test command from its root file listing. */

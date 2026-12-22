@@ -53,6 +53,23 @@ class ToolProtocolTest {
         ToolCallParser.parse("<<<TOOL a>>>\n<<<TOOL b>>>\n<<<END>>>")
     }
 
+    @Test fun `the ways models write a call elsewhere are read too`() {
+        assertEquals("list_dir", ToolCallParser.parse("<<<TOOL list_dir()>>>\n<<<END>>>").calls.single().name)
+        assertEquals(mapOf("path" to "a b.kt", "end" to "4"), ToolCallParser.parse("<<<TOOL read_file(path=\"a b.kt\", end: 4)>>>\n<<<END>>>").calls.single().args)
+    }
+
+    @Test fun `words in the wrong place are moved only when there is one place for them`() {
+        val r = ToolRegistry()
+            .register(ToolSpec("finish", SideEffect.READ_LOCAL, "d", listOf(ParamSpec("summary"))) { ToolResult.ok("") })
+            .register(ToolSpec("commit", SideEffect.WRITE_LOCAL, "d", takesBody = true) { ToolResult.ok("") })
+            .register(ToolSpec("read", SideEffect.READ_LOCAL, "d", listOf(ParamSpec("path"), ParamSpec("other"))) { ToolResult.ok("") })
+        assertEquals(RawCall(0, "finish", mapOf("summary" to "It works. Done."), null), r.settle(RawCall(0, "finish", emptyMap(), "It works.\nDone.\n")))
+        assertEquals(RawCall(0, "commit", emptyMap(), "Fix it"), r.settle(RawCall(0, "commit", mapOf("message" to "Fix it"), null)))
+        assertEquals(RawCall(0, "finish", mapOf("summary" to "x"), null), r.settle(RawCall(0, "finish", mapOf("body" to "x"), null)))
+        val unsure = RawCall(0, "read", mapOf("file" to "a"), null)
+        assertEquals(unsure, r.settle(unsure))
+    }
+
     private val reg = ToolRegistry().register(
         ToolSpec("t", SideEffect.READ_LOCAL, "d", listOf(ParamSpec("p"), ParamSpec("n", ParamType.INT, required = false))) { ToolResult.ok("ran") },
     ).register(ToolSpec("b", SideEffect.READ_LOCAL, "d", takesBody = true) { ToolResult.ok("ran") })
@@ -123,5 +140,10 @@ class ToolProtocolTest {
         AgentSession(reg2, Script("<<<TOOL rm_all>>>\n<<<END>>>", finish), gate = ConsentGate { asked = true; true }).run("o", emptyMap(), ws2)
         assertFalse(asked)
         assertFalse("rm" in ran)
+    }
+
+    @Test fun `an end mark with some of its marks missing still ends the block, and nothing else does`() {
+        for (end in listOf("END>>>", "<END>>>", " <<<END>>>", "<<<END>>")) assertEquals("Fix it\n---", ToolCallParser.parse("<<<TOOL commit>>>\n---\nFix it\n---\n$end").calls.single().body)
+        for (not in listOf("END", "end>>>", "THE END>>>", "<<<END", "END;")) assertTrue(not, ToolCallParser.parse("<<<TOOL commit>>>\n---\nFix it\n$not").calls.isEmpty())
     }
 }

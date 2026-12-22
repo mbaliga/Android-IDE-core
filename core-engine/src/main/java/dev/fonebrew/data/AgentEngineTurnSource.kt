@@ -6,6 +6,8 @@ import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.agent.AgentMessage
 import dev.fonebrew.domain.agent.AgentTurnSource
 import dev.fonebrew.domain.agent.CancelToken
+import dev.fonebrew.domain.agent.ToolCallParser
+import dev.fonebrew.domain.agent.RunOn
 import dev.fonebrew.domain.agent.TurnLimits
 import dev.fonebrew.domain.agent.TurnReply
 import dev.fonebrew.domain.agent.TurnUsage
@@ -31,6 +33,8 @@ class AgentEngineTurnSource(
     private val idGen: () -> String = { java.util.UUID.randomUUID().toString() },
     private val appendLedger: suspend (LedgerEntry) -> Unit = {},
     private val priceFor: (String) -> UsagePricing,
+    /** Whether the person set a price for this model. Without one the cost is unknown, never the stand-in price. */
+    private val isPriced: (tokenizerId: String) -> Boolean = { true },
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
 ) : AgentTurnSource {
 
@@ -42,10 +46,19 @@ class AgentEngineTurnSource(
         }
         val sb = StringBuilder()
         var tokens = 0
-        engine.generate(nodes, SamplingParams()).transformWhile<GeneratedToken, Unit> {
+        var opened = -1
+        var ranOn = -1
+        engine.generate(nodes, sampling(limits)).transformWhile<GeneratedToken, Unit> {
             sb.append(it.text)
             tokens++
-            !(cancel.isCancelled || tokens >= limits.maxOutputTokens || sb.length >= limits.maxOutputBytes)
+            if (limits.oneCall && opened < 0) opened = sb.indexOf(ToolCallParser.OPEN)
+            val said = opened >= 0 && (
+                sb.indexOf(ToolCallParser.END, maxOf(opened, sb.length - it.text.length - ToolCallParser.END.length)) >= 0 ||
+                    ('>' in it.text && ToolCallParser.endsBlock(sb.substring(sb.lastIndexOf('\n') + 1)))
+            )
+            // A paid model is left alone: it doesn't do this, and its answer is already on the bill.
+            if (spec.isOnDevice && !said && tokens % LOOK_EVERY == 0) ranOn = RunOn.from(sb)
+            !(said || ranOn >= 0 || cancel.isCancelled || tokens >= limits.maxOutputTokens || sb.length >= limits.maxOutputBytes)
         }.collect { }
         val raw = sb.toString()
         var captured: LedgerEntry? = null
@@ -70,9 +83,21 @@ class AgentEngineTurnSource(
         val usage = e?.let {
             TurnUsage(
                 it.inputTokens, it.outputTokens, it.estimated,
-                costMinor = if (it.tier == Tier.ON_DEVICE) 0L else it.estCostMinor,
+                costMinor = if (it.tier == Tier.ON_DEVICE) 0L else it.estCostMinor.takeIf { isPriced(engine.tokenizerId) },
             )
         }
-        return TurnReply(raw, usage)
+        return if (ranOn >= 0) TurnReply(raw.take(ranOn), usage, ranOn = true) else TurnReply(raw, usage)
+    }
+
+    /** Code wants the likeliest word and has every reason to repeat itself, so a phone's model is asked for just that. */
+    private fun sampling(limits: TurnLimits): SamplingParams =
+        if (!spec.isOnDevice) SamplingParams()
+        else SamplingParams(
+            temperature = if (limits.shakeUp) 0.8f else 0.2f, topP = 0.95f, topK = 40, repeatPenalty = 1f,
+            maxTokens = limits.maxOutputTokens, grammar = limits.grammar,
+        )
+
+    private companion object {
+        const val LOOK_EVERY = 16
     }
 }

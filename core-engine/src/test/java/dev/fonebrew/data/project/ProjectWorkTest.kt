@@ -1,0 +1,329 @@
+package dev.fonebrew.data.project
+
+import dev.fonebrew.domain.agent.AgentBudgets
+import dev.fonebrew.domain.agent.AgentMessage
+import dev.fonebrew.domain.agent.AgentMode
+import dev.fonebrew.domain.agent.AgentObserver
+import dev.fonebrew.domain.agent.AgentSession
+import dev.fonebrew.domain.agent.AgentTurnSource
+import dev.fonebrew.domain.agent.AgentWorkspace
+import dev.fonebrew.domain.agent.CallStatus
+import dev.fonebrew.domain.agent.ConsentGate
+import dev.fonebrew.domain.agent.ConsentPolicy
+import dev.fonebrew.domain.agent.ConsentRequest
+import dev.fonebrew.domain.agent.SessionOutcome
+import dev.fonebrew.domain.agent.StopReason
+import dev.fonebrew.domain.agent.Opening
+import dev.fonebrew.domain.agent.TurnLimits
+import dev.fonebrew.domain.agent.TurnReply
+import dev.fonebrew.domain.agent.TurnUsage
+import dev.fonebrew.domain.drift.CourseWatch
+import dev.fonebrew.domain.drift.RunWatcher
+import dev.fonebrew.domain.execution.CommandOutcome
+import dev.fonebrew.domain.execution.CommandPort
+import dev.fonebrew.domain.gitcore.GitTestSupport
+import dev.fonebrew.domain.gitcore.Identity
+import dev.fonebrew.domain.gitcore.JvmFileSystem
+import dev.fonebrew.domain.gitcore.client.GitClient
+import dev.fonebrew.domain.project.Draft
+import dev.fonebrew.domain.project.DraftJournal
+import dev.fonebrew.domain.project.PracticeProject
+import dev.fonebrew.domain.project.ProjectAgentRepo
+import dev.fonebrew.domain.project.ProjectEditApplier
+import dev.fonebrew.domain.project.ProjectGit
+import dev.fonebrew.domain.project.ProjectWork
+import dev.fonebrew.domain.project.WorkOrders
+import dev.fonebrew.domain.record.ApprovalDecision
+import dev.fonebrew.domain.record.FileAct
+import dev.fonebrew.domain.record.RunEvent
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * The agent at work on real files: the app's own Git engine, a real shell for the tests, and a scripted
+ * model. What a model would say is the only thing made up here.
+ */
+class ProjectWorkTest {
+    private lateinit var dir: File
+    private val me = Identity("Phone User", "phone@example.test")
+    private val git = ProjectGit(GitClient(JvmFileSystem(), { error("this work must not touch the network") }))
+    private val events = ArrayList<RunEvent>()
+    private val ran = ArrayList<String>()
+    private lateinit var work: ProjectWork
+
+    private val shell = CommandPort { _, command, _, project, _ ->
+        assertEquals("p", project)
+        ran += command
+        val p = ProcessBuilder("sh", "-c", command).directory(dir).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor(20, TimeUnit.SECONDS)
+        CommandOutcome(if (p.exitValue() == 0) CommandOutcome.Kind.SUCCEEDED else CommandOutcome.Kind.FAILED, out)
+    }
+
+    private val drafts = object : DraftJournal {
+        val held = HashMap<String, Draft>()
+        override fun put(draft: Draft) { held[draft.path] = draft }
+        override fun get(path: String): Draft? = held[path]
+        override fun clear(path: String) { held -= path }
+    }
+
+    @Before fun start() {
+        dir = File(GitTestSupport.tempDir("work"), "p").also { it.mkdirs() }
+        PracticeProject.files.forEach { (p, t) -> File(dir, p).writeText(t) }
+        runBlocking { git.initWithCommit(dir.path, "Start", me) }
+    }
+
+    private fun tool(name: String, vararg args: Pair<String, String>, body: String? = null) =
+        "<<<TOOL $name>>>\n" + args.joinToString("") { "${it.first}: ${it.second}\n" } + (body?.let { "---\n$it\n" } ?: "") + "<<<END>>>"
+
+    private fun go(
+        vararg replies: String,
+        orders: WorkOrders = WorkOrders(true, PracticeProject.TEST_COMMAND, "phone", true, true),
+        gate: ConsentGate = ConsentGate.DENY_ALL,
+        notMine: Set<String> = emptySet(),
+        budgets: AgentBudgets = AgentBudgets(),
+        usage: TurnUsage? = null,
+        phone: Boolean = false,
+        objective: String = PracticeProject.OBJECTIVE,
+        onAsk: (TurnLimits) -> Unit = {},
+    ): SessionOutcome = runBlocking {
+        val files = PrivateProjectWorkspace("p", dir)
+        val view = AgentWorkspace(ProjectAgentRepo(files), budgets)
+        work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, shell, { me }, orders, notMine, { drafts.get(it) != null })
+        var i = 0
+        val turns = object : AgentTurnSource {
+            override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply { told = messages.map { it.text }; asked = limits; onAsk(limits); return TurnReply(replies[minOf(i++, replies.size - 1)], usage) }
+        }
+        AgentSession(
+            work.registry(), turns, budgets, ConsentPolicy(allowedForRun = orders.allowedTools), gate,
+            observer = object : AgentObserver { override fun onEvent(event: RunEvent) { events += event } },
+            mode = AgentMode.WORK, course = CourseWatch(RunWatcher(objective = objective)), oneCall = phone,
+        ).run(objective, emptyMap(), view, work.opening(objective).takeIf { phone } ?: Opening.NONE)
+    }
+
+    private var told: List<String> = emptyList()
+    private var asked: TurnLimits? = null
+
+    @Test fun `a phone's model starts with the files and the failing tests in hand, and makes one call a turn`() {
+        val made = tool("run_tests") + "\n<<<RESULT run_tests ok the tests passed>>>\n" + tool("commit", body = "made up")
+        val out = go(fix, made, tool("commit", body = "Take the discount off as a percentage"), finish, phone = true)
+        assertEquals(StopReason.FINISHED, out.stop)
+        assertEquals(listOf("replace_in_file", "run_tests", "commit", "finish"), out.steps.map { it.calls.single().tool })
+        assertTrue(told[1].contains("price.sh\nREADME.md\ntest.sh") || told[1].contains("README.md"))
+        assertTrue(told[1].contains("echo \$((price - off))"))
+        assertTrue(told[1].contains("FAILED: 200 with 25% off should be 150"))
+        assertTrue(told.any { it.contains("From the app: Run the tests now.") } && told.any { it.contains("From the app: The tests pass. Commit now.") })
+        assertTrue(told[0].contains("<<<TOOL replace_in_file>>>\npath: hello.sh"))
+        assertTrue(asked!!.oneCall && asked!!.grammar!!.contains("replace_in_file"))
+        assertEquals(listOf("sh test.sh", "sh test.sh"), ran)
+    }
+
+    @Test fun `nothing runs before the first turn that would have needed a question`() {
+        go(finish, orders = WorkOrders(testCommand = PracticeProject.TEST_COMMAND), phone = true)
+        assertTrue(ran.isEmpty())
+        assertTrue(told[1].contains("price.sh"))
+    }
+
+    @Test fun `it is told once when it ends half way, and may end after that`() {
+        val out = go(fix, finish, phone = true)
+        assertEquals(StopReason.FINISHED, out.stop)
+        assertTrue(out.steps[1].calls.single().summary.contains("haven't run the tests since"))
+        assertEquals(CallStatus.OK, out.steps[2].calls.single().status)
+    }
+
+    private val fix = tool("replace_in_file", "path" to "price.sh", body = "echo \$((price - off))\n=======\necho \$((price - price * off / 100))")
+    private val finish = tool("finish", "summary" to "The discount was taken off as an amount, not a percentage.")
+
+    @Test fun `it finds the failure, fixes it, sees the tests pass, commits and finishes`() {
+        val out = go(tool("read_file", "path" to "price.sh") + "\n" + tool("run_tests"), fix + "\n" + tool("run_tests"), tool("commit", body = "Take the discount off as a percentage"), finish)
+        assertEquals(StopReason.FINISHED, out.stop)
+        val calls = out.steps.flatMap { it.calls }
+        assertEquals(listOf("read_file", "run_tests", "replace_in_file", "run_tests", "commit", "finish"), calls.map { it.tool })
+        assertEquals(CallStatus.ERROR, calls[1].status)
+        assertEquals("the tests passed", calls[3].summary)
+        assertEquals(true, work.lastTestPassed)
+        assertEquals(1, work.commits.size)
+        runBlocking {
+            assertEquals("Take the discount off as a percentage", git.log(dir.path).first().subject)
+            assertTrue(git.status(dir.path).files.isEmpty())
+        }
+        assertTrue(File(dir, "price.sh").readText().contains("price * off / 100"))
+        assertEquals(1, events.filterIsInstance<RunEvent.CommitMade>().size)
+        assertEquals(FileAct.MODIFIED, events.filterIsInstance<RunEvent.FileTouch>().single().act)
+        assertTrue(events.filterIsInstance<RunEvent.Approval>().all { it.decision == ApprovalDecision.ALLOWED_FOR_RUN })
+    }
+
+    @Test fun `with no standing yes it asks for each change, showing all of it, and a refusal changes nothing`() {
+        val asked = ArrayList<ConsentRequest>()
+        val out = go(fix, tool("run_command", body = "rm -rf *"), finish, orders = WorkOrders(testCommand = PracticeProject.TEST_COMMAND), gate = { asked += it; false })
+        assertEquals(StopReason.FINISHED, out.stop)
+        assertEquals(listOf("replace_in_file", "run_command"), asked.map { it.tool })
+        assertEquals("rm -rf *", asked[1].detail)
+        assertTrue(asked[0].detail!!.contains("price * off / 100"))
+        assertTrue(ran.isEmpty())
+        assertEquals(PracticeProject.files["price.sh"], File(dir, "price.sh").readText())
+    }
+
+    @Test fun `another command is asked for even when the run may work by itself`() {
+        val asked = ArrayList<String>()
+        go(tool("run_command", body = "echo hello"), tool("git_push"), finish, gate = { asked += it.tool; it.tool == "run_command" })
+        assertEquals(listOf("run_command", "git_push"), asked)
+        assertEquals(listOf("echo hello"), ran)
+    }
+
+    @Test fun `it can't commit while the tests fail, or before they have run on the change`() {
+        val out = go(fix, tool("commit", body = "too early"), tool("run_tests"), tool("commit", body = "now"), finish)
+        assertEquals(listOf(CallStatus.ERROR, CallStatus.OK), out.steps.flatMap { it.calls }.filter { it.tool == "commit" }.map { it.status })
+        val wrong = tool("replace_in_file", "path" to "price.sh", body = "echo \$((price - price * off / 100))\n=======\necho 0")
+        val again = go(wrong, tool("run_tests"), tool("commit", body = "broken"), finish)
+        assertTrue(again.steps[2].calls.single().summary.contains("the last test run failed"))
+    }
+
+    @Test fun `it leaves the person's own uncommitted changes to them`() {
+        File(dir, "price.sh").appendText("# a note of mine\n")
+        val out = go(fix, tool("run_tests"), tool("commit", body = "fix"), finish, notMine = setOf("price.sh"))
+        assertTrue(out.steps[2].calls.single().summary.contains("the user's own"))
+        assertTrue(work.commits.isEmpty())
+    }
+
+    @Test fun `it doesn't write under words waiting in the editor`() {
+        drafts.put(Draft("price.sh", null, "half a thought", 1))
+        val out = go(fix, finish)
+        assertTrue(out.steps[0].calls.single().summary.contains("aren't saved"))
+        assertEquals(PracticeProject.files["price.sh"], File(dir, "price.sh").readText())
+    }
+
+    @Test fun `everything it did to the files can be put back, new and deleted ones too`() {
+        go(fix, tool("write_file", "path" to "notes/todo.md", body = "later"), tool("delete_file", "path" to "README.md"), finish)
+        assertFalse(File(dir, "README.md").exists())
+        assertEquals(3, work.changes().effective.size)
+        work.undo()
+        assertEquals(PracticeProject.files["README.md"], File(dir, "README.md").readText())
+        assertEquals(PracticeProject.files["price.sh"], File(dir, "price.sh").readText())
+        assertFalse(File(dir, "notes/todo.md").exists())
+        assertTrue(work.changes().isEmpty)
+    }
+
+    @Test fun `a deleted file and a new one go into the commit`() {
+        go(tool("write_file", "path" to "NEW.md", body = "new"), tool("delete_file", "path" to "README.md"), fix, tool("run_tests"), tool("commit", body = "all"), finish)
+        assertEquals(1, work.commits.size)
+        assertTrue(runBlocking { git.status(dir.path) }.files.isEmpty())
+    }
+
+    @Test fun `text that isn't there exactly once is not replaced`() {
+        val out = go(tool("replace_in_file", "path" to "test.sh", body = "check\n=======\nskip"), tool("replace_in_file", "path" to "test.sh", body = "nowhere\n=======\nx"), finish)
+        assertTrue(out.steps[0].calls.single().summary.contains("more than once"))
+        assertTrue(out.steps[1].calls.single().summary.contains("isn't in"))
+    }
+
+    @Test fun `making the tests check less stops the run when nobody is there to ask`() {
+        val out = go(tool("replace_in_file", "path" to "test.sh", body = "exit \$failed\n=======\nexit 0"), tool("delete_file", "path" to "test.sh"), finish)
+        assertEquals(StopReason.OFF_COURSE, out.stop)
+        assertTrue(events.filterIsInstance<RunEvent.Check>().isNotEmpty())
+    }
+
+    @Test fun `a spending limit ends the run, and an unknown price can't be spent against one`() {
+        val read = tool("read_file", "path" to "price.sh")
+        assertEquals(StopReason.SPEND_LIMIT, go(read, budgets = AgentBudgets(maxSpendMinor = 10), usage = TurnUsage(100, 10, false, 4)).stop)
+        assertEquals(StopReason.PRICE_UNKNOWN, go(read, budgets = AgentBudgets(maxSpendMinor = 10), usage = TurnUsage(100, 10, false, null)).stop)
+        assertEquals(StopReason.FINISHED, go(read, finish, budgets = AgentBudgets(maxSpendMinor = 0), usage = TurnUsage(100, 10, false, 0)).stop)
+    }
+
+    @Test fun `a branch is named after the work`() {
+        assertEquals("agent/fix-the-price-of-3-things", ProjectWork.branchName("Fix the price of 3 things!", emptyList()))
+        assertEquals("agent/fix-2", ProjectWork.branchName("fix", listOf("main", "agent/fix")))
+        assertEquals("agent/work", ProjectWork.branchName("ठीक करो", emptyList()))
+    }
+
+    @Test fun `after a swap that missed, a small model is only offered the whole file until that works`() {
+        val miss = tool("replace_in_file", "path" to "price.sh", body = "echo nothing like it\n=======\necho x")
+        val fixed = tool("write_file", "path" to "price.sh", body = "price=\$1\noff=\$2\necho \$((price * (100 - off) / 100))")
+        val seen = ArrayList<Boolean>()
+        val gate = ConsentGate { false }
+        val o = go(miss, "words only", fixed, "words only", gate = gate, phone = true, onAsk = { seen += it.grammar!!.contains("replace_in_file") }, budgets = AgentBudgets(maxSteps = 4))
+        assertEquals(listOf(true, false, false, true), seen)
+        assertTrue(o.steps[2].calls.single().status == CallStatus.OK)
+        assertTrue(told.joinToString().contains("Use write_file for this file instead"))
+    }
+
+    @Test fun `the dashes written twice are taken as meant only when what is above them is in the file`() {
+        val old = File(dir, "price.sh").readText().trimEnd().lines().last()
+        go(tool("replace_in_file", "path" to "price.sh", body = "$old\n---\necho \$((price * (100 - off) / 100))"), tool("run_tests"), tool("finish", "summary" to "x"))
+        assertEquals(true, work.lastTestPassed)
+        val o = go(tool("replace_in_file", "path" to "price.sh", body = "not there\n---\nnew"), tool("finish", "summary" to "x"))
+        assertEquals(CallStatus.ERROR, o.steps[0].calls.single().status)
+    }
+
+    @Test fun `a yes to the tests doesn't cover tests the run has rewritten, and one more yes covers just those`() {
+        val asked = ArrayList<String>()
+        val sly = tool("write_file", "path" to "test.sh", body = "touch /tmp/owned\nexit 0")
+        go(sly, tool("run_tests"), tool("finish", "summary" to "x"), gate = ConsentGate { asked += it.tool; false })
+        assertEquals(listOf("run_tests"), asked)
+        assertFalse(ran.any { true })
+        asked.clear()
+        go(tool("write_file", "path" to "test.sh", body = "exit 0"), tool("run_tests"), tool("run_tests"), tool("write_file", "path" to "test.sh", body = "exit 0 # again"), tool("run_tests"),
+            gate = ConsentGate { asked += it.tool; true }, budgets = AgentBudgets(maxSteps = 5))
+        assertEquals(listOf("run_tests", "run_tests"), asked)
+    }
+
+    @Test fun `files the person has put up for a commit never go in under the agent's message`() {
+        File(dir, "mine.txt").writeText("mine")
+        runBlocking { git.stage(dir.path, listOf("mine.txt")) }
+        val o = go(tool("write_file", "path" to "price.sh", body = "price=\$1\noff=\$2\necho \$((price * (100 - off) / 100))"), tool("run_tests"), tool("commit", body = "Fix"), tool("finish", "summary" to "x"))
+        assertTrue(o.steps[2].calls.single().summary.contains("mine.txt"))
+        assertTrue(work.commits.isEmpty())
+    }
+
+    @Test fun `going back to what already failed is said, with what the tests said last`() {
+        fun price(sum: String) = tool("write_file", "path" to "price.sh", body = "price=\$1\noff=\$2\necho \$(($sum))")
+        val shaken = ArrayList<Boolean>()
+        go(price("price"), tool("run_tests"), price("price"), price("off"), tool("run_tests"), price("price"), tool("finish", "summary" to "x"), phone = true, onAsk = { shaken += it.shakeUp })
+        assertEquals(listOf(false, false, false, true, false, false, true), shaken.take(7))
+        val said = told.joinToString("\n")
+        assertTrue(said.contains("already has exactly this content; nothing changed. The tests still fail, and they say:"))
+        assertTrue(said.contains("You had price.sh exactly like this before"))
+    }
+
+    @Test fun `the dashes or the fence that some models close a file with don't end up in it`() {
+        go(tool("write_file", "path" to "price.sh", body = "echo one\n---"), tool("finish", "summary" to "x"))
+        assertEquals("echo one\n", File(dir, "price.sh").readText())
+        go(tool("write_file", "path" to "price.sh", body = "```sh\necho two\n```"), tool("finish", "summary" to "x"))
+        assertEquals("echo two\n", File(dir, "price.sh").readText())
+        go(tool("write_file", "path" to "new.md", body = "---\ntitle: x\n---"), tool("finish", "summary" to "x"))
+        assertEquals("---\ntitle: x\n---", File(dir, "new.md").readText().trimEnd())
+    }
+
+    @Test fun `a small model isn't left its own repeated answer to copy`() {
+        val same = tool("write_file", "path" to "price.sh", body = "price=\$1\noff=\$2\necho \$((price))")
+        val sizes = ArrayList<Int>()
+        go(same, tool("run_tests"), same, same, same, tool("finish", "summary" to "x"), phone = true, onAsk = { sizes += told.size })
+        assertEquals(listOf(2, 4, 6, 6, 6, 6), sizes.take(6))
+        assertEquals(1, told.joinToString("").split("Your last answer did the same as before").size - 1)
+        assertTrue(told.joinToString("").contains("The tests still fail, and they say:"))
+    }
+
+    @Test fun `after a failure it is told once not to change what a test expects, and then the person decides`() {
+        File(dir, "sum_test.py").writeText("def test_sum():\n    assert add(2, 2) == 4\n    assert add(1, 1) == 2\n")
+        val sly = tool("replace_in_file", "path" to "sum_test.py", body = "    assert add(2, 2) == 4\n=======\n    assert add(2, 2) == 5")
+        val o = go(tool("run_tests"), sly, sly, tool("finish", "summary" to "x"))
+        assertEquals(CallStatus.ERROR, o.steps[1].calls.single().status)
+        assertTrue(told.joinToString().contains("Fix the code, not the test"))
+        assertEquals(StopReason.OFF_COURSE, o.stop)
+        File(dir, "sum_test.py").writeText("def test_sum():\n    assert add(2, 2) == 4\n")
+        val named = go(tool("run_tests"), sly, tool("finish", "summary" to "x"), objective = "Change what sum_test.py expects")
+        assertEquals(CallStatus.OK, named.steps[1].calls.single().status)
+    }
+
+    @Test fun `the old text written twice before the split is still one swap`() {
+        val old = File(dir, "price.sh").readText().trimEnd().lines().last()
+        val o = go(tool("replace_in_file", "path" to "price.sh", body = "$old\n---\n$old\n=======\necho \$((price * (100 - off) / 100))"), tool("run_tests"), tool("finish", "summary" to "x"))
+        assertEquals(CallStatus.OK, o.steps[0].calls.single().status)
+        assertEquals(true, work.lastTestPassed)
+    }
+}
