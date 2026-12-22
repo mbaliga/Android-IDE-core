@@ -89,7 +89,7 @@ jobs:
         env: { CLICKABLE_FRAMEWORK: ubuntu-sdk-20.04.1, CLICKABLE_BUILD_DIR: "${{ github.workspace }}/ubuntu-touch/build/click-20.04" }
         run: clickable build --arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: fonebrew-ubuntu-touch-${{ matrix.arch }}, path: "ubuntu-touch/build/click*/**/*.click", if-no-files-found: error }
+        with: { name: "fonebrew-ubuntu-touch-${{ matrix.arch }}", path: "ubuntu-touch/build/click*/**/*.click", if-no-files-found: error }
       - name: The package inside Ubuntu Touch's confinement, with a small model
         run: |
           sudo apt-get install -y --no-install-recommends apparmor-easyprof apparmor-utils >/dev/null
@@ -112,7 +112,7 @@ jobs:
         run: ubuntu-touch/tools/use.sh "$RUNNER_TEMP/shown/fonebrew"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
-        with: { name: fonebrew-ubuntu-touch-pictures-${{ matrix.arch }}, path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
+        with: { name: "fonebrew-ubuntu-touch-pictures-${{ matrix.arch }}", path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
       - name: What the confinement refused
         if: always()
         run: sudo dmesg | grep -a 'apparmor="DENIED"' | grep -a fonebrew | sed 's/.*apparmor/apparmor/' | sort | uniq -c | sort -rn | head -40
