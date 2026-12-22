@@ -242,7 +242,11 @@ jobs:
           sudo swapon "$SWAPFILE"
           free -h; df -h "$TARGET"
       - name: Assemble sideload APK (native)
-        run: ./gradlew --no-daemon :app:assembleFullDebug
+        # Started by hand, it is a trial build that installs beside the real app. The weekly run and
+        # the builds Fonebrew asks for itself keep the ordinary identity.
+        env:
+          TRIAL: ${{ github.event_name == 'workflow_dispatch' && inputs.fonebrew_nonce == '' }}
+        run: ./gradlew --no-daemon -Pfonebrew.sideBySide="$TRIAL" :app:assembleFullDebug
       - name: APK exists at the expected path (gating)
         # Path correctness stays a hard failure — a wrong output path must red the
         # canary loudly. Split out from the upload step so the upload itself can be

@@ -32,6 +32,14 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
+        <!-- Reading aloud and voice mode: without these two, Android 11 and up hides the phone's own
+             speech engines from the app and both silently find nothing. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <package android:name="com.termux" />
         <package android:name="io.github.mbaliga.fylz" />
         <package android:name="io.github.mbaliga.foto_xplorr" />

@@ -20,7 +20,7 @@ honest about the no-device build environment).
 | [`cost.md`](cost.md) | **The Cost epic**: multi-dimensional, risk-adjusted decision cost — money/time/tokens, transaction costs that recur per attempt, the expected value of being wrong, and the cost of the advice itself (the model's own price + the risk it's wrong). | **design + DecisionCost brick + Cost facet** |
 | [`loop-distillation.md`](loop-distillation.md) | **The literature as loops**: import a paper/framework; a meta-agent distils it into an editable BPMN Loop. A curated reference library (MoA, self-consistency, reflexion, debate) is the floor; the distiller is the ceiling. | **design + curated-library brick built** |
 | [documents.md](documents.md) | Reading any document on the phone; chats that answer from it and loops made from it | **built, JVM and emulator tested** |
-| [`voice-input.md`](voice-input.md) | On-device, push-to-talk STT for NL authoring. Deferred. | design |
+| [`voice-input.md`](voice-input.md) | Speaking instead of typing: hold to dictate, and voice mode, a spoken conversation with the chat's model. The phone's own recognizer only | **built; hearing and speaking need a phone to confirm** |
 | [`material-language.md`](material-language.md) | **The material language** (*Hyle*): honest material physics — dark/light metal, sand (hourglass loaders), water-on-sandstone (transient controls that leave a fading stain) — as a *legible* interface vocabulary, not a skin. Supersedes the fixed `Aeon` palette; absorbs the appearance/theme engine. | vision capture |
 
 ## Shared foundation

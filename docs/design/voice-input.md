@@ -1,4 +1,27 @@
-# Design: Voice input — on-device, push-to-talk
+# Design: Voice input, on the phone only
+
+## Voice mode (2026-12-22)
+
+With nothing typed and one model ready, the button at the end of the message field starts a spoken
+conversation. What is said becomes an ordinary turn in the same chat, marked `spoken`, and the reply
+is read sentence by sentence while the rest is still being written.
+
+- **Hearing:** `service/PhoneEars.kt`, on `createOnDeviceSpeechRecognizer` only. A phone without it
+  is told what it needs. There is no networked fallback.
+- **Speaking:** `service/PhoneMouth.kt` uses only a voice that works offline (`OfflineVoice.kt`).
+  With none, the reply stays on screen and the conversation goes on.
+- **Whose turn it is:** `domain/voice/VoiceSession.kt`, plain Kotlin with no Android in it. Tap to
+  interrupt, mute, a pause after two silences, and leaving the app closes the microphone at once.
+- **When the microphone is open:** only while the screen says "Listening". It is closed while the
+  model thinks and speaks, so it never hears itself. The price is that you interrupt with a tap and
+  not by talking over it.
+- **What the model is told:** a spoken turn asks for a short answer in plain sentences. The note goes
+  into the prompt for that turn and is not stored in the chat.
+- **Checked:** turn-taking and sentence splitting have JVM tests, and the emulator opens and closes
+  the screen. Recognition, the phone's voices and the speed of a real model need a phone.
+
+The rest of this page is the earlier design for dictation.
+
 
 > Status: **built** (2026-07-27), first surface only — the Distill intake (Loop editor →
 > "Distill a loop"). `service/OnDeviceDictation.kt` wraps

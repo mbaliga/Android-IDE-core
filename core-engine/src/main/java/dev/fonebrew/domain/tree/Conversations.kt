@@ -66,6 +66,9 @@ object Conversations {
      *  (see [Attachments]). Path-only in v1: no width/height/kind fields. */
     const val ATTACHMENTS_KEY = "attachments"
 
+    /** "true" on a user turn that was spoken in voice mode. */
+    const val SPOKEN_KEY = "spoken"
+
     /** Metadata key for W2 web-search result sources on an assistant node — a JSON array of
      *  {title, url} (see [Sources]). Present only when the provider's server-side search tool
      *  actually returned at least one source that turn. */

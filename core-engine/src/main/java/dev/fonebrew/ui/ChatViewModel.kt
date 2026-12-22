@@ -947,7 +947,22 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * One thing said out loud. It goes to the one model that answers, marked as spoken so the reply
+     * comes back short enough to listen to. False when nothing could be sent.
+     */
+    fun sendSpoken(text: String): Boolean {
+        val s = uiState.value
+        if (text.isBlank() || transient.value.genPhase != GenPhase.IDLE || !s.engineAvailable || s.sendWaitsForModel) return false
+        spokenNext = true
+        send(text)
+        return true
+    }
+    private var spokenNext = false
+
     fun send(text: String) {
+        val spoken = spokenNext
+        spokenNext = false
         val trimmed = text.trim()
         if (trimmed.isEmpty() || transient.value.genPhase != GenPhase.IDLE) return
         if (dev.fonebrew.ui.components.isShellEscape(trimmed)) { sendShellEscape(trimmed); return }
@@ -982,6 +997,7 @@ class ChatViewModel(
                         )
                     }
                     putAll(takeDocumentChange())
+                    if (spoken) put(Conversations.SPOKEN_KEY, "true")
                 }
                 val userNode = Nodes.child(
                     parent = parent,
@@ -2176,7 +2192,10 @@ class ChatViewModel(
      * to read. A document that has since been deleted is named in the reply's metadata, never
      * silently skipped.
      */
-    private suspend fun ground(path: List<MessageNode>, fullPath: List<MessageNode>, spec: ModelSpec): Grounded {
+    private suspend fun ground(written: List<MessageNode>, fullPath: List<MessageNode>, spec: ModelSpec): Grounded {
+        // Every spoken message carries its note each time, so the start of the prompt stays the same
+        // from turn to turn and a model on this phone can pick up where it left off.
+        val path = written.map { if (it.metadata[Conversations.SPOKEN_KEY] == "true") it.copy(content = it.content + SPOKEN_NOTE) else it }
         val refs = DocMetadata.current(fullPath.map { it.metadata })
         val asked = path.lastOrNull { it.role == Role.USER } ?: return Grounded(path)
         if (refs.isEmpty()) return Grounded(path)
@@ -2184,7 +2203,8 @@ class ChatViewModel(
         val missing = refs.filter { ref -> found.none { it.docId == ref.id } }
         // "And the second one?" means nothing by itself, so a short message is read with the one before.
         val before = path.filter { it.role == Role.USER && it.id != asked.id }.lastOrNull()
-        val query = if (asked.content.length < 40 && before != null) "${asked.content} ${before.content}" else asked.content
+        val question = asked.content.removeSuffix(SPOKEN_NOTE)
+        val query = if (question.length < 40 && before != null) "$question ${before.content.removeSuffix(SPOKEN_NOTE)}" else question
         val used = path.sumOf { roughTokens(it.content) }
         val passages = DocSearch.select(found, query, Grounding.budget(spec.contextWindow, used))
         val meta = buildMap {
@@ -2587,6 +2607,9 @@ class ChatViewModel(
             "Summarize the conversation below into a concise brief that preserves the goals, " +
                 "key decisions, facts established, and open threads — enough for a fresh start to " +
                 "continue seamlessly. Output ONLY the summary."
+
+        /** Added to a spoken message on its way to the model, never to the message itself. */
+        internal const val SPOKEN_NOTE = "\n\n(Said out loud, and the reply will be read out loud. Answer in one to three plain sentences, with no lists, headings or code unless asked.)"
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

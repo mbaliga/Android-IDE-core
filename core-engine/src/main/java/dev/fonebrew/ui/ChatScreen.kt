@@ -143,6 +143,7 @@ import dev.fonebrew.domain.docs.DocRef
 import dev.fonebrew.domain.text.Thinking
 import dev.fonebrew.ui.chat.AddSheet
 import dev.fonebrew.ui.docs.AddingLine
+import dev.fonebrew.ui.voice.VoiceScreen
 import dev.fonebrew.ui.docs.ChatDocuments
 import dev.fonebrew.ui.docs.DocumentsSheet
 import dev.fonebrew.ui.docs.PlacesFooter
@@ -237,6 +238,7 @@ fun ChatScreen(
     val appContext = LocalContext.current.applicationContext
     val documentStore = remember { (appContext as dev.fonebrew.FonebrewApp).container.documentStore }
     val documents by documentStore.documents.collectAsState()
+    var talking by rememberSaveable { mutableStateOf(false) }
     var showDocuments by remember { mutableStateOf(false) }
     var readingPlaces by remember { mutableStateOf<List<DocPlace>?>(null) }
     val documentAdder = rememberDocumentAdder(documentStore) { viewModel.addDocument(it.ref()) }
@@ -838,6 +840,7 @@ fun ChatScreen(
                     input = ""
                 },
                 onStop = { viewModel.stopGeneration() },
+                onTalk = { readAloud.stop(); speakingStepId = null; talking = true },
             )
             }
         }
@@ -862,6 +865,8 @@ fun ChatScreen(
             download = { sizes(Modifier, "Get a model") },
         )
     }
+
+    if (talking) VoiceScreen(viewModel, onClose = { talking = false })
 
     if (showDocuments) {
         DocumentsSheet(

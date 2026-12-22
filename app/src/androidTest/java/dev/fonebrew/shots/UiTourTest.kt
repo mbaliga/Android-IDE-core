@@ -24,7 +24,9 @@ import dev.fonebrew.domain.docs.DocPlace
 import dev.fonebrew.domain.docs.DocRef
 import dev.fonebrew.domain.docs.DocumentLoopPlanner
 import dev.fonebrew.domain.docs.ProposedLoop
+import dev.fonebrew.domain.voice.VoicePhase
 import dev.fonebrew.ui.MainActivity
+import dev.fonebrew.voicepreview.showVoicePreview
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -156,6 +158,13 @@ class UiTourTest {
         back()
         container.interactionMode.setMode(InteractionMode.REGULAR)
         stop("08-regular-chat") {}
+        // An emulator has no speech recognizer, so the conversation itself is drawn with made-up words.
+        for ((name, phase, words) in listOf(
+            Triple("09-voice-listening", VoicePhase.LISTENING, "Run the tests again, and if they pass, write the commit message"),
+            Triple("09-voice-speaking", VoicePhase.SPEAKING, "All forty two passed, so I wrote the message."),
+        )) stop(name) {
+            scenario?.onActivity { showVoicePreview(it, phase, words) }
+        }
         assertTrue("only $taken screenshots taken", taken >= MIN_SHOTS)
     }
 

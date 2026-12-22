@@ -84,6 +84,15 @@ android {
         if (stableSigning) {
             debug { signingConfig = signingConfigs.getByName("release") }
         }
+        // A build to try something on a phone that already has Fonebrew. It installs beside the real one
+        // under its own name, so trying it can't touch the chats that are there, and a debug key that
+        // differs from build to build never asks for an uninstall.
+        if (providers.gradleProperty("fonebrew.sideBySide").orNull == "true") {
+            debug {
+                applicationIdSuffix = ".trial"
+                resValue("string", "app_name", "Fonebrew trial")
+            }
+        }
         release {
             // Deliberately NOT minified: llama_jni.cpp (inside :core-engine's AAR) resolves
             // the streaming sink by name (GetMethodID("onToken")) — R8 renaming would kill
