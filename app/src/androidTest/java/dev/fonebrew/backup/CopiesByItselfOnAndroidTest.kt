@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,11 +41,6 @@ class CopiesByItselfOnAndroidTest {
         assertTrue("the folder's owner answered", done.await(20, TimeUnit.SECONDS))
     }
 
-    private fun pick(): Boolean {
-        folder(give = true)
-        return copies.chooseFolder(tree, CopyEvery.DAY)
-    }
-
     private fun inFolder(): Map<String, Long> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, SomeFolder.ROOT)
         val names = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE)
@@ -59,27 +53,31 @@ class CopiesByItselfOnAndroidTest {
 
     @Test
     fun theyLandInTheFolderAndOnlyTheLastThreeStay() = runBlocking {
-        assertTrue("the folder is kept", pick())
+        folder(give = true)
+        val left = inFolder().keys
+        assertTrue("the folder is kept", copies.chooseFolder(tree, CopyEvery.DAY))
         assertEquals("Copies", copies.kept.value.folderName)
-        val before = inFolder().size
 
         repeat(4) { copies.save(now = true) }
         assertEquals(null, copies.kept.value.failure)
         val there = inFolder()
-        assertEquals("$there", before + 3, there.size)
-        assertTrue("$there", there.values.all { it > 0 })
+        // Android may have woken it for one of its own meanwhile, so go by what it says it made.
+        val made = copies.kept.value.made.map { DocumentsContract.getDocumentId(android.net.Uri.parse(it)) }
+        assertEquals("$there", 3, made.toSet().size)
+        assertTrue("$there", made.all { (there[it] ?: 0) > 0 })
+        assertEquals("nothing else is left behind", emptySet<String>(), there.keys - made.toSet() - left)
         copies.save()
         assertEquals("not due yet, so nothing new", there, inFolder())
     }
 
     @Test
     fun aFolderThatIsGoneIsSaidAndNotForgotten() = runBlocking {
-        assertTrue(pick())
+        folder(give = true)
+        assertTrue(copies.chooseFolder(tree, CopyEvery.DAY))
         folder(give = false)
         copies.save(now = true)
         val kept = copies.kept.value
         assertTrue("${kept.failure}", kept.failure!!.startsWith("that folder can't be reached"))
         assertEquals("still on, so it tries again", CopyEvery.DAY, kept.every)
-        assertFalse(copies.kept.value.lastAt > 0)
     }
 }

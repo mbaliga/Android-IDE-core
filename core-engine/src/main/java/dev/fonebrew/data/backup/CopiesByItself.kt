@@ -15,6 +15,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,6 +34,8 @@ class CopiesByItself(context: Context, private val copies: () -> CopyOfEverythin
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("copies_by_itself", Context.MODE_PRIVATE)
     private val _kept = MutableStateFlow(read())
+    /** Android can wake it while a first copy is still being written; the second waits, and finds nothing due. */
+    private val turn = Mutex()
     val kept: StateFlow<CopiesKept> = _kept
 
     /** False when the app that owns the folder won't let anyone come back to it later. */
@@ -69,10 +73,12 @@ class CopiesByItself(context: Context, private val copies: () -> CopyOfEverythin
     }
 
     /** Saves one if it is time, or [now] whatever the time. A failure is kept for the owner to see. */
-    suspend fun save(now: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun save(now: Boolean = false) = withContext(Dispatchers.IO) { turn.withLock { saveInTurn(now) } }
+
+    private suspend fun saveInTurn(now: Boolean) {
         val k = _kept.value
         val at = System.currentTimeMillis()
-        if (k.every == null || k.folder.isEmpty() || !(now || CopySchedule.due(k, at))) return@withContext
+        if (k.every == null || k.folder.isEmpty() || !(now || CopySchedule.due(k, at))) return
         var file: Uri? = null
         var done = false
         try {
@@ -83,7 +89,7 @@ class CopiesByItself(context: Context, private val copies: () -> CopyOfEverythin
             file = made
             // Someone else's save or bring-back is under way: this one can wait for the next look.
             done = copies().saveQuietly { app.contentResolver.openOutputStream(made, "wt") }
-            if (!done || _kept.value.folder != k.folder) { done = false; return@withContext }
+            if (!done || _kept.value.folder != k.folder) { done = false; return }
             val makesWay = CopySchedule.makesWay(_kept.value, made.toString())
             set(CopySchedule.saved(_kept.value, made.toString(), System.currentTimeMillis()))
             makesWay.forEach { old -> runCatching { DocumentsContract.deleteDocument(app.contentResolver, Uri.parse(old)) } }
