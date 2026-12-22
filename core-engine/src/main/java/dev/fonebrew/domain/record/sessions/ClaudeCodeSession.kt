@@ -181,8 +181,19 @@ internal object ClaudeCodeSession {
                     beforeSha256 = before?.let(Sha::hex), afterSha256 = c.input.str("content")?.let(Sha::hex), step = c.step, at = c.at,
                 ),
             )
-            "Edit", "MultiEdit", "NotebookEdit" -> add(RunEvent.FileTouch(path, FileAct.MODIFIED, beforeSha256 = before?.let(Sha::hex), step = c.step, at = c.at))
+            "Edit", "MultiEdit", "NotebookEdit" -> add(RunEvent.FileTouch(path, FileAct.MODIFIED, beforeSha256 = before?.let(Sha::hex), diff = swapped(c.input), step = c.step, at = c.at))
         }
+    }
+
+    /** An edit as the tool was given it: the old words out, the new ones in. */
+    private fun swapped(input: Map<*, *>): Words? {
+        val edits = (input["edits"] as? List<*>)?.filterIsInstance<Map<*, *>>() ?: listOf(input)
+        val lines = edits.flatMap { e ->
+            val old = e.str("old_string") ?: return null
+            val new = e.str("new_string") ?: return null
+            old.lines().map { "-$it" } + new.lines().map { "+$it" }
+        }
+        return Words.of(lines.joinToString("\n"), SessionImport.MAX_TEXT)
     }
 
     private val CONVERSATION = setOf("user", "assistant", "system")
