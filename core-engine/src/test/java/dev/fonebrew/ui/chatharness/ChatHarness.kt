@@ -147,6 +147,9 @@ internal class ChatHarness(
     var session = SessionStore(context)
         private set
 
+    /** The documents the chat can look up; null is a phone with none. */
+    var documents: dev.fonebrew.data.docs.DocumentLookup? = null
+
     /** Build a ChatViewModel over this harness's shared state; call again to simulate a relaunch. */
     fun newViewModel(realPhotoDecode: Boolean = false): ChatViewModel {
         session = SessionStore(context) // re-read the persisted prefs, like a cold start
@@ -172,6 +175,7 @@ internal class ChatHarness(
             stopGenerationService = service::stop,
             shellExec = shell::run,
             photoStore = if (realPhotoDecode) null else photos::store,
+            documents = documents,
         )
     }
 

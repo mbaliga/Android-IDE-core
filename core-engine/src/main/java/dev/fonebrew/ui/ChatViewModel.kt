@@ -8,6 +8,12 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.AttachmentStore
+import dev.fonebrew.data.docs.DocumentLookup
+import dev.fonebrew.domain.docs.DocMetadata
+import dev.fonebrew.domain.docs.DocRef
+import dev.fonebrew.domain.docs.DocSearch
+import dev.fonebrew.domain.docs.Grounding
+import dev.fonebrew.domain.docs.roughTokens
 import dev.fonebrew.data.DeviceInfo
 import dev.fonebrew.data.DownloadCenter
 import dev.fonebrew.data.ImageProviderStore
@@ -213,6 +219,10 @@ data class ChatUiState(
     /** Can the active model use server-side web search (W2)? Gates the globe chip the same
      *  way [activeSupportsVision] gates Photo/Camera — visible-but-disabled-with-reason. */
     val activeSupportsSearch: Boolean = false,
+    /** The documents this chat answers from: what the next message will carry. */
+    val documents: List<DocRef> = emptyList(),
+    /** The active model answers off this phone, so passages it is given leave the phone. */
+    val activeIsCloud: Boolean = false,
 ) {
     val composerMode: ComposerMode
         get() = when {
@@ -255,6 +265,8 @@ private data class Transient(
     val councilStreaming: List<CouncilCard>? = null,
     /** W2: the composer's globe-chip search toggle. Default off. */
     val webSearchOn: Boolean = false,
+    /** Documents added or taken off since the last message; null while nothing has changed. */
+    val documents: List<DocRef>? = null,
 )
 
 private data class StreamState(
@@ -311,6 +323,8 @@ class ChatViewModel(
     private val shellExec: suspend (String, File) -> String = { command, dir -> dev.fonebrew.data.remote.LocalExec.run(command, dir) },
     /** Test seam: replaces only the BitmapFactory decode/downscale/save step of a pending photo. Null = the real one. */
     private val photoStore: ((ByteArray) -> String?)? = null,
+    /** Finds the documents a chat was given; null in callers that don't wire one. */
+    private val documents: DocumentLookup? = null,
 ) : ViewModel() {
 
     /** Content routed in from share / text-selection / assist (§7). */
@@ -493,7 +507,26 @@ class ChatViewModel(
             tokenStats = null,
             error = null,
             promptSuggestion = null,
+            documents = null,
         )
+    }
+
+    /** Let this chat answer from [doc] too. It counts from the next message on. */
+    fun addDocument(doc: DocRef) {
+        val now = uiState.value.documents
+        transient.value = transient.value.copy(documents = now.filterNot { it.id == doc.id } + doc)
+    }
+
+    /** Stop using a document from the next message on. Earlier messages keep the ones they had. */
+    fun removeDocument(id: String) {
+        transient.value = transient.value.copy(documents = uiState.value.documents.filterNot { it.id == id })
+    }
+
+    /** A new chat that already has [doc] to answer from. */
+    fun askAbout(doc: DocRef) {
+        if (transient.value.genPhase != GenPhase.IDLE) return
+        newChat()
+        transient.value = transient.value.copy(documents = listOf(doc))
     }
 
     /** Emits whenever the available model set changes (cloud providers or downloads). */
@@ -754,6 +787,8 @@ class ChatViewModel(
                 activeSupportsVision = spec?.supportsVision ?: false,
                 webSearchOn = t.webSearchOn,
                 activeSupportsSearch = spec?.supportsSearch ?: false,
+                documents = t.documents ?: DocMetadata.current(steps.map { it.node.metadata }),
+                activeIsCloud = spec != null && !spec.isOnDevice,
             )
         }.stateIn(
             viewModelScope,
@@ -904,6 +939,7 @@ class ChatViewModel(
         // Honest "most used" signal for the Conversations room: count the open here, where the
         // user actually opens a chat (on-device only; nothing leaves the device).
         session.recordConversationOpen(rootId)
+        transient.value = transient.value.copy(documents = null)
         viewModelScope.launch {
             val tree = repository.tree()
             moveLeaf(tree.descendToLeaf(rootId) ?: return@launch)
@@ -938,14 +974,14 @@ class ChatViewModel(
             transient.value = transient.value.copy(error = null)
             try {
                 val parent = activeLeafId.value?.let { repository.node(it) }
-                val metadata = if (attachments.isNotEmpty()) {
-                    mapOf(
-                        Conversations.ATTACHMENTS_KEY to Attachments.encode(
-                            attachments.map { Attachments.Attachment(path = it.path, mime = it.mime) },
-                        ),
-                    )
-                } else {
-                    emptyMap()
+                val metadata = buildMap {
+                    if (attachments.isNotEmpty()) {
+                        put(
+                            Conversations.ATTACHMENTS_KEY,
+                            Attachments.encode(attachments.map { Attachments.Attachment(path = it.path, mime = it.mime) }),
+                        )
+                    }
+                    putAll(takeDocumentChange())
                 }
                 val userNode = Nodes.child(
                     parent = parent,
@@ -1064,7 +1100,8 @@ class ChatViewModel(
             // THREAD_TOPOLOGY_PLAN.md WP3: route the prompt through the newest compaction
             // boundary, if one applies to this path — the model sees the compacted
             // representation above the boundary, not the resent verbatim originals.
-            val path = effectivePromptPath(fullPath)
+            val grounded = ground(effectivePromptPath(fullPath), fullPath, spec)
+            val path = grounded.path
             val genStart = System.currentTimeMillis()
             val tokens = mutableListOf<GeneratedToken>()
             collectCancellable {
@@ -1127,7 +1164,7 @@ class ChatViewModel(
                 content = assistantText,
                 now = System.currentTimeMillis(),
                 modelId = spec.id,
-                metadata = (if (stopRequested) mapOf("stopped" to "true") else emptyMap()) + costMeta + searchMeta + confidenceMeta,
+                metadata = (if (stopRequested) mapOf("stopped" to "true") else emptyMap()) + costMeta + searchMeta + confidenceMeta + grounded.metadata,
                 idGen = { assistantId }, // so the KV snapshot is keyed to this node
             )
             repository.insert(assistantNode)
@@ -1275,6 +1312,7 @@ class ChatViewModel(
                 parent, Role.USER, text, System.currentTimeMillis(),
                 metadata = buildMap {
                     addressee?.let { put("addressedTo", it) }
+                    putAll(takeDocumentChange())
                     // Attach like the single-model path; each voice's own engine gates on its
                     // own model's supportsVision (AnthropicEngine/GeminiEngine/OpenAiCompatEngine
                     // contentOf()), so a mixed vision/blind council sees the image only through
@@ -1312,9 +1350,10 @@ class ChatViewModel(
                     if (stopRequested) break // stop skips the remaining voices
                     voice.engine.loadModel(voice.spec.modelPath ?: "(dev)", voice.spec.contextWindow)
                     if (stopRequested) break
+                    val grounded = ground(basePath, basePath, voice.spec)
                     val msgs = buildList {
                         voice.systemPrompt?.let { add(MessageNode("council-sys-$i", null, Role.SYSTEM, it, createdAt = System.currentTimeMillis())) }
-                        addAll(basePath)
+                        addAll(grounded.path)
                     }
                     val sb = StringBuilder()
                     collectCancellable {
@@ -1332,6 +1371,7 @@ class ChatViewModel(
                             put("council", userNode.id)
                             put("agent", voice.label)
                             if (stopRequested) put("stopped", "true")
+                            putAll(grounded.metadata)
                         },
                     )
                     repository.insert(node)
@@ -2120,6 +2160,40 @@ class ChatViewModel(
         return dev.fonebrew.domain.curation.CompactionBoundary.effectivePath(fullPath, boundaryAnchorId, receipt.entries)
     }
 
+    /** A changed set of documents travels on the message that first uses it, so a branch, an export
+     *  and a reopened chat all know which documents a turn had. */
+    private fun takeDocumentChange(): Map<String, String> {
+        val changed = transient.value.documents ?: return emptyMap()
+        transient.value = transient.value.copy(documents = null)
+        return mapOf(DocMetadata.DOCS_KEY to DocMetadata.encodeRefs(changed))
+    }
+
+    private class Grounded(val path: List<MessageNode>, val metadata: Map<String, String> = emptyMap())
+
+    /**
+     * Puts the passages that bear on the last message in front of the model, above the message
+     * itself. The message in the tree stays as it was written; the reply records what it was given
+     * to read. A document that has since been deleted is named in the reply's metadata, never
+     * silently skipped.
+     */
+    private suspend fun ground(path: List<MessageNode>, fullPath: List<MessageNode>, spec: ModelSpec): Grounded {
+        val refs = DocMetadata.current(fullPath.map { it.metadata })
+        val asked = path.lastOrNull { it.role == Role.USER } ?: return Grounded(path)
+        if (refs.isEmpty()) return Grounded(path)
+        val found = refs.mapNotNull { ref -> documents?.search(ref.id) }
+        val missing = refs.filter { ref -> found.none { it.docId == ref.id } }
+        // "And the second one?" means nothing by itself, so a short message is read with the one before.
+        val before = path.filter { it.role == Role.USER && it.id != asked.id }.lastOrNull()
+        val query = if (asked.content.length < 40 && before != null) "${asked.content} ${before.content}" else asked.content
+        val used = path.sumOf { roughTokens(it.content) }
+        val passages = DocSearch.select(found, query, Grounding.budget(spec.contextWindow, used))
+        val meta = buildMap {
+            if (passages.isNotEmpty()) put(DocMetadata.PLACES_KEY, DocMetadata.encodePlaces(Grounding.places(passages)))
+            if (missing.isNotEmpty()) put(DocMetadata.MISSING_KEY, DocMetadata.encodeRefs(missing))
+        }
+        return Grounded(path.map { if (it.id == asked.id) it.copy(content = Grounding.prompt(it.content, passages)) else it }, meta)
+    }
+
     private suspend fun loadReceipt(objectId: String): dev.fonebrew.domain.curation.Receipt? {
         val row = receiptStore.forObjectId(objectId).first().lastOrNull() ?: return null
         return runCatching {
@@ -2551,6 +2625,7 @@ class ChatViewModel(
                     c.taskStore,
                     app.applicationContext,
                     generationStatus = c.generationStatus,
+                    documents = c.documentStore,
                 )
             }
         }

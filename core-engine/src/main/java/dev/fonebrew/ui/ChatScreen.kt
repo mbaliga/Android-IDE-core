@@ -136,7 +136,21 @@ import com.asystemofcells.hyle.cells.HyleGlyphButton
 import com.asystemofcells.hyle.cells.HyleGlyphIcon
 import com.asystemofcells.hyle.cells.HylePillTone
 import dev.fonebrew.ui.theme.ModelMark
+import dev.fonebrew.data.docs.AddResult
+import dev.fonebrew.domain.docs.DocMetadata
+import dev.fonebrew.domain.docs.DocPlace
+import dev.fonebrew.domain.docs.DocRef
+import dev.fonebrew.domain.text.Thinking
 import dev.fonebrew.ui.chat.AddSheet
+import dev.fonebrew.ui.docs.AddingLine
+import dev.fonebrew.ui.docs.ChatDocuments
+import dev.fonebrew.ui.docs.DocumentsSheet
+import dev.fonebrew.ui.docs.PlacesFooter
+import dev.fonebrew.ui.docs.PlacesSheet
+import dev.fonebrew.ui.docs.chatAsDocument
+import dev.fonebrew.ui.docs.ref
+import dev.fonebrew.ui.loops.firstWords
+import dev.fonebrew.ui.docs.rememberDocumentAdder
 import dev.fonebrew.ui.chat.ChatComposer
 import dev.fonebrew.ui.chat.ChatHeader
 import dev.fonebrew.ui.chat.ComposerModes
@@ -201,6 +215,8 @@ fun ChatScreen(
     onComposerRequestConsumed: () -> Unit = {},
     /** The one terminal lives in Develop; the chat's "/terminal" command goes there. */
     onOpenTerminal: () -> Unit = {},
+    /** Opens the loop maker on a document, by its id; null where there is no Loops room to go to. */
+    onLoopFromDocument: ((String) -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsState()
     val entropyColoring by viewModel.entropyColoring.collectAsState()
@@ -218,6 +234,12 @@ fun ChatScreen(
     var input by rememberSaveable { mutableStateOf("") }
     var showModelSheet by remember { mutableStateOf(false) }
     var showPlus by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current.applicationContext
+    val documentStore = remember { (appContext as dev.fonebrew.FonebrewApp).container.documentStore }
+    val documents by documentStore.documents.collectAsState()
+    var showDocuments by remember { mutableStateOf(false) }
+    var readingPlaces by remember { mutableStateOf<List<DocPlace>?>(null) }
+    val documentAdder = rememberDocumentAdder(documentStore) { viewModel.addDocument(it.ref()) }
     // W1: gallery pick needs no runtime permission (Android Photo Picker); camera capture writes
     // full-res into AttachmentStore's dir via the FileProvider agent wired in the manifest, so it
     // also needs no storage permission.
@@ -483,7 +505,7 @@ fun ChatScreen(
         onProblem = { problem -> scope.launch { snackbar.showSnackbar(problem) } },
     )
     fun readAloud(step: PathView.Step) {
-        val text = dev.fonebrew.domain.markdown.SpeechText.plain(step.node.content)
+        val text = dev.fonebrew.domain.markdown.SpeechText.plain(Thinking.answer(step.node.content))
         when {
             speakingStepId == step.node.id -> { readAloud.stop(); speakingStepId = null }
             text.isBlank() || !readAloud.isAvailable() ->
@@ -495,7 +517,7 @@ fun ChatScreen(
         }
     }
     fun copy(text: String) {
-        clipboard.setText(AnnotatedString(text))
+        clipboard.setText(AnnotatedString(Thinking.answer(text)))
         scope.launch { snackbar.showSnackbar("Copied") }
     }
     val sizes: @Composable (Modifier, String) -> Unit = { modifier, title ->
@@ -603,6 +625,7 @@ fun ChatScreen(
                             readingAloud = speakingStepId == step.node.id,
                             onCopy = { copy(step.node.content) },
                             onReadAloud = { readAloud(step) },
+                            onOpenPlaces = { readingPlaces = it },
                             onTryAgain = { viewModel.tryAgain(step.node.id) },
                             onCompare = { viewModel.openCompare(step.node.id) },
                             onChooseForMe = { viewModel.chooseForMe(step.node.id) },
@@ -776,6 +799,8 @@ fun ChatScreen(
             // W1 (vision input): photos picked/captured but not yet sent. State lives on
             // ChatViewModel, not a bare remember{} here (see the composer-draft-text bug this
             // deliberately doesn't repeat) — cleared on successful send.
+            ChatDocuments(state.documents, state.activeIsCloud, { showDocuments = true }, viewModel::removeDocument)
+            AddingLine(documentAdder)
             if (pendingAttachments.isNotEmpty()) {
                 PendingAttachmentStrip(
                     attachments = pendingAttachments,
@@ -827,6 +852,19 @@ fun ChatScreen(
         )
     }
 
+    if (showDocuments) {
+        DocumentsSheet(
+            documents = documents,
+            inUse = state.documents.mapTo(HashSet()) { it.id },
+            onUse = { viewModel.addDocument(it.ref()); showDocuments = false },
+            onAdd = { showDocuments = false; documentAdder.pick() },
+            onMakeLoop = onLoopFromDocument?.let { make -> { doc -> showDocuments = false; make(doc.id) } },
+            onDelete = { doc -> viewModel.removeDocument(doc.id); scope.launch { documentStore.remove(doc.id) } },
+            onDismiss = { showDocuments = false },
+        )
+    }
+    readingPlaces?.let { PlacesSheet(documentStore, it) { readingPlaces = null } }
+
     if (showPlus) {
         AddSheet(
             state = state,
@@ -834,6 +872,7 @@ fun ChatScreen(
             rewriteHint = remember(input) {
                 PromptLinter.lint(input).findings.firstOrNull { it.severity == LintSeverity.SUGGESTION }?.message
             },
+            onDocument = { showPlus = false; showDocuments = true },
             onPhoto = {
                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 showPlus = false
@@ -859,6 +898,18 @@ fun ChatScreen(
             onNewChat = { close(); viewModel.newChat() },
             onFind = { close(); findOpen = true },
             onTree = { close(); onOpenTree() },
+            onLoop = onLoopFromDocument?.let { make ->
+                {
+                    close()
+                    scope.launch {
+                        val name = chatNames[state.steps.firstOrNull()?.node?.id] ?: firstWords(state.steps.firstOrNull()?.node?.content.orEmpty())
+                        when (val r = documentStore.add(chatAsDocument(name, state.steps.map { it.node }))) {
+                            is AddResult.Added -> make(r.record.id)
+                            is AddResult.Failed -> snackbar.showSnackbar(r.reason)
+                        }
+                    }
+                }
+            },
             onVoices = { close(); showParticipants = true },
             onCompact = { close(); viewModel.openCompactionPreview() },
             onInstruments = { close(); showInstruments = true },
@@ -1476,6 +1527,7 @@ private fun StreamingBubble(
     watched: Boolean = false,
 ) {
     val c = LocalHyleColors.current
+    val said = remember(tokens.size) { Thinking.split(tokens.joinToString("") { it.text }) }
     // One ramp of strength in one hue, so it reads without telling red from green.
     val low = c.textMid.copy(alpha = 0.55f)
     val waiting = when {
@@ -1483,6 +1535,7 @@ private fun StreamingBubble(
         object3dMode -> "Making the 3D object"
         phase == GenPhase.LOADING -> "Getting the model ready. The first time takes longest"
         tokens.isEmpty() -> "Thinking"
+        said.open -> "Working it out"
         else -> null
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1498,7 +1551,10 @@ private fun StreamingBubble(
             }
         } else {
             val annotated: AnnotatedString = buildAnnotatedString {
+                // Reasoning written out before the answer stays folded away; the answer streams.
+                var hidden = if (said.thought.isEmpty()) 0 else tokens.sumOf { it.text.length } - said.answer.length
                 for (t in tokens) {
+                    if (hidden > 0) { hidden -= t.text.length; continue }
                     val confidence = if (entropyColoring) Confidence.fromEntropy(t.entropy) else null
                     val color = if (confidence == null) c.textHigh else lerp(low, c.violet, confidence)
                     withStyle(SpanStyle(color = color)) { append(t.text) }
@@ -1506,6 +1562,23 @@ private fun StreamingBubble(
             }
             Text(annotated, style = MaterialTheme.typography.bodyLarge)
         }
+    }
+}
+
+/** How the model got to its answer, for whoever wants it: closed until asked for. */
+@Composable
+private fun ThoughtFold(thought: String) {
+    val c = LocalHyleColors.current
+    var open by rememberSaveable(thought) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { open = !open }.heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(if (open) "Hide how it worked this out" else "How it worked this out", style = MaterialTheme.typography.bodyMedium, color = c.textMid)
+            HyleGlyphIcon(if (open) HyleGlyph.UP else HyleGlyph.DOWN, c.textMid, size = 16.dp)
+        }
+        if (open) Text(thought, style = MaterialTheme.typography.bodyMedium, color = c.textMid, modifier = Modifier.padding(bottom = 12.dp))
     }
 }
 
@@ -1536,6 +1609,7 @@ private fun MessageTurn(
     readingAloud: Boolean = false,
     onCopy: () -> Unit = {},
     onReadAloud: () -> Unit = {},
+    onOpenPlaces: (List<DocPlace>) -> Unit = {},
     onTryAgain: () -> Unit = {},
     /** Lane G / owner ruling 2026-09-06 (open-ux-decisions.md item G, G1-MODIFIED) — the three
      *  inputs [CostLinePresenter.resolve] needs to decide this turn's inline cost line. Defaults
@@ -1639,6 +1713,9 @@ private fun MessageTurn(
                 webSearch = step.node.metadata[Conversations.WEB_SEARCH_KEY] == "true",
                 searchPaused = step.node.metadata[Conversations.SEARCH_PAUSED_KEY] == "true",
                 sources = Sources.decode(step.node.metadata[Conversations.SOURCES_KEY]),
+                places = DocMetadata.decodePlaces(step.node.metadata[DocMetadata.PLACES_KEY]),
+                missingDocuments = DocMetadata.decodeRefs(step.node.metadata[DocMetadata.MISSING_KEY]),
+                onOpenPlaces = onOpenPlaces,
                 onLongPress = onLongPress,
                 highlighted = highlighted,
                 verdict = verdict,
@@ -1750,6 +1827,10 @@ private fun MessageBubble(
     webSearch: Boolean = false,
     searchPaused: Boolean = false,
     sources: List<Source> = emptyList(),
+    /** Where in the chat's documents this reply was given to read. */
+    places: List<DocPlace> = emptyList(),
+    missingDocuments: List<DocRef> = emptyList(),
+    onOpenPlaces: (List<DocPlace>) -> Unit = {},
     onLongPress: () -> Unit,
     highlighted: Boolean = false,
     /** docs/design/objects-3d.md §1/§8 — non-null exactly on an object3d turn ([object3dFormat]
@@ -1930,10 +2011,15 @@ private fun MessageBubble(
                             // turn that was stopped mid-fence (a dangling ``` that would swallow
                             // the rest of the bubble) renders cleanly; it's idempotent on
                             // well-formed markdown, so a complete turn passes through unchanged.
-                            else -> Markdown(content = StreamingMarkdown.reconcile(content).text)
+                            else -> {
+                                val said = remember(content) { Thinking.split(content) }
+                                if (said.thought.isNotEmpty()) ThoughtFold(said.thought)
+                                Markdown(content = StreamingMarkdown.reconcile(said.answer).text)
+                            }
                         }
-                        if (stopped || costLineText != null || sources.isNotEmpty() || searchPaused) {
+                        if (stopped || costLineText != null || sources.isNotEmpty() || searchPaused || places.isNotEmpty() || missingDocuments.isNotEmpty()) {
                             Spacer(Modifier.height(10.dp))
+                            PlacesFooter(places, missingDocuments, onOpenPlaces)
                             // Cost (G1-MODIFIED, Lane G): a small, subdued per-turn line — only
                             // ever present when CostLinePresenter.resolve found the Settings
                             // toggle on, a CLOUD turn, and recorded metadata all at once. Quiet
