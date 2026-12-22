@@ -93,6 +93,9 @@ class UiTourTest {
 
     private fun back() {
         shell("input keyevent 4")
+        // Under test the screen only redraws when asked to settle. Without this a second back
+        // reaches the page the first one has already closed, and is lost.
+        runCatching { compose.waitForIdle() }
         Thread.sleep(500)
     }
 
