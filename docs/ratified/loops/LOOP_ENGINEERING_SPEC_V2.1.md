@@ -1,6 +1,6 @@
 # Loop Engineering Specification v2.1
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED. **Supersedes** `docs/ratified/LOOP_ENGINEERING_SPEC.md` (v1.0) and the
 proposed v2.0 draft — v1.0 was never emitted into this repository (WP-1 correctly skipped it per

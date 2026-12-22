@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // LoopResultAndLineageContracts.kt — the "loop result sharing" and "loop fork lineage" domains'
 // shared wire-shape data classes.

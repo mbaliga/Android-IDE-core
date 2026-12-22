@@ -1,6 +1,6 @@
 # Loop Marketplace Contract
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED for `FB-RAT-MKT-001` through `FB-RAT-MKT-008` (this document's own sections,
 carrying the corrections listed below). `FB-RAT-MKT-009` is carried in this document at
