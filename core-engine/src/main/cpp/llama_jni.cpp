@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <algorithm>
 #include <string>
 #include <thread>
 #include <vector>
@@ -38,6 +39,9 @@ struct FonebrewCtx {
     llama_model* model = nullptr;
     llama_context* ctx = nullptr;
     std::atomic<bool> stop{false};
+    // The tokens the context holds now, so the next prompt only decodes what is new. A chat and an
+    // agent both send the same beginning again each time.
+    std::vector<llama_token> held;
 };
 
 std::string token_to_text(const llama_vocab* vocab, llama_token tok) {
@@ -147,7 +151,7 @@ JNIEXPORT void JNICALL
 Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         JNIEnv* env, jobject, jlong handle, jobjectArray roles, jobjectArray contents,
         jfloatArray samplingArgs, jobject sink,
-        jstring sessionLoadPath, jstring sessionSavePath) {
+        jstring sessionLoadPath, jstring sessionSavePath, jstring grammarText) {
     auto* h = reinterpret_cast<FonebrewCtx*>(handle);
 
     jclass sinkClass = env->GetObjectClass(sink);
@@ -230,6 +234,20 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
     llama_sampler_chain_add(smpl, llama_sampler_init_temp(temp));
     llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
+    // A grammar the answer has to fit (the agent's tool blocks). A model as small as a phone holds
+    // often gets the shape wrong when it is only asked for it.
+    llama_sampler* grammar = nullptr;
+    if (grammarText != nullptr) {
+        const char* g = env->GetStringUTFChars(grammarText, nullptr);
+        grammar = llama_sampler_init_grammar(vocab, g, "root");
+        env->ReleaseStringUTFChars(grammarText, g);
+        if (grammar == nullptr) { llama_sampler_free(smpl); fail("the grammar for this answer could not be read"); return; }
+    }
+    auto freeSamplers = [&]() {
+        llama_sampler_free(smpl);
+        if (grammar) llama_sampler_free(grammar);
+    };
+
     const int n_vocab = llama_vocab_n_tokens(vocab);
 
     // KV-cache snapshots (§8.3): if a saved session is an exact token-prefix of
@@ -270,15 +288,36 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
     }
     if (loadPath) env->ReleaseStringUTFChars(sessionLoadPath, loadPath);
     if (!resumed) {
+        // Keep the beginning this prompt shares with what is already held; at least one token has to be
+        // decoded again, because the next word is read from the last one.
+        size_t same = 0;
+        while (same < h->held.size() && same + 1 < tokens.size() && h->held[same] == tokens[same]) ++same;
+        if (same > 0 && llama_memory_seq_rm(llama_get_memory(h->ctx), 0, static_cast<llama_pos>(same), -1)) n_prefilled = same;
+        else llama_memory_clear(llama_get_memory(h->ctx), true);
+    }
+    h->held.clear(); // only true again once this run has ended well
+
+    if (tokens.size() >= llama_n_ctx(h->ctx)) {
+        freeSamplers();
         llama_memory_clear(llama_get_memory(h->ctx), true);
+        fail("this is longer than the model can hold");
+        return;
     }
 
-    // Prefill the (remaining) prompt.
-    {
-        llama_batch batch = llama_batch_get_one(tokens.data() + n_prefilled,
-                                                static_cast<int>(tokens.size() - n_prefilled));
-        if (llama_decode(h->ctx, batch) != 0) {
-            llama_sampler_free(smpl);
+    // Prefill the (remaining) prompt, a batch at a time: llama.cpp ends the whole process when it is given
+    // more than n_batch tokens at once.
+    const size_t n_batch = llama_n_batch(h->ctx);
+    for (size_t at = n_prefilled; at < tokens.size(); at += n_batch) {
+        size_t n = std::min(n_batch, tokens.size() - at);
+        if (h->stop.load()) {
+            freeSamplers();
+            llama_memory_clear(llama_get_memory(h->ctx), true);
+            env->CallVoidMethod(sink, onDone);
+            return;
+        }
+        if (llama_decode(h->ctx, llama_batch_get_one(tokens.data() + at, static_cast<int>(n))) != 0) {
+            freeSamplers();
+            llama_memory_clear(llama_get_memory(h->ctx), true);
             fail("decode failed on prompt (context may be too small)");
             return;
         }
@@ -301,12 +340,14 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         return true;
     };
 
+    std::vector<llama_token_data> candidates;
     for (int produced = 0; produced < maxTokens; ++produced) {
         if (h->stop.load()) break;
+        if (allTokens.size() >= llama_n_ctx(h->ctx)) break; // full: end here rather than fail
 
         float* logits = llama_get_logits_ith(h->ctx, -1);
         if (logits == nullptr) {
-            llama_sampler_free(smpl);
+            freeSamplers();
             fail("logits not available after decode");
             return;
         }
@@ -322,7 +363,26 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
             if (p > 0.0) entropy -= p * std::log(p);
         }
 
-        llama_token id = llama_sampler_sample(smpl, h->ctx, -1);
+        candidates.resize(static_cast<size_t>(n_vocab));
+        for (int i = 0; i < n_vocab; ++i) candidates[i] = llama_token_data{i, logits[i], 0.0f};
+        llama_token_data_array cur{candidates.data(), candidates.size(), -1, false};
+        llama_sampler_apply(smpl, &cur);
+        llama_token id = cur.data[cur.selected].id;
+        if (grammar) {
+            // Usually the word fits, and checking one is cheap. Only when it doesn't is every word checked.
+            llama_token_data one{id, 1.0f, 0.0f};
+            llama_token_data_array single{&one, 1, -1, false};
+            llama_sampler_apply(grammar, &single);
+            if (std::isinf(one.logit)) {
+                for (int i = 0; i < n_vocab; ++i) candidates[i] = llama_token_data{i, logits[i], 0.0f};
+                cur = llama_token_data_array{candidates.data(), candidates.size(), -1, false};
+                llama_sampler_apply(grammar, &cur);
+                llama_sampler_apply(smpl, &cur);
+                id = cur.data[cur.selected].id;
+            }
+            llama_sampler_accept(grammar, id);
+        }
+        llama_sampler_accept(smpl, id);
         if (llama_vocab_is_eog(vocab, id)) break;
 
         double p_id = std::exp(static_cast<double>(logits[id]) - maxl) / sum;
@@ -340,7 +400,8 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         allTokens.push_back(id);
         llama_batch next = llama_batch_get_one(&id, 1);
         if (llama_decode(h->ctx, next) != 0) {
-            llama_sampler_free(smpl);
+            freeSamplers();
+            llama_memory_clear(llama_get_memory(h->ctx), true);
             fail("decode failed during generation");
             return;
         }
@@ -352,7 +413,8 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         emitChunk(pending.data(), pending.size(), static_cast<jfloat>(NAN), static_cast<jfloat>(NAN));
     }
 
-    llama_sampler_free(smpl);
+    freeSamplers();
+    h->held = allTokens;
 
     // Snapshot the KV/session so a future branch from here can resume (§8.3).
     // Write to a .tmp file first, then rename — atomically so an interrupted

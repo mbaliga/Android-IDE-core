@@ -1,8 +1,8 @@
 name: Agent with a real model
 
 # Runs the app's own agent, with real files, tests and Git, against models of the size a phone holds.
-# llama.cpp is the same version the app builds, on this runner's processor. The table lands in the run's
-# summary. A model's wrong answer never fails this: the number is what it is for. It says nothing about a
+# The engine is the app's own code around llama.cpp, built for this runner's processor, so the prompt, the
+# grammar and the sampling are the app's too. The table lands in the run's summary. A model's wrong answer never fails this: the number is what it is for. It says nothing about a
 # phone's speed, heat or memory.
 
 on:
@@ -14,6 +14,7 @@ on:
       - "core-engine/src/test/java/dev/fonebrew/data/project/RealModelAgentTest.kt"
       - "core-engine/src/main/java/dev/fonebrew/domain/agent/**"
       - "core-engine/src/main/java/dev/fonebrew/domain/project/ProjectWork.kt"
+      - "core-engine/src/main/cpp/llama_jni.cpp"
 
 concurrency:
   group: agent-real-model-${{ github.ref }}
@@ -32,6 +33,10 @@ jobs:
           - { name: qwen2.5-3b, url: "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf" }
           - { name: gemma-3-4b, url: "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf" }
           - { name: qwen2.5-7b, url: "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf" }
+          # Not in the catalogue: made for code, to see whether they should be.
+          - { name: qwen2.5-coder-3b, url: "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf" }
+          - { name: qwen2.5-coder-7b, url: "https://huggingface.co/bartowski/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf" }
+          - { name: qwen3-4b, url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf" }
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -59,10 +64,10 @@ jobs:
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.31.6"
-      - name: Build the app's llama.cpp for this machine
+      - name: Build the app's engine for this machine
         run: |
-          cmake -S core-engine/src/main/cpp/llama.cpp -B /tmp/llama -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON > /tmp/cmake.log || { tail -40 /tmp/cmake.log; exit 1; }
-          cmake --build /tmp/llama --target llama-server -j 4 > /tmp/build.log 2>&1 || { tail -60 /tmp/build.log; exit 1; }
+          cmake -S desktop/spikes/S-FB3 -B /tmp/engine -DCMAKE_BUILD_TYPE=Release > /tmp/cmake.log 2>&1 || { tail -40 /tmp/cmake.log; exit 1; }
+          cmake --build /tmp/engine --target fonebrew_llama -j 4 > /tmp/build.log 2>&1 || { tail -60 /tmp/build.log; exit 1; }
       - name: Keep the model between runs
         uses: actions/cache@v4
         with:
@@ -77,12 +82,11 @@ jobs:
           for attempt in 1 2 3; do ./gradlew --no-daemon :core-engine:compileFullDebugUnitTestKotlin && exit 0; sleep $((attempt * 20)); done; exit 1
       - name: Let the agent work
         env:
-          FONEBREW_MODEL_URL: http://127.0.0.1:8099
+          FONEBREW_MODEL_FILE: /tmp/model.gguf
+          LD_LIBRARY_PATH: /tmp/engine
           FONEBREW_MODEL_WINDOW: "8192"
           FONEBREW_MODEL_REPORT: /tmp/report.md
         run: |
-          /tmp/llama/bin/llama-server -m /tmp/model.gguf -c 8192 -np 1 --port 8099 --host 127.0.0.1 > /tmp/server.log 2>&1 &
-          for i in $(seq 60); do curl -sf http://127.0.0.1:8099/health > /dev/null && break; sleep 2; done
-          ./gradlew --no-daemon :core-engine:testFullDebugUnitTest --tests '*RealModelAgentTest*' || { tail -40 /tmp/server.log; exit 1; }
+          ./gradlew --no-daemon :core-engine:testFullDebugUnitTest --tests '*RealModelAgentTest*'
           { echo "### ${{ matrix.model.name }}"; cat /tmp/report.md; } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "::group::What was said"; cat /tmp/report.md.talk; echo "::endgroup::"

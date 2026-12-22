@@ -242,6 +242,8 @@ class AgentRepoRunner(
         policy: dev.fonebrew.domain.agent.ConsentPolicy = dev.fonebrew.domain.agent.ConsentPolicy(),
         /** Made once the engine is ready, because its judge may be the model that is doing the work. */
         course: (suspend (dev.fonebrew.domain.model.ModelSpec, dev.fonebrew.inference.InferenceEngine) -> dev.fonebrew.domain.drift.CourseWatch)? = null,
+        /** What to look up before the first turn; asked for once the tools exist. */
+        opening: suspend () -> dev.fonebrew.domain.agent.Opening = { dev.fonebrew.domain.agent.Opening.NONE },
         toolsFor: (AgentWorkspace) -> dev.fonebrew.domain.agent.ToolRegistry = BuiltinTools::registry,
     ): Result<Proposal> = runCatching {
         val spec = registry.byId(modelId) ?: error("model not found")
@@ -268,8 +270,8 @@ class AgentRepoRunner(
             val turns = AgentEngineTurnSource(
                 engine, spec, cancel, clock, idGen, appendLedger, priceFor, isPriced, recordFreeTier,
             )
-            val outcome = AgentSession(tools, turns, fitting, policy, gate, cancel, writing, mode, course?.invoke(spec, engine), clock)
-                .run(objective, seed.files, ws)
+            val outcome = AgentSession(tools, turns, fitting, policy, gate, cancel, writing, mode, course?.invoke(spec, engine), clock, oneCall = spec.isOnDevice)
+                .run(objective, seed.files, ws, opening())
             writing.finish(outcome, ws.fetchedFiles)
             val log = AgentRunLog(EngineBadge(spec.displayName, cloud = !spec.isOnDevice), objective, seed.notes, outcome)
             Proposal(outcome.changeSet, outcome.filesRead, outcome.summary.orEmpty(), log, record.id)
