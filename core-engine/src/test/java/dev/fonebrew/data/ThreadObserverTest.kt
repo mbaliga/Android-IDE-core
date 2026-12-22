@@ -151,7 +151,7 @@ class ThreadObserverTest {
         val remarks = obs.remarks()
         assertTrue(remarks.any { it.contains("message") })
         assertTrue(remarks.any { it.contains("marker") })
-        assertTrue(remarks.any { it.contains("delegation") })
+        assertTrue(remarks.any { it.contains("left to the app") })
     }
 
     @Test fun `remarksSince describes what changed between an earlier snapshot and now`() = runTest {
@@ -162,13 +162,13 @@ class ThreadObserverTest {
 
         nodeDao.insert(node("msg-42", "root-1", 200L))
         val remarks = obs.remarksSince(before)
-        assertTrue(remarks.any { it.contains("node") && it.contains("added") })
+        assertTrue(remarks.any { it.startsWith("New: ") })
     }
 
     @Test fun `an empty tree with the toggle on produces the honest empty-graph snapshot, not null`() = runTest {
         val obs = observer()
         val graph = obs.snapshot()!!
         assertTrue(graph.nodes.isEmpty())
-        assertEquals(listOf("No conversation activity captured yet."), obs.remarks())
+        assertEquals(listOf("No chats yet."), obs.remarks())
     }
 }

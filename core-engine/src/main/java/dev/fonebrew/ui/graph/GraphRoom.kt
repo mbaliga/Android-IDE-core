@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.ui.graph
 
 import androidx.compose.foundation.Canvas
@@ -9,45 +10,35 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.absoluteOffset
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,7 +46,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.fonebrew.FonebrewApp
 import dev.fonebrew.domain.thread.EdgeDerivation
+import dev.fonebrew.domain.thread.GraphWords
+import dev.fonebrew.ui.rooms.LocalOpenMap
+import dev.fonebrew.ui.rooms.RoomHeader
 import dev.fonebrew.domain.thread.ThreadEdgeKind
 import dev.fonebrew.domain.thread.ThreadGraph
 import dev.fonebrew.domain.thread.ThreadGraphAnalytics
@@ -64,13 +59,10 @@ import dev.fonebrew.domain.thread.ThreadGraphExplainPath
 import dev.fonebrew.domain.thread.ThreadGraphNode
 import dev.fonebrew.domain.thread.ThreadMapLayout
 import dev.fonebrew.domain.thread.ThreadNodeKind
-import com.asystemofcells.hyle.cells.HylePill
-import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleRadialMenu
 import com.asystemofcells.hyle.cells.HyleRadialMenuItem
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.ui.ChatViewModel
-import kotlinx.coroutines.launch
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -100,7 +92,7 @@ private val EDGE_TAP_THRESHOLD = 14.dp
  *
  * Read-only: unlike the Loop editor, nothing here can be dragged into a different position — the
  * layout is a deterministic projection of the tree, not a user-arranged canvas (there's nothing to
- * save). Tap a node for its [NodeDetailsDialog] (kind/label/time + an "Open" button when the node
+ * save). Tap a node for its [NodeSheet] (kind/label/time + an "Open" button when the node
  * has somewhere to jump to); long-press fans the same two actions through [HyleRadialMenu] as a
  * faster path — never the *only* path, so the whole surface stays reachable by tap alone.
  *
@@ -108,12 +100,12 @@ private val EDGE_TAP_THRESHOLD = 14.dp
  * distinct **shape** with each [ThreadNodeKind], and the on-screen [Legend] spells out shape+label
  * together, so kind is legible with colour perception off entirely.
  *
- * The **observer remark card** is a separate, explicit "Observations" toggle that calls
+ * The **observer remarks** are a separate, explicit "In words" panel that calls
  * [ChatViewModel.observerRemarks] — gated by [ChatViewModel.observerEnabled] (owner decision 5) —
  * never fetched automatically, per [dev.fonebrew.domain.thread.ObserverScript]'s "presented on
  * request, never pushed" rule.
  *
- * **WP11** adds the "Deep view" entry point next to it: once [graph] has loaded and
+ * **WP11** adds the "Large view" entry point next to it: once [graph] has loaded and
  * [dev.fonebrew.domain.disclosure.Surface.GRAPH_DEEP] is revealed at the session's current
  * [dev.fonebrew.domain.disclosure.DisclosureTier], a second button opens [GraphWebRoom] — the same
  * [ThreadGraph] snapshot, rendered by G6 in a locked-down WebView (`docs/design`'s hybrid-
@@ -126,29 +118,27 @@ fun GraphRoom(
     onClose: () -> Unit,
 ) {
     var graph by remember { mutableStateOf<ThreadGraph?>(null) }
+    // The graph holds no message text, so names come from the messages themselves.
+    var said by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val container = (LocalContext.current.applicationContext as FonebrewApp).container
     var loadError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
+        said = runCatching { container.repository.tree().allNodes().associate { it.id to it.content.take(200) } }.getOrDefault(emptyMap())
         runCatching { viewModel.loadThreadGraph() }.fold(
             onSuccess = { graph = it },
-            onFailure = { loadError = it.message ?: "couldn't load the graph" },
+            onFailure = { loadError = "The graph could not be opened. Go back and try again." },
         )
     }
 
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
     var selectedEdge by remember { mutableStateOf<ThreadGraphEdge?>(null) }
     var radialNodeId by remember { mutableStateOf<String?>(null) }
-    var showObserverPanel by remember { mutableStateOf(false) }
-    var observerRemarks by remember { mutableStateOf<List<String>>(emptyList()) }
-    var observerLoading by remember { mutableStateOf(false) }
+    // One panel at a time sits under the map, and tapping its pill again puts it away.
+    var panel by remember { mutableStateOf<GraphPanel?>(null) }
     var showDeepView by remember { mutableStateOf(false) }
-    // Graph-wave lane B: the decision-outcome rollup card + explain-path picker, same
-    // "togglable-visibility HyleChip, off by default" idiom as Observations/Deep view above —
-    // neither analysis reads anything beyond the [graph] this room already loaded.
-    var showAnalyticsPanel by remember { mutableStateOf(false) }
-    var explainMode by remember { mutableStateOf(false) }
+    val explainMode = panel == GraphPanel.LINK
     var explainFromId by remember { mutableStateOf<String?>(null) }
     var explainToId by remember { mutableStateOf<String?>(null) }
-    val observerEnabled by viewModel.observerEnabled.collectAsState()
     val disclosureTier by viewModel.disclosureTier.collectAsState()
     // WP11's G6 deep-view entry point — Surface.GRAPH_DEEP is POWER-tier, same "surface + tier"
     // gate every other disclosure-controlled entry point uses (Disclosure.isRevealed).
@@ -156,7 +146,8 @@ fun GraphRoom(
         dev.fonebrew.domain.disclosure.Surface.GRAPH_DEEP,
         dev.fonebrew.domain.disclosure.Disclosure.tierOf(disclosureTier),
     )
-    val scope = rememberCoroutineScope()
+    val nodesById = remember(graph) { graph?.nodes.orEmpty().associateBy { it.id } }
+    val nameOf: (String) -> String = { GraphWords.name(nodesById[it], said[it]) }
 
     // Graph-wave lane B — descriptive analytics over whatever [graph] this room already loaded,
     // recomputed only when the graph itself (or, for the explain-path picker, the picked node
@@ -183,53 +174,13 @@ fun GraphRoom(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = onClose) { Text("‹ Back") }
-                    Text("Graph", style = MaterialTheme.typography.titleMedium)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        // THREAD_TOPOLOGY_PLAN.md WP11: the same graph this room already loaded,
-                        // handed to the G6 WebView room rather than re-fetched — GraphWebRoom
-                        // takes a plain ThreadGraph, not a ViewModel, so it stays a pure renderer.
-                        // Fixed per audit: desktop-class-kit.md §3 names graph rooms explicitly —
-                        // these are togglable-visibility controls (HyleChip's own idiom, mirroring
-                        // LoopRoom's stateTab chips), not one-shot actions like "‹ Back" (which
-                        // stays TextButton — that specific usage is the app-wide dismiss convention).
-                        if (deepViewRevealed && graph != null) {
-                            HyleChoicePill(
-                                selected = showDeepView,
-                                onClick = { showDeepView = true },
-                                label = "Deep view",
-                                modifier = Modifier.padding(end = 4.dp),
-                            )
-                        }
-                        HyleChoicePill(
-                            selected = showAnalyticsPanel,
-                            onClick = { showAnalyticsPanel = !showAnalyticsPanel },
-                            label = "Decisions",
-                            modifier = Modifier.padding(end = 4.dp),
-                        )
-                        HyleChoicePill(
-                            selected = explainMode,
-                            onClick = {
-                                explainMode = !explainMode
-                                explainFromId = null
-                                explainToId = null
-                            },
-                            label = "Explain path",
-                            modifier = Modifier.padding(end = 4.dp),
-                        )
-                        HyleChoicePill(
-                            selected = showObserverPanel,
-                            onClick = { showObserverPanel = !showObserverPanel },
-                            label = "Observations",
-                        )
-                    }
-                }
-                HorizontalDivider()
+                CompositionLocalProvider(LocalOpenMap provides null) { RoomHeader("Graph", onBack = onClose) }
+                GraphPills(
+                    panel = panel,
+                    onPanel = { panel = it.takeIf { p -> p != panel }; explainFromId = null; explainToId = null },
+                    // The same graph, handed over whole: GraphWebRoom only draws.
+                    onLargeView = { showDeepView = true }.takeIf { deepViewRevealed && graph != null },
+                )
 
                 BoxWithConstraints(Modifier.weight(1f).fillMaxSize()) {
                     val density = LocalDensity.current
@@ -244,8 +195,7 @@ fun GraphRoom(
                         )
                         g == null -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                         g.nodes.isEmpty() -> Text(
-                            "Nothing to map yet — start a conversation, then fork or spawn from a " +
-                                "turn (radial menu → Branch/Fork/Spawn) to grow the graph.",
+                            "Your chats show up here as you write, and split where you fork one or start one from a message.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.align(Alignment.Center).padding(24.dp),
@@ -263,6 +213,7 @@ fun GraphRoom(
                                 graph = displayGraph,
                                 layout = layout,
                                 nodeStatsById = nodeStatsById,
+                                spoken = { "${GraphWords.kind(it.kind)}, ${GraphWords.says(it, said[it.id]) ?: GraphWords.time(it.at)}" },
                                 onTapNode = { id ->
                                     if (explainMode) {
                                         when {
@@ -282,8 +233,6 @@ fun GraphRoom(
                             )
                         }
                     }
-                    Legend(modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
-
                     radialNodeId?.let { id ->
                         val node = graph?.nodes?.firstOrNull { it.id == id }
                         if (node != null) {
@@ -298,152 +247,13 @@ fun GraphRoom(
                     }
                 }
 
-                if (showObserverPanel) {
-                    HorizontalDivider()
-                    Column(
-                        Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (!observerEnabled) {
-                            Text(
-                                "The observer is off — turn it on in Settings, General, to see " +
-                                    "descriptive remarks about this graph. Off by default; nothing is " +
-                                    "inferred while it's off.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Observations", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                if (observerLoading) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    // Fixed per audit: raw TextButton -> HylePill(secondary) —
-                                    // same fix rationale as the header chips above.
-                                    HylePill(
-                                        "Refresh",
-                                        onClick = {
-                                            observerLoading = true
-                                            scope.launch {
-                                                observerRemarks = runCatching { viewModel.observerRemarks() }.getOrDefault(emptyList())
-                                                observerLoading = false
-                                            }
-                                        },
-                                        secondary = true,
-                                    )
-                                }
-                            }
-                            if (observerRemarks.isEmpty()) {
-                                Text(
-                                    "Nothing to say yet — tap Refresh.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                observerRemarks.forEach { remark ->
-                                    Text("· $remark", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-                }
+                graph?.nodes?.takeIf { it.isNotEmpty() }?.let { shown -> Legend(ThreadNodeKind.entries.filter { k -> shown.any { it.kind == k } }) }
 
-                // Graph-wave lane B: decision-outcome rollup — counts only, never a judgment
-                // (binding constraint 3 / Issue #2). Reads straight off [graph]; unlike
-                // Observations this needs no toggle/store gate of its own, since it computes no
-                // drift/idiolect signal — same "plain structural re-shape" the graph itself is.
-                if (showAnalyticsPanel) {
-                    HorizontalDivider()
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text("Decisions", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Decided ${decisionRollup.decided} · Kept ${decisionRollup.kept} · " +
-                                "Reverted ${decisionRollup.reverted} · Pending ${decisionRollup.pending}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Text(
-                            "$hotPathCount branch point${if (hotPathCount == 1) "" else "s"} recorded with 2+ continuations.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Text(
-                            "$orphanedBranchCount branch${if (orphanedBranchCount == 1) "" else "es"} ended with no further reply and no decision recorded.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-
-                // Graph-wave lane B: the explain-path picker — tap two nodes on the canvas above
-                // (while the "Explain path" chip is selected) and this shows the shortest RECORDED
-                // path between them, edge by edge, each with its own `because`. Never routes
-                // through an INFERRED edge silently: see ThreadGraphExplainPath's own KDoc for the
-                // two-pass contract this panel just renders the result of.
-                if (explainMode) {
-                    HorizontalDivider()
-                    Column(
-                        Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Explain path", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            if (explainFromId != null || explainToId != null) {
-                                HylePill(
-                                    "Reset",
-                                    onClick = { explainFromId = null; explainToId = null },
-                                    secondary = true,
-                                )
-                            }
-                        }
-                        when {
-                            explainToId == null -> Text(
-                                if (explainFromId == null) "Tap a node on the graph to start." else "From $explainFromId — tap a second node.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            explainResult == null -> Text(
-                                "Computing…",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            explainResult.found -> {
-                                val path = explainResult.extractedPath.orEmpty()
-                                if (path.isEmpty()) {
-                                    Text("Same node — nothing to explain.", style = MaterialTheme.typography.bodySmall)
-                                } else {
-                                    path.forEach { edge ->
-                                        Text(
-                                            "${edge.from} → ${edge.to} (${edgeKindLabel(edge.kind)}): ${edge.because ?: "(no because recorded)"}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                    }
-                                }
-                            }
-                            else -> {
-                                Text(
-                                    "No recorded path connects these two nodes.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                val alternative = explainResult.inferredAlternative
-                                if (alternative != null) {
-                                    Text(
-                                        "An inferred alternative exists (not a recorded fact):",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    alternative.forEach { edge ->
-                                        Text(
-                                            "${edge.from} ⇢ ${edge.to} (${edgeKindLabel(edge.kind)}): ${edge.because ?: "(no because recorded)"}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                when (panel) {
+                    GraphPanel.COUNTS -> CountsPanel(GraphWords.numbers(decisionRollup, hotPathCount, orphanedBranchCount))
+                    GraphPanel.LINK -> LinkPanel(explainFromId, explainToId, explainResult, nameOf) { explainFromId = null; explainToId = null }
+                    GraphPanel.SHAPE -> ShapePanel(viewModel)
+                    null -> Unit
                 }
             }
         }
@@ -452,8 +262,9 @@ fun GraphRoom(
     selectedNodeId?.let { id ->
         val node = graph?.nodes?.firstOrNull { it.id == id }
         if (node != null) {
-            NodeDetailsDialog(
+            NodeSheet(
                 node = node,
+                said = said[id],
                 onOpen = openTargetId(node)?.let { target -> { selectedNodeId = null; onOpenNode(target) } },
                 onDismiss = { selectedNodeId = null },
             )
@@ -464,10 +275,10 @@ fun GraphRoom(
 
     // Graph-wave lane B: tapping a drawn edge (native canvas — see ThreadMapCanvas's own edge-hit
     // detection) shows its kind/derivation/because as TEXT, the same "never leave a line-style/
-    // dash cue as the only way to read a value" discipline NodeDetailsDialog already follows for
+    // dash cue as the only way to read a value" discipline NodeSheet already follows for
     // outcome/confidence (binding constraint 6 / WCAG 1.4.1).
     selectedEdge?.let { edge ->
-        EdgeDetailsDialog(edge = edge, onDismiss = { selectedEdge = null })
+        LinkSheet(edge, nameOf) { selectedEdge = null }
     }
 
     if (showDeepView) {
@@ -490,106 +301,6 @@ fun GraphRoom(
 private fun openTargetId(node: ThreadGraphNode): String? = when (node.kind) {
     ThreadNodeKind.MESSAGE, ThreadNodeKind.FORK_ROOT, ThreadNodeKind.SPAWN_ROOT, ThreadNodeKind.RUN_ROOT -> node.id
     ThreadNodeKind.MARKER, ThreadNodeKind.DECISION, ThreadNodeKind.DELEGATION, ThreadNodeKind.COMMIT -> node.parentId
-}
-
-private fun kindLabel(kind: ThreadNodeKind): String = when (kind) {
-    ThreadNodeKind.MESSAGE -> "Turn"
-    ThreadNodeKind.FORK_ROOT -> "Fork"
-    ThreadNodeKind.SPAWN_ROOT -> "Spawn"
-    ThreadNodeKind.RUN_ROOT -> "Loop run"
-    ThreadNodeKind.MARKER -> "Marker"
-    ThreadNodeKind.DECISION -> "Decision"
-    ThreadNodeKind.DELEGATION -> "Delegation"
-    ThreadNodeKind.COMMIT -> "Commit"
-}
-
-/** Outcome text is the WCAG-safe channel for a [ThreadGraphNode.outcome] (binding constraint 6 —
- *  never colour-only): shown in [NodeDetailsDialog] and appended to the label the deep G6 view
- *  draws, never left as a colour swap alone. */
-private fun outcomeLabel(outcome: dev.fonebrew.domain.thread.DelegationOutcome): String = when (outcome) {
-    dev.fonebrew.domain.thread.DelegationOutcome.PENDING -> "Pending"
-    dev.fonebrew.domain.thread.DelegationOutcome.KEPT -> "Kept"
-    dev.fonebrew.domain.thread.DelegationOutcome.REVERTED -> "Reverted"
-}
-
-/** Human vocabulary for a [ThreadEdgeKind] — the explain-path panel's + [EdgeDetailsDialog]'s own
- *  precedent for [kindLabel] above, never the bare enum. */
-private fun edgeKindLabel(kind: ThreadEdgeKind): String = when (kind) {
-    ThreadEdgeKind.REPLY -> "Reply"
-    ThreadEdgeKind.FORK -> "Fork"
-    ThreadEdgeKind.SPAWN -> "Spawn"
-    ThreadEdgeKind.LINEAGE -> "Lineage"
-    ThreadEdgeKind.MARKER_ANCHOR -> "Marker anchor"
-    ThreadEdgeKind.DECISION_ANCHOR -> "Decision anchor"
-    ThreadEdgeKind.DELEGATION_ANCHOR -> "Delegation anchor"
-    ThreadEdgeKind.COMMIT_ANCHOR -> "Commit anchor"
-    ThreadEdgeKind.HOT_PATH -> "Hot path"
-}
-
-/** Derivation text is the WCAG-safe channel for [ThreadGraphEdge.derivation] (binding constraint
- *  6 — never dash-style-only): shown in [EdgeDetailsDialog] alongside the dash/solid line style
- *  [ThreadMapCanvas] already draws, never left as the only way to tell EXTRACTED from INFERRED. */
-private fun derivationLabel(derivation: EdgeDerivation?): String = when (derivation) {
-    EdgeDerivation.EXTRACTED -> "Extracted — restates a recorded fact"
-    EdgeDerivation.INFERRED -> "Inferred — computed from recorded structure"
-    null -> "Unlabelled (predates edge provenance)"
-}
-
-@Composable
-private fun NodeDetailsDialog(node: ThreadGraphNode, onOpen: (() -> Unit)?, onDismiss: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(kindLabel(node.kind)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(node.label?.takeIf { it.isNotBlank() } ?: "(no label)", style = MaterialTheme.typography.bodyMedium)
-                Text(node.at.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                // Node inspector text channel (2026-08-29 audit, gaps 2+4) — never only a shape/
-                // colour cue: the outcome/confidence value itself is always readable here.
-                node.outcome?.let {
-                    Text("Outcome: ${outcomeLabel(it)}", style = MaterialTheme.typography.labelSmall)
-                }
-                node.confidence?.let {
-                    Text("Confidence: ${(it * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
-                }
-                // 1.2.0: COMMIT's own identity/display fields — same "always readable as text,
-                // never a shape/colour-only cue" discipline outcome/confidence already follow.
-                node.sha?.let {
-                    Text("Commit: ${it.take(12)}", style = MaterialTheme.typography.labelSmall)
-                }
-                node.repoRef?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        },
-        confirmButton = {
-            if (onOpen != null) HylePill("Open", onClick = onOpen)
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-}
-
-/** Graph-wave lane B: tapping a drawn edge on [ThreadMapCanvas] opens this — the edge's kind,
- *  provenance ([derivationLabel] — never left to the dash-vs-solid line style alone, binding
- *  constraint 6), and its full [ThreadGraphEdge.because], always as readable text. */
-@Composable
-private fun EdgeDetailsDialog(edge: ThreadGraphEdge, onDismiss: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(edgeKindLabel(edge.kind)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${edge.from} → ${edge.to}", style = MaterialTheme.typography.bodyMedium)
-                Text(derivationLabel(edge.derivation), style = MaterialTheme.typography.labelSmall)
-                Text(
-                    edge.because?.takeIf { it.isNotBlank() } ?: "(no because recorded)",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
 }
 
 @Composable
@@ -626,28 +337,8 @@ private fun NodeRadialMenu(node: ThreadGraphNode, anchor: Offset, onOpen: (Strin
     )
 }
 
-@Composable
-private fun Legend(modifier: Modifier = Modifier) {
-    val colors = LocalHyleColors.current
-    Row(
-        modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        for (kind in ThreadNodeKind.entries) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Canvas(Modifier.size(12.dp)) { glyphFor(kind, colors)(this) }
-                Spacer(Modifier.width(4.dp))
-                Text(kindLabel(kind), style = MaterialTheme.typography.labelSmall, color = colors.textMid)
-            }
-        }
-    }
-}
-
 /** Shape (never colour alone — binding constraint 6) + colour per [ThreadNodeKind]. */
-private fun glyphFor(kind: ThreadNodeKind, colors: com.asystemofcells.hyle.theme.HyleColors): DrawScope.() -> Unit = when (kind) {
+internal fun glyphFor(kind: ThreadNodeKind, colors: com.asystemofcells.hyle.theme.HyleColors): DrawScope.() -> Unit = when (kind) {
     ThreadNodeKind.MESSAGE -> { { drawCircle(colors.textMid, radius = size.minDimension / 2f) } }
     ThreadNodeKind.FORK_ROOT -> {
         {
@@ -729,7 +420,7 @@ private fun glyphFor(kind: ThreadNodeKind, colors: com.asystemofcells.hyle.theme
 /**
  * A small, shape-only badge drawn at a DELEGATION glyph's corner for its
  * [dev.fonebrew.domain.thread.DelegationOutcome] (2026-08-29 audit, gap 2) — a second,
- * non-colour-alone channel alongside the outcome TEXT [NodeDetailsDialog] always shows (binding
+ * non-colour-alone channel alongside the outcome TEXT [NodeSheet] always shows (binding
  * constraint 6 / WCAG 1.4.1: never colour-only). Neutral [colors.textHigh] on purpose — the
  * differentiator is the badge's SHAPE (hollow ring / filled dot / filled triangle — three
  * genuinely different glyphs), not a colour swap on one shape.
@@ -771,6 +462,7 @@ private fun outcomeBadge(
 private fun ThreadMapCanvas(
     graph: ThreadGraph,
     layout: ThreadMapLayout.Layout,
+    spoken: (ThreadGraphNode) -> String,
     onTapNode: (String) -> Unit,
     onLongPressNode: (String) -> Unit,
     // Graph-wave lane B: [ThreadGraphAnalytics.nodeStats], keyed by id — sizes each node by total
@@ -844,7 +536,7 @@ private fun ThreadMapCanvas(
     val contentWidthPx = paddingPx * 2 + colSpacingPx * (layout.columnCount - 1).coerceAtLeast(0)
     val contentHeightPx = paddingPx * 2 + rowSpacingPx * (layout.rowCount - 1).coerceAtLeast(0)
     // 2026-08-29 audit gap 4: looked up per REPLY edge below, for the confidence-weighted stroke —
-    // the message-level number itself is only ever readable via a tap (NodeDetailsDialog); this
+    // the message-level number itself is only ever readable via a tap (NodeSheet); this
     // is the always-visible line-weight/opacity channel binding constraint 6 also requires never
     // stand alone (paired with that text, never colour-only or opacity-only by itself).
     val nodesById = remember(graph) { graph.nodes.associateBy { it.id } }
@@ -915,7 +607,7 @@ private fun ThreadMapCanvas(
                     // channel distinguishing edge kinds (FORK and SPAWN were indistinguishable —
                     // same colour, same dash, same everything). Dash pattern is now the redundant
                     // channel, mirroring graph-room.html's own edgeStyleFor (the WP11 G6 bootstrap
-                    // this room's own "Deep view" opens already got this right).
+                    // this room's own "Large view" opens already got this right).
                     //
                     // Graph-wave lane B (binding constraint 6): [ThreadGraphEdge.derivation] is now
                     // the PRIMARY dash channel — any INFERRED edge (today, only HOT_PATH — see
@@ -993,7 +685,7 @@ private fun ThreadMapCanvas(
                             onLongClick = { onLongPressNode(node.id) },
                         )
                         .semantics {
-                            contentDescription = "${kindLabel(node.kind)}: ${node.label?.takeIf { it.isNotBlank() } ?: "(no label)"}"
+                            contentDescription = spoken(node)
                         },
                 ) {
                     Canvas(Modifier.fillMaxSize().padding(6.dp)) {
