@@ -40,6 +40,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
       - name: The list of shared files is current
         run: python3 -I ubuntu-touch/core/scripts/core_files.py --check
+      # The plugin site turns a machine away now and then, so this asks it up to three times.
+      - name: Fetch Gradle's plugins
+        run: |
+          for more in "" --refresh-dependencies --refresh-dependencies; do ./gradlew -p ubuntu-touch/core help -q $more && exit 0; sleep 20; done; exit 1
       - name: Compile and test
         run: ./gradlew -p ubuntu-touch/core test --console=plain
   # Each package is made on a machine of its own kind, so what is built can also be run there. The phones
@@ -74,6 +78,10 @@ jobs:
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with: { distribution: temurin, java-version: "21" }
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
+      # The plugin site turns a machine away now and then, so this asks it up to three times.
+      - name: Fetch Gradle's plugins
+        run: |
+          for more in "" --refresh-dependencies --refresh-dependencies; do ./gradlew -p ubuntu-touch/core help -q $more && exit 0; sleep 20; done; exit 1
       - name: Compile the core
         run: ./gradlew -p ubuntu-touch/core jars --console=plain
       - name: The runtime, the jars and the tools
