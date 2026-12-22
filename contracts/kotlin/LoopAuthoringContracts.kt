@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // LoopAuthoringContracts.kt — the "loops" domain's mutable-authoring-state wire-shape data
 // classes: LoopDraft (identity, revision, graph, presentation, validation state, test

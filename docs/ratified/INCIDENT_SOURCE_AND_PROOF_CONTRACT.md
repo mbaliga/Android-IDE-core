@@ -1,6 +1,6 @@
 # Incident Source & Proof Contract — what an import produces downstream
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document). **Scope:** the unified `Incident` object model both import
 lanes feed, proof-gated resolution, and release readiness's read-only relationship to it. Citation

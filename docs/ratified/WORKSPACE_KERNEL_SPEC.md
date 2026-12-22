@@ -1,6 +1,6 @@
 # Workspace Kernel Spec — the `workspace` domain
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED for FB-RAT-WS-001 through FB-RAT-WS-007 (all ACCEPTED). FB-RAT-WS-008 is
 **EXPERIMENTAL** and is deliberately split in this document per its own validation correction: the
@@ -402,7 +402,7 @@ not under-classifying secrets.
 
 ## 7. Schema + fixture inventory
 
-All seven files below are draft 2020-12, all carry a `$comment` LICENSE-PENDING marker, all
+All seven files below are draft 2020-12, all carry a `$comment` licence marker, all
 `Draft202012Validator.check_schema()`-clean (§9 transcript). One worked, schema-**validated** JSON
 example per schema — each is byte-identical to its `fixtures/workspace/valid/*.json` counterpart.
 
@@ -600,6 +600,6 @@ required; all 4 adversarial fixtures structurally PASS with a sibling `.expected
   lane already real, §1(g) search already real and wired, §3 no git library dependency).
 - `docs/non_ratified/EXPERIMENTAL_DECISIONS.md` — FB-RAT-WS-008's numeric calibration thresholds
   (not owned by this document).
-- `docs/non_ratified/LICENSE_PENDING.md` — this repo's license status.
+- `LICENSING.md` — which licence covers what in this repo.
 - `schemas/workspace/*.schema.json`, `contracts/kotlin/WorkspaceContracts.kt`,
   `fixtures/workspace/{valid,invalid,adversarial}/` — the artifacts this document specifies.

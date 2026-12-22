@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // WorkspaceContracts.kt — the "workspace" domain's shared wire-shape + provider-interface
 // data classes. Mirrors, field-for-field where a JSON Schema counterpart exists,
