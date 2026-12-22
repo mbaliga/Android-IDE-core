@@ -61,6 +61,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -123,7 +124,6 @@ import dev.fonebrew.ui.state.TurnProvenance
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -492,14 +492,23 @@ fun ChatScreen(
     // coming back to the end, or sending something, starts it again.
     var following by remember { mutableStateOf(true) }
     LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress) following = !listState.canScrollForward
+        if (listState.isScrollInProgress) return@LaunchedEffect
+        if (!listState.canScrollForward) following = true else if (listState.lastScrolledBackward) following = false
     }
+    // Asked for with the next measure and not as a scroll now: the list hasn't measured what was just
+    // added, so a scroll would find nothing below and leave the new words out of sight.
     LaunchedEffect(state.steps.size, state.steps.firstOrNull()?.node?.id) {
         following = true
-        listState.scrollBy(END_PX)
+        if (state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
     }
     LaunchedEffect(state.streamingTokens.size, state.genPhase, state.councilCards.size) {
-        if (following) listState.scrollBy(END_PX)
+        if (following && state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
+    }
+    // The keyboard opening takes half the list away; the newest words stay in the half that is left.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.viewportSize.height }.collect {
+            if (following && !listState.isScrollInProgress && listState.layoutInfo.totalItemsCount > 2) listState.requestScrollToItem(PAST_THE_END)
+        }
     }
 
     val dictation = rememberDictation(
@@ -594,7 +603,7 @@ fun ChatScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 20.dp),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 1.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     if (state.steps.isEmpty() && state.genPhase == GenPhase.IDLE) {
@@ -737,12 +746,14 @@ fun ChatScreen(
                             }
                         }
                     }
+                    // Always last, so the end of the chat can be asked for before it has been measured.
+                    item("end") { Spacer(Modifier.height(1.dp)) }
                 }
 
                 if (!following && listState.canScrollForward) {
                     HyleGlyphButton(
                         HyleGlyph.DOWN, "Go to the latest",
-                        onClick = { scope.launch { listState.scrollBy(END_PX); following = true } },
+                        onClick = { scope.launch { following = true; listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1) } },
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                         fill = LocalHyleColors.current.inset,
                     )
@@ -1220,7 +1231,7 @@ fun ChatScreen(
 }
 
 /** Far enough to reach the end of any thread in one go; a scroll stops at the end by itself. */
-private const val END_PX = 1_000_000f
+private const val PAST_THE_END = 1_000_000
 
 /**
  * The one extra fact the header can carry (Settings, "Header fact"), about this conversation only.

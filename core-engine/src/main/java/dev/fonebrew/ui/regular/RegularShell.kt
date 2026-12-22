@@ -38,7 +38,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.asystemofcells.hyle.cells.HyleBottomTabBar
+import com.asystemofcells.hyle.cells.HyleRoomBar
 import com.asystemofcells.hyle.cells.HyleTabSpec
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.ui.ChatScreen
@@ -59,7 +59,7 @@ import dev.fonebrew.widget.WidgetDestination
  * The Regular shell (bifurcation wave 1, lane R; owner ruling 2026-09-15): a conventional
  * [androidx.compose.material3.Scaffold]-shaped stance over the SAME room composables
  * [dev.fonebrew.ui.spatial.SpatialRoot] mounts spatially — a bottom tab bar (the existing
- * [HyleBottomTabBar] idiom, same component every room's own internal tab row already uses) with
+ * [HyleRoomBar] idiom, same component every room's own internal tab row already uses) with
  * five destinations: Chat (home), Chats, Projects, Develop, Settings. Rooms keep their own
  * internal tab bars (e.g. Chats' All/Text/Image/Starred/Projects, Develop's Hardware/Agent/
  * Terminal/Audit) — this shell only ever switches between the five top-level destinations.
@@ -251,7 +251,7 @@ fun RegularShell() {
                     )
                 } }
             }
-            HyleBottomTabBar(
+            HyleRoomBar(
                 tabs = RegularTabSpecs,
                 selected = RegularShellPresenter.indexForDestination(destination),
                 onSelect = { index ->
@@ -319,7 +319,7 @@ fun RegularShell() {
 private val RegularTabSpecs: List<HyleTabSpec> = listOf(
     HyleTabSpec("Chat") { tint -> regularChatGlyph(tint) },
     HyleTabSpec("Chats") { tint -> regularChatsGlyph(tint) },
-    HyleTabSpec("Projects") { tint -> regularProjectsGlyph(tint) },
+    HyleTabSpec("To-do") { tint -> regularProjectsGlyph(tint) },
     HyleTabSpec("Develop") { tint -> regularDevelopGlyph(tint) },
     HyleTabSpec("Settings") { tint -> regularSettingsGlyph(tint) },
 )

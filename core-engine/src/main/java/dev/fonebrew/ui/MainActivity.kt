@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,6 +20,8 @@ import dev.fonebrew.ui.theme.ThemeMode
 import dev.fonebrew.ui.theme.resolveDark
 
 class MainActivity : ComponentActivity() {
+    private var barsDark = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -46,6 +49,14 @@ class MainActivity : ComponentActivity() {
             // Resolved once here (not re-derived inside the splash) so the splash's asset
             // pair can never disagree with the theme FonebrewTheme itself lands on.
             val dark = mode.resolveDark()
+            // The clock and battery follow the app's own light or dark, not the phone's: a dark app on a
+            // phone set to light would otherwise draw them dark on dark.
+            androidx.compose.runtime.LaunchedEffect(dark) {
+                val none = android.graphics.Color.TRANSPARENT
+                val bars = if (dark) SystemBarStyle.dark(none) else SystemBarStyle.light(none, none)
+                enableEdgeToEdge(bars, bars)
+                barsDark = dark
+            }
             FonebrewTheme(mode = mode, accent = accent, texture = texture, gradient = gradient) {
                 AppRoot(dark = dark)
             }
@@ -63,7 +74,9 @@ class MainActivity : ComponentActivity() {
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        enableEdgeToEdge()
+        val none = android.graphics.Color.TRANSPARENT
+        val bars = if (barsDark) SystemBarStyle.dark(none) else SystemBarStyle.light(none, none)
+        enableEdgeToEdge(bars, bars)
     }
 
     override fun onNewIntent(intent: Intent) {

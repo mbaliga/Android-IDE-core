@@ -54,6 +54,9 @@ object RoomMapModel {
     val TREE = MapRoom(SpatialTarget.TREE, "Tree", "Pinch in")
     val LOOPS = MapRoom(SpatialTarget.LOOPS, "Loops", "Pinch out")
 
+    /** The top room is a to-do list until project boards are installed, and is called what it is. */
+    fun nameOf(room: MapRoom, projectBoards: Boolean): String = if (room == PROJECT && !projectBoards) "To-do" else room.name
+
     /** Reading order for a screen reader: centre first, then around, then the two depths. */
     val all: List<MapRoom> = listOf(CHAT, CONVERSATIONS, SETTINGS, PROJECT, DEVELOP, TREE, LOOPS)
 }
@@ -84,7 +87,7 @@ fun RoomMap(
     val c = LocalHyleColors.current
     Box(
         modifier.fillMaxSize()
-            .background(c.ink.copy(alpha = 0.97f))
+            .background(c.ink)
             .semantics { paneTitle = "Map of rooms" }
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
     ) {
@@ -123,7 +126,7 @@ fun RoomMap(
 }
 
 private fun Modifier.mapRoom(room: MapRoom, here: Boolean, onOpen: (SpatialTarget) -> Unit): Modifier =
-    clickable(role = Role.Button, onClickLabel = "Open ${room.name}") { onOpen(room.target) }
+    clickable(role = Role.Button, onClickLabel = "Open") { onOpen(room.target) }
         .semantics {
             selected = here
             if (here) stateDescription = "You are here"
@@ -150,7 +153,7 @@ private fun Cell(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            room.name,
+            RoomMapModel.nameOf(room, ProjectRoomSlot.content != null),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = if (here) FontWeight.SemiBold else FontWeight.Medium,
             color = if (here) c.ink else c.textHigh,

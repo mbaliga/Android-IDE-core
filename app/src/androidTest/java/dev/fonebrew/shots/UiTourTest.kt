@@ -134,7 +134,7 @@ class UiTourTest {
         stop("03-settings") { room("Settings") }
         for (t in listOf("Models", "Dev", "About")) stop("03-settings-${t.lowercase()}") { tap(t) }
         back()
-        stop("04-todo") { room("Project") }
+        stop("04-todo") { room("To-do") }
         back()
         stop("05-develop") { room("Develop") }
         for (t in listOf("Agent", "Terminal", "Hardware", "Audit")) stop("05-develop-${t.lowercase()}") { tap(t) }

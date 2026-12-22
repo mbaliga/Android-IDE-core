@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,7 +141,7 @@ internal fun SettingsRoom(
             onSelect = { tab = SettingsTab.entries[it] },
         ) {
             // Each page keeps its own place, so coming back to one doesn't start it from the top.
-            pages.SaveableStateProvider(tab.name) {
+            pages.SaveableStateProvider(tab.name) { key(tab) { // key: a page is built anew, never drawn over the one before
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                         .padding(horizontal = 24.dp).padding(bottom = 48.dp),
@@ -155,7 +156,7 @@ internal fun SettingsRoom(
                         SettingsTab.ABOUT -> AboutSettings()
                     }
                 }
-            }
+            } }
         }
         overlay?.invoke()
     }

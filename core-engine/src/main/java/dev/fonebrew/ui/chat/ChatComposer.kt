@@ -1,7 +1,6 @@
 package dev.fonebrew.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -138,13 +137,12 @@ private fun ModeLine(glyph: HyleGlyph, text: String, onClose: (() -> Unit)?, clo
 @Composable
 fun ComposerNotice(text: String, action: String?, onAction: () -> Unit) {
     val c = LocalHyleColors.current
-    Column(
+    Row(
         Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 4.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = c.textHigh, modifier = Modifier.padding(top = 4.dp, end = 12.dp))
-        if (action != null) {
-            Row(Modifier.padding(start = 0.dp)) { HylePill(action, onAction, tone = HylePillTone.TEXT, modifier = Modifier.padding(start = 0.dp)) }
-        }
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = c.textHigh, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
+        if (action != null) HylePill(action, onAction, tone = HylePillTone.TEXT)
     }
 }

@@ -1,6 +1,8 @@
 package dev.fonebrew.ui.theme
 
+import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleSlider
+import dev.fonebrew.ui.rooms.SettingsLink
 import com.asystemofcells.hyle.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,12 +24,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.ThemePackAssets
@@ -46,6 +53,8 @@ private val ACCENT_PRESETS = listOf(
     "#FF7AB6", // pink
     "#9AA7B8", // slate
 )
+
+private val ACCENT_NAMES = ACCENT_PRESETS.zip(listOf("Violet", "Blue", "Teal", "Green", "Amber", "Coral", "Pink", "Slate")).toMap()
 
 /**
  * The appearance engine (Arc-style): theme MODE, an ACCENT (curated presets + the
@@ -71,32 +80,32 @@ fun ThemePicker(modifier: Modifier = Modifier) {
         // Theme packs: declarative extensions (docs/design/extensions.md) — each one sets exactly
         // the four knobs below and nothing else, so picking one is always reversible by hand.
         if (packs.isNotEmpty()) {
-            SectionLabel("Theme packs", c.textMid)
+            SectionLabel("Themes", c.textMid)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 packs.forEach { pack ->
-                    ModeChip(
-                        pack.manifest.name,
+                    HyleChoicePill(
                         pack.isActive(modeStr, accentStr, texture, gradientNow),
-                        c,
-                    ) {
-                        val a = pack.toApply()
-                        session.setThemeMode(a.mode)
-                        session.setAccentColor(a.accent)
-                        session.setTextureIntensity(a.texture)
-                        session.setGradientColor(a.gradient)
-                    }
+                        {
+                            val a = pack.toApply()
+                            session.setThemeMode(a.mode)
+                            session.setAccentColor(a.accent)
+                            session.setTextureIntensity(a.texture)
+                            session.setGradientColor(a.gradient)
+                        },
+                        pack.manifest.name,
+                    )
                 }
             }
         }
 
         SectionLabel("Mode", c.textMid)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModeChip("System", modeStr == "SYSTEM", c) { session.setThemeMode("SYSTEM") }
-            ModeChip("Light", modeStr == "LIGHT", c) { session.setThemeMode("LIGHT") }
-            ModeChip("Dark", modeStr == "DARK", c) { session.setThemeMode("DARK") }
+            HyleChoicePill(modeStr == "SYSTEM", { session.setThemeMode("SYSTEM") }, "System")
+            HyleChoicePill(modeStr == "LIGHT", { session.setThemeMode("LIGHT") }, "Light")
+            HyleChoicePill(modeStr == "DARK", { session.setThemeMode("DARK") }, "Dark")
         }
 
         SectionLabel("Accent", c.textMid)
@@ -106,17 +115,21 @@ fun ThemePicker(modifier: Modifier = Modifier) {
         ) {
             ACCENT_PRESETS.forEach { hex ->
                 val selected = accentStr.equals(hex, ignoreCase = true)
-                Swatch(parseHexColor(hex)!!, selected, c) { session.setAccentColor(hex) }
+                Swatch(parseHexColor(hex)!!, selected, c, ACCENT_NAMES[hex] ?: hex) { session.setAccentColor(hex) }
             }
         }
 
         // Free colour — Hyle's real 3D picker (hue ring + HSV/RGB/Lab/HCL slice + a live model of
         // the space), the same one the tactile kit ships, verbatim. The ramp derivation +
         // contrast clamp downstream keep any pick AA-legible in both modes.
-        HyleColorPicker3D(
-            color = accent,
-            onColorChange = { session.setAccentColor(it.toHexRgb()) },
-        )
+        var anyColor by rememberSaveable { mutableStateOf(false) }
+        SettingsLink("Any color", { anyColor = !anyColor }, if (anyColor) "Hide" else accentStr.uppercase())
+        if (anyColor) {
+            HyleColorPicker3D(
+                color = accent,
+                onColorChange = { session.setAccentColor(it.toHexRgb()) },
+            )
+        }
 
         SectionLabel("Texture", c.textMid)
         HyleSlider(
@@ -125,17 +138,17 @@ fun ThemePicker(modifier: Modifier = Modifier) {
             valueRange = 0f..1f,
         )
 
-        SectionLabel("Ambient gradient", c.textMid)
+        SectionLabel("Background color", c.textMid)
         val gradientStr = gradientNow
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ModeChip("Off", gradientStr.isBlank(), c) { session.setGradientColor("") }
+            HyleChoicePill(gradientStr.isBlank(), { session.setGradientColor("") }, "Off")
             // The accent is the first stop; offer the rest as the second stop.
             ACCENT_PRESETS.drop(1).forEach { hex ->
-                Swatch(parseHexColor(hex)!!, gradientStr.equals(hex, ignoreCase = true), c) {
+                Swatch(parseHexColor(hex)!!, gradientStr.equals(hex, ignoreCase = true), c, ACCENT_NAMES[hex] ?: hex) {
                     session.setGradientColor(hex)
                 }
             }
@@ -157,29 +170,10 @@ private fun SectionLabel(text: String, color: Color) {
 }
 
 @Composable
-private fun ModeChip(label: String, selected: Boolean, c: HyleColors, onClick: () -> Unit) {
+private fun Swatch(color: Color, selected: Boolean, c: HyleColors, name: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) c.violetDim else Color.Transparent)
-            .border(1.dp, if (selected) c.violet else c.hairline, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) c.violet else c.textMid,
-        )
-    }
-}
-
-@Composable
-private fun Swatch(color: Color, selected: Boolean, c: HyleColors, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
+            .semantics { contentDescription = name; this.selected = selected }
             .size(34.dp)
             .clip(CircleShape)
             .background(color, CircleShape)
