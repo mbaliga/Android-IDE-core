@@ -28,7 +28,7 @@ FocusScope {
 
     function at(name) { return ({"chat": [0, 0], "chats": [-1, 0], "settings": [1, 0], "todo": [0, -1], "develop": [0, 1]})[name] }
     function go(name, more) {
-        mapOpen = false
+        mapOpen = false; closeOver()
         if (name === "tree" || name === "loops") { deep = name; deepView.more = more || null; return }
         deep = ""
         room = name
