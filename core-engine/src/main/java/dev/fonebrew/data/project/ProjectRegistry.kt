@@ -31,6 +31,9 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
 
     fun directoryOf(p: ProjectRecord): File = File(root, "trees/${p.dirName}")
 
+    /** Where what was deleted from [p] waits, and goes with the project when that is deleted. */
+    fun trashOf(p: ProjectRecord): File = File(root, "trash/${p.id}")
+
     /** Reserves a record (and its not-yet-existing directory) for a new project. Call [commit] only after the clone worked. */
     fun reserve(name: String, remoteUrl: String?): ProjectRecord {
         val clean = name.trim().ifEmpty { "project" }.take(80)
@@ -50,7 +53,7 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
     /** Forgets the project AND deletes its working tree (callers confirm with the user first). */
     @Synchronized fun remove(id: String) {
         val p = state.value.firstOrNull { it.id == id } ?: return
-        deleteTree(directoryOf(p))
+        deleteTree(directoryOf(p)); deleteTree(trashOf(p)); deleteTree(File(root, "drafts/${p.id}"))
         val next = state.value.filter { it.id != id }
         save(next); state.value = next
     }

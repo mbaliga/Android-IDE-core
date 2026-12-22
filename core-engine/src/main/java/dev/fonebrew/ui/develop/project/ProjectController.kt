@@ -15,6 +15,8 @@ import dev.fonebrew.domain.project.DocumentSession
 import dev.fonebrew.domain.project.DraftJournal
 import dev.fonebrew.domain.project.PracticeProject
 import dev.fonebrew.domain.project.ProjectEvent
+import dev.fonebrew.domain.project.FileAnswer
+import dev.fonebrew.domain.project.ProjectFiles
 import dev.fonebrew.domain.project.ProjectGit
 import dev.fonebrew.domain.project.ProjectPart
 import dev.fonebrew.domain.project.ProjectPlace
@@ -22,7 +24,11 @@ import dev.fonebrew.domain.project.ProjectStatus
 import dev.fonebrew.domain.project.ProjectWorkspace
 import dev.fonebrew.domain.project.PullResult
 import dev.fonebrew.domain.project.ResolveChoice
+import dev.fonebrew.domain.project.Trashed
 import dev.fonebrew.domain.project.WorkspaceException
+import dev.fonebrew.domain.workspace.files.UndoToken
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -46,6 +52,9 @@ class ProjectController(
     private val workspaceOf: (ProjectRecord) -> ProjectWorkspace,
     private val draftsOf: (ProjectRecord) -> DraftJournal,
     private val places: ProjectPlaceStore,
+    private val filesOf: (ProjectRecord) -> ProjectFiles,
+    /** Told when a project has been deleted, so nothing goes on speaking of it. */
+    private val whenGone: (ProjectRecord) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     val projects: StateFlow<List<ProjectRecord>> get() = registry.projects
@@ -99,6 +108,7 @@ class ProjectController(
 
     fun open(p: ProjectRecord, part: ProjectPart = if (p.name == PracticeProject.NAME) ProjectPart.AGENT else ProjectPart.FILES) {
         leaveFile(tell = true)
+        _justDeleted.value = null
         show(p, ProjectPlace(p.id, part))
     }
 
@@ -113,7 +123,7 @@ class ProjectController(
     fun close() {
         leaveFile(tell = true)
         _selected.value = null; _status.value = null; _branches.value = null; _conflicts.value = null
-        moveTo(null); workspace = null
+        moveTo(null); workspace = null; _justDeleted.value = null
     }
 
     private fun moveTo(at: ProjectPlace?) { if (_place.value != at) { _place.value = at; places.save(at) } }
@@ -158,6 +168,52 @@ class ProjectController(
                 _branches.value = git.branches(path(p))
                 _conflicts.value = if (_status.value?.operation != null) git.conflicts(path(p)) else null
             }.onFailure { _message.value = describe(it) }
+        }
+    }
+
+    // ------------------------------------------------------------------ files by hand
+
+    /** Goes up each time files were made, moved or deleted here, so a list of them is read again. */
+    private val _filesChanged = MutableStateFlow(0)
+    val filesChanged: StateFlow<Int> = _filesChanged.asStateFlow()
+
+    private val _justDeleted = MutableStateFlow<Pair<String, UndoToken>?>(null)
+    /** The last thing sent to the trash, while it can still be taken back with one tap. */
+    val justDeleted: StateFlow<Pair<String, UndoToken>?> = _justDeleted.asStateFlow()
+    fun forgetDeleted() { _justDeleted.value = null }
+
+    fun newFile(folder: String, name: String) = files({ it.newFile(folder, name) }) { openFile(FileSpot(it.path, 0, 0, 0)) }
+    fun newFolder(folder: String, name: String) = files({ it.newFolder(folder, name) }) { showFolder(it.path) }
+    fun rename(path: String, name: String) = files({ it.rename(path, name) })
+
+    /** To the trash, then [done]. When it doesn't fit there nothing happens yet: [tooBig] asks whether it should go for good. */
+    fun trash(path: String, tooBig: (words: String) -> Unit, done: () -> Unit) = files(
+        { it.delete(path) },
+        refused = { if (it.tooBig) tooBig(it.words) else { _message.value = it.words; done() } },
+    ) { d -> d.token?.let { _justDeleted.value = path.substringAfterLast('/') to it }; done() }
+
+    fun deleteForGood(path: String) = files({ it.deleteForGood(path) })
+    fun putBack(token: UndoToken) = files({ it.putBack(token) }) { if (_justDeleted.value?.second == token) _justDeleted.value = null; _message.value = "${it.path} is back." }
+
+    suspend fun trashed(): List<Trashed> = _selected.value?.let { p -> withContext(Dispatchers.IO) { filesOf(p).trashed() } }.orEmpty()
+
+    fun emptyTrash() {
+        val p = _selected.value ?: return
+        scope.launch {
+            withContext(Dispatchers.IO) { filesOf(p).emptyTrash() }
+            _justDeleted.value = null; _filesChanged.value++
+        }
+    }
+
+    private fun files(act: (ProjectFiles) -> FileAnswer, refused: (FileAnswer.No) -> Unit = { _message.value = it.words }, done: (FileAnswer.Done) -> Unit = {}) {
+        val p = _selected.value ?: return
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { filesOf(p).run(act) }
+            if (_selected.value?.id != p.id) return@launch
+            when (r) {
+                is FileAnswer.No -> refused(r)
+                is FileAnswer.Done -> { _message.value = null; done(r); _filesChanged.value++; refresh() }
+            }
         }
     }
 
@@ -214,7 +270,8 @@ class ProjectController(
     fun delete(p: ProjectRecord) {
         launch("Deleting ${p.name}…") {
             if (_selected.value?.id == p.id) close()
-            registry.remove(p.id)
+            withContext(Dispatchers.IO) { registry.remove(p.id) }
+            whenGone(p)
             _message.value = "Deleted ${p.name} from this phone."
         }
     }

@@ -315,44 +315,11 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
     }
     Spacer(Modifier.height(8.dp))
     when (at.part) {
-        ProjectPart.FILES -> FilesSection(ws, finder, at.folder, c::showFolder, onOpen = { finder.opened(it.path, System.currentTimeMillis()); c.openFile(it) })
+        ProjectPart.FILES -> FilesSection(c, ws, finder, at.folder)
         ProjectPart.CHANGES -> ChangesSection(c, st)
         ProjectPart.BRANCHES -> BranchesSection(c, branches, busy == null)
         ProjectPart.AGENT -> ProjectAgentPanel(c, project, ws)
     }
-}
-
-@Composable
-private fun FilesSection(ws: dev.fonebrew.domain.project.ProjectWorkspace, finder: dev.fonebrew.domain.project.ProjectFinder, dir: String, onFolder: (String) -> Unit, onOpen: (FileSpot) -> Unit) {
-    // The list of names is made when the tab opens and again after a file is added.
-    var listed by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(finder) {
-        listed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { finder.refresh() }.getOrDefault(false) }
-    }
-    var typed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    HyleField(typed, { typed = it }, label = "", placeholder = "Find a file, or words inside one", modifier = Modifier.fillMaxWidth())
-    if (typed.isNotBlank()) {
-        if (listed) FindResults(finder, typed, onOpen = { onOpen(FileSpot(it, 0, 0, 0)) }, onOpenAt = onOpen) else Hint("Listing this project's files")
-        return
-    }
-    Spacer(Modifier.height(8.dp))
-    var tick by remember { mutableStateOf(0) }
-    var newName by remember { mutableStateOf("") }
-    val entries = remember(dir, tick) { runCatching { ws.list(dir) }.getOrDefault(emptyList()) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (dir.isNotEmpty()) WireButton("Up", onClick = { onFolder(dir.substringBeforeLast('/', "")) })
-        Text("/" + dir, style = MaterialTheme.typography.labelMedium)
-    }
-    entries.forEach { e ->
-        SettingsLink(e.name + if (e.isDirectory) "/" else "", { if (e.isDirectory) onFolder(e.path) else onOpen(FileSpot(e.path, 0, 0, 0)) })
-    }
-    if (entries.isEmpty()) Hint("This folder is empty.")
-    Spacer(Modifier.height(8.dp))
-    HyleField(newName, { newName = it }, label = "New file in /$dir", modifier = Modifier.fillMaxWidth())
-    HylePill("Create and open", enabled = newName.isNotBlank(), onClick = {
-        val p = if (dir.isEmpty()) newName.trim() else "$dir/${newName.trim()}"
-        newName = ""; tick++; onOpen(FileSpot(p, 0, 0, 0))
-    })
 }
 
 @Composable

@@ -480,8 +480,13 @@ class AppContainer(context: Context) {
         dev.fonebrew.ui.develop.project.ProjectController(
             workScope, projectRegistry, projectGit, gitAccessStore, ::projectWorkspace, ::draftJournal,
             dev.fonebrew.data.project.ProjectPlaceStore(java.io.File(context.applicationContext.filesDir, "projects/place.json")),
+            filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id) },
         )
     }
+    /** What a person may do by hand to a project's files. Its trash is beside the working trees, where no search or commit sees it. */
+    private fun projectFiles(p: dev.fonebrew.data.project.ProjectRecord) = dev.fonebrew.domain.project.ProjectFiles(
+        p.id, p.name, projectRegistry.directoryOf(p), dev.fonebrew.domain.workspace.files.Trash(projectRegistry.trashOf(p)), draftJournal(p),
+    )
     /** How the checks under Develop, Audit went, for as long as the app runs. */
     val auditBook = kotlinx.coroutines.flow.MutableStateFlow(dev.fonebrew.domain.audit.AuditBook())
     /** The single door for project Git: Develop → Project and the agent's git_* tools both call this. */
