@@ -63,6 +63,9 @@ class EmulatorSmokeTest {
         container.sessionStore.setOnboardingDone()
         container.interactionMode.setMode(InteractionMode.REGULAR)
         container.sessionStore.setActiveModelId(ECHO_MODEL_ID)
+        // A new chat. The tour before these tests can leave one open that answers from a document, and there
+        // the stand-in rightly repeats the passages along with the words.
+        container.sessionStore.setActiveLeafId(null)
     }
 
     private fun waitFor(what: String, timeoutMs: Long = LONG_WAIT_MS, condition: () -> Boolean) {
