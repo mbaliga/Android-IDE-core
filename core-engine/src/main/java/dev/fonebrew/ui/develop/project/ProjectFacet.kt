@@ -26,6 +26,7 @@ import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
+import dev.fonebrew.ui.develop.AskSheet
 import dev.fonebrew.ui.rooms.SettingsLink
 import dev.fonebrew.ui.rooms.SettingsSection
 import dev.fonebrew.data.project.ProjectRecord
@@ -98,6 +99,7 @@ private fun ProjectList(c: ProjectController) {
     var name by remember { mutableStateOf("") }
     val busy by c.busy.collectAsState()
     var confirmDelete by remember { mutableStateOf<ProjectRecord?>(null) }
+    var deleting by remember { mutableStateOf(false) }
 
     if (projects.isEmpty()) Hint("None yet.") else projects.forEach { p ->
         HylePanel(Modifier.fillMaxWidth(), onClick = {
@@ -113,20 +115,20 @@ private fun ProjectList(c: ProjectController) {
     Text("Clone a repository", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
     HyleField(url, { url = it }, label = "Repository address", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
-    HyleField(name, { name = it }, label = "Name (optional)", modifier = Modifier.fillMaxWidth())
+    HyleField(name, { name = it }, label = "Name, if you want another", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
     HylePill("Clone", onClick = { c.clone(url, name) }, enabled = busy == null && url.isNotBlank())
     Spacer(Modifier.height(12.dp))
     if (projects.isNotEmpty()) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            projects.forEach { p -> WireButton("Delete ${p.name}", enabled = busy == null, onClick = { confirmDelete = p }) }
+        SettingsLink("Delete a project", { deleting = !deleting }, if (deleting) "Hide" else null)
+        if (deleting) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            projects.forEach { p -> WireButton(p.name, enabled = busy == null, onClick = { confirmDelete = p }) }
         }
         confirmDelete?.let { d ->
-            Hint("Delete ${d.name} from this phone? Anything not pushed is lost.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HylePill("Yes, delete", onClick = { c.delete(d); confirmDelete = null })
-                HylePill("Keep it", onClick = { confirmDelete = null }, secondary = true)
-            }
+            AskSheet(
+                "Delete ${d.name} from this phone?", "Everything in it goes, its trash and unsaved words too. What you pushed is still at your Git host.",
+                "Delete it", { c.delete(d); confirmDelete = null; deleting = false }, { confirmDelete = null },
+            )
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -165,13 +167,13 @@ private fun GitAccessSection() {
     pending?.let { p ->
         Spacer(Modifier.height(6.dp))
         HylePanel(Modifier.fillMaxWidth()) {
-            Text(if (p.changed) "⚠ Host key CHANGED for ${p.endpoint}" else "New SSH host ${p.endpoint}", style = MaterialTheme.typography.titleSmall)
+            Text(if (p.changed) "${p.endpoint} is not who it was" else "First time at ${p.endpoint}", style = MaterialTheme.typography.titleSmall)
             if (p.changed) {
-                Hint("This machine presented a different key than the one you trusted before. That can mean a reinstall - or someone in the middle. Do not trust it unless you know why.")
-                Hint("Trusted before: ${p.pinned!!.algorithm} ${p.pinned!!.fingerprint}")
+                Hint("It shows a different key than the one you trusted. It may have been set up again, or someone may be in between. Don't trust it unless you know why.")
+                Hint("Before: ${p.pinned!!.algorithm} ${p.pinned!!.fingerprint}")
             }
-            Hint("Presented now: ${p.presented.algorithm} ${p.presented.fingerprint}")
-            Hint("Compare with the fingerprint your host shows. Nothing was sent to it.")
+            Hint("Now: ${p.presented.algorithm} ${p.presented.fingerprint}")
+            Hint("Compare this with the fingerprint your host shows. Nothing was sent to it.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HylePill(if (p.changed) "Replace trust" else "Trust this host", onClick = {
                     container.remoteHostStore.pin(p.endpoint, p.presented); access.setPendingTrust(null)
@@ -185,30 +187,30 @@ private fun GitAccessSection() {
     var name by remember { mutableStateOf(access.identity()?.name ?: "") }
     var email by remember { mutableStateOf(access.identity()?.email ?: "") }
     Spacer(Modifier.height(6.dp))
-    Text("Commit identity", style = MaterialTheme.typography.labelMedium)
+    Text("Name on your commits", style = MaterialTheme.typography.labelMedium)
     HyleField(name, { name = it }, label = "Name", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
     HyleField(email, { email = it }, label = "Email", modifier = Modifier.fillMaxWidth())
-    HylePill("Save identity", onClick = { access.setIdentity(name, email) }, enabled = name.isNotBlank() && email.isNotBlank())
+    HylePill("Save the name", onClick = { access.setIdentity(name, email) }, enabled = name.isNotBlank() && email.isNotBlank())
 
     var host by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     Spacer(Modifier.height(10.dp))
-    Text("HTTPS sign-in (token)", style = MaterialTheme.typography.labelMedium)
+    Text("Sign-in with a token", style = MaterialTheme.typography.labelMedium)
     logins.forEach { l ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${l.host} · ${l.username.ifBlank { "token" }}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("${l.host}, ${l.username.ifBlank { "token" }}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             WireButton("Remove", onClick = { access.removeLogin(l.host) })
         }
     }
-    HyleField(host, { host = it }, label = "Host (github.com)", modifier = Modifier.fillMaxWidth())
+    HyleField(host, { host = it }, label = "Host", placeholder = "github.com", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
-    HyleField(user, { user = it }, label = "Username (optional)", modifier = Modifier.fillMaxWidth())
+    HyleField(user, { user = it }, label = "Username, if it needs one", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
     HyleField(token, { token = it }, label = "Access token", modifier = Modifier.fillMaxWidth(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-    HylePill("Save sign-in", onClick = {
+    HylePill("Save the sign-in", onClick = {
         err = runCatching { access.saveLogin(host, user, token); host = ""; user = ""; token = "" }.exceptionOrNull()?.message
     }, enabled = host.isNotBlank() && token.isNotBlank())
     err?.let { Hint(it) }
@@ -222,19 +224,19 @@ private fun GitAccessSection() {
     Text("SSH keys", style = MaterialTheme.typography.labelMedium)
     keys.forEach { k ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${k.label} · ${if (k.hosts.isEmpty()) "any host" else k.hosts.joinToString()}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("${k.label}, ${if (k.hosts.isEmpty()) "any host" else k.hosts.joinToString()}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             WireButton("Remove", onClick = { access.removeKey(k.id) })
         }
     }
-    Hint("Paste an unencrypted or passphrase-protected private key. It is stored encrypted and never shown again.")
+    Hint("Paste a private key. It is kept encrypted on this phone and never shown again.")
     HyleField(label, { label = it }, label = "Label", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
-    HyleField(pem, { pem = it }, label = "Private key (PEM)", singleLine = false, modifier = Modifier.fillMaxWidth(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+    HyleField(pem, { pem = it }, label = "Private key", singleLine = false, modifier = Modifier.fillMaxWidth(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
     Spacer(Modifier.height(4.dp))
-    HyleField(pass, { pass = it }, label = "Passphrase (if any)", modifier = Modifier.fillMaxWidth(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+    HyleField(pass, { pass = it }, label = "Its passphrase, if it has one", modifier = Modifier.fillMaxWidth(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
     Spacer(Modifier.height(4.dp))
-    HyleField(keyHosts, { keyHosts = it }, label = "Only for hosts (comma separated; empty = any)", modifier = Modifier.fillMaxWidth())
-    HylePill("Save key", onClick = {
+    HyleField(keyHosts, { keyHosts = it }, label = "Only for these hosts", placeholder = "Any host", modifier = Modifier.fillMaxWidth())
+    HylePill("Save the key", onClick = {
         keyErr = runCatching {
             access.saveKey(label, pem, pass.ifEmpty { null }, keyHosts.split(',').map { it.trim() }.filter { it.isNotEmpty() }, null)
             label = ""; pem = ""; pass = ""; keyHosts = ""
@@ -261,11 +263,11 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
     }
     val st = status
     Hint(
-        buildString {
-            append(st?.branch?.let { "on $it" } ?: "detached HEAD")
-            st?.upstream?.let { append(" → $it  (↑${st.ahead} ↓${st.behind})") }
-            if (st != null && !st.isClean) append(" · uncommitted changes")
-        },
+        listOfNotNull(
+            st?.branch?.let { "On $it" } ?: st?.let { "Not on a branch" } ?: "Reading",
+            st?.upstream?.let { if (st.ahead == 0 && st.behind == 0) "same as $it" else listOfNotNull("${st.ahead} to push".takeIf { st.ahead > 0 }, "${st.behind} to pull".takeIf { st.behind > 0 }).joinToString(", ") },
+            "changes not committed".takeIf { st != null && !st.isClean },
+        ).joinToString(", ") + ".",
     )
     if (project.remoteUrl == null) SendTo(c, enabled = busy == null)
     else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -304,58 +306,57 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
 
 @Composable
 private fun ChangesSection(c: ProjectController, st: ProjectStatus?) {
-    if (st == null) { Hint("Loading…"); return }
+    if (st == null) { Hint("Reading"); return }
     var message by remember { mutableStateOf("") }
     val busy by c.busy.collectAsState()
     val staged = st.files.filter { it.staged != null }
     val unstaged = st.files.filter { it.unstaged != null }
     var confirmDiscard by remember { mutableStateOf<FileState?>(null) }
-    if (staged.isEmpty() && unstaged.isEmpty()) Hint("Working tree clean.")
+    if (staged.isEmpty() && unstaged.isEmpty()) Hint("Nothing has changed since the last commit.")
     if (staged.isNotEmpty()) {
-        Text("Staged", style = MaterialTheme.typography.labelMedium)
+        Text("Goes into the next commit", style = MaterialTheme.typography.labelMedium)
         staged.forEach { f ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("${f.staged!!.code} ${f.path}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                WireButton("Unstage", enabled = busy == null, onClick = { c.unstage(listOf(f.path)) })
+                Text(f.path + ", " + f.staged!!.name.lowercase().replace('_', ' '), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                WireButton("Leave out", enabled = busy == null, onClick = { c.unstage(listOf(f.path)) })
             }
         }
         Spacer(Modifier.height(6.dp))
     }
     if (unstaged.isNotEmpty()) {
-        Text("Not staged", style = MaterialTheme.typography.labelMedium)
-        WireButton("Stage all", enabled = busy == null, onClick = { c.stage(unstaged.map { it.path }) })
+        Text("Changed", style = MaterialTheme.typography.labelMedium)
+        WireButton("Put all in", enabled = busy == null, onClick = { c.stage(unstaged.map { it.path }) })
         unstaged.forEach { f ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text((if (f.unstaged == Change.UNTRACKED) "?? " else "${f.unstaged!!.code} ") + f.path, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                WireButton("Stage", enabled = busy == null, onClick = { c.stage(listOf(f.path)) })
+                Text(f.path + if (f.unstaged == Change.UNTRACKED) ", new" else ", ${f.unstaged!!.name.lowercase().replace('_', ' ')}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                WireButton("Put in", enabled = busy == null, onClick = { c.stage(listOf(f.path)) })
                 if (f.unstaged != Change.UNTRACKED) WireButton("Discard", enabled = busy == null, onClick = { confirmDiscard = f })
             }
         }
         confirmDiscard?.let { f ->
-            Hint("Discard your edits to ${f.path}? This cannot be undone.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HylePill("Discard", onClick = { c.discard(listOf(f.path)); confirmDiscard = null })
-                HylePill("Keep", onClick = { confirmDiscard = null }, secondary = true)
-            }
+            AskSheet(
+                "Drop your changes to ${f.path.substringAfterLast('/')}?", "It goes back to how it was at the last commit. This can't be undone.",
+                "Drop them", { c.discard(listOf(f.path)); confirmDiscard = null }, { confirmDiscard = null },
+            )
         }
         Spacer(Modifier.height(6.dp))
     }
     HyleField(message, { message = it }, label = "Commit message", singleLine = false, modifier = Modifier.fillMaxWidth())
-    if (c.identity == null) Hint("No commit identity yet - set it under Git access (back on the project list).")
+    if (c.identity == null) Hint("Commits need your name. Set it under Git access, on the list of projects.")
     HylePill(if (staged.size == 1) "Commit 1 file" else "Commit ${staged.size} files", enabled = busy == null && staged.isNotEmpty() && message.isNotBlank(), onClick = { c.commit(message); message = "" })
 }
 
 @Composable
 private fun BranchesSection(c: ProjectController, b: dev.fonebrew.domain.project.BranchList?, idle: Boolean) {
-    if (b == null) { Hint("Loading…"); return }
+    if (b == null) { Hint("Reading"); return }
     var name by remember { mutableStateOf("") }
-    Text("Local", style = MaterialTheme.typography.labelMedium)
+    Text("On this phone", style = MaterialTheme.typography.labelMedium)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        b.local.forEach { br -> WireButton((if (br == b.current) "● " else "○ ") + br, selected = br == b.current, enabled = idle, onClick = { if (br != b.current) c.checkout(br) }) }
+        b.local.forEach { br -> WireButton(br, selected = br == b.current, enabled = idle, onClick = { if (br != b.current) c.checkout(br) }) }
     }
     if (b.remote.isNotEmpty()) {
-        Spacer(Modifier.height(6.dp)); Text("Remote (fetched)", style = MaterialTheme.typography.labelMedium)
-        Hint(b.remote.joinToString("   "))
+        Spacer(Modifier.height(6.dp)); Text("At your Git host, when last asked", style = MaterialTheme.typography.labelMedium)
+        Hint(b.remote.joinToString(", "))
     }
     Spacer(Modifier.height(8.dp))
     HyleField(name, { name = it }, label = "New branch from here", modifier = Modifier.fillMaxWidth())

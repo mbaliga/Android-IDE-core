@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,21 +62,11 @@ fun AgentPublishSheet(
 
     Column(Modifier.fillMaxWidth()) {
         Text("Where should this change go?", style = MaterialTheme.typography.titleSmall)
-        Hint("${approved.effective.size} approved file change(s) on ${dev.fonebrew.domain.git.AgentTarget.label(host)}. Choose one; nothing is sent until you tap Publish.")
+        Hint((if (approved.effective.size == 1) "1 changed file" else "${approved.effective.size} changed files") + " for ${dev.fonebrew.domain.git.AgentTarget.label(host)}. Nothing is sent until you press Publish.")
         val done = outcome != null
         Spacer(Modifier.height(6.dp))
-        WireButton(
-            (if (choice is PublishChoice.Direct) "● " else "○ ") + model.direct.title,
-            selected = choice is PublishChoice.Direct, enabled = !busy && !done,
-            onClick = { choice = PublishChoice.Direct },
-        )
-        Hint(model.direct.detail)
-        WireButton(
-            (if (choice is PublishChoice.BranchAndPr) "● " else "○ ") + model.branchPr.title,
-            selected = choice is PublishChoice.BranchAndPr, enabled = !busy && !done,
-            onClick = { choice = PublishChoice.BranchAndPr(branchName) },
-        )
-        Hint(model.branchPr.detail)
+        WayOn(model.direct.title, model.direct.detail, choice is PublishChoice.Direct, enabled = !busy && !done) { choice = PublishChoice.Direct }
+        WayOn(model.branchPr.title, model.branchPr.detail, choice is PublishChoice.BranchAndPr, enabled = !busy && !done) { choice = PublishChoice.BranchAndPr(branchName) }
         if (choice is PublishChoice.BranchAndPr) {
             com.asystemofcells.hyle.cells.HyleField(
                 branchName, { branchName = it; choice = PublishChoice.BranchAndPr(it) },
@@ -92,14 +80,14 @@ fun AgentPublishSheet(
         if (!done) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WireButton(
-                    if (busy) "Publishing…" else "Publish",
+                    if (busy) "Publishing" else "Publish",
                     enabled = !busy && plan is PublishPlanner.PlanResult.Ready,
                     onClick = {
                         val p = (plan as PublishPlanner.PlanResult.Ready).plan
                         busy = true; error = null
                         scope.launch {
                             runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId).fold(
-                                { outcome = it }, { error = "publish failed: ${it.message}" },
+                                { outcome = it }, { error = "It was not published. ${it.message}" },
                             )
                             busy = false
                         }
@@ -111,12 +99,12 @@ fun AgentPublishSheet(
         error?.let { Hint(it) }
         outcome?.let { o ->
             Spacer(Modifier.height(6.dp))
-            Text("✓ Published to ${o.branch}", style = MaterialTheme.typography.labelMedium)
-            Hint("commit(s): " + o.commitIds.joinToString(", ") { it.take(10) })
-            o.pullRequest?.let { Hint("pull request #${it.number}${if (it.draft) " (draft)" else ""}: ${it.htmlUrl}") }
-            o.pullRequestProblem?.let { Hint("⚠ $it") }
+            Text("Published to ${o.branch}", style = MaterialTheme.typography.labelMedium)
+            Hint((if (o.commitIds.size == 1) "Commit " else "Commits ") + o.commitIds.joinToString(", ") { it.take(10) })
+            o.pullRequest?.let { Hint("Pull request ${it.number}${if (it.draft) ", a draft" else ""}: ${it.htmlUrl}") }
+            o.pullRequestProblem?.let { Hint(it) }
             Spacer(Modifier.height(6.dp))
-            WireButton("Check CI (one request)", enabled = !busy && o.headSha != null, onClick = {
+            WireButton("Look at its checks", enabled = !busy && o.headSha != null, onClick = {
                 val sha = o.headSha ?: return@WireButton
                 busy = true; ciNote = null
                 scope.launch {
@@ -126,12 +114,12 @@ fun AgentPublishSheet(
                     busy = false
                 }
             })
-            ci?.let { Hint("${it.glyph} ${it.label}" + if (it.failingNames.isNotEmpty()) " - failing: " + it.failingNames.joinToString(", ") else "") }
+            ci?.let { Hint("${it.glyph} ${it.label}" + if (it.failingNames.isNotEmpty()) ". Failing: " + it.failingNames.joinToString(", ") else "") }
             ciNote?.let { Hint(it) }
-            Hint("CI is read only when you tap; the app never polls. No automatic fix-until-green loop.")
+            Hint("The app asks your Git host only when you press this.")
             Spacer(Modifier.height(6.dp))
-            com.asystemofcells.hyle.cells.HyleField(workflow, { workflow = it }, label = "Workflow file to run (e.g. ci.yml)", modifier = Modifier.fillMaxWidth())
-            WireButton("Run workflow…", enabled = !busy && workflow.isNotBlank(), onClick = {
+            com.asystemofcells.hyle.cells.HyleField(workflow, { workflow = it }, label = "Workflow to run there", placeholder = "ci.yml", modifier = Modifier.fillMaxWidth())
+            WireButton("Run it", enabled = !busy && workflow.isNotBlank(), onClick = {
                 when (val r = DispatchPlanner.prepare(host, workflow, o.branch)) {
                     is DispatchPlanner.Result.Ready -> { pending = r.request; confirmText = r.request.confirmationText }
                     is DispatchPlanner.Result.Invalid -> workflowNote = r.reason
@@ -139,21 +127,17 @@ fun AgentPublishSheet(
             })
             workflowNote?.let { Hint(it) }
             confirmText?.let { t ->
-                Hint(t)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WireButton("Confirm: run it", enabled = !busy, onClick = {
-                        val req = pending ?: return@WireButton
-                        confirmText = null; pending = null; busy = true
-                        scope.launch {
-                            runner.runWorkflow(req, confirmed = true).fold(
-                                { workflowNote = "✓ workflow ${req.workflow} was requested on ${req.ref}; check CI to see it" },
-                                { workflowNote = "✗ ${it.message}" },
-                            )
-                            busy = false
-                        }
-                    })
-                    WireButton("Don't run", onClick = { confirmText = null; pending = null })
-                }
+                AskSheet("Run this on your Git host?", t, "Run it", {
+                    val req = pending ?: return@AskSheet
+                    confirmText = null; pending = null; busy = true
+                    scope.launch {
+                        runner.runWorkflow(req, confirmed = true).fold(
+                            { workflowNote = "${req.workflow} was asked to run on ${req.ref}. Look at its checks to follow it." },
+                            { workflowNote = "It was not started. ${it.message}" },
+                        )
+                        busy = false
+                    }
+                }, { confirmText = null; pending = null })
             }
             Spacer(Modifier.height(6.dp))
             WireButton("Done", onClick = onDone)

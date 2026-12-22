@@ -72,12 +72,20 @@ class ProjectController(
     val conflicts: StateFlow<ConflictSnapshot?> = _conflicts.asStateFlow()
 
     private val _busy = MutableStateFlow<String?>(null)
-    /** What is running right now ("Cloning…"), or null when idle. */
+    /** What is running right now ("Cloning"), or null when idle. */
     val busy: StateFlow<String?> = _busy.asStateFlow()
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
     fun clearMessage() { _message.value = null }
+
+    /** Goes up each time files were made, moved or deleted here, so a list of them is read again. */
+    private val _filesChanged = MutableStateFlow(0)
+    val filesChanged: StateFlow<Int> = _filesChanged.asStateFlow()
+
+    private val _justDeleted = MutableStateFlow<Pair<String, UndoToken>?>(null)
+    /** The last thing sent to the trash, while it can still be taken back with one tap. */
+    val justDeleted: StateFlow<Pair<String, UndoToken>?> = _justDeleted.asStateFlow()
 
     private val _progress = MutableStateFlow<String?>(null)
     val progress: StateFlow<String?> = _progress.asStateFlow()
@@ -104,6 +112,8 @@ class ProjectController(
             if (p == null) places.save(null)
             else runCatching { was.stillThere(workspaceOf(p)) { draftsOf(p).get(it) != null } }.getOrNull()?.let { show(p, it) }
         }
+        // A project can go without a word to this screen; it must not go on showing one that isn't there.
+        scope.launch { registry.projects.collect { left -> _selected.value?.let { open -> if (left.none { it.id == open.id }) close() } } }
     }
 
     fun open(p: ProjectRecord, part: ProjectPart = if (p.name == PracticeProject.NAME) ProjectPart.AGENT else ProjectPart.FILES) {
@@ -173,13 +183,6 @@ class ProjectController(
 
     // ------------------------------------------------------------------ files by hand
 
-    /** Goes up each time files were made, moved or deleted here, so a list of them is read again. */
-    private val _filesChanged = MutableStateFlow(0)
-    val filesChanged: StateFlow<Int> = _filesChanged.asStateFlow()
-
-    private val _justDeleted = MutableStateFlow<Pair<String, UndoToken>?>(null)
-    /** The last thing sent to the trash, while it can still be taken back with one tap. */
-    val justDeleted: StateFlow<Pair<String, UndoToken>?> = _justDeleted.asStateFlow()
     fun forgetDeleted() { _justDeleted.value = null }
 
     fun newFile(folder: String, name: String) = files({ it.newFile(folder, name) }) { openFile(FileSpot(it.path, 0, 0, 0)) }
@@ -225,7 +228,7 @@ class ProjectController(
         val rec = try { registry.reserve(name?.takeIf { it.isNotBlank() } ?: ProjectRegistry.nameFromUrl(u), u) } catch (e: IllegalArgumentException) {
             _message.value = e.message; return
         }
-        launch("Cloning ${rec.name}…") {
+        launch("Cloning ${rec.name}") {
             val dir = registry.directoryOf(rec)
             dir.parentFile?.mkdirs()
             try {
@@ -268,7 +271,7 @@ class ProjectController(
     }
 
     fun delete(p: ProjectRecord) {
-        launch("Deleting ${p.name}…") {
+        launch("Deleting ${p.name}") {
             if (_selected.value?.id == p.id) close()
             withContext(Dispatchers.IO) { registry.remove(p.id) }
             whenGone(p)
@@ -278,25 +281,25 @@ class ProjectController(
 
     // ------------------------------------------------------------------ changes
 
-    fun stage(paths: List<String>) = act("Staging…") { git.stage(it, paths) }
-    fun unstage(paths: List<String>) = act("Unstaging…") { git.unstage(it, paths) }
-    fun discard(paths: List<String>) = act("Discarding…") { git.discard(it, paths) }
+    fun stage(paths: List<String>) = act("Staging") { git.stage(it, paths) }
+    fun unstage(paths: List<String>) = act("Unstaging") { git.unstage(it, paths) }
+    fun discard(paths: List<String>) = act("Discarding") { git.discard(it, paths) }
 
     fun commit(message: String) {
         val who = identity
-        if (who == null) { _message.value = "Set your name and email under Git access first - commits are never made under an invented identity."; return }
-        act("Committing…") { _message.value = "Committed ${git.commit(it, message, who).take(10)}." }
+        if (who == null) { _message.value = "Set your name and email under Git access first. Each commit carries them."; return }
+        act("Committing") { _message.value = "Committed ${git.commit(it, message, who).take(10)}." }
     }
 
     // ------------------------------------------------------------------ branches / network
 
-    fun checkout(branch: String) = act("Switching to $branch…") { git.checkout(it, branch) }
-    fun createBranch(name: String) = act("Creating $name…") { git.createBranch(it, name.trim()) }
-    fun fetch() = act("Fetching…") { git.fetch(it) { e -> _progress.value = transferText(e) }; _message.value = "Fetched." }
-    fun push() = act("Pushing…") { git.push(it, onEvent = { e -> _progress.value = transferText(e) }); _message.value = "Pushed." }
+    fun checkout(branch: String) = act("Switching to $branch") { git.checkout(it, branch) }
+    fun createBranch(name: String) = act("Creating $name") { git.createBranch(it, name.trim()) }
+    fun fetch() = act("Fetching") { git.fetch(it) { e -> _progress.value = transferText(e) }; _message.value = "Fetched." }
+    fun push() = act("Pushing") { git.push(it, onEvent = { e -> _progress.value = transferText(e) }); _message.value = "Pushed." }
 
     /** Says where a project started on this phone goes, and sends it there the first time. */
-    fun sendTo(address: String) = act("Pushing…") { path ->
+    fun sendTo(address: String) = act("Pushing") { path ->
         val url = address.trim()
         ProjectRegistry.checkAddress(url)
         val p = _selected.value ?: return@act
@@ -309,27 +312,27 @@ class ProjectController(
     }
 
     fun pull() {
-        act("Pulling…") { p ->
+        act("Pulling") { p ->
             _message.value = when (val r = git.pull(p, identity = identity, onEvent = { e -> _progress.value = transferText(e) })) {
                 PullResult.UpToDate -> "Already up to date."
-                is PullResult.FastForwarded -> "Fast-forwarded to ${r.head.take(10)}."
-                is PullResult.Merged -> "Merged cleanly as ${r.head.take(10)}. Push when you are ready."
-                is PullResult.Conflicts -> "Merge stopped: ${if (r.paths.size == 1) "1 file clashes" else "${r.paths.size} files clash"}. Resolve them below - nothing is lost, and you can abort."
+                is PullResult.FastForwarded -> "Up to date with the newest, ${r.head.take(10)}."
+                is PullResult.Merged -> "Yours and theirs are joined, ${r.head.take(10)}. Push when you're ready."
+                is PullResult.Conflicts -> "${if (r.paths.size == 1) "1 file clashes" else "${r.paths.size} files clash"} with yours. Settle that below. Nothing is lost, and you can still go back."
             }
         }
     }
 
     // ------------------------------------------------------------------ conflicts
 
-    fun resolveFile(file: String, choice: ResolveChoice) = act("Resolving $file…") { git.resolveFile(it, file, choice) }
-    fun resolveRegions(file: String, choices: Map<Int, ResolveChoice>) = act("Resolving $file…") { git.resolveRegions(it, file, choices) }
+    fun resolveFile(file: String, choice: ResolveChoice) = act("Resolving $file") { git.resolveFile(it, file, choice) }
+    fun resolveRegions(file: String, choices: Map<Int, ResolveChoice>) = act("Resolving $file") { git.resolveRegions(it, file, choices) }
 
     fun continueMerge(message: String?) {
-        act("Finishing the merge…") { _message.value = "Merge committed as ${git.continueOperation(it, message, identity).take(10)}. Push when you are ready." }
+        act("Finishing") { _message.value = "Joined and committed, ${git.continueOperation(it, message, identity).take(10)}. Push when you're ready." }
     }
 
     fun abortMerge(discardLocalChanges: Boolean) {
-        act("Aborting the merge…") { git.abortOperation(it, discardLocalChanges); _message.value = "Merge abandoned; your files are back as they were." }
+        act("Going back") { git.abortOperation(it, discardLocalChanges); _message.value = "Your files are back as they were." }
     }
 
     // ------------------------------------------------------------------ plumbing
