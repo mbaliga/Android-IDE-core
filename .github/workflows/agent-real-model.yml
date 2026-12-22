@@ -7,6 +7,10 @@ name: Agent with a real model
 
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        description: "Agent, Choice, or * for both"
+        default: "*"
   push:
     # Six runners for up to an hour, so other branches ask for it by hand.
     branches: ["claude/fonebrew-agent"]
@@ -19,7 +23,8 @@ on:
 
 concurrency:
   group: agent-real-model-${{ github.ref }}
-  cancel-in-progress: true
+  # An hour of six runners is worth finishing. A later push waits, and replaces any other that waits.
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -88,6 +93,7 @@ jobs:
           FONEBREW_MODEL_WINDOW: "8192"
           FONEBREW_MODEL_REPORT: /tmp/report.md
         run: |
-          ./gradlew --no-daemon :core-engine:testFullDebugUnitTest --tests '*RealModelAgentTest*' --tests '*RealModelChoiceTest*'
-          { echo "### ${{ matrix.model.name }}"; cat /tmp/report.md; echo; cat /tmp/report.md.choice; } | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "::group::What was said"; cat /tmp/report.md.talk /tmp/report.md.choice.talk; echo "::endgroup::"
+          touch /tmp/report.md.talk; tail -f /tmp/report.md.talk &
+          ./gradlew --no-daemon :core-engine:testFullDebugUnitTest --tests '*RealModel${{ inputs.what || '*' }}*'
+          { echo "### ${{ matrix.model.name }}"; cat /tmp/report.md /tmp/report.md.choice 2>/dev/null; } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ ! -f /tmp/report.md.choice.talk ] || { echo "::group::How it chose"; cat /tmp/report.md.choice.talk; echo "::endgroup::"; }

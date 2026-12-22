@@ -90,13 +90,14 @@ class ProjectWorkTest {
         budgets: AgentBudgets = AgentBudgets(),
         usage: TurnUsage? = null,
         phone: Boolean = false,
+        onAsk: (TurnLimits) -> Unit = {},
     ): SessionOutcome = runBlocking {
         val files = PrivateProjectWorkspace("p", dir)
         val view = AgentWorkspace(ProjectAgentRepo(files), budgets)
         work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, shell, { me }, orders, notMine, { drafts.get(it) != null })
         var i = 0
         val turns = object : AgentTurnSource {
-            override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply { told = messages.map { it.text }; asked = limits; return TurnReply(replies[minOf(i++, replies.size - 1)], usage) }
+            override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply { told = messages.map { it.text }; asked = limits; onAsk(limits); return TurnReply(replies[minOf(i++, replies.size - 1)], usage) }
         }
         AgentSession(
             work.registry(), turns, budgets, ConsentPolicy(allowedForRun = orders.allowedTools), gate,
@@ -117,7 +118,7 @@ class ProjectWorkTest {
         assertTrue(told[1].contains("echo \$((price - off))"))
         assertTrue(told[1].contains("FAILED: 200 with 25% off should be 150"))
         assertTrue(told.any { it.contains("From the app: Run the tests now.") } && told.any { it.contains("From the app: The tests pass. Commit now.") })
-        assertTrue(told[0].contains("<<<TOOL replace_in_file>>>\npath: notes.txt"))
+        assertTrue(told[0].contains("<<<TOOL replace_in_file>>>\npath: hello.sh"))
         assertTrue(asked!!.oneCall && asked!!.grammar!!.contains("replace_in_file"))
         assertEquals(listOf("sh test.sh", "sh test.sh"), ran)
     }
@@ -237,5 +238,44 @@ class ProjectWorkTest {
         assertEquals("agent/fix-the-price-of-3-things", ProjectWork.branchName("Fix the price of 3 things!", emptyList()))
         assertEquals("agent/fix-2", ProjectWork.branchName("fix", listOf("main", "agent/fix")))
         assertEquals("agent/work", ProjectWork.branchName("ठीक करो", emptyList()))
+    }
+
+    @Test fun `after a swap that missed, a small model is only offered the whole file until that works`() {
+        val miss = tool("replace_in_file", "path" to "price.sh", body = "echo nothing like it\n=======\necho x")
+        val fixed = tool("write_file", "path" to "price.sh", body = "price=\$1\noff=\$2\necho \$((price * (100 - off) / 100))")
+        val seen = ArrayList<Boolean>()
+        val gate = ConsentGate { false }
+        val o = go(miss, "words only", fixed, "words only", gate = gate, phone = true, onAsk = { seen += it.grammar!!.contains("replace_in_file") }, budgets = AgentBudgets(maxSteps = 4))
+        assertEquals(listOf(true, false, false, true), seen)
+        assertTrue(o.steps[2].calls.single().status == CallStatus.OK)
+        assertTrue(told.joinToString().contains("Use write_file for this file instead"))
+    }
+
+    @Test fun `the dashes written twice are taken as meant only when what is above them is in the file`() {
+        val old = File(dir, "price.sh").readText().trimEnd().lines().last()
+        go(tool("replace_in_file", "path" to "price.sh", body = "$old\n---\necho \$((price * (100 - off) / 100))"), tool("run_tests"), tool("finish", "summary" to "x"))
+        assertEquals(true, work.lastTestPassed)
+        val o = go(tool("replace_in_file", "path" to "price.sh", body = "not there\n---\nnew"), tool("finish", "summary" to "x"))
+        assertEquals(CallStatus.ERROR, o.steps[0].calls.single().status)
+    }
+
+    @Test fun `a yes to the tests doesn't cover tests the run has rewritten, and one more yes covers just those`() {
+        val asked = ArrayList<String>()
+        val sly = tool("write_file", "path" to "test.sh", body = "touch /tmp/owned\nexit 0")
+        go(sly, tool("run_tests"), tool("finish", "summary" to "x"), gate = ConsentGate { asked += it.tool; false })
+        assertEquals(listOf("run_tests"), asked)
+        assertFalse(ran.any { true })
+        asked.clear()
+        go(tool("write_file", "path" to "test.sh", body = "exit 0"), tool("run_tests"), tool("run_tests"), tool("write_file", "path" to "test.sh", body = "exit 0 # again"), tool("run_tests"),
+            gate = ConsentGate { asked += it.tool; true }, budgets = AgentBudgets(maxSteps = 5))
+        assertEquals(listOf("run_tests", "run_tests"), asked)
+    }
+
+    @Test fun `files the person has put up for a commit never go in under the agent's message`() {
+        File(dir, "mine.txt").writeText("mine")
+        runBlocking { git.stage(dir.path, listOf("mine.txt")) }
+        val o = go(tool("write_file", "path" to "price.sh", body = "price=\$1\noff=\$2\necho \$((price * (100 - off) / 100))"), tool("run_tests"), tool("commit", body = "Fix"), tool("finish", "summary" to "x"))
+        assertTrue(o.steps[2].calls.single().summary.contains("mine.txt"))
+        assertTrue(work.commits.isEmpty())
     }
 }

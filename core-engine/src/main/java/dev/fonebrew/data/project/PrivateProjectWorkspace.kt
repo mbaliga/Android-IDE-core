@@ -49,8 +49,21 @@ class PrivateProjectWorkspace(override val projectId: String, root: File) : Proj
         return rel to target
     }
 
+    /**
+     * Looks at where [rel] really lands before anything is made there. The folders above it may not exist
+     * yet, so it is the nearest one that does which has to be inside the project, and not in `.git`: a
+     * project that was cloned can hold links that lead to either.
+     */
     private fun requireWritable(rel: String) {
         if (WorkspacePaths.isInGit(rel)) throw WorkspaceException(WorkspaceErrorKind.PROTECTED, "'.git' is managed by the Git engine", rel)
+        if (rel.isEmpty()) return
+        var above = rootPath.resolve(rel).parent
+        while (above != rootPath && !Files.exists(above, LinkOption.NOFOLLOW_LINKS)) above = above.parent
+        val real = try { above.toRealPath() } catch (e: IOException) { throw io(rel, e) }
+        if (!real.startsWith(rootPath)) throw WorkspaceException(WorkspaceErrorKind.OUTSIDE_ROOT, "'$rel' resolves outside the project", rel)
+        if (rootPath.relativize(real).any { it.toString().equals(".git", ignoreCase = true) }) {
+            throw WorkspaceException(WorkspaceErrorKind.PROTECTED, "'$rel' leads into '.git', which is managed by the Git engine", rel)
+        }
     }
 
     private fun io(rel: String, e: IOException) = WorkspaceException(WorkspaceErrorKind.IO, "I/O error on '$rel': ${e.javaClass.simpleName}", rel, e)
