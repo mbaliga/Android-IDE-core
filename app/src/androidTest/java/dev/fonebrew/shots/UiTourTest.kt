@@ -170,8 +170,7 @@ class UiTourTest {
         stop("03-settings-model-list") { tap("Models"); byLabel("Get the newest").performScrollTo() }
         stop("03-settings-me") { tap("General"); tap("Me · Myself · I") }
         back()
-        // The page stays where it was scrolled to, so the choice at its top may be out of sight.
-        stop("03-settings-free") { tap("Models"); byLabel("Cloud, your key").performScrollTo(); tap("Cloud, your key"); tap("Free tiers") }
+        stop("03-settings-free") { tap("Models"); tap("Cloud, your key"); tap("Free tiers") }
         back()
         back()
         stop("04-todo") { room("To-do") }

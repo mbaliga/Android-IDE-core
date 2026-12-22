@@ -19,6 +19,11 @@ class CatalogNewsTest {
         assertSame(old, CatalogNews.newer(list("2027-01-01"), old))
     }
 
+    @Test fun `its date reads like one`() {
+        assertEquals("11 July 2026", CatalogNews.day("2026-07-11"))
+        assertEquals("last summer", CatalogNews.day("last summer"))
+    }
+
     @Test fun `it names what is new`() {
         val before = list("1", model("a"))
         assertEquals("One new model: Model b.", CatalogNews.line(before, list("2", model("a"), model("b"))))

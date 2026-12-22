@@ -1,5 +1,9 @@
 package dev.fonebrew.domain.catalog
 
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 /** What a newly fetched model list changed, for whoever asked for it. */
 object CatalogNews {
     /** The list to go by: a fetched one, unless this version of the app came with a newer one. */
@@ -17,6 +21,11 @@ object CatalogNews {
             else -> "${new.size} new models."
         }
     }
+
+    /** The list's own date the way people write one, or as it came when it isn't one. */
+    fun day(lastUpdated: String): String = runCatching { DAY.format(LocalDate.parse(lastUpdated)) }.getOrDefault(lastUpdated)
+
+    private val DAY = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
 
     private fun ready(c: RemoteModelCatalog) = c.entries.filter { it.kind != RemoteCatalogKind.UNKNOWN && it.downloadUrl != null }
 }

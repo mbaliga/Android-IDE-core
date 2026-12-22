@@ -205,7 +205,7 @@ private fun ModelList(onNew: () -> Unit) {
     var said by remember { mutableStateOf<String?>(null) }
 
     SettingsSection("This list") {
-        SettingsNote(listOfNotNull(said, dated.ifBlank { null }?.let { "It was last changed on $it." }).joinToString(" "))
+        SettingsNote(listOfNotNull(said, dated.ifBlank { null }?.let { "It was last changed on ${CatalogNews.day(it)}." }).joinToString(" "))
         HylePill(if (getting) "Getting it" else "Get the newest", { asking = true }, enabled = !getting, secondary = true)
     }
     if (asking) GoOnlineSheet(
