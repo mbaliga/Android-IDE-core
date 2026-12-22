@@ -317,7 +317,7 @@ class ChatViewModelCouncilTest {
 
         vm.send("compare"); settle()
 
-        assertTrue(vm.uiState.value.error!!.contains("model-diversity"))
+        assertEquals("There are no models to ask yet. Add two in Settings, Models.", vm.uiState.value.error)
         assertTrue(h.nodes().isEmpty())
         assertEquals(0, h.service.starts)
     }

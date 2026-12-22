@@ -48,7 +48,7 @@ fun MeScreen(onClose: () -> Unit) {
         } else {
             Column(Modifier.padding(top = 12.dp)) { StayedHere(used.provenanceSplit, locale) }
             SettingsSection("What it took", info = "Every reply is counted on this phone. The cost uses the prices you set for each provider in Settings, Models.") {
-                InputOutputCard(used.totals, locale, currency)
+                InputOutputCard(used.totals, locale, currency, showCost = true)
             }
             SettingsSection("By model") {
                 used.byModel.forEach { (id, m) ->
