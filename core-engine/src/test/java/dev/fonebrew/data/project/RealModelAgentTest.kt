@@ -97,7 +97,9 @@ class RealModelAgentTest {
         runBlocking { engine.loadModel(model!!, window) }
         val spec = ModelSpec("m", "m", "m", window, engine.tokenizerId, TemplateId.PLAIN, Runtime.LOCAL_GGUF, modelPath = model)
         val out = StringBuilder("| Job | Try | Right | Committed | Ended | Steps | Time |\n|---|---|---|---|---|---|---|\n")
-        val talk = StringBuilder()
+        // Written as it goes, so a slow run can be watched.
+        val live = System.getenv("FONEBREW_MODEL_REPORT")?.let { File("$it.talk").apply { writeText("") } }
+        val talk = object { fun append(s: String) { live?.appendText(s) ?: print(s) } }
         for (job in jobs) for (round in 1..rounds) {
             val dir = File(GitTestSupport.tempDir("real"), "p").also { it.mkdirs() }
             job.files.forEach { (p, t) -> File(dir, p).writeText(t) }
@@ -115,12 +117,12 @@ class RealModelAgentTest {
                     CommandOutcome(if (p.exitValue() == 0) CommandOutcome.Kind.SUCCEEDED else CommandOutcome.Kind.FAILED, text.takeLast(4000))
                 }
                 val files = PrivateProjectWorkspace("p", dir)
-                val budgets = AgentBudgets(maxSteps = AgentBudgets.DEFAULT_WORK_STEPS, maxContextBytes = 2_000_000, maxWallMs = 12 * 60_000).fitting(window)
+                val budgets = AgentBudgets(maxSteps = AgentBudgets.DEFAULT_WORK_STEPS, maxContextBytes = 2_000_000, maxWallMs = 8 * 60_000).fitting(window)
                 val view = AgentWorkspace(ProjectAgentRepo(files), budgets)
                 val orders = WorkOrders(true, job.test, "phone", true, true, 60)
                 val work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, NoDrafts, saveOpenBuffers = true), git, shell, { me }, orders)
                 val done = AgentSession(
-                    work.registry(), listening(AgentEngineTurnSource(engine, spec, CancelToken(), priceFor = { UsagePricing.ON_DEVICE }), talk), budgets, ConsentPolicy(allowedForRun = orders.allowedTools),
+                    work.registry(), listening(AgentEngineTurnSource(engine, spec, CancelToken(), priceFor = { UsagePricing.ON_DEVICE }), talk::append), budgets, ConsentPolicy(allowedForRun = orders.allowedTools),
                     observer = object : AgentObserver { override fun onEvent(event: RunEvent) { if (event is RunEvent.Check) talk.append("[app] ${event.detail?.text}\n") } },
                     mode = AgentMode.WORK, course = CourseWatch(RunWatcher(objective = job.objective)), oneCall = spec.isOnDevice,
                 ).run(job.objective, emptyMap(), view, work.opening(job.objective))
@@ -131,8 +133,8 @@ class RealModelAgentTest {
             }
             out.append(line); talk.append(line)
         }
-        println(out); println(talk)
-        System.getenv("FONEBREW_MODEL_REPORT")?.let { File(it).writeText("$out"); File("$it.talk").writeText("$talk") }
+        println(out)
+        System.getenv("FONEBREW_MODEL_REPORT")?.let { File(it).writeText("$out") }
     }
 
     /** Facts about the engine itself, so these do fail: they don't hang on what a model happens to say. */
@@ -173,9 +175,9 @@ class RealModelAgentTest {
     }
 
     /** What the model is sent and what it says, written down as it happens; the turns themselves are the app's own. */
-    private fun listening(turns: AgentTurnSource, talk: StringBuilder) = AgentTurnSource { messages, limits ->
+    private fun listening(turns: AgentTurnSource, say: (String) -> Unit) = AgentTurnSource { messages, limits ->
         val last = messages.last()
-        talk.append(if (messages.size == 2) "--- first message\n${last.text}\n" else "--- app\n${last.text}\n")
-        turns.next(messages, limits).also { talk.append("--- model (${it.usage?.outputTokens ?: 0} tokens)\n${it.text}\n") }
+        say(if (messages.size == 2) "--- first message\n${last.text}\n" else "--- app\n${last.text}\n")
+        turns.next(messages, limits).also { say("--- model (${it.usage?.outputTokens ?: 0} tokens)\n${it.text}\n") }
     }
 }
