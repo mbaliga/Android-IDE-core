@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -40,19 +39,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.Text
@@ -78,19 +73,14 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.m3.Markdown
 import dev.fonebrew.domain.markdown.StreamingMarkdown
-import dev.fonebrew.core_engine.R
-import androidx.activity.compose.BackHandler
-import dev.fonebrew.data.DownloadCenter
 import dev.fonebrew.domain.GeneratedToken
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.bridge.BridgeCodec
@@ -104,14 +94,8 @@ import dev.fonebrew.domain.tree.Attachments
 import dev.fonebrew.domain.tree.Conversations
 import dev.fonebrew.domain.tree.PathView
 import dev.fonebrew.domain.tree.Sources
-import dev.fonebrew.flavor.InvocationFeatures
-import com.asystemofcells.hyle.cells.HeaderGlyph
-import com.asystemofcells.hyle.cells.HyleBottomTabBar
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleChip
+import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleField
-import com.asystemofcells.hyle.cells.HyleHeaderButton
-import com.asystemofcells.hyle.cells.HyleTabSpec
 import com.asystemofcells.hyle.cells.FileImage
 import com.asystemofcells.hyle.cells.HyleFocusLens
 import com.asystemofcells.hyle.cells.HyleLensActions
@@ -119,8 +103,6 @@ import com.asystemofcells.hyle.cells.HyleLensHeading
 import com.asystemofcells.hyle.cells.HyleRadialMenu
 import com.asystemofcells.hyle.cells.HyleRadialMenuItem
 import com.asystemofcells.hyle.cells.HyleSealedLens
-import com.asystemofcells.hyle.component.HyleOnOffToggle
-import com.asystemofcells.hyle.cells.hylePulse
 import com.asystemofcells.hyle.cells.rememberHyleHaptics
 import dev.fonebrew.ui.components.MentionPopup
 import dev.fonebrew.ui.components.MentionTarget
@@ -133,8 +115,6 @@ import dev.fonebrew.ui.components.matchMentions
 import dev.fonebrew.ui.components.matchSlashCommands
 import dev.fonebrew.ui.curation.RoundtableRequest
 import dev.fonebrew.ui.curation.RoundtableSlot
-import dev.fonebrew.ui.curation.VersionSuggestSlot
-import dev.fonebrew.ui.develop.TerminalFacet
 import dev.fonebrew.ui.search.InChatFindBar
 import dev.fonebrew.ui.search.InChatFindPresenter
 import dev.fonebrew.ui.state.CostLinePresenter
@@ -143,6 +123,35 @@ import dev.fonebrew.ui.state.TurnProvenance
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphButton
+import com.asystemofcells.hyle.cells.HyleGlyphIcon
+import com.asystemofcells.hyle.cells.HylePillTone
+import dev.fonebrew.ui.theme.ModelMark
+import dev.fonebrew.ui.chat.AddSheet
+import dev.fonebrew.ui.chat.ChatComposer
+import dev.fonebrew.ui.chat.ChatHeader
+import dev.fonebrew.ui.chat.ComposerModes
+import dev.fonebrew.ui.chat.ComposerNotice
+import dev.fonebrew.ui.chat.ConversationSheet
+import dev.fonebrew.ui.chat.ModelLine
+import dev.fonebrew.ui.chat.ModelSheet
+import dev.fonebrew.ui.chat.ModelSizes
+import dev.fonebrew.ui.chat.RunningSheet
+import dev.fonebrew.ui.chat.RunningStrip
+import dev.fonebrew.ui.chat.TurnActionsSheet
+import dev.fonebrew.ui.chat.appendSpoken
+import dev.fonebrew.ui.chat.modelLine
+import dev.fonebrew.ui.chat.rememberDictation
+import dev.fonebrew.ui.chat.runningLine
 
 /**
  * The home room of the spatial shell: the active thread. No app chrome beyond a
@@ -190,10 +199,12 @@ fun ChatScreen(
      *  switch this screen's lens back to Chat once, then [onComposerRequestConsumed]. */
     composerRequest: Boolean = false,
     onComposerRequestConsumed: () -> Unit = {},
+    /** The one terminal lives in Develop; the chat's "/terminal" command goes there. */
+    onOpenTerminal: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
-    val instrumentsExpanded by viewModel.instrumentsExpanded.collectAsState()
     val entropyColoring by viewModel.entropyColoring.collectAsState()
+    val chatNames by viewModel.chatNames.collectAsState()
     // The Conversation Instrument (STUDIO_UX_SPEC.md §4-5): verdicts/bookmarks/versions/
     // compaction directives keyed by message id, for the per-bubble controls + curation sheet.
     val verdicts by viewModel.verdicts.collectAsState()
@@ -204,7 +215,7 @@ fun ChatScreen(
     // (not a bare remember{} here — same class of bug as the composer-draft-text bug this
     // codebase already fixed once).
     val pendingAttachments by viewModel.pendingAttachments.collectAsState()
-    var input by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
     var showModelSheet by remember { mutableStateOf(false) }
     var showPlus by remember { mutableStateOf(false) }
     // W1: gallery pick needs no runtime permission (Android Photo Picker); camera capture writes
@@ -249,12 +260,14 @@ fun ChatScreen(
     // row hands off to, when a paid layer has installed RoundtableSlot — see its KDoc. Null in
     // the bare open core, where that row is never even shown (see TurnActionsSheet below).
     var roundtableRequest by remember { mutableStateOf<RoundtableRequest?>(null) }
-    // D1: dismissible "Connect your repos" home card (session-scoped dismissal).
-    var connectDismissed by remember { mutableStateOf(false) }
+    var showConversationSheet by remember { mutableStateOf(false) }
+    var showRunning by remember { mutableStateOf(false) }
+    var showMe by rememberSaveable { mutableStateOf(false) }
     // THREAD_TOPOLOGY_PLAN.md WP7: the Instruments panel — entry from the expanded
     // InstrumentsStrip below.
     var showInstruments by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val clipboard = LocalClipboardManager.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -278,14 +291,8 @@ fun ChatScreen(
         onFindRequestConsumed()
     }
     val currentFindHit = findResult.hits.getOrNull(findIndex)
-    // The thread list's leading "connect repos" card (below) shifts every step's LazyColumn
-    // item index by one when shown — read the same signal here so find-scroll lands on the
-    // right row instead of one off.
     val ctx0 = LocalContext.current
     val container0 = (ctx0.applicationContext as dev.fonebrew.FonebrewApp).container
-    val gitHosts by container0.gitHostStore.hosts.collectAsState()
-    val findScrollPrefix = if (!connectDismissed && gitHosts.isEmpty()) 1 else 0
-
     // Lane A3: "Read aloud" — on-device TextToSpeech only (binding rule 2, no network TTS; see
     // OnDeviceReadAloud's own KDoc). One engine for this screen's whole lifetime; `ttsAvailable`
     // starts `null` ("not known yet") and resolves to true/false from the engine's own one-shot
@@ -348,20 +355,6 @@ fun ChatScreen(
     val costCurrencyCode by container0.pricingStore.currencyCode.collectAsState()
     val costLocale = java.util.Locale.getDefault()
 
-    // Chat / Terminal / Tasks — three lenses on the centre's one activity: ask in Chat and it
-    // runs, drive the shell directly in Terminal (§ owner spec, 2026-07-27), or watch what's
-    // running underneath in Tasks. Tasks joined as a peer tab in the 2026-08-21 consolidation:
-    // it was the bottom CenterViewTabBar's "Background" lens, and when that bar died (it showed
-    // chat's tabs in every room) the lens moved here rather than vanishing. The collapsed
-    // [BackgroundTasksStrip] inside Chat stays — it's the one-line summary; this is the full
-    // window. Back returns to Chat first (BackHandler below), same contract the bottom bar had.
-    var chatTab by remember { mutableStateOf(ChatTab.CHAT) }
-    // Gated on atHome so the spatial shell's own room-closing BackHandler (registered earlier,
-    // so lower priority when both are enabled) still wins whenever a room is open.
-    BackHandler(enabled = atHome && chatTab != ChatTab.CHAT) { chatTab = ChatTab.CHAT }
-    val universalTabBarPosition by container0.sessionStore.tabBarPosition.collectAsState()
-    val roomTabBarOverrides by container0.sessionStore.roomTabBarPosition.collectAsState()
-    val tabBarPosition = roomTabBarOverrides["chat"] ?: universalTabBarPosition
     val activeDownloads by container0.downloadCenter.active.collectAsState()
     val backgroundJobs by container0.backgroundJobs.jobs.collectAsState()
     LaunchedEffect(Unit) {
@@ -374,16 +367,17 @@ fun ChatScreen(
     // Slash commands: a keyboard-driven shortcut to the same actions the header chips, "+" sheet,
     // and composer-mode row already expose — nothing here reaches for a navigation hook the
     // screen doesn't already have.
-    val slashCommands = remember(onOpenChats, onOpenSettings) {
+    val slashCommands = remember(onOpenChats, onOpenSettings, onOpenTree, onOpenTerminal) {
         listOf(
-            SlashCommand("/chat", "Switch to Chat") { chatTab = ChatTab.CHAT },
-            SlashCommand("/terminal", "Switch to Terminal") { chatTab = ChatTab.TERMINAL },
-            SlashCommand("/tasks", "Switch to Background Tasks") { chatTab = ChatTab.TASKS },
-            SlashCommand("/participants", "Manage council participants") { showParticipants = true },
-            SlashCommand("/models", "Switch model") { showModelSheet = true },
-            SlashCommand("/image", "Generate an image") { viewModel.setComposerMode(ComposerMode.IMAGE) },
-            SlashCommand("/chats", "Open Chats") { onOpenChats() },
-            SlashCommand("/settings", "Open Settings") { onOpenSettings() },
+            SlashCommand("/new", "Start a new chat") { viewModel.newChat() },
+            SlashCommand("/models", "Change the model") { showModelSheet = true },
+            SlashCommand("/voices", "Choose who answers") { showParticipants = true },
+            SlashCommand("/image", "Make an image") { viewModel.setComposerMode(ComposerMode.IMAGE) },
+            SlashCommand("/running", "See what is running") { showRunning = true },
+            SlashCommand("/tree", "See this chat's branches") { onOpenTree() },
+            SlashCommand("/chats", "Go to Chats") { onOpenChats() },
+            SlashCommand("/terminal", "Go to the terminal") { onOpenTerminal() },
+            SlashCommand("/settings", "Go to Settings") { onOpenSettings() },
         )
     }
     val slashMatches = matchSlashCommands(input, slashCommands)
@@ -432,7 +426,7 @@ fun ChatScreen(
     }
     val onRailJump: (String) -> Unit = { nodeId ->
         val stepIndex = state.steps.indexOfFirst { it.node.id == nodeId }
-        if (stepIndex >= 0) scope.launch { listState.animateScrollToItem(findScrollPrefix + stepIndex) }
+        if (stepIndex >= 0) scope.launch { listState.animateScrollToItem(stepIndex) }
     }
 
     // Fixed per audit: VerdictDragRibbon's live capture-importance preview used to hardcode
@@ -453,14 +447,11 @@ fun ChatScreen(
     LaunchedEffect(currentFindHit) {
         val hit = currentFindHit ?: return@LaunchedEffect
         val stepIndex = state.steps.indexOfFirst { it.node.id == hit.nodeId }
-        if (stepIndex >= 0) listState.animateScrollToItem(findScrollPrefix + stepIndex)
+        if (stepIndex >= 0) listState.animateScrollToItem(stepIndex)
     }
 
     LaunchedEffect(composerRequest) {
-        if (composerRequest) {
-            chatTab = ChatTab.CHAT
-            onComposerRequestConsumed()
-        }
+        if (composerRequest) onComposerRequestConsumed()
     }
 
     // §7: text shared in / selected elsewhere arrives here — prefill the input, and land on
@@ -469,14 +460,52 @@ fun ChatScreen(
     LaunchedEffect(intake) {
         intake?.text?.let {
             input = it
-            chatTab = ChatTab.CHAT
             viewModel.consumeIntake()
         }
     }
 
-    LaunchedEffect(state.steps.size, state.streamingTokens.size, state.genPhase) {
-        val count = state.steps.size + if (state.genPhase != GenPhase.IDLE) 1 else 0
-        if (count > 0) listState.animateScrollToItem(count - 1)
+    // Follow the newest words only while the reader is at the end. Scrolling up to reread stops it;
+    // coming back to the end, or sending something, starts it again.
+    var following by remember { mutableStateOf(true) }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (!listState.isScrollInProgress) following = !listState.canScrollForward
+    }
+    LaunchedEffect(state.steps.size, state.steps.firstOrNull()?.node?.id) {
+        following = true
+        listState.scrollBy(END_PX)
+    }
+    LaunchedEffect(state.streamingTokens.size, state.genPhase, state.councilCards.size) {
+        if (following) listState.scrollBy(END_PX)
+    }
+
+    val dictation = rememberDictation(
+        onText = { input = appendSpoken(input, it) },
+        onProblem = { problem -> scope.launch { snackbar.showSnackbar(problem) } },
+    )
+    fun readAloud(step: PathView.Step) {
+        val text = dev.fonebrew.domain.markdown.SpeechText.plain(step.node.content)
+        when {
+            speakingStepId == step.node.id -> { readAloud.stop(); speakingStepId = null }
+            text.isBlank() || !readAloud.isAvailable() ->
+                scope.launch { snackbar.showSnackbar("This phone has no offline voice installed.") }
+            else -> {
+                speakingStepId = step.node.id
+                readAloud.speak(text) { if (speakingStepId == step.node.id) speakingStepId = null }
+            }
+        }
+    }
+    fun copy(text: String) {
+        clipboard.setText(AnnotatedString(text))
+        scope.launch { snackbar.showSnackbar("Copied") }
+    }
+    val sizes: @Composable (Modifier, String) -> Unit = { modifier, title ->
+        val downloads by viewModel.modelDownloads.collectAsState()
+        ModelSizes(
+            choices = viewModel.modelSizes, preselected = viewModel.preselectedSize, device = viewModel.device,
+            downloads = downloads, onDownload = viewModel::downloadModel, onPause = viewModel::pauseDownload,
+            onResume = viewModel::resumeDownload, onCancel = viewModel::cancelDownload,
+            onUseKey = { showModelSheet = false; onOpenModels() }, modifier = modifier, title = title,
+        )
     }
 
     // Turn failures surface as a snackbar; when the path ends on an unanswered
@@ -500,47 +529,23 @@ fun ChatScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
         ) {
-            // TOP file tabs sit outside the room chrome and merge into its upper edge. The
-            // header follows inside the room, matching the traditional and immersive references.
-            if (tabBarPosition != "BOTTOM") {
-                ChatTabBar(
-                    tab = chatTab,
-                    position = tabBarPosition,
-                    onSelect = { chatTab = it },
-                )
-            }
-            HomeHeader(
-                state = state,
-                onBadgeTap = { if (!state.isGenerating) showModelSheet = true },
-                onTitleClick = { showParticipants = true },
-                onOpenChats = onOpenChats,
-                onOpenSettings = onOpenSettings,
-                onOpenTree = onOpenTree,
+            ChatHeader(
+                title = state.steps.firstOrNull()?.node?.id?.let { chatNames[it] } ?: state.steps.firstOrNull { it.node.role == Role.USER }
+                    ?.node?.content?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(60) ?: "New chat",
+                line = modelLine(state),
+                status = headerStatus(state),
+                showMenu = true,
+                onMe = { showMe = true },
+                onModel = { if (!state.isGenerating) showModelSheet = true },
+                onMenu = { showConversationSheet = true },
             )
-            when (chatTab) {
-                ChatTab.TERMINAL -> Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                ) {
-                    TerminalFacet()
-                }
-                ChatTab.TASKS -> TasksLens(
-                    center = container0.downloadCenter,
-                    viewModel = viewModel,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
-                ChatTab.CHAT -> Column(Modifier.weight(1f)) {
-            BackgroundTasksStrip(activeDownloads, backgroundJobs)
-            InstrumentsStrip(
-                state = state,
-                input = input,
-                expanded = instrumentsExpanded,
-                onToggle = { viewModel.setInstrumentsExpanded(!instrumentsExpanded) },
-                entropyColoring = entropyColoring,
-                onEntropyColoring = viewModel::setEntropyColoring,
-                onOpenCompaction = { viewModel.openCompactionPreview() },
-                onOpenInstruments = { showInstruments = true },
+            Column(Modifier.weight(1f)) {
+            RunningStrip(
+                // The new chat already shows its own download; say it once.
+                line = runningLine(
+                    if (state.steps.isEmpty() && state.offersModel) emptyList() else activeDownloads.values, backgroundJobs,
+                ),
+                onOpen = { showRunning = true },
             )
             if (findOpen) {
                 InChatFindBar(
@@ -564,45 +569,14 @@ fun ChatScreen(
             Box(modifier = Modifier.weight(1f).then(threadModifier)) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    // D1: "Connect your repos" — only when no Git host is wired and
-                    // not dismissed. Opens Settings, where the token-first wizard lives.
-                    if (!connectDismissed) {
-                        item("connect-repos") {
-                            val ctx = LocalContext.current
-                            val hosts by (ctx.applicationContext as dev.fonebrew.FonebrewApp)
-                                .container.gitHostStore.hosts.collectAsState()
-                            if (hosts.isEmpty()) {
-                                Card(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                    border = BorderStroke(1.dp, LocalHyleColors.current.hairline),
-                                ) {
-                                    Column(Modifier.padding(14.dp)) {
-                                        Text("Connect your repos", style = MaterialTheme.typography.titleMedium)
-                                        Text(
-                                            "Develop on your own Git host — browse code, run loops, see builds, install APKs, manage a board, all in-app.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Spacer(Modifier.size(8.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            HyleButton("Connect", onClick = onOpenSettings)
-                                            HyleButton("Not now", onClick = { connectDismissed = true }, secondary = true)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (state.steps.isEmpty() && state.streamingText == null) {
-                        item {
-                            if (state.noModelActive) {
-                                SetupCard(viewModel, onOpenModels)
-                            } else {
-                                EmptyHint()
+                    if (state.steps.isEmpty() && state.genPhase == GenPhase.IDLE) {
+                        item("start") {
+                            Box(Modifier.fillParentMaxHeight(0.86f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                if (state.offersModel) sizes(Modifier, "Pick a size to start") else NewChatHint(modelLine(state))
                             }
                         }
                     }
@@ -625,6 +599,11 @@ fun ChatScreen(
                             costLocale = costLocale,
                             onSwitch = { dir -> viewModel.switchAlternative(step.node.id, dir) },
                             onLongPress = { actionStep = step },
+                            isLast = step.node.id == state.steps.lastOrNull()?.node?.id,
+                            readingAloud = speakingStepId == step.node.id,
+                            onCopy = { copy(step.node.content) },
+                            onReadAloud = { readAloud(step) },
+                            onTryAgain = { viewModel.tryAgain(step.node.id) },
                             onCompare = { viewModel.openCompare(step.node.id) },
                             onChooseForMe = { viewModel.chooseForMe(step.node.id) },
                             chooseForMeEnabled = state.genPhase == GenPhase.IDLE,
@@ -635,7 +614,7 @@ fun ChatScreen(
                                     viewModel.openConversation(srcRoot)
                                 } else if (srcNode != null) {
                                     val idx = state.steps.indexOfFirst { it.node.id == srcNode }
-                                    if (idx >= 0) scope.launch { listState.animateScrollToItem(findScrollPrefix + idx) }
+                                    if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
                                 }
                             },
                             highlighted = findOpen && currentFindHit?.nodeId == step.node.id,
@@ -726,70 +705,22 @@ fun ChatScreen(
                                 if (state.genPhase != GenPhase.IDLE) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("working…", style = MaterialTheme.typography.labelSmall)
+                                    Text("They are answering", style = MaterialTheme.typography.bodyMedium)
                                 } else {
-                                    HyleButton("Auto-merge (model)", onClick = { viewModel.autoMergeCouncil() })
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "or tap a voice to continue",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    HylePill("Merge the answers", { viewModel.autoMergeCouncil() }, secondary = true)
                                 }
                             }
                         }
                     }
                 }
 
-                // Down-arrow FAB (§2): appears whenever the view left the newest turn.
-                if (listState.canScrollForward) {
-                    Surface(
-                        onClick = {
-                            scope.launch {
-                                val count = listState.layoutInfo.totalItemsCount
-                                if (count > 0) listState.animateScrollToItem(count - 1)
-                            }
-                        },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = BorderStroke(1.dp, LocalHyleColors.current.hairline),
-                        tonalElevation = 4.dp,
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(16.dp)
-                            .size(48.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_arrow_down),
-                                contentDescription = "Jump to latest",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-
-                // S9 entry point: find-in-chat, only worth offering once there's a thread to
-                // search. Toggling closed clears the query (a fresh find each time it opens).
-                if (state.steps.isNotEmpty() && !findOpen) {
-                    Surface(
-                        onClick = { findOpen = true },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = BorderStroke(1.dp, LocalHyleColors.current.hairline),
-                        tonalElevation = 4.dp,
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(12.dp)
-                            .size(40.dp)
-                            .semantics { contentDescription = "Find in this chat" },
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text("⌕", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
+                if (!following && listState.canScrollForward) {
+                    HyleGlyphButton(
+                        HyleGlyph.DOWN, "Go to the latest",
+                        onClick = { scope.launch { listState.scrollBy(END_PX); following = true } },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                        fill = LocalHyleColors.current.inset,
+                    )
                 }
 
                 // THREAD_TOPOLOGY_PLAN.md WP5: the dash minimap — hidden whenever the spatial
@@ -806,17 +737,15 @@ fun ChatScreen(
 
             // On-demand prompt rewrite suggestion (§6b).
             state.promptSuggestion?.let { suggestion ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                        .background(LocalHyleColors.current.raised, RoundedCornerShape(24.dp)).padding(18.dp),
                 ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("Suggested rewrite", style = MaterialTheme.typography.labelMedium)
-                        Text(suggestion, style = MaterialTheme.typography.bodySmall)
-                        Row {
-                            TextButton(onClick = { input = suggestion; viewModel.clearSuggestion() }) { Text("Use") }
-                            TextButton(onClick = { viewModel.clearSuggestion() }) { Text("Dismiss") }
-                        }
+                    Text("Clearer wording", style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid)
+                    Text(suggestion, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
+                    Row {
+                        HylePill("Use this", { input = suggestion; viewModel.clearSuggestion() })
+                        HylePill("Keep mine", { viewModel.clearSuggestion() }, tone = HylePillTone.TEXT)
                     }
                 }
             }
@@ -827,86 +756,20 @@ fun ChatScreen(
                 MentionPopup(mentionMatches) { target -> input = applyMention(input, target) }
             }
 
-            // W2 (web search): a globe chip near the "+", opt-in per turn, default off (cloud
-            // extras are opt-in — CLAUDE.md rule 2). State lives on ChatViewModel (not a bare
-            // remember{} here — same reasoning as the composer-draft-text bug this codebase
-            // already fixed once). Stays visible-but-disabled with a short reason when the
-            // active model can't search — the PlusSheet Photo/Camera row's convention (W1),
-            // never hidden (legibility thesis). Only the single-model turn wires search
-            // end-to-end this pass (council/image/3D are out of scope, same exclusion as W1's
-            // vision work), so the chip only shows in that mode.
-            if (!state.noModelActive && !state.imageMode && !state.object3dMode && !state.councilEnabled) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HyleChip(
-                        selected = state.webSearchOn,
-                        onClick = { viewModel.toggleWebSearch() },
-                        label = "⌕ Search",
-                        enabled = state.genPhase == GenPhase.IDLE && state.activeSupportsSearch,
-                        modifier = Modifier.semantics {
-                            contentDescription = if (state.activeSupportsSearch) {
-                                "Web search toggle"
-                            } else {
-                                "Web search unavailable — this model can't search the web"
-                            }
-                        },
-                    )
-                    if (!state.activeSupportsSearch) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "this model can't search the web",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            // Image mode is entered from the "+" sheet (no pill); a banner shows + exits it.
-            if (state.imageMode) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "🖼 Generating an image",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { viewModel.setComposerMode(ComposerMode.SINGLE) }) { Text("Exit") }
-                }
-            }
-
-            // 3D-object mode — same "entered from + sheet, banner shows + exits it" shape as
-            // image mode above (docs/design/objects-3d.md §1). The banner names the scope the
-            // mini-chooser picked, so the opt-in-per-use choice (rule 2) stays visible while typing.
-            if (state.object3dMode) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "🧊 Generating a 3D object · " +
-                            if (state.object3dScope == Object3dGenScope.CLOUD) "Cloud · watched" else "On-device",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { viewModel.setComposerMode(ComposerMode.SINGLE) }) { Text("Exit") }
-                }
-            }
+            ComposerModes(
+                state,
+                onLeaveMode = { viewModel.setComposerMode(ComposerMode.SINGLE) },
+                onWebSearchOff = { viewModel.toggleWebSearch() },
+            )
 
             // "!cmd" runs locally instead of going to a model (Jupyter/IPython convention) —
             // flag it before Send so it's never a silent surprise which path a message takes.
             if (isShellEscape(input)) {
                 Text(
-                    "⌘ Runs as a shell command on this phone",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    "This runs as a command on this phone",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
                 )
             }
 
@@ -920,80 +783,30 @@ fun ChatScreen(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val imageMode = state.imageMode
-                val object3dMode = state.object3dMode
-                val generationMode = imageMode || object3dMode
-                // The "+" (Gemini-style): attach + generation tools live here, not as pills.
-                TextButton(
-                    onClick = { showPlus = true },
-                    enabled = state.genPhase == GenPhase.IDLE,
-                    modifier = Modifier.padding(end = 4.dp),
-                ) {
-                    Text("＋", style = MaterialTheme.typography.titleLarge)
-                }
-                HyleField(
-                    value = input,
-                    onValueChange = { input = it },
-                    label = "",
-                    singleLine = false,
-                    modifier = Modifier.weight(1f),
-                    placeholder = when {
-                        imageMode -> "Describe an image"
-                        object3dMode -> "Describe a 3D object"
-                        state.noModelActive -> "Download a model to begin"
-                        state.engineAvailable -> "Message"
-                        else -> "Model not runnable yet"
-                    },
-                    enabled = state.genPhase == GenPhase.IDLE && (state.engineAvailable || generationMode),
-                )
-                // Always in the tree (never conditionally included) so the field/Send button
-                // beside it never shifts position entering/exiting image/3D mode — reserve the
-                // space and fade + disable instead (same jitter class already fixed elsewhere).
-                TextButton(
-                    onClick = { viewModel.refinePrompt(input) },
-                    enabled = !generationMode && input.isNotBlank() && !state.rewriting &&
-                        state.genPhase == GenPhase.IDLE && state.engineAvailable,
-                    modifier = Modifier.alpha(if (!generationMode) 1f else 0f),
-                ) {
-                    Text(if (state.rewriting) "…" else "Refine")
-                }
-                if (state.genPhase != GenPhase.IDLE) {
-                    // An in-flight image/3D render has no cancel point (§6/§4-5) — the
-                    // button stays as state, disabled, rather than lying.
-                    HyleButton(
-                        "Stop",
-                        onClick = { viewModel.stopGeneration() },
-                        enabled = !generationMode,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                } else {
-                    HyleButton(
-                        if (generationMode) "Generate" else "Send",
-                        onClick = {
-                            viewModel.send(input)
-                            input = ""
-                        },
-                        enabled = input.isNotBlank() && (state.engineAvailable || generationMode),
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                }
+            when {
+                state.offersModel && !state.standInChosen && state.steps.isNotEmpty() ->
+                    ComposerNotice("There is no model on this phone to answer.", "Get one") { showModelSheet = true }
+                state.unavailableReason != null ->
+                    ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { showModelSheet = true }
+                state.context?.fits == false ->
+                    ComposerNotice("This chat is longer than the model can read at once.", "Shorten it") { viewModel.openCompactionPreview() }
             }
-                } // end ChatTab.CHAT column
-            } // end when (chatTab)
-            if (tabBarPosition == "BOTTOM") {
-                ChatTabBar(
-                    tab = chatTab,
-                    position = tabBarPosition,
-                    onSelect = { chatTab = it },
-                )
+            ChatComposer(
+                state = state,
+                text = input,
+                onText = { input = it },
+                dictation = dictation,
+                onAdd = { showPlus = true },
+                onSend = {
+                    viewModel.send(input)
+                    input = ""
+                },
+                onStop = { viewModel.stopGeneration() },
+            )
             }
         }
 
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
+        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp))
 
         // Loading a GGUF into memory is genuinely obstructive — typing or switching rooms
         // mid-load races the engine's init, so the surface goes untouchable until it settles.
@@ -1005,30 +818,72 @@ fun ChatScreen(
     }
 
     if (showModelSheet) {
-        ModelPickerSheet(
+        ModelSheet(
             state = state,
             onSelect = { viewModel.switchModel(it); showModelSheet = false },
             onManage = { showModelSheet = false; onOpenModels() },
             onDismiss = { showModelSheet = false },
+            download = { sizes(Modifier, "Get a model") },
         )
     }
 
     if (showPlus) {
-        PlusSheet(
-            onGenerateImage = { viewModel.setComposerMode(ComposerMode.IMAGE); showPlus = false },
-            onGenerateObject3d = { showPlus = false; showObject3dChooser = true },
-            onImportObject3dFile = { showPlus = false; object3dPickerLauncher.launch(arrayOf("*/*")) },
-            supportsVision = state.activeSupportsVision,
-            onPickPhoto = {
+        AddSheet(
+            state = state,
+            draft = input,
+            rewriteHint = remember(input) {
+                PromptLinter.lint(input).findings.firstOrNull { it.severity == LintSeverity.SUGGESTION }?.message
+            },
+            onPhoto = {
                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 showPlus = false
             },
-            onTakePhoto = {
+            onCamera = {
                 cameraLauncher.launch(viewModel.newCameraCaptureUri())
                 showPlus = false
             },
+            onMakeImage = { viewModel.setComposerMode(ComposerMode.IMAGE); showPlus = false },
+            onMake3d = { showPlus = false; showObject3dChooser = true },
+            onOpen3dFile = { showPlus = false; object3dPickerLauncher.launch(arrayOf("*/*")) },
+            onWebSearch = { viewModel.toggleWebSearch() },
+            onRewrite = { showPlus = false; viewModel.refinePrompt(input) },
             onDismiss = { showPlus = false },
         )
+    }
+
+    if (showConversationSheet) {
+        val close = { showConversationSheet = false }
+        ConversationSheet(
+            state = state,
+            colourWords = entropyColoring,
+            onNewChat = { close(); viewModel.newChat() },
+            onFind = { close(); findOpen = true },
+            onTree = { close(); onOpenTree() },
+            onVoices = { close(); showParticipants = true },
+            onCompact = { close(); viewModel.openCompactionPreview() },
+            onInstruments = { close(); showInstruments = true },
+            onColourWords = viewModel::setEntropyColoring,
+            onDismiss = close,
+        )
+    }
+
+    if (showRunning) {
+        RunningSheet(
+            downloads = activeDownloads.values, jobs = backgroundJobs, nameOf = viewModel::downloadName,
+            onPause = viewModel::pauseDownload, onResume = viewModel::resumeDownload, onCancel = viewModel::cancelDownload,
+            onDismiss = { showRunning = false },
+        )
+    }
+
+    if (showMe) {
+        Dialog(
+            onDismissRequest = { showMe = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                dev.fonebrew.ui.rooms.MeScreen(onClose = { showMe = false })
+            }
+        }
     }
 
     if (showObject3dChooser) {
@@ -1104,78 +959,53 @@ fun ChatScreen(
         HyleLensActions {
             TextButton(onClick = { viewModel.cancelInteractionChange() }) { Text("Cancel") }
             Spacer(Modifier.width(8.dp))
-            HyleButton("Branch & switch", onClick = { viewModel.confirmInteractionChange() })
+            HylePill("Branch & switch", onClick = { viewModel.confirmInteractionChange() })
         }
     }
 
     actionStep?.let { step ->
+        val close = { actionStep = null }
         TurnActionsSheet(
             step = step,
-            onBranch = { viewModel.branchFrom(step.node.id); actionStep = null },
-            onFlag = { flagStep = step; actionStep = null },
-            onDismiss = { actionStep = null },
             bookmarked = messageBookmarks[step.node.id]?.any { it.ref.blockIndex == null } == true,
-            onToggleBookmark = { viewModel.toggleMessageBookmark(step.node.id) },
-            onMarkVersion = { versionNameInput = ""; versionNameStep = step; actionStep = null },
+            grade = verdicts[step.node.id]?.grade,
             directive = compactionDirectives[step.node.id],
-            onSetFidelity = { fidelity ->
-                val current = compactionDirectives[step.node.id]
-                viewModel.setCompactionDirective(step.node.id, current?.mustInclude ?: false, fidelity)
-            },
-            // Fixed per adversarial review: this used to hardcode Fidelity.F1 as the fallback
-            // when no directive existed yet, silently downgrading a message that auto-resolves
-            // higher (e.g. a +2-verdict message auto-floors to F3) the instant Must-include was
-            // touched. ChatViewModel.toggleMustInclude resolves the *actual* current fidelity
-            // via the same contract CompactionEngine uses, and preserves it.
-            onToggleMustInclude = { viewModel.toggleMustInclude(step.node.id) },
-            onRewind = { viewModel.rewindFrom(step.node.id); actionStep = null },
-            // S-new seam: only ever reachable when RoundtableSlot.isInstalled (the row itself is
-            // absent otherwise — see TurnActionsSheet), so this is safe to wire unconditionally.
-            // candidateModelIds left empty — RoundtableRequest's own KDoc: an empty list means
-            // "let the installed layer pick its own default set," which core has no basis to
-            // choose (it has no concept of what Roundtable considers a good pairing).
-            onReRunWithModels = { roundtableRequest = RoundtableRequest(originMsgId = step.node.id); actionStep = null },
-            onMarkChapter = { chapterNameInput = ""; chapterNameStep = step; actionStep = null },
-            onStartSessionHere = { viewModel.markSessionStart(step.node.id); actionStep = null },
-            onFork = { viewModel.forkFrom(step.node.id); actionStep = null },
-            onSpawn = { viewModel.spawnFrom(step.node.id); actionStep = null },
-            onCompactFromHere = { viewModel.openCompactionPreview(step.node.id); actionStep = null },
-            // THREAD_TOPOLOGY_PLAN.md WP4: the tappable parity for pull-right/pull-left —
-            // previously flagged "not built this pass" in this sheet's own KDoc; same
-            // ComposerQuote transform the drag callbacks use.
-            onQuote = { input = ComposerQuote.quote(input, step.node.content); actionStep = null },
-            onReply = { input = ComposerQuote.reply(input, step.node.content); actionStep = null },
-            // Lane A3: "Read aloud" — SpeechText does the markdown->plain work; this engine only
-            // speaks the result. `readAloudAvailable` defaults true while `ttsAvailable` is still
-            // `null` (init callback hasn't landed yet) rather than guessing false, since the
-            // common case is init finishing well before a long-press even opens this sheet.
             readingAloud = speakingStepId == step.node.id,
+            // Still null while the engine starts; only a certain "no" turns the row off.
             readAloudAvailable = ttsAvailable != false,
-            onReadAloud = {
-                val text = dev.fonebrew.domain.markdown.SpeechText.plain(step.node.content)
-                if (text.isBlank() || !readAloud.isAvailable()) {
-                    scope.launch { snackbar.showSnackbar("Nothing to read, or no on-device voice available.") }
-                } else {
-                    speakingStepId = step.node.id
-                    readAloud.speak(text) { if (speakingStepId == step.node.id) speakingStepId = null }
-                }
-            },
+            onReadAloud = { readAloud(step) },
             onStopReadAloud = {
                 readAloud.stop()
                 speakingStepId = null
             },
-            // Lane A3: "Convert → Task" — TaskFromTurn (pure, tested) derives title/notes/
-            // sourceRef; ChatViewModel.convertToTask only wires that to TaskStore. Incident
-            // conversion stays the named Studio-side follow-up this sheet's own KDoc names —
-            // not offered here, never faked.
+            onQuote = { input = ComposerQuote.quote(input, step.node.content); close() },
+            onReply = { input = ComposerQuote.reply(input, step.node.content); close() },
             onConvertToTask = {
                 scope.launch {
                     val created = viewModel.convertToTask(step.node.id, step.node.content)
-                    actionStep = null
-                    val result = snackbar.showSnackbar(message = "Added to Projects", actionLabel = "Open")
+                    close()
+                    val result = snackbar.showSnackbar(message = "Added to your to-dos", actionLabel = "Open")
                     if (result == SnackbarResult.ActionPerformed) onOpenProjects(created.id)
                 }
             },
+            onRate = { g -> if (g == null) viewModel.clearVerdict(step.node.id) else viewModel.setVerdict(step.node.id, g) },
+            onToggleBookmark = { viewModel.toggleMessageBookmark(step.node.id) },
+            onBranch = { viewModel.branchFrom(step.node.id); close() },
+            onFork = { viewModel.forkFrom(step.node.id); close() },
+            onSpawn = { viewModel.spawnFrom(step.node.id); close() },
+            onRewind = { viewModel.rewindFrom(step.node.id); close() },
+            onReRunWithModels = { roundtableRequest = RoundtableRequest(originMsgId = step.node.id); close() },
+            onMarkVersion = { versionNameInput = ""; versionNameStep = step; close() },
+            onMarkChapter = { chapterNameInput = ""; chapterNameStep = step; close() },
+            onStartSessionHere = { viewModel.markSessionStart(step.node.id); close() },
+            onCompactFromHere = { viewModel.openCompactionPreview(step.node.id); close() },
+            onSetFidelity = { fidelity ->
+                viewModel.setCompactionDirective(step.node.id, compactionDirectives[step.node.id]?.mustInclude ?: false, fidelity)
+            },
+            // Resolves the turn's current level first, so switching this on never lowers it.
+            onToggleMustInclude = { viewModel.toggleMustInclude(step.node.id) },
+            onFlag = { flagStep = step; close() },
+            onDismiss = close,
         )
     }
 
@@ -1333,495 +1163,50 @@ fun ChatScreen(
     }
 }
 
-/**
- * The home room's persistent chrome: leading "back to Chats" / trailing Settings corner buttons
- * (per the owner's reference mockup, 2026-08-27) flanking the conversation title (quiet, centred,
- * WhatsApp-style tappable to open [dev.fonebrew.ui.rooms.ParticipantsScreen] — group info + the
- * interaction-mode chooser live behind the header now, not a separate composer-row of chips) and
- * the status indicator. "‹ Chats"/"⚙" used to be a permanent part of [ChatTabBar], travelling
- * with it to wherever [tabBarPosition] docked the Chat/Terminal/Background-Tasks switcher — the
- * owner's mockup keeps them pinned to the header at all times instead, so they moved here
- * (2026-08-27) and [ChatTabBar] is tabs-only now.
- */
-@Composable
-private fun HomeHeader(
-    state: ChatUiState,
-    onBadgeTap: () -> Unit,
-    onTitleClick: () -> Unit,
-    onOpenChats: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenTree: () -> Unit,
-) {
-    val c = LocalHyleColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        HyleHeaderButton(
-            glyph = HeaderGlyph.ROOM_LEFT,
-            onClick = onOpenChats,
-            contentDescription = "Open chats",
-            slantLeft = false,
-        )
-        // Current conversation title (truncated) — tap opens participants/group info, same as
-        // tapping a WhatsApp chat's header.
-        Text(
-            state.steps.firstOrNull { it.node.role == Role.USER }
-                ?.node?.content?.lineSequence()?.firstOrNull()?.take(36) ?: "New chat",
-            style = MaterialTheme.typography.titleMedium,
-            color = c.textHigh,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).clickable(onClick = onTitleClick),
-        )
-        // The user-selectable status chip (Settings -> Global -> Header status). Replaces the
-        // fixed Me·Myself·I avatar shortcut — that screen stays reachable from Settings, this
-        // slot now shows whatever single fact the user opted into seeing at a glance, or nothing.
-        HeaderIndicator(state)
-        // asoc-reachability audit (2026-09-15) item 1b: the Tree was pinch-in ONLY — no tappable
-        // entry anywhere in the app. [HyleHeaderButton]'s glyph enum lives in the Hyle submodule
-        // (com.asystemofcells:hyle) and adding a case there is out of this lane's scope, so this reuses
-        // [com.asystemofcells.hyle.cells.HyleNavChip] instead — the same header-chip idiom (slant-edged,
-        // accent-adjacent, already carries its own contentDescription param), already exported
-        // by Hyle and otherwise unused in this app.
-        com.asystemofcells.hyle.cells.HyleNavChip(
-            label = "Tree",
-            onClick = onOpenTree,
-            contentDescription = "Conversation tree",
-            slantLeft = true,
-        )
-        HyleHeaderButton(
-            glyph = HeaderGlyph.SETTINGS,
-            onClick = onOpenSettings,
-            contentDescription = "Open settings",
-            slantLeft = true,
-        )
-    }
-}
+/** Far enough to reach the end of any thread in one go; a scroll stops at the end by itself. */
+private const val END_PX = 1_000_000f
 
 /**
- * The Chat/Terminal/Background-Tasks switcher — three windows onto the same underlying
- * capability, not a Chat-vs-something-else split (§ owner spec). [HyleBottomTabBar] is the Hyle
- * file-tab control: the selected tab is cut from the room's own material and merges into its edge;
- * inactive tabs stay on the black app ground behind slash seams. TOP mirrors the order to place
- * Chat at the upper-right; BOTTOM places it at the lower-left. Its responsive label ladder retains
- * the selected label before falling back to icons under IME/narrow constraints. The "‹ Chats"/"⚙"
- * shortcuts remain in [HomeHeader], inside the traditional room chrome.
+ * The one extra fact the header can carry (Settings, "Header fact"), about this conversation only.
+ * Null for "None", which is the default, and until there is something to say.
  */
 @Composable
-private fun ChatTabBar(
-    tab: ChatTab,
-    position: String,
-    onSelect: (ChatTab) -> Unit,
-) {
-    HyleBottomTabBar(
-        tabs = listOf(
-            HyleTabSpec("Chat") { tint ->
-                val w = size.width; val h = size.height
-                val sw = w * 0.09f
-                drawLine(tint, Offset(w * 0.16f, h * 0.34f), Offset(w * 0.84f, h * 0.34f), strokeWidth = sw)
-                drawLine(tint, Offset(w * 0.16f, h * 0.52f), Offset(w * 0.68f, h * 0.52f), strokeWidth = sw)
-                drawLine(tint, Offset(w * 0.16f, h * 0.70f), Offset(w * 0.50f, h * 0.70f), strokeWidth = sw)
-            },
-            HyleTabSpec("Terminal") { tint ->
-                val w = size.width; val h = size.height
-                val sw = w * 0.10f
-                drawLine(tint, Offset(w * 0.18f, h * 0.32f), Offset(w * 0.42f, h * 0.5f), strokeWidth = sw)
-                drawLine(tint, Offset(w * 0.18f, h * 0.68f), Offset(w * 0.42f, h * 0.5f), strokeWidth = sw)
-                drawLine(tint, Offset(w * 0.50f, h * 0.70f), Offset(w * 0.82f, h * 0.70f), strokeWidth = sw)
-            },
-            // The job table: dotted rows, each dot a task, each bar its lane.
-            HyleTabSpec("Background Tasks") { tint ->
-                val w = size.width; val h = size.height
-                val sw = w * 0.09f
-                drawCircle(tint, radius = sw * 0.55f, center = Offset(w * 0.20f, h * 0.36f))
-                drawLine(tint, Offset(w * 0.34f, h * 0.36f), Offset(w * 0.82f, h * 0.36f), strokeWidth = sw)
-                drawCircle(tint, radius = sw * 0.55f, center = Offset(w * 0.20f, h * 0.66f))
-                drawLine(tint, Offset(w * 0.34f, h * 0.66f), Offset(w * 0.64f, h * 0.66f), strokeWidth = sw)
-            },
-        ),
-        selected = tab.ordinal,
-        onSelect = { onSelect(ChatTab.entries[it]) },
-        position = position,
-        modifier = Modifier.fillMaxWidth(),
-    )
-}
-
-/**
- * Background tasks — a layer BENEATH Chat/Terminal, not a third peer tab (§ owner spec): a
- * collapsed one-line entry inside Chat, expandable into Running/Finished sections the same shape
- * as this app's OWN build tooling shows its parallel background agents. Two real sources, merged
- * for display only: [DownloadCenter.active] (its own percentage) and [dev.fonebrew.data.BackgroundJobs.jobs]
- * (a Loop run, the coding Agent proposing a change — start/finish only, no fraction). Nothing here
- * is invented state (rule 6): a source only appears once something actually registers it.
- */
-@Composable
-private fun BackgroundTasksStrip(
-    active: Map<String, DownloadCenter.State>,
-    jobs: List<dev.fonebrew.data.BackgroundJobs.Job>,
-) {
-    val runningJobs = jobs.filter { it.finishedAt == null }
-    val finishedJobs = jobs.filter { it.finishedAt != null }
-    val runningCount = active.size + runningJobs.size
-    if (runningCount == 0 && finishedJobs.isEmpty()) return
-
-    val c = LocalHyleColors.current
-    var expanded by remember { mutableStateOf(false) }
-
-    // A live clock for "Ns" elapsed labels on running jobs — ticks only while there's something
-    // to time AND the strip is open, so a collapsed or idle strip never recomposes on its own.
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(expanded, runningCount) {
-        if (expanded && runningCount > 0) {
-            while (true) {
-                now = System.currentTimeMillis()
-                kotlinx.coroutines.delay(1000)
-            }
-        }
-    }
-
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                .clickable { expanded = !expanded }
-                .padding(vertical = 6.dp, horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                if (expanded) "▾" else "▸",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textMid,
-                modifier = Modifier.padding(end = 6.dp),
-            )
-            Text(
-                if (runningCount > 0) {
-                    "$runningCount background ${if (runningCount == 1) "task" else "tasks"} running"
-                } else {
-                    "${finishedJobs.size} background ${if (finishedJobs.size == 1) "task" else "tasks"} finished"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textMid,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (expanded) {
-            if (runningCount > 0) {
-                BgSectionLabel("Running")
-                active.values.forEach { s -> BgDownloadRow(s) }
-                runningJobs.forEach { j -> BgJobRow(j, now, finished = false) }
-            }
-            if (finishedJobs.isNotEmpty()) {
-                BgSectionLabel("Finished")
-                finishedJobs.sortedByDescending { it.finishedAt }.forEach { j -> BgJobRow(j, now, finished = true) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BgSectionLabel(text: String) {
-    val c = LocalHyleColors.current
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = c.textMid,
-        modifier = Modifier.padding(start = 22.dp, top = 6.dp, bottom = 2.dp),
-    )
-}
-
-/** A small kind glyph — download / loop / agent / other — ahead of every row's label. */
-@Composable
-private fun BgIcon(kind: String) {
-    val c = LocalHyleColors.current
-    Text(
-        when (kind) {
-            "download" -> "⇩"
-            "loop" -> "◆"
-            "agent" -> "⌁"
-            "distill" -> "✎"
-            else -> "•"
-        },
-        style = MaterialTheme.typography.labelSmall,
-        color = c.textMid,
-        modifier = Modifier.padding(end = 6.dp),
-    )
-}
-
-@Composable
-private fun BgDownloadRow(s: DownloadCenter.State) {
-    val c = LocalHyleColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BgIcon("download")
-        Text(
-            s.request.fileName,
-            style = MaterialTheme.typography.labelSmall,
-            color = c.textHigh,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            when {
-                s.failed -> "failed"
-                s.paused -> "paused · ${(s.progress.fraction * 100).toInt()}%"
-                else -> "${(s.progress.fraction * 100).toInt()}%"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = if (s.failed) c.error else c.textMid,
-        )
-    }
-}
-
-@Composable
-private fun BgJobRow(job: dev.fonebrew.data.BackgroundJobs.Job, now: Long, finished: Boolean) {
-    val c = LocalHyleColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 22.dp, top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BgIcon(job.kind)
-        Text(
-            job.label,
-            style = MaterialTheme.typography.labelSmall,
-            color = c.textHigh,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            if (finished) {
-                if (job.failed) "failed" else "completed"
-            } else {
-                "${((now - job.startedAt) / 1000).coerceAtLeast(0)}s"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = if (job.failed) c.error else c.textMid,
-        )
-    }
-}
-
-/** Two windows onto the same underlying capability (§ owner spec) — never a Chat-vs-Terminal
- *  content fork, just where you're looking from. Background tasks is a layer beneath both. */
-private enum class ChatTab { CHAT, TERMINAL, TASKS }
-
-/**
- * The user-selectable status chip that replaced the fixed Me·Myself·I avatar: a single fact,
- * chosen in Settings -> Global -> "Header status" ([dev.fonebrew.data.SessionStore.headerIndicator]),
- * about the CURRENT conversation only — never a claim about the whole account/device, matching
- * this header's existing "quiet, per-conversation" scope (the title text beside it works the
- * same way). Renders nothing for "NONE" (the default) or before there's anything to say yet.
- */
-@Composable
-private fun HeaderIndicator(state: ChatUiState) {
-    val context = LocalContext.current
-    val container = (context.applicationContext as dev.fonebrew.FonebrewApp).container
+private fun headerStatus(state: ChatUiState): String? {
+    val container = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container
     val mode by container.sessionStore.headerIndicator.collectAsState()
-    if (mode == "NONE") return
-    val c = LocalHyleColors.current
-    val rootId = state.steps.firstOrNull()?.node?.id ?: return
-
-    val label = when (mode) {
+    val first = state.steps.firstOrNull()?.node ?: return null
+    return when (mode) {
         "SOVEREIGNTY" -> {
             val entries by container.ledgerStore.entries().collectAsState(initial = emptyList())
-            val split = remember(entries, rootId) {
-                dev.fonebrew.domain.ledger.LedgerAggregations.provenanceSplit(
-                    entries.filter { it.chatId == rootId },
-                )
+            val split = remember(entries, first.id) {
+                dev.fonebrew.domain.ledger.LedgerAggregations.provenanceSplit(entries.filter { it.chatId == first.id })
             }
-            if (split.onDeviceTokens + split.cloudTokens <= 0L) return
-            "⌂ ${(split.sovereigntyRatio * 100).roundToInt()}%"
+            if (split.onDeviceTokens + split.cloudTokens <= 0L) null
+            else "${(split.sovereigntyRatio * 100).roundToInt()}% stayed here"
         }
         "QUOTA" -> {
             val usage by container.freeTierUsageStore.usage.collectAsState()
-            val requestsToday = usage.values.sumOf { it.requestsToday }
-            if (requestsToday <= 0) return
-            "$requestsToday today"
+            usage.values.sumOf { it.requestsToday }.takeIf { it > 0 }?.let { "$it sent today" }
         }
-        "TIME" -> {
-            val startedAt = state.steps.firstOrNull()?.node?.createdAt ?: return
-            dev.fonebrew.ui.rooms.relativeTime(startedAt)
-        }
-        else -> return
-    }
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(c.inset, RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = c.textMid, maxLines = 1)
+        "TIME" -> dev.fonebrew.ui.rooms.relativeTime(first.createdAt)
+        else -> null
     }
 }
 
-/**
- * The instruments, progressively disclosed (§5a): one collapsed summary line —
- * tap to open the context meter, token I/O, prefill notice, lint findings, and
- * the entropy-colouring toggle. The disclosure state persists.
- */
+/** A new chat with a model ready: says who will answer and where, then gets out of the way. */
 @Composable
-private fun InstrumentsStrip(
-    state: ChatUiState,
-    input: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    entropyColoring: Boolean,
-    onEntropyColoring: (Boolean) -> Unit,
-    /** THREAD_TOPOLOGY_PLAN.md WP3: "entry from InstrumentsStrip" — opens the compaction preview
-     *  for the active leaf. Null hides the row (nothing to compact with no leaf yet). */
-    onOpenCompaction: (() -> Unit)? = null,
-    /** THREAD_TOPOLOGY_PLAN.md WP7: "entry from expanded InstrumentsStrip" — opens the
-     *  Instruments panel (ContextAssembly ledger, token I/O, per-token confidence heatmap).
-     *  Null hides the row. */
-    onOpenInstruments: (() -> Unit)? = null,
-) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        // A model that can't run is a gating state, not an instrument — always visible.
-        state.unavailableReason?.let { reason ->
-            Text(
-                reason,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        val ctx = state.context
-        val stats = state.tokenStats
-        if (ctx == null && stats == null && !state.prefillPending) return
-
-        val summary = buildString {
-            if (ctx != null) {
-                append("ctx ${ctx.usedTokens}/${ctx.window}")
-                if (!ctx.fits) append(" · over by ${ctx.overflowBy}")
-            }
-            if (stats != null) {
-                if (isNotEmpty()) append(" · ")
-                append("in ${stats.inputTokens} / out ${stats.outputTokens}")
-            }
-            if (state.prefillPending) {
-                if (isNotEmpty()) append(" · ")
-                append("prefill pending")
-            }
-        }
-        TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "$summary  ${if (expanded) "▴" else "▾"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (ctx?.fits == false) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (!expanded) return
-
-        ctx?.let {
-            LinearProgressIndicator(
-                progress = { it.fraction },
-                modifier = Modifier.fillMaxWidth(),
-                color = if (!it.fits) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            )
-        }
-        stats?.outputPerInput?.let {
-            Text(
-                "%.1f× output per input token".format(it),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (state.prefillPending) {
-            Text(
-                "model switched — the next turn reprocesses the context (KV cache can't cross models)",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary,
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "colour tokens by confidence (entropy)",
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.weight(1f),
-            )
-            HyleOnOffToggle(checked = entropyColoring, onCheckedChange = onEntropyColoring)
-        }
-        // THREAD_TOPOLOGY_PLAN.md WP3: "entry from InstrumentsStrip" — opens the Compaction
-        // preview for the active leaf; nothing is generated until the sheet's own confirm.
-        if (onOpenCompaction != null && state.steps.isNotEmpty()) {
-            TextButton(onClick = onOpenCompaction, modifier = Modifier.fillMaxWidth()) {
-                Text("Compact conversation…", style = MaterialTheme.typography.labelSmall)
-            }
-        }
-        // THREAD_TOPOLOGY_PLAN.md WP7: "entry from expanded InstrumentsStrip" — opens the
-        // Instruments panel (context-assembly ledger, token I/O, per-token confidence).
-        if (onOpenInstruments != null && state.steps.isNotEmpty()) {
-            TextButton(onClick = onOpenInstruments, modifier = Modifier.fillMaxWidth()) {
-                Text("Instruments…", style = MaterialTheme.typography.labelSmall)
-            }
-        }
-        // Instant, model-free prompt lint (§6a), recomputed as you type.
-        val lint = remember(input) { PromptLinter.lint(input) }
-        for (f in lint.findings) {
-            Text(
-                text = (if (f.severity == LintSeverity.SUGGESTION) "• " else "· ") + f.message,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (f.severity == LintSeverity.SUGGESTION) {
-                    MaterialTheme.colorScheme.tertiary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-        }
-    }
-}
-
-/** The send mode, explicit and legible: one voice, a council, an image, or a 3D object (§4b/§6,
- *  docs/design/objects-3d.md §1). */
-/**
- * The composer "+" sheet (Gemini-style, IA §B5): attach + generation tools, instead of pills.
- * Image generation, 3D generation, and photo attach (W1) are wired; video / file-attach are
- * honest "soon" rows (rule 6 — never claim a capability that isn't there). They map onto the
- * provider types in Settings. Photo/Camera stay visible even when the active model can't see
- * images — a disabled row with the reason as its subtitle, never a hidden one (legibility thesis).
- */
-@Composable
-private fun PlusSheet(
-    onGenerateImage: () -> Unit,
-    onGenerateObject3d: () -> Unit,
-    onImportObject3dFile: () -> Unit,
-    supportsVision: Boolean,
-    onPickPhoto: () -> Unit,
-    onTakePhoto: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val visionReason = if (supportsVision) {
-        "Attach a photo — the active model can see images"
-    } else {
-        "This model can't see images — switch model or continue in text"
-    }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Create", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                PlusRow("🖼", "Image", "Generate & edit — on-device or watched cloud", enabled = true, onClick = onGenerateImage)
-                PlusRow("🎬", "Video", "Soon — no engine wired yet", enabled = false) {}
-                PlusRow("🧊", "Generate 3D…", "On-device or watched cloud — you pick", enabled = true, onClick = onGenerateObject3d)
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                Text("Attach", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                PlusRow("🖼", "Photo", visionReason, enabled = supportsVision, onClick = onPickPhoto)
-                PlusRow("📷", "Camera", visionReason, enabled = supportsVision, onClick = onTakePhoto)
-                PlusRow("📎", "File", "Soon — multimodal input not wired yet", enabled = false) {}
-                PlusRow("🧊", "3D file…", "Import any supported model file to preview", enabled = true, onClick = onImportObject3dFile)
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Close") }
-                }
-            }
-        }
+private fun NewChatHint(line: ModelLine) {
+    val c = LocalHyleColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Ask anything", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium, color = c.textHigh)
+        Text(
+            when (line.cloud) {
+                true -> "A cloud model will answer, so what you send leaves this phone."
+                false -> "The model runs on this phone. Nothing you write leaves it."
+                null -> "This test build only repeats your message back."
+            },
+            style = MaterialTheme.typography.bodyLarge, color = c.textMid,
+        )
     }
 }
 
@@ -1845,7 +1230,7 @@ private fun Object3dScopeChooserDialog(onPick: (Object3dGenScope) -> Unit, onDis
                 )
                 Object3dScopeRow(
                     title = "Cloud · watched",
-                    subtitle = "Meshy or Tripo, per your Settings → 3D provider. Opt-in for this generation only.",
+                    subtitle = "Meshy or Tripo, whichever you set up in Settings. Opt-in for this generation only.",
                     provenance = dev.fonebrew.domain.provenance.ProvenanceState.CLOUD,
                     onClick = { onPick(Object3dGenScope.CLOUD) },
                 )
@@ -1876,34 +1261,12 @@ private fun Object3dScopeRow(
     }
 }
 
-/** Best-effort SAF display-name lookup for the picked object3d file, used both as the user-turn
- *  label and as [dev.fonebrew.domain.object3d.Object3dFormatSniffer]'s extension fallback. Never
- *  throws — an unresolved name just falls back to the format's own label upstream. */
-private fun queryDisplayName(context: android.content.Context, uri: android.net.Uri): String? =
+/** The picked file's own name, or null when its provider doesn't give one. */
+private fun queryDisplayName(context: android.content.Context, uri: Uri): String? =
     runCatching {
         context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
     }.getOrNull()
-
-@Composable
-private fun PlusRow(icon: String, title: String, subtitle: String, enabled: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(icon, modifier = Modifier.width(36.dp), style = MaterialTheme.typography.titleMedium)
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
 
 /**
  * W1 (vision input): photos picked/captured but not yet sent, above the composer field. Each
@@ -1936,339 +1299,6 @@ private fun PendingAttachmentStrip(attachments: List<PendingAttachment>, onRemov
                 }
             }
         }
-    }
-}
-
-/**
- * The model picker as a sheet: on-device first (with sizes), cloud below it —
- * each cloud entry explicitly a watched object (binding rule 2) — and the way
- * into the Models room for downloads.
- */
-@Composable
-private fun ModelPickerSheet(
-    state: ChatUiState,
-    onSelect: (String) -> Unit,
-    onManage: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val onDevice = state.models.filter { !it.watched }
-    val cloud = state.models.filter { it.watched }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text("On-device", style = MaterialTheme.typography.titleSmall)
-            if (onDevice.isEmpty()) {
-                Text(
-                    "Nothing downloaded yet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-            }
-            for (m in onDevice) {
-                ModelRow(m, active = m.id == state.activeModelId, onSelect = onSelect)
-            }
-            if (cloud.isNotEmpty()) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text(
-                    "Cloud — watched",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-                for (m in cloud) {
-                    ModelRow(m, active = m.id == state.activeModelId, onSelect = onSelect)
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            TextButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) {
-                Text("Manage models →")
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelRow(m: ModelOption, active: Boolean, onSelect: (String) -> Unit) {
-    val detail = buildString {
-        m.sizeBytes?.let { append("%.1f GB · ".format(it / 1_000_000_000.0)) }
-        append("${m.contextWindow / 1024}k ctx")
-        if (!m.runnable) append(" · unavailable")
-    }
-    TextButton(
-        onClick = { onSelect(m.id) },
-        enabled = m.runnable,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(
-                (if (active) "● " else "") + m.displayName,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                detail,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/**
- * Long-press actions for one turn (STUDIO_UX_SPEC.md §4.6's curation sheet, thumb-ordered):
- * bookmark, mark-as-version, compaction directive (must-include + fidelity dial), rewind, the
- * pre-existing branch/copy/flag actions, and — since THREAD_TOPOLOGY_PLAN.md WP4 — the tappable
- * parity for the pull-left/pull-right drags ([onReply]/[onQuote]). "Raw view" (below "Copy
- * text") added 2026-09-15 (asoc-reachability audit item 6) — a plain dialog of the turn's exact
- * stored content, no markdown rendering, no L4 view needed for that.
- *
- * "Re-run with…" (asoc-reachability audit item, 2026-09-15) is now built: right below "Rewind
- * from here" — see the `if (RoundtableSlot.isInstalled)` guard around its row below — it hands
- * off to whatever a paid Studio layer installed into [dev.fonebrew.ui.curation.RoundtableSlot]
- * (the race/blind-mode/consensus UI itself is entirely Studio-side; core only owns the row, the
- * [dev.fonebrew.ui.curation.RoundtableRequest] it builds from this turn, and the full-screen
- * Dialog chrome it hands the installed content — see the `roundtableRequest` handling in
- * [ChatScreen]). Free core / not-entitled: `RoundtableSlot.content` is null, so the row is
- * **absent**, not a disabled placeholder — same rule [dev.fonebrew.ui.rooms.SettingsEntitlementSlot]
- * already follows, so there is no dead tappable to repeat the pitch-tab defect. No radial/drag
- * twin was added alongside it: unlike Branch/Fork/Spawn (which the gesture layer,
- * [dev.fonebrew.domain.gesture.MessageDragLogic], already models as drag intents this sheet's
- * rows mirror), there is no re-run drag gesture defined anywhere in this app, so there is no
- * existing tappable-parity contract to extend — same shape as "Rewind"/"Compact from here",
- * sheet-only rows with no gesture twin either.
- *
- * "Read aloud" and "Convert → Task" (lane A3, this KDoc's own former "still not built" list) are
- * now both built. "Read aloud" speaks [dev.fonebrew.domain.markdown.SpeechText.plain]'s
- * markdown-stripped rendering of the turn through [dev.fonebrew.service.OnDeviceReadAloud] —
- * on-device platform `TextToSpeech` only (binding rule 2: never a network fallback); the row
- * shows [readAloudAvailable] false as disabled-with-a-reason (same idiom `ModelRow` uses for an
- * unrunnable model), never a silently-absent or silently-inert tap, and flips to "Stop reading"
- * — the required visible stop affordance — for exactly the turn [readingAloud] names. Playback
- * is lifecycle-scoped to *this sheet*: [ChatScreen]'s own `DisposableEffect` below stops it the
- * instant the sheet leaves composition, by any dismissal path, not only the explicit
- * [onDismiss] callback — see that `DisposableEffect`'s own comment. "Convert → Task" promotes
- * the turn into the free-floor `TaskStore` via [dev.fonebrew.domain.tasks.TaskFromTurn]'s pure
- * title/notes/source-reference derivation ([dev.fonebrew.ui.ChatViewModel.convertToTask]); its
- * sibling "Convert → Incident" is **not** offered — Incidents are Studio-side (owner call), so
- * that half of the spec's original "(Studio)"-tagged item stays a named follow-up rather than a
- * fake local promotion.
- */
-@Composable
-private fun TurnActionsSheet(
-    step: PathView.Step,
-    onBranch: () -> Unit,
-    onFlag: () -> Unit,
-    onDismiss: () -> Unit,
-    bookmarked: Boolean = false,
-    onToggleBookmark: () -> Unit = {},
-    onMarkVersion: () -> Unit = {},
-    directive: dev.fonebrew.domain.curation.CompactionDirective? = null,
-    onSetFidelity: (dev.fonebrew.domain.curation.Fidelity) -> Unit = {},
-    onToggleMustInclude: () -> Unit = {},
-    onRewind: () -> Unit = {},
-    /** S-new seam: only invoked from a row that is present at all when [RoundtableSlot.isInstalled]
-     *  — see this function's own KDoc above. */
-    onReRunWithModels: () -> Unit = {},
-    onMarkChapter: () -> Unit = {},
-    onStartSessionHere: () -> Unit = {},
-    /** THREAD_TOPOLOGY_PLAN.md WP2: "Fork from here" — full-fidelity copy into a new,
-     *  independent conversation ([dev.fonebrew.ui.ChatViewModel.forkFrom]). */
-    onFork: () -> Unit = {},
-    /** WP2: "Spawn from here" — condensed bridge-summary new conversation
-     *  ([dev.fonebrew.ui.ChatViewModel.spawnFrom]). */
-    onSpawn: () -> Unit = {},
-    /** THREAD_TOPOLOGY_PLAN.md WP3: "entry from... TurnActionsSheet" — opens the compaction
-     *  preview anchored at this turn ([dev.fonebrew.ui.ChatViewModel.openCompactionPreview]). */
-    onCompactFromHere: () -> Unit = {},
-    /** WP4: tappable parity for the pull-right/release drag ([dev.fonebrew.domain.gesture.MessageDragLogic.Intent.Quote]). */
-    onQuote: () -> Unit = {},
-    /** WP4: tappable parity for the pull-left/release drag ([dev.fonebrew.domain.gesture.MessageDragLogic.Intent.Reply]). */
-    onReply: () -> Unit = {},
-    /** Lane A3: true while *this* turn is the one currently being spoken — see this function's
-     *  own KDoc. Any other value (including another turn speaking) renders the row as "Read
-     *  aloud," never a stale "Stop reading" for the wrong turn. */
-    readingAloud: Boolean = false,
-    /** Lane A3: false only once the on-device TTS engine's own init callback has reported no
-     *  engine — see [dev.fonebrew.service.OnDeviceReadAloud]'s KDoc for why this can't be known
-     *  synchronously. Renders the row disabled-with-a-reason rather than hiding it. */
-    readAloudAvailable: Boolean = true,
-    onReadAloud: () -> Unit = {},
-    onStopReadAloud: () -> Unit = {},
-    /** Lane A3: [dev.fonebrew.ui.ChatViewModel.convertToTask] via TaskFromTurn — see this
-     *  function's own KDoc. */
-    onConvertToTask: () -> Unit = {},
-) {
-    val clipboard = LocalClipboardManager.current
-    var showRawView by remember { mutableStateOf(false) }
-    // Lane A3: whatever dismissal path closes this sheet — the explicit [onDismiss] callback,
-    // the system back gesture, a tap outside, or a swipe-down — this sheet leaving composition
-    // always stops any speech it started, so "Read aloud" never keeps talking after its own
-    // control surface is gone (the "lifecycle-safe … sheet … dispose" requirement).
-    DisposableEffect(Unit) {
-        onDispose { onStopReadAloud() }
-    }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text(
-                step.node.content.take(120),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            TextButton(onClick = onToggleBookmark, modifier = Modifier.fillMaxWidth()) {
-                Text(if (bookmarked) "Remove bookmark" else "Bookmark")
-            }
-            TextButton(onClick = onMarkVersion, modifier = Modifier.fillMaxWidth()) {
-                Text("Mark branch as Version…")
-            }
-            // S-new seam (STUDIO_UX_SPEC.md §4.4/§13 S13): mounted directly beneath the manual
-            // action it complements, rather than the Studio content's own "above the composer"
-            // framing (see VersionSuggestChip's file KDoc, Studio repo, read-only) — this sheet
-            // already opens per-turn with the exact branchTipMsgId (this step's node id) the
-            // manual action above operates on, so "adjacent to Mark branch as Version…" reads
-            // literally here, and it keeps this seam's only core-side touch inside the one file/
-            // function this lane already owns rather than the always-visible composer row (a
-            // wider, riskier surface a different lane may also be touching). Renders nothing
-            // when unentitled ([VersionSuggestSlot.content] null) or when the installed engine
-            // itself has no trigger for this tip — see that composable's own early return.
-            VersionSuggestSlot.content?.let { installed -> installed(step.node.id) }
-            TextButton(onClick = onMarkChapter, modifier = Modifier.fillMaxWidth()) {
-                Text("Mark chapter here…")
-            }
-            TextButton(onClick = onStartSessionHere, modifier = Modifier.fillMaxWidth()) {
-                Text("Start fresh session here")
-            }
-            TextButton(onClick = onCompactFromHere, modifier = Modifier.fillMaxWidth()) {
-                Text("Compact conversation from here…")
-            }
-            Text(
-                "Compaction",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, start = 16.dp),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                for (fidelity in dev.fonebrew.domain.curation.Fidelity.entries) {
-                    val selected = directive?.fidelity == fidelity
-                    TextButton(
-                        onClick = { onSetFidelity(fidelity) },
-                        modifier = Modifier.semantics { contentDescription = "Fidelity ${fidelity.name}${if (selected) ", selected" else ""}" },
-                    ) {
-                        Text(
-                            fidelity.name,
-                            style = if (selected) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium,
-                            color = if (selected) LocalHyleColors.current.violet else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Must-include (never dropped)",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
-                HyleOnOffToggle(checked = directive?.mustInclude == true, onCheckedChange = { onToggleMustInclude() })
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            TextButton(onClick = onRewind, modifier = Modifier.fillMaxWidth()) {
-                Text("Rewind from here")
-            }
-            // S-new seam (STUDIO_UX_SPEC.md §5.3/§13 S14): present only when a paid layer has
-            // installed RoundtableSlot — absent, not a disabled placeholder, in the bare open
-            // core (see this function's own KDoc above for the full rationale).
-            if (RoundtableSlot.isInstalled) {
-                TextButton(onClick = onReRunWithModels, modifier = Modifier.fillMaxWidth()) {
-                    Text("Re-run with…")
-                }
-            }
-            TextButton(onClick = onBranch, modifier = Modifier.fillMaxWidth()) {
-                Text("Branch from here — try a different route")
-            }
-            TextButton(onClick = onFork, modifier = Modifier.fillMaxWidth()) {
-                Text("Fork from here — new conversation, full history")
-            }
-            TextButton(onClick = onSpawn, modifier = Modifier.fillMaxWidth()) {
-                Text("Spawn from here — new conversation, condensed")
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            TextButton(onClick = onQuote, modifier = Modifier.fillMaxWidth()) {
-                Text("Quote in composer")
-            }
-            TextButton(onClick = onReply, modifier = Modifier.fillMaxWidth()) {
-                Text("Reply")
-            }
-            TextButton(
-                onClick = {
-                    clipboard.setText(AnnotatedString(step.node.content))
-                    onDismiss()
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Copy text")
-            }
-            // Lane A3: "Read aloud" — disabled-with-a-reason (never silently absent or a
-            // silently-inert tap) when the on-device TTS engine's init callback reported no
-            // engine at all; see this function's own KDoc + readAloudAvailable's KDoc.
-            if (readAloudAvailable) {
-                TextButton(
-                    onClick = if (readingAloud) onStopReadAloud else onReadAloud,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(if (readingAloud) "Stop reading" else "Read aloud")
-                }
-            } else {
-                TextButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth()) {
-                        Text("Read aloud")
-                        Text(
-                            "No on-device voice engine on this phone",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            // Lane A3: "Convert → Task" — its "Convert → Incident" sibling from the original
-            // spec item is deliberately absent, not disabled: Incidents are Studio-side (owner
-            // call), so that half stays a named follow-up rather than a fake local promotion.
-            TextButton(onClick = onConvertToTask, modifier = Modifier.fillMaxWidth()) {
-                Text("Convert → Task")
-            }
-            // asoc-reachability audit (2026-09-15) item 6: the turn's exact stored content,
-            // verbatim, no markdown rendering. ("Re-run with…" above this row was the third item
-            // in this sheet's original not-built list — wired earlier, see the KDoc above
-            // TurnActionsSheet; "Read aloud"/"Convert → Task" above are lane A3's own, same KDoc.)
-            TextButton(onClick = { showRawView = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Raw view")
-            }
-            if (InvocationFeatures.FLAG_OUTPUT_ENABLED && step.node.role == Role.ASSISTANT) {
-                TextButton(onClick = onFlag, modifier = Modifier.fillMaxWidth()) {
-                    Text("Flag this output…")
-                }
-            }
-        }
-    }
-    if (showRawView) {
-        AlertDialog(
-            onDismissRequest = { showRawView = false },
-            title = { Text("Raw view") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text(
-                        step.node.content,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { showRawView = false }) { Text("Close") } },
-        )
     }
 }
 
@@ -2329,7 +1359,7 @@ private fun CompactionSheet(
                 if (running) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
-                    HyleButton("Run compaction", onClick = onRun)
+                    HylePill("Run compaction", onClick = onRun)
                 }
             }
         }
@@ -2433,10 +1463,8 @@ private fun InstrumentsPanel(
 }
 
 /**
- * The streaming assistant turn, coloured per token by confidence (§5a) when the
- * instrument is on. Tokens carrying entropy (local engines) tint from warm
- * (uncertain) to cool (on rails); tokens without it render neutral — the colour
- * never implies confidence the model didn't report.
+ * The reply as it arrives, in the same place and size it will keep. Tokens can be tinted by the
+ * model's own certainty; words it reported nothing about stay in the ordinary ink.
  */
 @Composable
 private fun StreamingBubble(
@@ -2447,149 +1475,49 @@ private fun StreamingBubble(
     object3dMode: Boolean = false,
     watched: Boolean = false,
 ) {
-    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
-    // Colorblind-safe: a single luminance/opacity ramp toward the existing violet, never a
-    // red-to-violet hue lerp (Hyle's hard rule — state is never encoded in hue alone).
-    val low = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-    val high = MaterialTheme.colorScheme.primary
-    val showSpinner = phase == GenPhase.LOADING || tokens.isEmpty()
-
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Card(
-            // Hyle's material language (com.asystemofcells.hyle.Finish): a watched, from-elsewhere
-            // generation is Radiant — it emits its own light, breathing on the "heartbeat, not
-            // weather" cycle (com.asystemofcells.hyle.Pulse.WATCHED); local work is Reflective and stays
-            // still. Motion is never the only provenance signal — the "☁"/"⌂" glyph carries it too.
-            modifier = if (watched) Modifier.hylePulse() else Modifier,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-        ) {
+    val c = LocalHyleColors.current
+    // One ramp of strength in one hue, so it reads without telling red from green.
+    val low = c.textMid.copy(alpha = 0.55f)
+    val waiting = when {
+        imageMode -> "Making the image. On this phone it can take a minute"
+        object3dMode -> "Making the 3D object"
+        phase == GenPhase.LOADING -> "Getting the model ready. The first time takes longest"
+        tokens.isEmpty() -> "Thinking"
+        else -> null
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (watched) CloudLine(webSearch = false)
+        if (waiting != null) {
             Row(
-                modifier = Modifier.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             ) {
-                if (showSpinner) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                }
-                when {
-                    imageMode ->
-                        Text("rendering image… (on-device SD takes a minute)")
-                    object3dMode ->
-                        Text("generating a 3D object…")
-                    phase == GenPhase.LOADING ->
-                        Text((if (watched) "☁ " else "⌂ ") + "loading model… (first load can take a while)")
-                    tokens.isEmpty() ->
-                        Text((if (watched) "☁ " else "⌂ ") + "generating…")
-                    else -> {
-                        val annotated: AnnotatedString = buildAnnotatedString {
-                            for (t in tokens) {
-                                val confidence = if (entropyColoring) Confidence.fromEntropy(t.entropy) else null
-                                val color = if (confidence == null) neutral else lerp(low, high, confidence)
-                                withStyle(SpanStyle(color = color)) { append(t.text) }
-                            }
-                        }
-                        Text(annotated)
-                    }
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.textMid)
+                Text(waiting, style = MaterialTheme.typography.bodyLarge, color = c.textMid)
+            }
+        } else {
+            val annotated: AnnotatedString = buildAnnotatedString {
+                for (t in tokens) {
+                    val confidence = if (entropyColoring) Confidence.fromEntropy(t.entropy) else null
+                    val color = if (confidence == null) c.textHigh else lerp(low, c.violet, confidence)
+                    withStyle(SpanStyle(color = color)) { append(t.text) }
                 }
             }
+            Text(annotated, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
 
+/** Shown on every reply that left the phone; a reply made here needs no mark. */
 @Composable
-private fun EmptyHint() {
-    Text(
-        text = "Start a conversation. Every turn is a node on the tree.",
-        style = MaterialTheme.typography.bodyMedium,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
-    )
-}
-
-/**
- * The first-run state: no model yet. One recommended download, sized to this
- * device, progress inline; the model auto-activates when it lands and the
- * input enables. Useful in the first minute, no room-hunting.
- */
-@Composable
-private fun SetupCard(viewModel: ChatViewModel, onOpenModels: () -> Unit) {
-    val progress by viewModel.starterDownload.collectAsState()
-    val starter = viewModel.starter
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Run a model on this phone", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Fonebrew is on-device first: pick a model once and chat privately, offline.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            val ramGb = "%.0f".format(viewModel.device.totalRamBytes / 1_000_000_000.0)
-            if (starter == null) {
-                Text(
-                    "This device ($ramGb GB RAM) has no comfortable fit in the catalog — " +
-                        "try a small custom GGUF from the Models shelf.",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-                TextButton(onClick = onOpenModels) { Text("Open Models") }
-                return@Card
-            }
-            Text(
-                "Recommended for this device ($ramGb GB RAM):",
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Text(starter.name, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "${starter.params} · ${starter.quant} · %.1f GB · ${viewModel.starterFitReason}".format(
-                    starter.sizeBytes / 1_000_000_000.0,
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val p = progress
-            when {
-                p == null -> Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 10.dp),
-                ) {
-                    HyleButton(
-                        "Download (%.1f GB)".format(starter.sizeBytes / 1_000_000_000.0),
-                        onClick = { viewModel.downloadStarter() },
-                    )
-                    TextButton(onClick = onOpenModels, modifier = Modifier.padding(start = 8.dp)) {
-                        Text("Choose another")
-                    }
-                }
-                p.error != null -> Column(Modifier.padding(top = 10.dp)) {
-                    Text(
-                        "download failed: ${p.error}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    Row {
-                        TextButton(onClick = { viewModel.retryStarter() }) { Text("Retry") }
-                        TextButton(onClick = onOpenModels) { Text("Choose another") }
-                    }
-                }
-                else -> Column(Modifier.padding(top = 10.dp)) {
-                    LinearProgressIndicator(
-                        progress = { p.fraction },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        "downloading… ${(p.fraction * 100).toInt()}% — the chat unlocks when it lands",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
-        }
+private fun CloudLine(webSearch: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ModelMark(cloud = true)
+        Text(
+            if (webSearch) "From the cloud, could search the web" else "From the cloud",
+            style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid,
+        )
     }
 }
 
@@ -2604,6 +1532,11 @@ private fun MessageTurn(
     enabled: Boolean,
     onSwitch: (Int) -> Unit,
     onLongPress: () -> Unit,
+    isLast: Boolean = false,
+    readingAloud: Boolean = false,
+    onCopy: () -> Unit = {},
+    onReadAloud: () -> Unit = {},
+    onTryAgain: () -> Unit = {},
     /** Lane G / owner ruling 2026-09-06 (open-ux-decisions.md item G, G1-MODIFIED) — the three
      *  inputs [CostLinePresenter.resolve] needs to decide this turn's inline cost line. Defaults
      *  match the toggle's own default-off shape, so this composable stays backward compatible. */
@@ -2679,7 +1612,13 @@ private fun MessageTurn(
                 // costMinor is only ever recorded for a watched-cloud turn that reported usage
                 // (LedgerComponents.kt) — reuse it as the provenance signal rather than adding a
                 // second source of truth for the same fact.
-                watched = watchedTurn,
+                watched = watchedTurn || step.node.modelId?.startsWith("cloud:") == true,
+                isLast = isLast,
+                enabled = enabled,
+                readingAloud = readingAloud,
+                onCopy = onCopy,
+                onReadAloud = onReadAloud,
+                onTryAgain = onTryAgain,
                 // Lane G / owner ruling 2026-09-06 (G1-MODIFIED): CostLinePresenter is the one
                 // place the toggle x provenance x metadata-presence decision gets made — this
                 // composable just renders whatever comes back, never re-derives it.
@@ -2727,18 +1666,11 @@ private fun MessageTurn(
                 horizontalArrangement = if (fromUser) Arrangement.End else Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { onSwitch(-1) }, enabled = enabled) { Text("‹") }
-                Text(
-                    "${step.activeAlternative}/${step.alternativeCount}",
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                TextButton(onClick = { onSwitch(+1) }, enabled = enabled) { Text("›") }
-                TextButton(onClick = onCompare, enabled = enabled) {
-                    Text("Compare alternatives", style = MaterialTheme.typography.labelSmall)
-                }
-                TextButton(onClick = onChooseForMe, enabled = chooseForMeEnabled) {
-                    Text("Choose for me", style = MaterialTheme.typography.labelSmall)
-                }
+                HyleGlyphButton(HyleGlyph.BACK, "Previous version", { onSwitch(-1) }, enabled = enabled, size = 44.dp, glyphSize = 18.dp)
+                Text("${step.activeAlternative} of ${step.alternativeCount}", style = MaterialTheme.typography.bodyMedium, color = LocalHyleColors.current.textMid)
+                HyleGlyphButton(HyleGlyph.FORWARD, "Next version", { onSwitch(+1) }, enabled = enabled, size = 44.dp, glyphSize = 18.dp)
+                HylePill("Compare", onCompare, enabled = enabled, tone = HylePillTone.TEXT, height = 44.dp)
+                HylePill("Choose for me", onChooseForMe, enabled = chooseForMeEnabled, tone = HylePillTone.TEXT, height = 44.dp)
             }
         }
     }
@@ -2757,25 +1689,18 @@ private fun verdictLabel(grade: Int): String = when (grade) {
 /** One council voice (§4b): agent label, its answer, and a "continue with this". */
 @Composable
 private fun CouncilCardView(card: CouncilCard, enabled: Boolean, onContinue: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+    val c = LocalHyleColors.current
+    Column(
+        Modifier.fillMaxWidth().background(c.raised, RoundedCornerShape(24.dp)).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(
-                "☷ ${card.agent}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                card.text.ifBlank { if (card.done) "(empty)" else "…" },
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            if (card.done && card.nodeId != null) {
-                TextButton(onClick = onContinue, enabled = enabled) { Text("Continue with this ▸") }
-            }
-        }
+        Text(card.agent, style = MaterialTheme.typography.titleSmall, color = c.textHigh)
+        Text(
+            card.text.ifBlank { if (card.done) "No answer" else "Thinking" },
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (card.text.isBlank()) c.textMid else c.textHigh,
+        )
+        if (card.done && card.nodeId != null) HylePill("Continue with this", onContinue, enabled = enabled, secondary = true)
     }
 }
 
@@ -2786,12 +1711,10 @@ private fun CouncilCardView(card: CouncilCard, enabled: Boolean, onContinue: () 
 private fun Object3dTurnCard(format: String?, onOpen: () -> Unit) {
     Column {
         Text(
-            "🧊 3D object" + (format?.let { " · $it" } ?: ""),
-            style = MaterialTheme.typography.bodyMedium,
+            "3D object" + (format?.let { ", $it" } ?: ""),
+            style = MaterialTheme.typography.bodyLarge,
         )
-        TextButton(onClick = onOpen, modifier = Modifier.padding(top = 4.dp)) {
-            Text("Open viewer ▸")
-        }
+        HylePill("Open it", onOpen, secondary = true, glyph = HyleGlyph.SOLID, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -2807,6 +1730,13 @@ private fun MessageBubble(
     /** costMinor is only ever recorded for a watched-cloud turn that reported usage — reused as
      *  the provenance signal for the "☁"/"⌂" header glyph and Hyle's Radiant/Reflective pulse. */
     watched: Boolean = false,
+    /** The newest turn on the path: the only one that can be asked again. */
+    isLast: Boolean = false,
+    enabled: Boolean = true,
+    readingAloud: Boolean = false,
+    onCopy: () -> Unit = {},
+    onReadAloud: () -> Unit = {},
+    onTryAgain: () -> Unit = {},
     /** Lane G / owner ruling 2026-09-06 (open-ux-decisions.md item G, G1-MODIFIED): the exact
      *  line to render, already resolved by [CostLinePresenter.resolve] (toggle state x
      *  provenance x metadata presence) — `null` renders nothing. This composable never sees the
@@ -2868,17 +1798,26 @@ private fun MessageBubble(
     var horizontalHint by remember { mutableStateOf<HorizontalDragDirection?>(null) }
     var radialAnchor by remember { mutableStateOf<Offset?>(null) }
 
+    val c = LocalHyleColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (fromUser) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(horizontalAlignment = if (fromUser) Alignment.End else Alignment.Start) {
+        // A reply carries its own row of actions; your own message needs one quiet way to the same sheet.
+        if (fromUser) HyleGlyphButton(HyleGlyph.MORE, "Message actions", onLongPress, size = 44.dp, glyphSize = 18.dp, tint = c.textMid)
+        Column(
+            modifier = if (fromUser) Modifier.weight(1f, fill = false) else Modifier.fillMaxWidth(),
+            horizontalAlignment = if (fromUser) Alignment.End else Alignment.Start,
+        ) {
             // Wraps just the Card (not the whole turn) so the radial fan's anchor Offset — which
             // messageGestures reports relative to THIS Box's own pointerInput node — lines up with
             // where HyleRadialMenu draws it, with no cross-composable coordinate conversion.
             Box {
-                Card(
+                val shape = if (fromUser) USER_SHAPE else RoundedCornerShape(12.dp)
+                Column(
                     modifier = Modifier
+                        .then(if (fromUser) Modifier else Modifier.fillMaxWidth())
                         .messageGestures(
                             enabled = true,
                             toggles = gestureToggles,
@@ -2950,37 +1889,15 @@ private fun MessageBubble(
                                 add(CustomAccessibilityAction("Open message actions") { onLongPress(); true })
                             }
                         }
-                        .let {
-                            // S9: the current find-in-chat hit's row (row-level marker — see InChatFind.kt's
-                            // KDoc for why not a sub-string highlight).
-                            if (highlighted) {
-                                it.border(2.dp, LocalHyleColors.current.cyan, MaterialTheme.shapes.medium)
-                            } else {
-                                it.border(1.dp, LocalHyleColors.current.hairline, MaterialTheme.shapes.medium)
-                            }
-                        },
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (fromUser) {
-                            LocalHyleColors.current.violetDim
-                        } else {
-                            LocalHyleColors.current.raised
-                        },
-                    ),
+                        // S9: the current find-in-chat hit gets an outline, a shape cue as well as a colour.
+                        .then(if (highlighted) Modifier.border(2.dp, c.textHigh, shape) else Modifier)
+                        .then(if (fromUser) Modifier.background(c.inset, shape).padding(horizontal = 18.dp, vertical = 12.dp) else Modifier),
                 ) {
-                    Column(Modifier.padding(12.dp)) {
-                        // A turn reads as a **file**: a small header line (who wrote it, and —
-                        // for a watched-cloud turn — the "☁" glyph, plus "⌕" when web search was
-                        // allowed that turn (W2), never colour alone, per Hyle's provenance rule),
-                        // the body, then a metadata footer below a hairline divider.
-                        val c = LocalHyleColors.current
-                        val headerLabel = when {
-                            fromUser -> "You"
-                            role == Role.SYSTEM -> "System"
-                            watched -> "☁ Assistant · watched" + if (webSearch) " ⌕" else ""
-                            else -> "⌂ Assistant" + if (webSearch) " ⌕" else ""
+                    Column(if (highlighted && !fromUser) Modifier.padding(10.dp) else Modifier) {
+                        if (watched) {
+                            CloudLine(webSearch)
+                            Spacer(Modifier.height(8.dp))
                         }
-                        Text(headerLabel, style = MaterialTheme.typography.labelSmall, color = c.textMid)
-                        Spacer(Modifier.height(4.dp))
                         // W1: user-node photo attachments render as a thumbnail row above the
                         // text — a different metadata key and slot from the assistant-generated-
                         // image branch below.
@@ -2989,7 +1906,7 @@ private fun MessageBubble(
                                 items(attachments) { a ->
                                     FileImage(
                                         path = a.path,
-                                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(8.dp)),
+                                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(16.dp)),
                                     )
                                 }
                             }
@@ -3005,7 +1922,8 @@ private fun MessageBubble(
                             // render (WebGL needs the locked-down ObjectViewerRoom, §3) — a
                             // tappable card opens it.
                             object3dPath != null -> Object3dTurnCard(format = object3dFormat, onOpen = onOpenObject3d)
-                            fromUser || role == Role.SYSTEM -> Text(content)
+                            role == Role.SYSTEM -> Text(content, style = MaterialTheme.typography.bodyMedium, color = c.textMid)
+                            fromUser -> Text(content, style = MaterialTheme.typography.bodyLarge)
                             // Persisted model turns render as markdown (legibility); the
                             // live stream keeps per-token entropy colouring instead. We run
                             // the text through the JVM-tested StreamingMarkdown.reconcile so a
@@ -3015,7 +1933,7 @@ private fun MessageBubble(
                             else -> Markdown(content = StreamingMarkdown.reconcile(content).text)
                         }
                         if (stopped || costLineText != null || sources.isNotEmpty() || searchPaused) {
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = c.hairline)
+                            Spacer(Modifier.height(10.dp))
                             // Cost (G1-MODIFIED, Lane G): a small, subdued per-turn line — only
                             // ever present when CostLinePresenter.resolve found the Settings
                             // toggle on, a CLOUD turn, and recorded metadata all at once. Quiet
@@ -3029,7 +1947,7 @@ private fun MessageBubble(
                                 )
                             }
                             if (stopped) {
-                                Text("· stopped here", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                                Text("You stopped it here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
                             }
                             // W2: sources footer — each row opens the link via ACTION_VIEW;
                             // runCatching covers the no-app-can-handle-this case (e.g. a device
@@ -3039,11 +1957,13 @@ private fun MessageBubble(
                                 val context = LocalContext.current
                                 for (source in sources) {
                                     Text(
-                                        "⌕ ${source.title}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        source.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = c.violet,
+                                        textDecoration = TextDecoration.Underline,
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .heightIn(min = 40.dp)
                                             .clickable {
                                                 runCatching {
                                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source.url)))
@@ -3058,9 +1978,9 @@ private fun MessageBubble(
                             // v1, no auto-resume: just the visible note (plan §Capturing sources).
                             if (searchPaused) {
                                 Text(
-                                    "search paused — the server hit its round limit; type \"continue\" to resume",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.tertiary,
+                                    "The search stopped at its limit. Send \"continue\" to go on.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.textMid,
                                 )
                             }
                         }
@@ -3120,23 +2040,16 @@ private fun MessageBubble(
                 )
             }
             HorizontalDragHint(direction = horizontalHint, modifier = Modifier.padding(top = 4.dp))
-            // Verdict + bookmark row (§4.2/§4.3 Regular-mode controls — the parity-gate
-            // requirement: every gesture ships with a tappable equivalent in the same PR).
-            // Fixed per adversarial review: the double-tap-to-bookmark gesture above is wired
-            // unconditionally on every role's Card, but this row used to render only for
-            // Role.ASSISTANT — a user/system message could be bookmarked with no visible pin and
-            // no way to un-bookmark it short of the same blind double-tap again. Verdict
-            // (useful/wrong) stays assistant-only (rating a user's own message is meaningless),
-            // but bookmarking is role-agnostic, so the row always shows, with verdict controls
-            // gated inside it instead of gating the whole row.
-            VerdictBookmarkRow(
-                verdict = verdict,
-                bookmarked = bookmarked,
-                showVerdict = role == Role.ASSISTANT,
-                onVerdictUp = onVerdictUp,
-                onVerdictDown = onVerdictDown,
-                onToggleBookmark = onToggleBookmark,
-            )
+            if (role == Role.ASSISTANT) {
+                ReplyActions(
+                    text = object3dPath == null && imagePath == null, canRetry = isLast, enabled = enabled,
+                    readingAloud = readingAloud, bookmarked = bookmarked, grade = verdict?.grade,
+                    onCopy = onCopy, onReadAloud = onReadAloud, onTryAgain = onTryAgain,
+                    onToggleBookmark = onToggleBookmark, onMore = onLongPress,
+                )
+            } else if (bookmarked) {
+                HyleGlyphIcon(HyleGlyph.BOOKMARK, c.textMid, Modifier.padding(top = 4.dp).semantics { contentDescription = "Bookmarked" }, size = 16.dp, solid = true)
+            }
         }
     }
 }
@@ -3186,73 +2099,44 @@ private fun CompactionDirectiveGlyph(
     }
 }
 
-/**
- * Regular-mode verdict + bookmark controls (STUDIO_UX_SPEC.md §4.2: "chevron buttons in the
- * message overflow row"; §4.3 double-tap's tap equivalent). Colourblind-safe by construction
- * (I3): up/down state is shape (filled vs outlined chevron) + a text label on selection, never
- * hue alone — [MaterialTheme.colorScheme.primary]/[LocalHyleColors.current.violet] fill the
- * *selected* glyph, but the outline-vs-filled distinction carries the meaning even without colour.
- */
+private val USER_SHAPE = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomEnd = 6.dp, bottomStart = 24.dp)
+
+/** What people do with a reply, one tap each; rating, branching and the rest are behind More. */
 @Composable
-private fun VerdictBookmarkRow(
-    verdict: dev.fonebrew.domain.curation.Verdict?,
+private fun ReplyActions(
+    text: Boolean,
+    canRetry: Boolean,
+    enabled: Boolean,
+    readingAloud: Boolean,
     bookmarked: Boolean,
-    onVerdictUp: () -> Unit,
-    onVerdictDown: () -> Unit,
+    grade: Int?,
+    onCopy: () -> Unit,
+    onReadAloud: () -> Unit,
+    onTryAgain: () -> Unit,
     onToggleBookmark: () -> Unit,
-    showVerdict: Boolean = true,
+    onMore: () -> Unit,
 ) {
-    val grade = verdict?.grade
+    val c = LocalHyleColors.current
     Row(
-        modifier = Modifier.padding(top = 2.dp),
+        // Lines the first glyph up with the text above it.
+        Modifier.fillMaxWidth().offset(x = (-12).dp).padding(top = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (showVerdict) {
-            TextButton(
-                onClick = onVerdictDown,
-                modifier = Modifier.semantics {
-                    contentDescription = if (grade != null && grade < 0) "Rated down. Tap to clear." else "Rate down"
-                },
-            ) {
-                Text(
-                    if (grade != null && grade < 0) "▼" else "▽",
-                    color = if (grade != null && grade < 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline,
-                )
-            }
-            TextButton(
-                onClick = onVerdictUp,
-                modifier = Modifier.semantics {
-                    contentDescription = if (grade != null && grade > 0) "Rated up. Tap to clear." else "Rate up"
-                },
-            ) {
-                Text(
-                    if (grade != null && grade > 0) "▲" else "△",
-                    color = if (grade != null && grade > 0) LocalHyleColors.current.violet else MaterialTheme.colorScheme.outline,
-                )
-            }
-            if (grade != null) {
-                Text(
-                    when (grade) {
-                        2 -> "reference-grade"
-                        1 -> "useful"
-                        -1 -> "off"
-                        -2 -> "wrong"
-                        else -> ""
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 2.dp),
-                )
-            }
-            Spacer(Modifier.width(4.dp))
+        if (text) {
+            HyleGlyphButton(HyleGlyph.COPY, "Copy", onCopy, size = 44.dp, glyphSize = 20.dp, tint = c.textMid)
+            HyleGlyphButton(
+                if (readingAloud) HyleGlyph.STOP else HyleGlyph.SPEAK, if (readingAloud) "Stop reading" else "Read aloud",
+                onReadAloud, size = 44.dp, glyphSize = 20.dp, tint = if (readingAloud) c.textHigh else c.textMid,
+            )
         }
-        TextButton(
-            onClick = onToggleBookmark,
-            modifier = Modifier.semantics {
-                contentDescription = if (bookmarked) "Bookmarked. Tap to remove." else "Bookmark message"
-            },
-        ) {
-            Text(if (bookmarked) "📌" else "📍", color = if (bookmarked) LocalHyleColors.current.violet else MaterialTheme.colorScheme.outline)
+        if (canRetry) HyleGlyphButton(HyleGlyph.RETRY, "Try again", onTryAgain, enabled = enabled, size = 44.dp, glyphSize = 20.dp, tint = c.textMid)
+        HyleGlyphButton(
+            HyleGlyph.BOOKMARK, if (bookmarked) "Remove bookmark" else "Bookmark", onToggleBookmark,
+            size = 44.dp, glyphSize = 20.dp, tint = if (bookmarked) c.textHigh else c.textMid, solid = bookmarked,
+        )
+        HyleGlyphButton(HyleGlyph.MORE, "More actions", onMore, size = 44.dp, glyphSize = 20.dp, tint = c.textMid)
+        if (grade != null) {
+            Text(verdictLabel(grade).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = c.textMid)
         }
     }
 }

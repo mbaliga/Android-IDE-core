@@ -23,10 +23,10 @@ import dev.fonebrew.data.SessionStore
 import dev.fonebrew.data.SharedIntake
 import dev.fonebrew.domain.catalog.CatalogModel
 import dev.fonebrew.domain.catalog.ModelCatalogMapper
-import dev.fonebrew.domain.catalog.StarterModels
+import dev.fonebrew.domain.catalog.ModelSizing
+import dev.fonebrew.domain.catalog.SizedModel
 import dev.fonebrew.flavor.InvocationFeatures
 import dev.fonebrew.domain.device.DeviceSpec
-import dev.fonebrew.domain.device.ModelFit
 import dev.fonebrew.domain.GeneratedToken
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
@@ -115,6 +115,8 @@ data class ModelOption(
     val watched: Boolean,
     /** File size for downloaded on-device models; null for cloud/dev specs. */
     val sizeBytes: Long? = null,
+    /** The debug build's echo stand-in: it repeats the message and is never offered as a model. */
+    val standIn: Boolean = false,
 )
 
 /**
@@ -176,6 +178,10 @@ data class ChatUiState(
     val engineAvailable: Boolean = true,
     /** True when no model is active at all — the first-run / setup state. */
     val noModelActive: Boolean = false,
+    /** The active "model" is the debug build's echo stand-in, which only repeats the message back. */
+    val standInActive: Boolean = false,
+    /** …and the user picked it by name, so sending to it is what they asked for. */
+    val standInChosen: Boolean = false,
     /** Why the active model can't run (cloud needs a key, GGUF needs native build). */
     val unavailableReason: String? = null,
     /** A runtime error from the last turn (model load / generation failure). */
@@ -216,6 +222,11 @@ data class ChatUiState(
             councilEnabled -> ComposerMode.PERSONAS
             else -> ComposerMode.SINGLE
         }
+    /** No model that can answer is ready: the new-chat screen offers the downloads. */
+    val offersModel: Boolean get() = noModelActive || standInActive
+
+    /** Sending waits for a real model, unless the stand-in was picked on purpose. */
+    val sendWaitsForModel: Boolean get() = noModelActive || (standInActive && !standInChosen)
     val streamingText: String? get() = if (isGenerating) streamingTokens.joinToString("") { it.text } else null
     val councilPending: Boolean get() = councilCards.isNotEmpty()
 }
@@ -342,23 +353,23 @@ class ChatViewModel(
             val leaf = activeLeafId.value
             if (leaf != null && repository.node(leaf) == null) moveLeaf(null)
         }
-        // When a download lands and nothing is active yet, adopt it. On-device
+        // When a download lands and no real model is active yet, adopt it. On-device
         // only — DefaultModelPolicy never resolves to a cloud model.
         viewModelScope.launch {
-            locals.models.collect {
-                if (activeModelId.value == null) {
-                    DefaultModelPolicy.resolveActive(registry.allSpecs(), session.activeModelId.value)
-                        ?.let { spec -> setActiveModel(spec.id) }
-                }
+            var seen: Set<String>? = null
+            locals.models.collect { models ->
+                val names = models.mapTo(HashSet()) { it.name }
+                val landed = seen?.let { (names - it).isNotEmpty() } ?: false
+                seen = names
+                adoptRealModel(landed)
             }
         }
         // Same adoption, for the moment the onboarding wizard confirms on-device Gemini Nano.
         viewModelScope.launch {
-            session.aiCoreEnabled.collect {
-                if (activeModelId.value == null) {
-                    DefaultModelPolicy.resolveActive(registry.allSpecs(), session.activeModelId.value)
-                        ?.let { spec -> setActiveModel(spec.id) }
-                }
+            var before: Boolean? = null
+            session.aiCoreEnabled.collect { on ->
+                adoptRealModel(landed = before == false && on)
+                before = on
             }
         }
         // Home-screen widgets: mirror the phase (and which composer mode it belongs to) plus the
@@ -432,30 +443,46 @@ class ChatViewModel(
         session.setActiveModelId(id)
     }
 
-    // First-run setup card (§ usability rework): the one recommended starter
-    // model for this device, and its download state. The init collector above
-    // auto-activates it the moment the file lands.
+    /**
+     * Give the chat a real model the moment one exists. The echo stand-in a debug build registers is
+     * not a model: it gives way as soon as there is something to replace it with, unless the user
+     * picked it by name (then only a download that has just [landed] replaces it).
+     */
+    private fun adoptRealModel(landed: Boolean) {
+        val current = activeModelId.value?.let { registry.byId(it) }
+        val replaceable = current == null ||
+            (current.runtime == Runtime.ECHO_DEV && (landed || session.activeModelId.value != current.id))
+        if (!replaceable) return
+        val specs = registry.allSpecs()
+        val real = DefaultModelPolicy.resolveActive(
+            specs.filter { it.runtime != Runtime.ECHO_DEV }, session.activeModelId.value,
+        )
+        when {
+            real != null -> setActiveModel(real.id)
+            current == null -> DefaultModelPolicy.resolveActive(specs, session.activeModelId.value)
+                ?.let { activeModelId.value = it.id }
+        }
+    }
+
+    // A new chat with no model offers one download per size, judged against this phone. The init
+    // collector above makes the file the active model the moment it lands.
     val device = deviceSpecReader()
     private val catalog: List<CatalogModel> =
         ModelCatalogMapper.chatModels(catalogStore.catalog(), InvocationFeatures.CATALOG_POLICY_SAFE_ONLY)
-    val starter: CatalogModel? = StarterModels.recommend(catalog, device)
-    val starterFitReason: String? = starter?.let { ModelFit.check(it.sizeBytes, device).reason }
+    val modelSizes: List<SizedModel> = ModelSizing.choices(catalog, device)
+    val preselectedSize: SizedModel? = ModelSizing.preselect(modelSizes, device)
 
-    val starterDownload: StateFlow<ModelDownloader.Progress?> =
-        downloadCenter.active
-            .map { active -> starter?.let { active[it.id]?.progress } }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** Everything in flight, by catalog id: progress, paused or failed. */
+    val modelDownloads: StateFlow<Map<String, DownloadCenter.State>> = downloadCenter.active
 
-    /** No-op when the catalog has no verified mirror for the starter yet (null downloadUrl). */
-    fun downloadStarter() {
-        val model = starter ?: return
+    fun downloadModel(model: CatalogModel) {
         val url = model.downloadUrl ?: return
         downloadCenter.enqueue(model.id, url, model.fileName, downloader)
     }
 
-    fun retryStarter() {
-        starter?.let { downloadCenter.retry(it.id) }
-    }
+    fun pauseDownload(id: String) = downloadCenter.pause(id)
+    fun resumeDownload(id: String) = downloadCenter.retry(id)
+    fun cancelDownload(id: String) = downloadCenter.cancel(id)
 
     /** Start a fresh conversation: the next send becomes a new root in the tree. */
     fun newChat() {
@@ -472,10 +499,22 @@ class ChatViewModel(
     /** Emits whenever the available model set changes (cloud providers or downloads). */
     private val registryChanges = combine(providers.providers, locals.models) { _, _ -> Unit }
 
+    /** A downloaded file's catalog name ("Gemma 3 4B Instruct") instead of its file name. */
+    private val catalogNames: Map<String, String> by lazy {
+        ModelCatalogMapper.chatModels(catalogStore.catalog(), false).associate { "local:${it.fileName}" to it.name }
+    }
+
+    private fun readableName(spec: ModelSpec): String = catalogNames[spec.id] ?: spec.displayName
+
+    /** The name a download should be shown under. */
+    fun downloadName(state: DownloadCenter.State): String =
+        catalogNames["local:${state.request.fileName}"] ?: state.request.fileName
+
     private fun ModelSpec.toOption() = ModelOption(
         id = id,
-        displayName = displayName,
+        displayName = readableName(this),
         contextWindow = contextWindow,
+        standIn = runtime == Runtime.ECHO_DEV,
         runnable = engines.isRunnable(this),
         watched = watched,
         sizeBytes = locals.models.value.firstOrNull { "local:${it.name}" == id }?.sizeBytes,
@@ -688,7 +727,7 @@ class ChatViewModel(
                 isGenerating = t.stream.isGenerating,
                 models = registry.allSpecs().map { it.toOption() },
                 activeModelId = spec?.id ?: "",
-                activeModelLabel = spec?.displayName ?: "No model",
+                activeModelLabel = spec?.let { readableName(it) } ?: "No model",
                 context = t.context,
                 tokenStats = t.tokenStats,
                 lastTurnTokens = t.lastTurnTokens,
@@ -697,6 +736,8 @@ class ChatViewModel(
                 prefillPending = t.prefillPending,
                 engineAvailable = spec != null && engines.isRunnable(spec),
                 noModelActive = spec == null,
+                standInActive = spec?.runtime == Runtime.ECHO_DEV,
+                standInChosen = spec?.runtime == Runtime.ECHO_DEV && session.activeModelId.value == spec.id,
                 unavailableReason = spec?.let { engines.unavailableReason(it) },
                 error = t.error,
                 canRegenerate = steps.lastOrNull()?.node?.role == Role.USER &&
@@ -721,8 +762,10 @@ class ChatViewModel(
                 models = registry.allSpecs().map { it.toOption() },
                 activeModelId = activeModelId.value ?: "",
                 activeModelLabel = activeModelId.value
-                    ?.let { registry.byId(it)?.displayName } ?: "No model",
+                    ?.let { registry.byId(it) }?.let { readableName(it) } ?: "No model",
                 noModelActive = activeModelId.value == null,
+                standInActive = activeModelId.value?.let { registry.byId(it)?.runtime } == Runtime.ECHO_DEV,
+                standInChosen = activeModelId.value != null && session.activeModelId.value == activeModelId.value,
                 activeSupportsVision = activeModelId.value?.let { registry.byId(it)?.supportsVision } ?: false,
                 activeSupportsSearch = activeModelId.value?.let { registry.byId(it)?.supportsSearch } ?: false,
             ),
@@ -825,11 +868,14 @@ class ChatViewModel(
         _pendingAttachments.value = emptyList()
     }
 
+    /** The names someone gave their chats, by root. */
+    val chatNames: StateFlow<Map<String, String>> = session.conversationTitles
+
     /** Every conversation (one per root), newest activity first, for the map. */
     val conversations: StateFlow<List<Conversations.Summary>> =
-        repository.observeTree()
-            .map { Conversations.summarize(it) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        combine(repository.observeTree(), session.conversationTitles) { tree, names ->
+            Conversations.summarize(tree).map { c -> names[c.rootId]?.let { c.copy(title = it) } ?: c }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
      * The active conversation as an indented outline (§8.5). Scoped to the active
@@ -1484,7 +1530,7 @@ class ChatViewModel(
      *  (the mini-chooser), never a silent fallback from the on-device path above. */
     private suspend fun generateObject3dCloud(prompt: String): Object3dGeneration {
         val config = object3dProviders.providers.value.firstOrNull { object3dProviders.hasApiKey(it.id) }
-            ?: throw IllegalStateException("no 3D cloud provider configured — add one in Settings → 3D")
+            ?: throw IllegalStateException("no 3D cloud provider configured — add one in Settings, Models")
         val apiKey = object3dProviders.apiKey(config.id)
             ?: throw IllegalStateException("no key for ${config.displayName}")
         val engine = CloudObject3dEngineFactory.create(config.kind, apiKey, config.baseUrl)
@@ -1644,6 +1690,17 @@ class ChatViewModel(
 
     fun clearSuggestion() {
         transient.value = transient.value.copy(promptSuggestion = null)
+    }
+
+    /** Ask again for the reply [assistantId] gave. The first answer stays, as an alternative beside it. */
+    fun tryAgain(assistantId: String) {
+        if (transient.value.genPhase != GenPhase.IDLE) return
+        viewModelScope.launch {
+            val question = repository.node(assistantId)?.parentId?.let { repository.node(it) }
+                ?.takeIf { it.role == Role.USER } ?: return@launch
+            moveLeaf(question.id)
+            regenerate()
+        }
     }
 
     /** Restore to a touchpoint (handoff §2): make [nodeId] the active leaf. */

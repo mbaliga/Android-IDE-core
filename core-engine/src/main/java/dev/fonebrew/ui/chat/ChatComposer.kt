@@ -1,0 +1,141 @@
+package dev.fonebrew.ui.chat
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HyleComposer
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphButton
+import com.asystemofcells.hyle.cells.HyleGlyphIcon
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
+import com.asystemofcells.hyle.theme.LocalHyleColors
+import com.asystemofcells.hyle.theme.LocalHyleRoles
+import dev.fonebrew.ui.ChatUiState
+import dev.fonebrew.ui.GenPhase
+import dev.fonebrew.ui.Object3dGenScope
+
+/** The empty composer's words. Pure: what it says must always match what a send would do. */
+fun composerPlaceholder(state: ChatUiState): String = when {
+    state.imageMode -> "Describe an image"
+    state.object3dMode -> "Describe a 3D object"
+    state.sendWaitsForModel -> "Your first message can wait here"
+    !state.engineAvailable -> "This model can't run yet"
+    state.genPhase != GenPhase.IDLE -> "Type your next message"
+    else -> "Message"
+}
+
+/** True when the send button would do something with [text] right now. */
+fun canSend(state: ChatUiState, text: String): Boolean =
+    text.isNotBlank() && state.genPhase == GenPhase.IDLE &&
+        (state.imageMode || state.object3dMode || (state.engineAvailable && !state.sendWaitsForModel))
+
+/**
+ * One capsule for everything a turn needs. The field never locks: you can write the next message
+ * while a reply is still arriving, or your first one while a model downloads.
+ */
+@Composable
+fun ChatComposer(
+    state: ChatUiState,
+    text: String,
+    onText: (String) -> Unit,
+    dictation: DictationControl,
+    onAdd: () -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val busy = state.genPhase != GenPhase.IDLE
+    val generationMode = state.imageMode || state.object3dMode
+    val c = LocalHyleColors.current
+    HyleComposer(
+        value = text,
+        onValueChange = onText,
+        placeholder = when {
+            dictation.listening && dictation.heard.isNotBlank() -> dictation.heard
+            dictation.listening -> "Listening"
+            else -> composerPlaceholder(state)
+        },
+        modifier = modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+        leading = { HyleGlyphButton(HyleGlyph.ADD, "Add to this message", onAdd, enabled = !busy) },
+        trailing = {
+            if (dictation.available && !busy) {
+                HyleGlyphButton(
+                    if (dictation.listening) HyleGlyph.STOP else HyleGlyph.MIC,
+                    if (dictation.listening) "Stop listening" else "Dictate",
+                    dictation::toggle,
+                    fill = if (dictation.listening) c.inset else null,
+                )
+            }
+            if (busy) {
+                // An image or 3D render has no stopping point, so the button says so by being off.
+                HyleGlyphButton(HyleGlyph.STOP, "Stop", onStop, enabled = !generationMode, fill = c.textHigh, tint = c.ink)
+            } else {
+                val ready = canSend(state, text)
+                HyleGlyphButton(
+                    HyleGlyph.SEND,
+                    if (generationMode) "Generate" else "Send",
+                    onSend,
+                    enabled = ready,
+                    fill = if (ready) c.violet else c.inset,
+                    tint = if (ready) c.onViolet else c.textMid,
+                )
+            }
+        },
+    )
+}
+
+/** What the next message will do differently, one quiet line each, with the way out beside it. */
+@Composable
+fun ComposerModes(state: ChatUiState, onLeaveMode: () -> Unit, onWebSearchOff: () -> Unit) {
+    if (state.imageMode) ModeLine(HyleGlyph.IMAGE, "This makes an image", onLeaveMode)
+    if (state.object3dMode) {
+        val cloud = state.object3dScope == Object3dGenScope.CLOUD
+        ModeLine(HyleGlyph.SOLID, if (cloud) "This makes a 3D object in the cloud" else "This makes a 3D object on this phone", onLeaveMode, cloud)
+    }
+    if (state.webSearchOn && state.activeSupportsSearch) ModeLine(HyleGlyph.GLOBE, "The next reply can search the web", onWebSearchOff, cloud = true)
+    if (state.councilEnabled) {
+        ModeLine(HyleGlyph.CELL, if (state.modelDiversity) "Several models will answer" else "Several voices will answer", null)
+    }
+}
+
+@Composable
+private fun ModeLine(glyph: HyleGlyph, text: String, onClose: (() -> Unit)?, cloud: Boolean = false) {
+    val c = LocalHyleColors.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 24.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        HyleGlyphIcon(glyph, if (cloud) LocalHyleRoles.current.cloudText else c.textMid, size = 18.dp)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = c.textMid, modifier = Modifier.weight(1f))
+        if (onClose != null) HyleGlyphButton(HyleGlyph.CLOSE, "Turn off: $text", onClose, size = 40.dp, glyphSize = 16.dp, tint = c.textMid)
+    }
+}
+
+/** A problem that stands between you and the next reply, with the one thing that fixes it. */
+@Composable
+fun ComposerNotice(text: String, action: String?, onAction: () -> Unit) {
+    val c = LocalHyleColors.current
+    Column(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = c.textHigh, modifier = Modifier.padding(top = 4.dp, end = 12.dp))
+        if (action != null) {
+            Row(Modifier.padding(start = 0.dp)) { HylePill(action, onAction, tone = HylePillTone.TEXT, modifier = Modifier.padding(start = 0.dp)) }
+        }
+    }
+}
