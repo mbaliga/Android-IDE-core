@@ -28,9 +28,17 @@ class ProtocolTest {
         for (name in examples.keySet().sorted()) {
             val example = examples.optJSONObject(name) ?: continue
             if (name !in Core.wire.topicNames) { wrong += "$name isn't a topic"; continue }
-            compare(name, example, Core.state(name), wrong)
+            compare(name, example, Core.state(name, *made(name)), wrong)
         }
         assertEquals(wrong.joinToString("\n"), 0, wrong.size)
+    }
+
+    /** One loop and one project to look at, since those topics are about one of them. */
+    private fun made(topic: String): Array<Pair<String, Any?>> = when (topic) {
+        "loop" -> arrayOf("id" to Core.done("loops.new", "goal" to "Say what matters today").getString("id"))
+        "project" -> arrayOf("id" to Core.done("projects.new", "practice" to true).getString("id"))
+        "agent" -> arrayOf("project" to Core.done("projects.new", "practice" to true).getString("id"))
+        else -> emptyArray()
     }
 
     /** What both sides show has the same kind; what only the example shows must be something that may be left out. */
@@ -48,5 +56,9 @@ class ProtocolTest {
     }
     private fun kind(v: Any?) = when (v) { is Number -> "a number"; is String -> "text"; is Boolean -> "yes or no"; is JSONArray -> "a list"; is JSONObject -> "an object"; else -> "nothing" }
 
-    private companion object { val MAY_BE_LEFT_OUT = setOf<String>() }
+    private companion object { val MAY_BE_LEFT_OUT = setOf(
+        // Nobody has worked yet, nothing was run, and no private chat is open.
+        "agent.model", "agent.status", "agent.outcome", "incognito.cloud", "incognito.problem", "chat.room", "loop.timing", "project.remote",
+        "run.loop", "run.name", "run.line", "run.cloud", "run.ended", "run.result",
+    ) }
 }

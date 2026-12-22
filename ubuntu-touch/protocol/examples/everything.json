@@ -14,13 +14,11 @@
    "grounds": [
     {
      "id": "ink",
-     "name": "Ink",
-     "colour": "#0E0F12"
+     "name": "Ink"
     },
     {
      "id": "slate",
-     "name": "Slate",
-     "colour": "#15181E"
+     "name": "Slate"
     }
    ],
    "groundId": "ink"
