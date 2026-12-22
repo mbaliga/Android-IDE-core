@@ -769,6 +769,8 @@ class AppContainer(context: Context) {
     }
 
     /** Files a cloud model's use that belongs to no turn of a chat: amounts only, under [under]. */
+    private val till = dev.fonebrew.domain.cost.Till()
+
     private suspend fun countCloud(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine, under: String) {
         val u = (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 } ?: return
         spec.providerId?.let { freeTierUsageStore.record(it, u.inputTokens.toLong(), u.outputTokens.toLong()) }
@@ -776,7 +778,7 @@ class AppContainer(context: Context) {
             dev.fonebrew.domain.ledger.LedgerCapture.singleTurn(
                 System.currentTimeMillis(), under, java.util.UUID.randomUUID().toString(), null, spec.id, spec.providerId ?: "cloud",
                 dev.fonebrew.domain.ledger.Tier.CLOUD, u.inputTokens.toLong(), u.outputTokens.toLong(),
-                u.toAdviceCost(pricingStore.book.value.priceFor(engine.tokenizerId)).moneyMinor, 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
+                till.take(u, pricingStore.book.value.priceFor(engine.tokenizerId)), 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
             ),
         )
     }

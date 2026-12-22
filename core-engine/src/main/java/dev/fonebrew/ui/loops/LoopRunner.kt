@@ -104,16 +104,23 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         if (!chooser.ready()) return ask
         val open = open(ask.graph).mapTo(HashSet()) { it.id }
         if (open.isEmpty()) return ask
+        // Every step hands on what came before it, so a secret anywhere in the job goes to all of them.
+        val secret = (listOf(ask.objective) + ask.params.values + ask.graph.nodes.flatMap { it.ext.values }).any(dev.fonebrew.domain.choose.WhoAnswers::holdsSecret) ||
+            ask.graph.nodes.mapNotNull { it.ext[DocLoopKeys.DOC_ID] }.distinct().any { id ->
+                container.documentStore.search(id)?.document?.sections.orEmpty().any { dev.fonebrew.domain.choose.WhoAnswers.holdsSecret(it.text) }
+            }
         return ask.copy(graph = ask.graph.copy(nodes = ask.graph.nodes.map { n ->
             if (n.id !in open) return@map n
             val v = chooser.choose(
                 ToAnswer(
                     "One step of a longer job. The job: ${ask.objective.take(600)}\nThe step: ${n.name}. ${n.ext["systemPrompt"].orEmpty()}",
-                    stayHere = if (ask.attended) null else "nobody is watching this run",
+                    stayHere = if (ask.attended) null else "nobody is watching this run", secretAlong = secret,
                 ),
             )
             record.note(v.toChoice("the model for ${n.name.ifBlank { "a step" }}"))
-            v.seat?.let { n.copy(ext = n.ext + ("model" to it.modelId)) } ?: n
+            // With nobody for it the run ends here. Going on would give the step to the first model there is, which may be the one just refused.
+            val seat = v.seat ?: error("Nobody could take ${n.name.ifBlank { "a step" }}. ${v.why}")
+            n.copy(ext = n.ext + ("model" to seat.modelId))
         }))
     }
 
@@ -198,11 +205,13 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         } catch (e: CancellationException) {
             record.stopped()
             work.error = "You stopped it."
+            keepWhatRan(ask, "stopped", runnable, fallback)
             container.backgroundJobs.finish(jobId, failed = true)
             null
         } catch (e: Throwable) {
             record.failed(e.message)
             work.error = e.message ?: "It stopped with an error."
+            keepWhatRan(ask, "error: ${e.message}", runnable, fallback)
             container.backgroundJobs.finish(jobId, failed = true)
             null
         }
@@ -231,6 +240,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         // right one when it asks what the step used and cost.
         var engine: InferenceEngine? = null
         var spec: ModelSpec? = null
+        val till = dev.fonebrew.domain.cost.Till()
         fun usage() = (engine as? CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 }
 
         val course = LoopCourse(
@@ -259,7 +269,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
                 commands = container.commandService,
             ),
             // A cloud step costs what its provider says it used at the price the person set. Without a price it is unknown, never a guess.
-            stepCost = StepCostResolver { _, _ -> StepPricing.price(isCloud = engine is CloudEngine, usage = usage(), tokenizerId = spec?.tokenizerId, book = container.pricingStore.book.value) },
+            stepCost = StepCostResolver { _, _ -> StepPricing.price(isCloud = engine is CloudEngine, usage = usage(), tokenizerId = spec?.tokenizerId, book = container.pricingStore.book.value, till = till) },
             gatewayPolicy = policy,
             tokenCounter = { system, user, output ->
                 val e = engine
@@ -306,6 +316,12 @@ class LoopRunner(private val container: AppContainer, context: Context) {
                 work.view = RunViewReducer.reduce(work.view, ev)
             }
         }
+    }
+
+    /** The steps before the one that broke off were run and paid for, so they are kept and counted like any others. */
+    private suspend fun keepWhatRan(ask: LoopAsk, why: String, runnable: List<ModelSpec>, fallback: ModelSpec?) = withContext(NonCancellable) {
+        val steps = work.steps
+        if (steps.isNotEmpty()) runCatching { keep(ask, GraphRunResult(steps, why, reachedEnd = false), runnable, fallback) }
     }
 
     /** Keeps the run in the tree with every step, and what it used in the ledger. */

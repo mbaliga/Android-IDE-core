@@ -437,6 +437,7 @@ class AgentRepoRunner(
             appendLedger: suspend (LedgerEntry) -> Unit,
             priceFor: (String) -> UsagePricing,
             recordFreeTier: (String, Long, Long) -> Unit,
+            till: dev.fonebrew.domain.cost.Till = dev.fonebrew.domain.cost.Till(),
         ) {
             val tier = if (spec.isOnDevice) Tier.ON_DEVICE else Tier.CLOUD
             val usage = reported?.takeIf { it.totalTokens > 0 }
@@ -453,7 +454,7 @@ class AgentRepoRunner(
                 estimatedIn = estIn,
                 estimatedOut = estOut,
                 latencyMs = finishedAt - startedAt,
-                priceMinor = { u -> u.toAdviceCost(priceFor(tokenizerId)).moneyMinor },
+                priceMinor = { u -> till.take(u, priceFor(tokenizerId)) },
             ) ?: return
             if (usage != null) spec.providerId?.let { recordFreeTier(it, usage.inputTokens, usage.outputTokens) }
             appendLedger(entry)

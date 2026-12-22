@@ -99,4 +99,25 @@ class ChatViewModelChoosingTest {
         assertEquals(LOCAL_SPEC.id, h.nodes().ofRole(Role.ASSISTANT).single().modelId)
         assertNull(h.nodes().ofRole(Role.ASSISTANT).single().metadata[Conversations.CHOSEN_KEY])
     }
+
+    @Test fun `with no model left on this phone nothing steps in from the cloud`() = runTest(main.dispatcher) {
+        val vm = open("2")
+        h.chooser.let(h.chooser.everyone().single { it.modelId == LOCAL_SPEC.id }, false); settle()
+        for (off in listOf(false, true)) {
+            if (off) { h.chooser.setOn(false); settle() }
+            vm.send("hello"); settle()
+            assertEquals(0, h.cloud.generateCalls)
+            assertTrue(vm.uiState.value.error.orEmpty().contains("no model on this phone"))
+        }
+        assertTrue(h.nodes().isEmpty())
+    }
+
+    @Test fun `a password said earlier stays here with everything after it`() = runTest(main.dispatcher) {
+        h.chooser.setAskFirst(false)
+        val vm = open("2")
+        vm.send("my password is hunter2222"); settle()
+        vm.send("explain that in depth"); settle()
+        assertEquals(0, h.cloud.generateCalls)
+        assertEquals(LOCAL_SPEC.id, h.nodes().last().modelId)
+    }
 }

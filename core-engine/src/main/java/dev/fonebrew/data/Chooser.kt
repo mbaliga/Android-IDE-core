@@ -70,8 +70,8 @@ class Chooser(
     /** True when there is a choice to make at all. */
     fun ready(): Boolean = _choices.value.on && seats().size > 1
 
-    /** Who stands in where one fixed model is asked for: the first on this phone. */
-    fun standIn(): ModelSpec? = seats().firstOrNull()?.let { s -> models().firstOrNull { it.id == s.modelId } }
+    /** Who stands in where one fixed model is asked for: the first on this phone, and never one in the cloud, which nobody would have been asked about. */
+    fun standIn(): ModelSpec? = seats().firstOrNull { !it.cloud }?.let { s -> models().firstOrNull { it.id == s.modelId } }
 
     fun spec(v: Verdict): ModelSpec? = v.seat?.let { s -> models().firstOrNull { it.id == s.modelId } }
 

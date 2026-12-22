@@ -145,10 +145,11 @@ internal fun LoopQuestionPanel(q: LoopQuestion, onAnswer: (Boolean) -> Unit) = H
             SettingsNote(
                 when (q.use.sideEffect) {
                     ToolSideEffect.NETWORK -> "It wants to reach ${q.use.hosts.joinToString(", ")}."
-                    ToolSideEffect.EXECUTE -> "It wants to run a command, ${q.use.argsSummary}"
+                    ToolSideEffect.EXECUTE -> "It wants to run this command. A yes is for this one only."
                     ToolSideEffect.READ_LOCAL -> "It wants to look through your chats and notes, ${q.use.argsSummary}"
                 },
             )
+            q.use.detail?.let { CommandWhole(it) }
             Answers("Allow", { onAnswer(true) }, "Stop here", { onAnswer(false) })
         }
     }

@@ -24,6 +24,8 @@ data class ToAnswer(
     val search: Boolean = false,
     /** Why nothing may go to the cloud this time, in a few words; null when it may. */
     val stayHere: String? = null,
+    /** Something that would be sent along with [words], from earlier or from a document, looks like a key or a password. */
+    val secretAlong: Boolean = false,
 )
 
 /** What a model on this phone said when it was asked to pick: which one, counted from 0, and how sure it was. */
@@ -97,6 +99,7 @@ object WhoAnswers {
         q.tokens > s.reads -> "this is longer than it can read"
         s.cloud && q.stayHere != null -> q.stayHere
         s.cloud && holdsSecret(q.words) -> "this looks like it holds a key or a password"
+        s.cloud && q.secretAlong -> "what goes with it looks like it holds a key or a password"
         else -> null
     }
 

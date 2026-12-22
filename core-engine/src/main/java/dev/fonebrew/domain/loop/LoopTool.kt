@@ -47,6 +47,9 @@ interface LoopTool {
     /** A log-safe one-line summary of the arguments (no query strings, no secrets). */
     fun summarize(args: Map<String, String>): String
 
+    /** What has to be read whole before saying yes: the command itself. A yes covers exactly this and no other. Null where the tool and its hosts say it all. */
+    fun detail(args: Map<String, String>): String? = null
+
     suspend fun invoke(args: Map<String, String>): ToolOutcome
 }
 
@@ -195,6 +198,9 @@ class RunCommandTool(private val commands: dev.fonebrew.domain.execution.Command
     }
     override fun hosts(args: Map<String, String>): List<String> = emptyList()
     override fun summarize(args: Map<String, String>): String = "${(args["target"] ?: "phone").lowercase()}: ${args["command"].orEmpty().take(80)}"
+
+    override fun detail(args: Map<String, String>): String =
+        "${(args["target"] ?: "phone").lowercase()}${args["project"]?.takeIf { it.isNotBlank() }?.let { ", in $it" }.orEmpty()}: ${args["command"].orEmpty()}"
 
     override suspend fun invoke(args: Map<String, String>): ToolOutcome {
         val o = commands.run(dev.fonebrew.domain.execution.LaunchSource.LOOP, args["command"].orEmpty(), args["target"] ?: "phone", args["project"], WAIT_SECONDS)

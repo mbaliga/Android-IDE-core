@@ -74,4 +74,11 @@ class WhoAnswersTest {
         assertEquals("Writing and fixing code", WhoAnswers.usualWork("qwen2.5-coder-3b", false, 2_000_000_000))
         assertTrue(WhoAnswers.usualWork("qwen2.5-7b", false, 4_700_000_000).startsWith("Explaining"))
     }
+
+    @Test fun `a password said earlier keeps the whole chat here`() = runTest {
+        val v = WhoAnswers.choose(ToAnswer("explain that in depth", secretAlong = true), listOf(small, far), never)
+        assertEquals(small, v.seat)
+        assertTrue(v.why, v.why.contains("key or a password"))
+        assertNull(WhoAnswers.choose(ToAnswer("explain", secretAlong = true), listOf(far), null).seat)
+    }
 }

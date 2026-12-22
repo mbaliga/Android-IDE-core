@@ -117,7 +117,12 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     Spacer(Modifier.height(8.dp))
     SettingsChoice("How it works", listOf(true to "Does the work", false to "Only suggests"), choices.works, { container.agentChoices.set(choices.copy(works = it)) })
     if (!choices.works) {
-        SuggestPanel(c, project, ws, objective, modelId, spec?.let(::badgeOf))
+        // A picked model only: the choice that is left to the phone belongs to work it does by itself.
+        if (cloud.isNotEmpty()) SpendLimitField(choices.spendLimitMinor, choices.noSpendLimit, currency, priced) { limit, none ->
+            container.agentChoices.set(choices.copy(spendLimitMinor = limit, noSpendLimit = none))
+        }
+        val settled = cloud.isEmpty() || (choices.spendingSettled && (priced || choices.noSpendLimit))
+        SuggestPanel(c, project, ws, objective, spec?.id?.takeIf { settled }, spec?.let(::badgeOf), choices.spendLimitMinor.takeIf { cloud.isNotEmpty() })
         return
     }
 

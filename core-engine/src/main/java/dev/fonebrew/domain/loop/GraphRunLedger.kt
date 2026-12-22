@@ -49,6 +49,7 @@ object GraphRunLedger {
          *  [PricingBook] entry if that string already *is* a `cloud:`-prefixed tokenizer id. */
         resolveTokenizerId: (String?) -> String? = { it },
     ): List<LedgerEntry> {
+        val till = dev.fonebrew.domain.cost.Till()
         val stepNodes = treeNodes.drop(1) // drop the objective root — it has no GraphStep
         return result.steps.mapIndexed { i, step ->
             if (step.isTool) return@mapIndexed toolEntry(step, stepNodes.getOrNull(i)?.id ?: "$runId:${step.index}", loopId, runId, projectId, timestampMillis)
@@ -56,7 +57,7 @@ object GraphRunLedger {
             val estCostMinor = if (tier == Tier.CLOUD) {
                 val tokenizerId = resolveTokenizerId(step.model)
                 val pricing = tokenizerId?.let(pricingBook::priceFor) ?: dev.fonebrew.domain.cost.UsagePricing.ON_DEVICE
-                UsageReport(step.tokensIn ?: 0L, step.tokensOut ?: 0L).toAdviceCost(pricing).moneyMinor
+                till.take(UsageReport(step.tokensIn ?: 0L, step.tokensOut ?: 0L), pricing)
             } else {
                 0L
             }

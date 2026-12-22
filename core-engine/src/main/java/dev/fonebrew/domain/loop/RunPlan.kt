@@ -10,6 +10,8 @@ data class ToolUse(
     val sideEffect: ToolSideEffect,
     val hosts: List<String>,
     val argsSummary: String,
+    /** [LoopTool.detail]: the whole command, where it runs one. */
+    val detail: String? = null,
 )
 
 /**
@@ -26,6 +28,7 @@ data class RunPlan(
 ) {
     val toolIds: Set<String> get() = toolUses.map { it.toolId }.toCollection(LinkedHashSet())
     val hosts: Set<String> get() = toolUses.flatMap { it.hosts }.toCollection(LinkedHashSet())
+    val details: Set<String> get() = toolUses.mapNotNull { it.detail }.toCollection(LinkedHashSet())
     val usesNetwork: Boolean get() = toolUses.any { it.sideEffect == ToolSideEffect.NETWORK }
     val isEmpty: Boolean get() = toolUses.isEmpty() && unsupported.isEmpty() && invalid.isEmpty()
 
@@ -35,6 +38,7 @@ data class RunPlan(
         val out = ArrayList<String>()
         toolIds.filterNot { it in have.toolIds }.forEach { out += "tool $it" }
         hosts.filterNot { it in have.hosts }.forEach { out += "host $it" }
+        if (toolIds.all { it in have.toolIds }) details.filterNot { it in have.details }.forEach { out += "command ${it.take(80)}" }
         return out
     }
 
@@ -51,7 +55,7 @@ data class RunPlan(
                 val args = ToolNodes.args(n, params)
                 val err = tool.validate(args)
                 if (err != null) { invalid += n.id to err; continue }
-                uses += ToolUse(n.id, n.name.ifBlank { n.id }, id, tool.sideEffect, tool.hosts(args), tool.summarize(args))
+                uses += ToolUse(n.id, n.name.ifBlank { n.id }, id, tool.sideEffect, tool.hosts(args), tool.summarize(args), tool.detail(args))
             }
             return RunPlan(uses, unsupported, invalid)
         }
@@ -59,12 +63,12 @@ data class RunPlan(
 }
 
 /** What the user explicitly confirmed on the run-start sheet. [NONE] is the default everywhere. */
-data class RunConfirmation(val toolIds: Set<String>, val hosts: Set<String>) {
+data class RunConfirmation(val toolIds: Set<String>, val hosts: Set<String>, val details: Set<String> = emptySet()) {
     companion object {
         val NONE = RunConfirmation(emptySet(), emptySet())
 
         /** The confirmation the sheet produces when the user accepts exactly [plan]. */
-        fun accepting(plan: RunPlan) = RunConfirmation(plan.toolIds, plan.hosts)
+        fun accepting(plan: RunPlan) = RunConfirmation(plan.toolIds, plan.hosts, plan.details)
     }
 }
 
@@ -75,6 +79,8 @@ data class RunConfirmationSheet(
     val toolLines: List<String>,
     val hostLines: List<String>,
     val warnings: List<String>,
+    /** Each command it runs, whole. */
+    val commands: List<String> = emptyList(),
     /** True while the plan is unrunnable (unsupported/invalid); the sheet must not offer Run. */
     val blocked: Boolean,
 )
@@ -88,7 +94,7 @@ object RunConfirmationPresenter {
         imported: Boolean,
         hasCloudSteps: Boolean,
     ): RunConfirmationSheet {
-        if (plan.isEmpty) return RunConfirmationSheet(false, "", emptyList(), emptyList(), emptyList(), false)
+        if (plan.isEmpty) return RunConfirmationSheet(false, "", emptyList(), emptyList(), emptyList(), blocked = false)
 
         val toolLines = plan.toolUses.groupBy { it.toolId }.map { (id, uses) ->
             val g = uses.first().sideEffect
@@ -104,7 +110,8 @@ object RunConfirmationPresenter {
             }
         }
         val warnings = ArrayList<String>()
-        if (imported) warnings += "⚠ This loop came from an import and contacts the network. Check each host below before you run it."
+        if (imported && plan.usesNetwork) warnings += "⚠ This loop came from an import and contacts the network. Check each host below before you run it."
+        if (imported && plan.details.isNotEmpty()) warnings += "⚠ This loop came from an import and runs commands. Read each one above before you run it."
         if (plan.toolUses.isNotEmpty() && hasCloudSteps) {
             warnings += "⚠ Tool and network results flow into later model steps, including cloud models (watched objects)."
         }
@@ -115,7 +122,7 @@ object RunConfirmationPresenter {
         else "This run uses ${plan.toolIds.size} tool${if (plan.toolIds.size == 1) "" else "s"} (no network)."
         return RunConfirmationSheet(
             needed = true, headline = headline, toolLines = toolLines, hostLines = hostLines,
-            warnings = warnings, blocked = plan.unsupported.isNotEmpty() || plan.invalid.isNotEmpty(),
+            warnings = warnings, commands = plan.details.toList(), blocked = plan.unsupported.isNotEmpty() || plan.invalid.isNotEmpty(),
         )
     }
 }

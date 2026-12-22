@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
 
 /** The agent reads and suggests; nothing is written until each change has been looked at and kept. */
 @Composable
-internal fun SuggestPanel(c: ProjectController, project: ProjectRecord, ws: ProjectWorkspace, objective: String, modelId: String?, engine: EngineBadge?) {
+internal fun SuggestPanel(c: ProjectController, project: ProjectRecord, ws: ProjectWorkspace, objective: String, modelId: String?, engine: EngineBadge?, spendLimitMinor: Long?) {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val runner = container.agentRepoRunner
     val scope = rememberCoroutineScope()
@@ -57,7 +57,7 @@ internal fun SuggestPanel(c: ProjectController, project: ProjectRecord, ws: Proj
             scope.launch {
                 try {
                     runner.runAgentOn(
-                        ProjectAgentRepo(ws), objective, emptyList(), id, AgentBudgets(), token,
+                        ProjectAgentRepo(ws), objective, emptyList(), id, AgentBudgets(maxSpendMinor = spendLimitMinor), token,
                         object : AgentObserver {
                             override fun onStepStart(number: Int) { status = "Step $number" }
                             override fun onStep(step: AgentStep, totals_: RunTotals) { steps += step; totals = totals_ }

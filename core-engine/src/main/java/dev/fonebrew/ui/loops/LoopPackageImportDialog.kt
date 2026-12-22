@@ -71,6 +71,8 @@ private fun look(bytes: ByteArray): ImportStage = try {
     }
 } catch (e: LoopPackageCodec.UnsafePackageException) {
     ImportStage.Rejected(e.message ?: "It couldn't be opened.", e.findings)
+} catch (_: Exception) {
+    ImportStage.Rejected("It isn't a loop this app can read.", emptyList())
 }
 
 /**
