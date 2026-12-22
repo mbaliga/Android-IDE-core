@@ -413,6 +413,8 @@ fun LoopRoom(
         keepNow()
     }
     DisposableEffect(Unit) { onDispose { keepNow() } }
+    // After an open step has handed over its words: the last to ask is the first to be told.
+    WhenAppGoes(::keepNow)
 
     /** Starts the loop on screen. [dev.fonebrew.ui.loops.LoopRunner] does the running, so it goes on when this room closes. */
     fun startRun(params: Map<String, String>, budget: LoopBudget?, confirmation: RunConfirmation) {

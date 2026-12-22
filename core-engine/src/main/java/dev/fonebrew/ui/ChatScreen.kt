@@ -950,9 +950,7 @@ fun ChatScreen(
         )
     }
 
-    var showNamed by remember { mutableStateOf(false) }
-    var named by remember { mutableStateOf<List<dev.fonebrew.ui.chat.NamedVersion>>(emptyList()) }
-    LaunchedEffect(showConversationSheet, versionsByTip) { if (showConversationSheet) named = viewModel.namedVersions() }
+    val named = remember { NamedVersionsState() }
     if (showConversationSheet) {
         val close = { showConversationSheet = false }
         ConversationSheet(
@@ -975,8 +973,8 @@ fun ChatScreen(
                 }
             },
             onVoices = { close(); showParticipants = true },
-            versions = named.size,
-            onVersions = { close(); showNamed = true },
+            versions = named.all.size,
+            onVersions = { close(); named.open = true },
             onCompact = { close(); viewModel.openCompactionPreview() },
             onInstruments = { close(); showInstruments = true },
             spend = dev.fonebrew.domain.cost.ChatLimits.used(spend.use, spend.limit, money).let { if (spend.limit == null) "Used $it. No limit" else "Used $it" },
@@ -986,9 +984,7 @@ fun ChatScreen(
         )
     }
 
-    if (showNamed) {
-        NamedVersionsSheet(named, chosen = { viewModel.branchFrom(it); showNamed = false }) { showNamed = false }
-    }
+    NamedVersions(named, viewModel, reading = showConversationSheet)
 
     if (showLimit) {
         val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }
@@ -1007,7 +1003,12 @@ fun ChatScreen(
         RunningSheet(
             downloads = activeDownloads.values, jobs = backgroundJobs, nameOf = viewModel::downloadName,
             onPause = viewModel::pauseDownload, onResume = viewModel::resumeDownload, onCancel = viewModel::cancelDownload,
-            onAnswer = onOpenWork?.let { go -> { job -> showRunning = false; go(job.kind) } },
+            onAnswer = onOpenWork?.let { go -> { job ->
+                showRunning = false
+                // The question stands on that project's own agent page.
+                if (job.kind == "agent-project") container0.projectAgentWork.state.value.ask?.let { container0.projectDesk.open(it.project, dev.fonebrew.domain.project.ProjectPart.AGENT) }
+                go(job.kind)
+            } },
             onDismiss = { showRunning = false },
         )
     }
@@ -1488,6 +1489,18 @@ private fun fateWords(f: dev.fonebrew.domain.curation.MessageFate): String = whe
     dev.fonebrew.domain.curation.MessageFate.GIST -> "One line"
     dev.fonebrew.domain.curation.MessageFate.DROPPED -> "Left out"
     dev.fonebrew.domain.curation.MessageFate.TOMBSTONE -> "Failed before, noted"
+}
+
+private class NamedVersionsState {
+    var all by mutableStateOf<List<dev.fonebrew.ui.chat.NamedVersion>>(emptyList())
+    var open by mutableStateOf(false)
+}
+
+/** Reads them when the chat's own sheet opens, which says how many there are, and shows them when asked. */
+@Composable
+private fun NamedVersions(s: NamedVersionsState, viewModel: ChatViewModel, reading: Boolean) {
+    LaunchedEffect(reading) { if (reading) s.all = viewModel.namedVersions() }
+    if (s.open) NamedVersionsSheet(s.all, chosen = { viewModel.branchFrom(it); s.open = false }) { s.open = false }
 }
 
 /** The versions a person named in this chat, newest first. Choosing one puts the chat back on it. */

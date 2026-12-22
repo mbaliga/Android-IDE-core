@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.ui.loops
 
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -89,6 +94,18 @@ internal fun SaveLoopSheet(initialName: String, onDismiss: () -> Unit, onSave: (
     }
 }
 
+/** Android may close the app any time after it leaves the screen, without another word. */
+@Composable
+internal fun WhenAppGoes(keep: () -> Unit) {
+    val now by rememberUpdatedState(keep)
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val watch = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) now() }
+        owner.lifecycle.addObserver(watch)
+        onDispose { owner.lifecycle.removeObserver(watch) }
+    }
+}
+
 /** What else can be done to a step, under its own page. */
 @Composable
 private fun StepActions(name: String, onConnect: () -> Unit, onDelete: () -> Unit) {
@@ -122,6 +139,7 @@ internal fun StepSheet(
     var notes by remember { mutableStateOf(node.provenanceExt.filterKeys { it in STEP_NOTE_KEYS }) }
     val choice = node.kind.name.contains("GATEWAY")
     fun keep() = onChange(name, told, model, notes.filterValues { it.isNotBlank() })
+    WhenAppGoes(::keep)
 
     ChatSheet({ keep(); onDismiss() }) {
         SheetBody(node.label.ifBlank { if (choice) "Choice" else "Step" }) {
@@ -187,6 +205,7 @@ internal fun ToolStepSheet(
     var args by remember { mutableStateOf(ToolNodes.rawArgs(BpmnNode("x", BpmnNodeKind.SERVICE_TASK, ext = node.provenanceExt))) }
     val tool = tools.firstOrNull { it.id == toolId }
     fun keep() = onChange(name, ToolNodes.toExt(toolId, args))
+    WhenAppGoes(::keep)
 
     ChatSheet({ keep(); onDismiss() }) {
         SheetBody(node.label.ifBlank { "Step" }) {

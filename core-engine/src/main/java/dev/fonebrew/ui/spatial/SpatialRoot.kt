@@ -520,7 +520,7 @@ fun SpatialRoot() {
                 },
                 onOpenWork = { kind ->
                     if (kind == "loop") controller.open(SpatialTarget.LOOPS)
-                    else { developTabRequest = dev.fonebrew.ui.develop.DEVELOP_TAB_AGENT; controller.open(SpatialTarget.DEVELOP) }
+                    else { developTabRequest = (if (kind == "agent") dev.fonebrew.ui.develop.DEVELOP_TAB_AGENT else dev.fonebrew.ui.develop.DEVELOP_TAB_PROJECT); controller.open(SpatialTarget.DEVELOP) }
                 },
                 onOpenProjects = { taskId ->
                     pendingTaskId = taskId

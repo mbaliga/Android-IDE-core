@@ -213,7 +213,7 @@ fun RegularShell() {
                         },
                         onOpenWork = { kind ->
                             if (kind == "loop") showLoops = true
-                            else { developTabRequest = DEVELOP_TAB_AGENT; destination = RegularDestination.DEVELOP }
+                            else { developTabRequest = (if (kind == "agent") dev.fonebrew.ui.develop.DEVELOP_TAB_AGENT else dev.fonebrew.ui.develop.DEVELOP_TAB_PROJECT); destination = RegularDestination.DEVELOP }
                         },
                         findRequest = pendingFind,
                         onFindRequestConsumed = { pendingFind = null },

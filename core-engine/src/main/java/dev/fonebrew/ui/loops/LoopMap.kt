@@ -24,6 +24,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -187,13 +188,21 @@ internal fun LoopCanvas(
     // in the same canvas-pixel coordinate space as cx()/cy() -- null whenever no wire is being
     // dragged. Lives here (not per-node) because the preview line overlay below, drawn once for
     // the whole canvas, needs it regardless of which node's pointerInput is updating it.
+    // A gesture outlives many redraws, so what it reads is asked for when it happens.
+    val nodesNow by rememberUpdatedState(nodes)
+    val connectingNow by rememberUpdatedState(connectingFrom)
+    val addAt by rememberUpdatedState(onAddAt)
+    val tapNode by rememberUpdatedState(onTapNode)
+    val holdNode by rememberUpdatedState(onLongPressNode)
+    val moveTo by rememberUpdatedState(onMove)
+    val connect by rememberUpdatedState(onConnect)
     var wireDrag by remember { mutableStateOf<Pair<String, Offset>?>(null) }
 
     Box(
         Modifier.fillMaxSize().background(bgColor)
             // Long-press empty canvas → add a node there; tap empty cancels a pending connect.
             .pointerInput(Unit) {
-                detectTapGestures(onLongPress = { onAddAt(it) }, onTap = { if (connectingFrom != null) onAddAt(it) })
+                detectTapGestures(onLongPress = { addAt(it) }, onTap = { if (connectingNow != null) addAt(it) })
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -242,6 +251,7 @@ internal fun LoopCanvas(
 
         for (node in nodes) {
             key(node.id) {
+                val here by rememberUpdatedState(node)
                 var dxPx by remember(node.id) { mutableFloatStateOf(0f) }
                 var dyPx by remember(node.id) { mutableFloatStateOf(0f) }
                 // Set the moment a drag's touch-down lands on this node's port (isPortStart);
@@ -253,7 +263,7 @@ internal fun LoopCanvas(
                     Modifier
                         .absoluteOffset { IntOffset((node.xPx + dxPx).roundToInt(), (node.yPx + dyPx).roundToInt()) }
                         .pointerInput(node.id) {
-                            detectTapGestures(onTap = { onTapNode(node.id) }, onLongPress = { onLongPressNode(node.id) })
+                            detectTapGestures(onTap = { tapNode(node.id) }, onLongPress = { holdNode(node.id) })
                         }
                         .pointerInput(node.id) {
                             // Same box's own rendered size, per kind -- matches the cx()/cy()
@@ -266,7 +276,7 @@ internal fun LoopCanvas(
                                     portDragActive = WireDragGesture.isPortStart(local.x, local.y, boxWPx, boxHPx, portHitRadiusPx)
                                     if (portDragActive) {
                                         connectionDraft = WireDragGesture.begin(node.id)
-                                        wireDrag = node.id to Offset(node.xPx + local.x, node.yPx + local.y)
+                                        wireDrag = node.id to Offset(here.xPx + local.x, here.yPx + local.y)
                                     }
                                 },
                                 onDragCancel = {
@@ -279,7 +289,7 @@ internal fun LoopCanvas(
                                         val targetId = pointer?.let { p ->
                                             WireDragGesture.hitTest(
                                                 p.x, p.y,
-                                                nodes.filter { it.id != node.id }.map {
+                                                nodesNow.filter { it.id != node.id }.map {
                                                     WireDragGesture.NodeHitTarget(it.id, cx(it), cy(it), if (isEvent(it.kind)) startRPx else hwPx)
                                                 },
                                             )
@@ -287,10 +297,10 @@ internal fun LoopCanvas(
                                         // release on empty (targetId null) or back on the source
                                         // itself both come back Cancelled -- see WireDragGesture.
                                         val outcome = connectionDraft?.let { WireDragGesture.release(it, targetId) }
-                                        if (outcome is WireDragGesture.Outcome.Connect) onConnect(outcome.from, outcome.to)
+                                        if (outcome is WireDragGesture.Outcome.Connect) connect(outcome.from, outcome.to)
                                         wireDrag = null; connectionDraft = null
                                     } else {
-                                        onMove(node.id, node.xPx + dxPx, node.yPx + dyPx)
+                                        moveTo(node.id, here.xPx + dxPx, here.yPx + dyPx)
                                     }
                                     dxPx = 0f; dyPx = 0f; portDragActive = false
                                 },
