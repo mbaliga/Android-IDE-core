@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // LoopActivationContracts.kt — the "activation" domain's shared wire-shape data classes and
 // the eleven-state (plus five-terminal) import/activation state machine.

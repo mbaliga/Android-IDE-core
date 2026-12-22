@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // SearchContracts.kt — the "search" domain's shared shapes (WP-6). Unlike every other domain
 // this handoff-pack build-out has contracted (common/workspace/execution/authority/devices/

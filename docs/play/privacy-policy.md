@@ -1,13 +1,13 @@
 # Fonebrew privacy policy (draft)
 
-_Last updated: 2026-06-12_
+_Last updated: 2026-12-22_
 
-> **Hosting (owner decision): publish at `https://mdhv.xyz/aarso/privacy`** — no
-> new domain, a path under the existing `mdhv.xyz`. Paste this text there and use
-> that URL as the Play Console "Privacy policy URL".
+> **Hosting:** the published policy lives at `https://fonebrew.app/privacy`, and its source is the
+> site repo's `apps/fonebrew-app/src/pages/privacy.astro`. This file is the app repo's copy. When one
+> changes, change the other.
 
 Fonebrew is a local-first AI app. **We do not collect, store, or share any of your
-data.** There is no Fonebrew server and no analytics.
+data.** There is no Fonebrew server, and Fonebrew has no analytics of its own.
 
 - **Conversations and models stay on your device**, in app-private storage.
   Uninstalling the app deletes them.
@@ -19,13 +19,15 @@ data.** There is no Fonebrew server and no analytics.
   send with that provider selected go to that provider under their privacy
   policy. Fonebrew marks every cloud provider as "watched" in the UI and never
   routes to the cloud by default.
+- **Google libraries**: the build you install directly (not the Play build) uses Google's ML Kit to
+  read text in screenshots. The reading happens on the phone, but Google says that ML Kit
+  [sends it device, app and performance data](https://developers.google.com/ml-kit/android-data-disclosure).
+  We don't receive any of it.
+- **Hosts you connect**: if you add a Git host, an SSH host or your own AI server, the app talks to
+  it directly.
 - **API keys** are encrypted at rest with Android Keystore and are sent only to
   the provider they belong to.
 - **Reports you send**: flagging an output prepares an email/share that you
   send yourself; nothing is transmitted automatically.
 
-Contact: _owner email — fill in when hosting_.
-
-**Hosting (owner decision, required by Play):** this repo is private, so the
-policy needs a public URL — a one-page public repo with GitHub Pages, or any
-owned domain.
+Contact: the contact page at `https://asystemofcells.com/contact`.

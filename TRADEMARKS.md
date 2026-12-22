@@ -1,8 +1,9 @@
 # Trademarks
 
-This repository's **code** is licensed under Apache-2.0 (see `LICENSE`). Apache-2.0 §6 is explicit
-that the code license does not grant any trademark rights — this file states this project's
-trademark policy separately, following the pattern used by Mozilla/Firefox and the Linux
+This repository's **code** is licensed as `LICENSING.md` says: the app under GPL-3.0-or-later, the
+open formats under Apache-2.0. Neither licence gives you rights to the project's names or logos:
+Apache-2.0 §6 says so, and under GPL-3.0 §7(e) this project declines to grant rights in them. This
+file states the trademark policy separately, following the pattern used by Mozilla/Firefox and the Linux
 Foundation's member projects.
 
 **Status note (resolved 2026-08-01):** the project's consumer-facing brand name is **"Fonebrew"**
@@ -19,17 +20,18 @@ condition has now resolved.
   Madhav Baliga's marks.
 - **"Fonebrew"** (the consumer-facing brand name — see the status note above) and any associated
   logos, wordmarks, or icon assets, once they exist — these are Madhav Baliga's marks, not
-  licensed under Apache-2.0.
+  covered by the code licences. An application to register FONEBREW has been filed; no registration
+  is claimed.
 - Logo/icon/brand-asset files, wherever they're added to this repo, are covered by a separate
   all-rights-reserved (or CC-BY-ND, once chosen) notice placed alongside those files — never the
-  Apache-2.0 code license. No such asset files exist in this repo as of this writing.
+  code licences. No such asset files exist in this repo as of this writing.
 
 ## What you may do
 
 - **Build and distribute unmodified official releases** of this project, under the project's own
   name, including through F-Droid or other unmodified-build distribution channels. This does not
   require separate trademark permission.
-- **Fork, modify, and redistribute the code** — Apache-2.0 already grants this. You do not need
+- **Fork, modify, and redistribute the code** — the code licences already grant this. You do not need
   trademark permission to fork.
 - **Refer to this project by name** in truthful, non-confusing statements (e.g. "based on
   Aarso/[brand]," "a fork of Aarso/[brand]") with a clear no-affiliation disclaimer where relevant.
