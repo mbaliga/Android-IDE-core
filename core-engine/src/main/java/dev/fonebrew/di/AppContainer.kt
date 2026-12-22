@@ -482,6 +482,8 @@ class AppContainer(context: Context) {
             dev.fonebrew.data.project.ProjectPlaceStore(java.io.File(context.applicationContext.filesDir, "projects/place.json")),
         )
     }
+    /** How the checks under Develop, Audit went, for as long as the app runs. */
+    val auditBook = kotlinx.coroutines.flow.MutableStateFlow(dev.fonebrew.domain.audit.AuditBook())
     /** The single door for project Git: Develop → Project and the agent's git_* tools both call this. */
     val projectGit: dev.fonebrew.domain.project.ProjectGit by lazy { dev.fonebrew.domain.project.ProjectGit(gitClient) }
     fun projectWorkspace(p: dev.fonebrew.data.project.ProjectRecord): dev.fonebrew.domain.project.ProjectWorkspace =
