@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -9,8 +11,9 @@
 #include <QQuickWindow>
 #include <QStandardPaths>
 
+#include <algorithm>
+
 #ifdef FONEBREW_LOOK
-#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -43,6 +46,31 @@ public:
     Q_INVOKABLE QString nameOf(const QString &path) const { return QFileInfo(path).fileName(); }
 };
 
+// Which build of the model library suits this phone's processor (package/in-kit.sh makes them).
+static QString modelFor(const QString &models) {
+    QFile f(QStringLiteral("/proc/cpuinfo"));
+    QList<QByteArray> has;
+    if (f.open(QIODevice::ReadOnly)) {
+        // Big and small cores can differ; what every one of them has is what counts.
+        bool first = true;
+        for (const QByteArray &line : f.readAll().split('\n')) {
+            if (!line.startsWith("Features") && !line.startsWith("flags")) continue;
+            const QList<QByteArray> these = line.mid(line.indexOf(':') + 1).simplified().split(' ');
+            if (first) has = these;
+            else has.erase(std::remove_if(has.begin(), has.end(), [&](const QByteArray &x) { return !these.contains(x); }), has.end());
+            first = false;
+        }
+    }
+    const auto all = [&](std::initializer_list<const char *> names) { return std::all_of(names.begin(), names.end(), [&](const char *n) { return has.contains(n); }); };
+    QStringList fit;
+    if (all({"asimddp", "asimdhp", "i8mm"})) fit << QStringLiteral("i8mm");
+    if (all({"asimddp", "asimdhp"})) fit << QStringLiteral("dot");
+    if (all({"avx2", "fma", "f16c", "bmi2"})) fit << QStringLiteral("avx2");
+    for (const QString &kind : fit)
+        if (QDir(models).exists(kind)) return kind;
+    return QStringLiteral("plain");
+}
+
 static QString coreProgram(const QString &app, QStringList *arguments) {
     // A test, or someone working on the app, can put another core in its place.
     const QString other = qEnvironmentVariable("FONEBREW_CORE");
@@ -56,8 +84,25 @@ static QString coreProgram(const QString &app, QStringList *arguments) {
     const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     QDir().mkpath(data);
     QDir().mkpath(cache);
-    *arguments = QStringList{data, cache};
-    return app + QStringLiteral("/core/bin/fonebrew-core");
+    const QString core = app + QStringLiteral("/core/");
+    const QString temp = cache + QStringLiteral("/tmp");
+    QDir(temp).removeRecursively();
+    QDir().mkpath(temp);
+    // The shell and its tools in the package, the only ones a confined app may run.
+    qputenv("FONEBREW_TOOLS", QFile::encodeName(core + QStringLiteral("tools")));
+    *arguments = QStringList{
+        // A phone's memory goes to the model, so the core gives back what it doesn't use.
+        QStringLiteral("-XX:+UseSerialGC"), QStringLiteral("-XX:MaxRAMPercentage=20"), QStringLiteral("-XX:MinHeapFreeRatio=10"), QStringLiteral("-XX:MaxHeapFreeRatio=30"),
+        // Neither of these can be read or written from inside the confinement.
+        QStringLiteral("-XX:-UsePerfData"), QStringLiteral("-XX:-UseContainerSupport"),
+        QStringLiteral("-XX:SharedArchiveFile=") + core + QStringLiteral("fonebrew.jsa"),
+        // The output carries messages, so whatever Java itself has to say goes beside it.
+        QStringLiteral("-Xlog:disable"), QStringLiteral("-Xlog:all=error:stderr"), QStringLiteral("-XX:+DisplayVMOutputToStderr"),
+        QStringLiteral("-XX:ErrorFile=") + cache + QStringLiteral("/java-fault.log"),
+        QStringLiteral("-Djava.awt.headless=true"), QStringLiteral("-Djava.io.tmpdir=") + temp,
+        QStringLiteral("-Djava.library.path=") + core + QStringLiteral("model/") + modelFor(core + QStringLiteral("model")),
+        QStringLiteral("-cp"), core + QStringLiteral("jars/fonebrew-core.jar"), QStringLiteral("dev.fonebrew.ubuntu.MainKt"), data, cache};
+    return core + QStringLiteral("jre/bin/java");
 }
 
 #ifdef FONEBREW_LOOK

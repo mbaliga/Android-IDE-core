@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Fonebrew
+Comment=Chat with models on your phone, turn work into loops, and write code
+Exec=fonebrew
+Icon=fonebrew.png
+Terminal=false
+Categories=Development;Utility;
+Keywords=chat;model;AI;loop;code;agent;terminal;git;
+X-Lomiri-Touch=true
+X-Ubuntu-Touch=true
+X-Lomiri-Splash-Color=#0E0F12
+X-Lomiri-Splash-Show-Header=false

@@ -103,7 +103,10 @@ dependencies {
 
 tasks.jar {
     from(store.output)
-    manifest { attributes("Main-Class" to "dev.fonebrew.ubuntu.MainKt") }
+    archiveFileName = "fonebrew-core.jar"
+    // The libraries by name and in one order, so that Java's archive of loaded classes fits (package/parts.sh).
+    val libraries = configurations.runtimeClasspath.map { c -> c.filter { it.isFile }.map { it.name }.sorted().joinToString(" ") }
+    manifest { attributes("Main-Class" to "dev.fonebrew.ubuntu.MainKt", "Class-Path" to libraries) }
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 }
