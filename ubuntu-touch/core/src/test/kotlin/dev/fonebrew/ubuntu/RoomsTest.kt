@@ -142,9 +142,9 @@ class RoomsTest {
         assertTrue(Core.done("project.open", "id" to id, "path" to "src/a.txt").isNull("kept"))
         Core.done("project.commit", "id" to id, "message" to "First")
         assertFalse(Core.ask("project.sendTo", "id" to id, "url" to "http://127.0.0.1:9/nowhere.git").getBoolean("ok"))
-        assertTrue("an address that failed was kept", Core.state("project", "id" to id).isNull("remote"))
         val s = Core.until(project, "the commit") { it.rows("changes").isEmpty() && it.rows("log").isNotEmpty() }
         assertEquals("First", s.rows("log").first().getString("line"))
+        assertTrue("an address that failed was kept", s.isNull("remote"))
         assertTrue(Core.done("project.find", "id" to id, "words" to "two").rows().any { it.getString("path") == "src/a.txt" })
         val back = Core.done("project.delete", "id" to id, "path" to "src/a.txt").getString("back")
         Core.until(project, "it gone") { it.rows("changes").any { c -> c.getString("path") == "src/a.txt" } }
