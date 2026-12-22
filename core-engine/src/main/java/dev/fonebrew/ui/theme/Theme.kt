@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import dev.fonebrew.domain.extension.ThemeColors
 
 /** Owner-chosen theme mode. SYSTEM follows the OS dark/light setting. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -64,15 +65,12 @@ fun FonebrewTheme(
     accent: Color = DefaultAccent,
     texture: Float = 0f,
     gradient: Color? = null,
+    /** A theme's own grounds and words; null for the app's. */
+    colors: ThemeColors? = null,
     content: @Composable () -> Unit,
 ) {
-    val dark = mode.resolveDark()
-    val aeon = if (dark) darkHyleColors(accent) else lightHyleColors(accent)
-    CompositionLocalProvider(LocalHyleColors provides aeon, LocalHyleRoles provides fonebrewRoles(dark)) {
-        MaterialTheme(
-            colorScheme = schemeFrom(aeon, dark),
-            typography = HyleTypography,
-        ) {
+    ThemeValues(mode, accent, colors) {
+            val aeon = LocalHyleColors.current
             // The root Surface is load-bearing: it sets LocalContentColor. Without
             // it, any Text without an explicit color renders BLACK (Compose's
             // default) — invisible on the dark register.
@@ -96,6 +94,30 @@ fun FonebrewTheme(
                 }
                 Box(tinted.hyleTexture(texture, aeon.raised)) { content() }
             }
-        }
     }
 }
+
+/** Everything a look sets, without the full-screen ground, so a theme can also be shown in a corner of another. */
+@Composable
+fun ThemeValues(mode: ThemeMode, accent: Color, colors: ThemeColors?, content: @Composable () -> Unit) {
+    val dark = mode.resolveDark()
+    val aeon = withThemeColors(if (dark) darkHyleColors(accent) else lightHyleColors(accent), colors)
+    CompositionLocalProvider(LocalHyleColors provides aeon, LocalHyleRoles provides withThemeColors(fonebrewRoles(dark), colors)) {
+        MaterialTheme(colorScheme = schemeFrom(aeon, dark), typography = HyleTypography, content = content)
+    }
+}
+
+/** [colors] over the app's own. The accent is held to 3 to 1 on the ground it will be on. What says something stays. */
+internal fun withThemeColors(base: HyleColors, colors: ThemeColors?): HyleColors {
+    fun of(hex: String) = parseHexColor(hex)!!
+    if (colors == null) return base
+    val ground = of(colors.background)
+    val tint = clampForContrast(base.violet, ground)
+    return base.copy(
+        ink = ground, raised = of(colors.surface), inset = of(colors.field), outline = of(colors.outline), hairline = of(colors.line),
+        textHigh = of(colors.text), textMid = of(colors.quiet), violet = tint, onViolet = onColorFor(tint),
+    )
+}
+
+internal fun withThemeColors(roles: HyleRoles, colors: ThemeColors?): HyleRoles =
+    if (colors == null) roles else roles.copy(inkMid = parseHexColor(colors.quiet)!!, surface3 = parseHexColor(colors.field)!!)

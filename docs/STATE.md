@@ -22,6 +22,9 @@
 > everything that runs on a device — rendering, gestures, Regular/asoc feel, inference, cloud,
 > USB, SSH, WatchBrew pairing/Tile/battery. This environment has no device or emulator.
 
+> **22 Dec 2026, reach:** GitLab, Bitbucket and any Git address; themes from a file; video by cloud key, and
+> showing a video to a model. Choices and what isn't proved: `docs/design/reach-completion.md`.
+
 ---
 
 ## 0. TL;DR

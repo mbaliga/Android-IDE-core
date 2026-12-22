@@ -74,11 +74,15 @@ fun ThemePicker(modifier: Modifier = Modifier) {
 
     val accent = parseHexColor(accentStr) ?: Violet
     val gradientNow by session.gradientColor.collectAsState()
-    val packs = remember { ThemePackAssets.load(context).packs }
+    val colorsNow by session.themeColors.collectAsState()
+    val shipped = remember { ThemePackAssets.load(context).packs }
+    val installed = (context.applicationContext as FonebrewApp).container.installedThemes
+    val added by installed.themes.collectAsState()
+    val packs = shipped + added
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Theme packs: declarative extensions (docs/design/extensions.md) — each one sets exactly
-        // the four knobs below and nothing else, so picking one is always reversible by hand.
+        // the four knobs below, and grounds of its own if it has them, so picking one is always reversible by hand.
         if (packs.isNotEmpty()) {
             SectionLabel("Themes", c.textMid)
             Row(
@@ -87,25 +91,20 @@ fun ThemePicker(modifier: Modifier = Modifier) {
             ) {
                 packs.forEach { pack ->
                     HyleChoicePill(
-                        pack.isActive(modeStr, accentStr, texture, gradientNow),
-                        {
-                            val a = pack.toApply()
-                            session.setThemeMode(a.mode)
-                            session.setAccentColor(a.accent)
-                            session.setTextureIntensity(a.texture)
-                            session.setGradientColor(a.gradient)
-                        },
+                        pack.isActive(modeStr, accentStr, texture, gradientNow, colorsNow),
+                        { session.use(pack) },
                         pack.manifest.name,
                     )
                 }
             }
         }
+        ThemeFiles(session, installed, added)
 
         SectionLabel("Mode", c.textMid)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HyleChoicePill(modeStr == "SYSTEM", { session.setThemeMode("SYSTEM") }, "System")
-            HyleChoicePill(modeStr == "LIGHT", { session.setThemeMode("LIGHT") }, "Light")
-            HyleChoicePill(modeStr == "DARK", { session.setThemeMode("DARK") }, "Dark")
+            HyleChoicePill(modeStr == "SYSTEM", { session.setThemeMode("SYSTEM"); session.setThemeColors("") }, "System")
+            HyleChoicePill(modeStr == "LIGHT", { session.setThemeMode("LIGHT"); session.setThemeColors("") }, "Light")
+            HyleChoicePill(modeStr == "DARK", { session.setThemeMode("DARK"); session.setThemeColors("") }, "Dark")
         }
 
         SectionLabel("Accent", c.textMid)

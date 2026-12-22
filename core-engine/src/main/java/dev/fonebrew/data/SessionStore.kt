@@ -110,6 +110,10 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
     private val _gradientColor = MutableStateFlow(prefs.getString(KEY_GRADIENT, "") ?: "")
     val gradientColor: StateFlow<String> = _gradientColor.asStateFlow()
 
+    // The grounds and words of a theme that has its own (ThemeColors.encode); blank = the app's.
+    private val _themeColors = MutableStateFlow(prefs.getString(KEY_THEME_COLORS, "") ?: "")
+    val themeColors: StateFlow<String> = _themeColors.asStateFlow()
+
     // Set once, by the onboarding wizard, after AiCoreAvailability confirms the phone's
     // on-device Gemini Nano actually works — never assumed true just because the device
     // looks capable. ModelRegistry only lists an AICORE_NANO spec while this is true.
@@ -254,6 +258,11 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
     fun setGradientColor(hex: String) {
         prefs.edit().putString(KEY_GRADIENT, hex).apply()
         _gradientColor.value = hex
+    }
+
+    fun setThemeColors(encoded: String) {
+        prefs.edit().putString(KEY_THEME_COLORS, encoded).apply()
+        _themeColors.value = encoded
     }
 
     fun setAiCoreEnabled(enabled: Boolean) {
@@ -449,6 +458,7 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
         private const val KEY_ACCENT = "accentColor"
         private const val KEY_TEXTURE = "textureIntensity"
         private const val KEY_GRADIENT = "gradientColor"
+        private const val KEY_THEME_COLORS = "themeColors"
         private const val KEY_AICORE = "aiCoreEnabled"
         private const val KEY_BOOKMARKS = "bookmarkedRoots"
         private const val KEY_ARCHIVED = "archivedRoots"

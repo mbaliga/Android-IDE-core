@@ -1,0 +1,26 @@
+{
+  "format": "fonebrew-extension",
+  "formatVersion": 1,
+  "id": "org.example.sea",
+  "name": "Sea",
+  "version": "1.0.0",
+  "kind": "theme",
+  "author": "Fonebrew",
+  "license": "Apache-2.0",
+  "description": "Deep water, with grounds of its own.",
+  "capabilities": ["appearance.write"],
+  "theme": {
+    "mode": "DARK",
+    "accent": "#2DD4BF",
+    "texture": 0.2,
+    "colors": {
+      "background": "#06131A",
+      "surface": "#0D1E27",
+      "field": "#152A35",
+      "outline": "#24404E",
+      "line": "#1B3440",
+      "text": "#EAF6FB",
+      "quiet": "#9DB8C4"
+    }
+  }
+}

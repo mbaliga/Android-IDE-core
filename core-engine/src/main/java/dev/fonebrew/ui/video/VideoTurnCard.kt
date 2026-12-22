@@ -118,7 +118,7 @@ private fun Player(file: File) {
 }
 
 /** Copies it where the phone keeps videos. Needs no permission: the app only adds its own file. */
-internal suspend fun toGallery(context: Context, file: File): String = withContext(Dispatchers.IO) {
+suspend fun toGallery(context: Context, file: File): String = withContext(Dispatchers.IO) {
     val into = context.contentResolver
     val row = ContentValues().apply {
         put(MediaStore.Video.Media.DISPLAY_NAME, "Fonebrew ${file.nameWithoutExtension.take(8)}.mp4")

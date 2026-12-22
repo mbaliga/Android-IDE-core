@@ -431,7 +431,7 @@ private fun DevSettings(
     val container = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container
     val session = container.sessionStore
 
-    SettingsSection("Git hosts", info = "Connect a GitHub, Gitea or Forgejo account you own, to back up your chats and give the coding assistant your repository. The app talks only to that host, and your token is encrypted on this phone.") {
+    SettingsSection("Git hosts", info = "Connect a repository you own on GitHub, GitLab, Bitbucket, Gitea, Forgejo or any Git address, to keep your chats and loops there and give the coding assistant your code. The app talks only to that host, and your token is encrypted on this phone.") {
         GitConnect()
     }
     SettingsSection("Builds", info = "App builds from your connected host. The full build installs them from here; the Play build can't.") {

@@ -281,6 +281,8 @@ class AppContainer(context: Context) {
      *  3D-cloud-provider configs — same shape as the image pair above. */
     val object3dStore: dev.fonebrew.data.Object3dStore = dev.fonebrew.data.Object3dStore(context)
     val object3dProviderStore: dev.fonebrew.data.Object3dProviderStore = dev.fonebrew.data.Object3dProviderStore(context)
+    /** Themes added from a file. */
+    val installedThemes: dev.fonebrew.data.InstalledThemes by lazy { dev.fonebrew.data.InstalledThemes(java.io.File(context.filesDir, "themes")) }
     val videoProviderStore: dev.fonebrew.data.video.VideoProviderStore by lazy { dev.fonebrew.data.video.VideoProviderStore(context) }
     /** Videos being made by a provider the person added, and the ones that are here. */
     val videoJobs: dev.fonebrew.data.video.VideoJobs by lazy {

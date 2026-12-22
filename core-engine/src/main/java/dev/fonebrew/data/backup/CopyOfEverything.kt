@@ -78,7 +78,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         val documents = container.documentStore.documents.value
         val profile = CopyProfile(
             filesDir = filesDir.absolutePath,
-            looks = mapOf("mode" to s.themeMode.value, "accent" to s.accentColor.value, "texture" to s.textureIntensity.value.toString(), "gradient" to s.gradientColor.value),
+            looks = mapOf("mode" to s.themeMode.value, "accent" to s.accentColor.value, "texture" to s.textureIntensity.value.toString(), "gradient" to s.gradientColor.value, "colors" to s.themeColors.value),
             starred = s.bookmarkedRoots.value, archived = s.archivedRoots.value,
             titles = s.conversationTitles.value, projects = s.conversationProjects.value,
             notes = container.notesStore.notes.value, incidents = container.incidentsStore.incidents.value,
@@ -87,7 +87,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         )
         val nodes = container.repository.tree().allNodes()
         val files = FLAT.asSequence().flatMap { folder ->
-            File(filesDir, folder).listFiles { f -> f.isFile }.orEmpty().asSequence().map { CopyFile.Place(folder, listOf(it.name)) to it }
+            File(filesDir, folder).listFiles { f -> f.isFile && !(folder == "videos" && f.extension != "mp4") }.orEmpty().asSequence().map { CopyFile.Place(folder, listOf(it.name)) to it }
         } + documents.asSequence().flatMap { d ->
             container.documentStore.filesOf(d.id).asSequence().map { CopyFile.Place(DOCUMENTS, listOf(d.id, it.name)) to it }
         }
@@ -141,9 +141,12 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         if (had.isEmpty()) {
             p.looks["mode"]?.let(s::setThemeMode); p.looks["accent"]?.let(s::setAccentColor); p.looks["gradient"]?.let(s::setGradientColor)
             p.looks["texture"]?.toFloatOrNull()?.let(s::setTextureIntensity)
+            // Only what a theme could have set: the copy is a file from outside too.
+            p.looks["mode"]?.let { s.setThemeColors(p.looks["colors"]?.takeIf { c -> dev.fonebrew.domain.extension.ThemeColors.decode(c) != null }.orEmpty()) }
             if (p.council.isNotEmpty()) container.councilStore.setAll(p.council)
         }
         container.runRecords.refresh()
+        container.installedThemes.refresh()
         return Brought(newRoots.size, plan.toInsert.size, loops, tasks, notes, documents, plan.orphans.size)
     }
 
@@ -164,7 +167,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
 
     private companion object {
         const val DOCUMENTS = "documents"
-        val FLAT = listOf("images", "attachments", "objects3d", "runs")
+        val FLAT = listOf("images", "attachments", "objects3d", "runs", "videos", "themes")
         val FOLDERS = (FLAT + DOCUMENTS).toSet()
     }
 }

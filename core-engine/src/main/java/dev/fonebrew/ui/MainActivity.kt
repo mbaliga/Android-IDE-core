@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
             val accentStr by session.accentColor.collectAsState()
             val texture by session.textureIntensity.collectAsState()
             val gradientStr by session.gradientColor.collectAsState()
+            val themeColors by session.themeColors.collectAsState()
             val mode = runCatching { ThemeMode.valueOf(modeStr) }.getOrDefault(ThemeMode.DARK)
             val accent = parseHexColor(accentStr) ?: DefaultAccent
             val gradient = gradientStr.takeIf { it.isNotBlank() }?.let { parseHexColor(it) }
@@ -57,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(bars, bars)
                 barsDark = dark
             }
-            FonebrewTheme(mode = mode, accent = accent, texture = texture, gradient = gradient) {
+            FonebrewTheme(mode = mode, accent = accent, texture = texture, gradient = gradient, colors = dev.fonebrew.domain.extension.ThemeColors.decode(themeColors)) {
                 AppRoot(dark = dark)
             }
             // Reached only if the theme + AppRoot composed without throwing → clear the crash flag
