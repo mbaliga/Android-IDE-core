@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // LoopRuntimeContracts.kt — the "loop runtime" domain's shared wire-shape data classes and the
 // 17-state run machine.
