@@ -247,8 +247,8 @@ class ProjectController(
         }
     }
 
-    /** Starts a project here, with no network: [files] and one first commit in the person's own name. */
-    fun createNew(name: String, files: Map<String, String> = emptyMap(), opened: () -> Unit = {}) {
+    /** Starts a project here, with no network: the [files] for it and one first commit in the person's own name. */
+    fun createNew(name: String, files: (name: String) -> Map<String, ByteArray>, opened: () -> Unit = {}) {
         val who = identity
         if (who == null) { _message.value = "Set your name and email under Git access first. Each commit carries them."; return }
         if (registry.projects.value.any { it.name.equals(name.trim(), ignoreCase = true) }) { _message.value = "There is already a project called ${name.trim()}."; return }
@@ -256,9 +256,9 @@ class ProjectController(
         launch("Starting ${rec.name}") {
             val dir = registry.directoryOf(rec)
             try {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     dir.mkdirs()
-                    files.ifEmpty { mapOf("README.md" to "# ${rec.name}\n") }.forEach { (p, text) -> java.io.File(dir, p).also { it.parentFile?.mkdirs() }.writeText(text) }
+                    files(rec.name).forEach { (p, bytes) -> java.io.File(dir, p).also { it.parentFile?.mkdirs() }.writeBytes(bytes) }
                 }
                 git.initWithCommit(dir.absolutePath, "Start ${rec.name}", who)
                 registry.commit(rec)
@@ -294,6 +294,19 @@ class ProjectController(
     fun createBranch(name: String) = act("Creating $name…") { git.createBranch(it, name.trim()) }
     fun fetch() = act("Fetching…") { git.fetch(it) { e -> _progress.value = transferText(e) }; _message.value = "Fetched." }
     fun push() = act("Pushing…") { git.push(it, onEvent = { e -> _progress.value = transferText(e) }); _message.value = "Pushed." }
+
+    /** Says where a project started on this phone goes, and sends it there the first time. */
+    fun sendTo(address: String) = act("Pushing…") { path ->
+        val url = address.trim()
+        ProjectRegistry.checkAddress(url)
+        val p = _selected.value ?: return@act
+        if (p.remoteUrl == null) {
+            git.addRemote(path, url)
+            p.copy(remoteUrl = url).let { registry.commit(it); _selected.value = it }
+        }
+        git.push(path, onEvent = { e -> _progress.value = transferText(e) })
+        _message.value = "Pushed. From now on this project goes to $url."
+    }
 
     fun pull() {
         act("Pulling…") { p ->
@@ -351,6 +364,7 @@ class ProjectController(
             is GitClientException -> t.failure.explanation
             is GitException -> t.message ?: "Git could not complete that."
             is WorkspaceException -> t.message ?: "The file operation failed."
+            is IllegalArgumentException -> t.message ?: "That can't be used."
             is dev.fonebrew.domain.gitcore.merge.SessionException -> t.message ?: "That conflict could not be resolved."
             else -> "That did not work (${t.javaClass.simpleName})."
         }

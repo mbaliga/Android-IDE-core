@@ -133,27 +133,6 @@ private fun ProjectList(c: ProjectController) {
     GitAccessSection()
 }
 
-/** Ways to begin with no network at all. */
-@Composable
-private fun StartHere(c: ProjectController, practising: Boolean) {
-    var naming by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    val busy by c.busy.collectAsState()
-    var needsName by remember { mutableStateOf<(() -> Unit)?>(null) }
-    fun inYourName(go: () -> Unit) { if (c.identity == null) needsName = go else go() }
-
-    SettingsLink("Start a new project", { naming = !naming }, "On this phone")
-    if (naming) {
-        HyleField(name, { name = it }, label = "Name", modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(6.dp))
-        HylePill("Start", onClick = { inYourName { c.createNew(name) { naming = false; name = "" } } }, enabled = busy == null && name.isNotBlank())
-        Spacer(Modifier.height(8.dp))
-    }
-    if (!practising) SettingsLink("See the agent work", { inYourName { c.createNew(dev.fonebrew.domain.project.PracticeProject.NAME, dev.fonebrew.domain.project.PracticeProject.files) } }, "Practice project")
-    needsName?.let { go -> CommitName { needsName = null; go() } }
-    Spacer(Modifier.height(8.dp))
-}
-
 /** Asks once for the name and email that commits carry. */
 @Composable
 internal fun CommitName(onSaved: () -> Unit) {
@@ -288,7 +267,8 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
             if (st != null && !st.isClean) append(" · uncommitted changes")
         },
     )
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (project.remoteUrl == null) SendTo(c, enabled = busy == null)
+    else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         WireButton("Fetch", enabled = busy == null, onClick = { c.fetch() })
         WireButton("Pull", enabled = busy == null && st?.operation == null, onClick = { c.pull() })
         WireButton("Push", enabled = busy == null && st?.operation == null, onClick = { c.push() })

@@ -195,17 +195,18 @@ object ProjectScaffold {
 
         $idea
 
-        _Conceived on **Fonebrew**. Your CI builds the APK; Fonebrew installs it._
-
         ## Build
+        The `.github/workflows/build.yml` workflow builds an APK on every push and keeps it with
+        the run, under Artifacts. On a computer with Gradle and the Android SDK:
         ```bash
-        ./gradlew :app:assembleDebug
+        gradle :app:assembleDebug
         ```
-        The `.github/workflows/build.yml` workflow builds a debug APK on every push and
-        uploads it as an artifact — which Fonebrew lists and installs in-app.
     """.trimIndent() + "\n"
 
-    /** A CI workflow that produces an APK artifact — the other half of the IDE loop. */
+    /**
+     * A CI workflow that produces an APK artifact — the other half of the IDE loop. It brings its own Gradle:
+     * the wrapper is a binary, and this scaffold is only text.
+     */
     private fun ciWorkflow() = """
         name: build
         on: [push, workflow_dispatch]
@@ -216,8 +217,11 @@ object ProjectScaffold {
               - uses: actions/checkout@v4
               - uses: actions/setup-java@v4
                 with: { distribution: temurin, java-version: "17" }
-              - uses: android-actions/setup-android@v3
-              - run: ./gradlew :app:assembleDebug
+              - uses: android-actions/setup-android@v4
+                with: { packages: platform-tools }
+              - uses: gradle/actions/setup-gradle@v4
+                with: { gradle-version: "8.11.1" }
+              - run: gradle :app:assembleDebug
               - uses: actions/upload-artifact@v4
                 with:
                   name: app-debug

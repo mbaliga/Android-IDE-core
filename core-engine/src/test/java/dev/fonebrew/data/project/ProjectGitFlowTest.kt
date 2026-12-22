@@ -188,6 +188,18 @@ class ProjectGitFlowTest {
         assertFalse(File(dir, "t.txt").exists())
     }
 
+    @Test fun aProjectStartedHereCanBeGivenAPlaceAndPushedThere() = runBlocking<Unit> {
+        fx.createBare("new.git")
+        val dir = File(work, "local").apply { mkdirs() }
+        File(dir, "README.md").writeText("# New\n")
+        git.initWithCommit(dir.path, "Start", me)
+        git.addRemote(dir.path, fx.url("new.git"))
+        git.push(dir.path)
+        assertEquals(rev(dir, "HEAD"), rev(File(fx.root, "new.git"), "main"))
+        assertEquals("origin/main", git.status(dir.path).upstream)
+        try { git.addRemote(dir.path, fx.url("other.git")); fail("a place it has is not replaced") } catch (_: GitException) { }
+    }
+
     @Test fun recursivePinnedSubmoduleIsCheckedOutAtThePinNotTheTip() = runBlocking<Unit> {
         // sub repo with two commits; the parent pins the FIRST one
         val subSeed = seed(fx, "sub.git", commits = 2, tags = false)
