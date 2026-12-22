@@ -28,6 +28,9 @@ class MessageTreeRepository(
     /** Append a node. Append-only: never updates an existing one. */
     suspend fun insert(node: MessageNode) = nodes.insert(node.toEntity())
 
+    /** Many at once, a parent before its children: a restored history arrives whole or not at all. */
+    suspend fun insertAll(list: List<MessageNode>) = nodes.insertAll(list.map { it.toEntity() })
+
     suspend fun node(id: String): MessageNode? = nodes.getById(id)?.toDomain()
 
     /** The whole tree as a reactive in-memory structure. */

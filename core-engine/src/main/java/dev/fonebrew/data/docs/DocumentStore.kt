@@ -142,6 +142,21 @@ class DocumentStore(
         }
     }
 
+    /** What is kept for a document: the text read out of it, and the original where there was one. */
+    fun filesOf(id: String): List<File> = File(root, id).listFiles { f -> f.isFile }.orEmpty().toList()
+
+    /** Lists documents whose files were just put back in place. One without its text is left out. */
+    suspend fun bringIn(records: List<DocRecord>): Int = withContext(io) {
+        lock.withLock {
+            val here = _documents.value.map { it.id }.toSet()
+            val new = records.filter { r ->
+                r.id !in here && ID.matches(r.id) && (r.original == null || ORIGINAL.matches(r.original)) && File(File(root, r.id), TEXT).isFile
+            }.distinctBy { it.id }
+            if (new.isNotEmpty()) save((new + _documents.value).sortedByDescending { it.addedAt })
+            new.size
+        }
+    }
+
     /** The kept copy, for showing a page as it was printed. */
     fun original(id: String): File? {
         val name = _documents.value.firstOrNull { it.id == id }?.original ?: return null
@@ -208,6 +223,8 @@ class DocumentStore(
 
     private companion object {
         const val INDEX = "documents.json"
+        val ID = Regex("[0-9a-f]{8,64}")
+        val ORIGINAL = Regex("original(\\.[a-z0-9]{1,8})?")
         const val TEXT = "text.json"
         const val KEPT_READY = 4
     }

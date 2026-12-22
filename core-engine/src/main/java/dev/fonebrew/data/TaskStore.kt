@@ -6,6 +6,7 @@ import dev.fonebrew.domain.tasks.TaskOrdering
 import dev.fonebrew.domain.tasks.TaskSource
 import dev.fonebrew.domain.tasks.TaskState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.util.UUID
 
 /**
@@ -36,6 +37,14 @@ class TaskStore(private val dao: TaskDao) {
         )
         dao.insert(task)
         return task
+    }
+
+    /** Adds the ones whose id isn't here yet, keeping their order; says how many that was. */
+    suspend fun addMissing(list: List<TaskEntity>): Int {
+        val here = tasks.first().map { it.id }.toSet()
+        val new = list.filter { it.id !in here }.distinctBy { it.id }
+        new.forEach { dao.insert(it) }
+        return new.size
     }
 
     suspend fun rename(

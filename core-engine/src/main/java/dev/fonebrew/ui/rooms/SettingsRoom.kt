@@ -361,22 +361,24 @@ private fun GeneralSettings(
         )
     }
 
-    SettingsSection("Your data") {
-        val exportScope = rememberCoroutineScope()
-        SettingsLink("Export everything", {
-            exportScope.launch {
-                val json = dev.fonebrew.data.DataExport.toJson(container)
-                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = "application/json"
-                    putExtra(android.content.Intent.EXTRA_SUBJECT, "Fonebrew export")
-                    putExtra(android.content.Intent.EXTRA_TEXT, json)
-                }
-                context.startActivity(
-                    android.content.Intent.createChooser(send, "Export your data")
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            }
-        }, "JSON, without your keys")
+    SettingsSection(
+        "Your data",
+        info = "A copy is one zip file with your chats, loops, to-dos, notes, documents and pictures. Your keys, downloaded models and code " +
+            "projects aren't in it. The file isn't locked, so keep it somewhere only you can open. Bringing one back only adds what is missing here.",
+    ) {
+        val copies = container.copyOfEverything
+        val busy by copies.busy.collectAsState()
+        val note by copies.note.collectAsState()
+        val app = context.applicationContext
+        val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri != null) copies.save { app.contentResolver.openOutputStream(uri, "wt") }
+        }
+        val bringFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) copies.bringBack { app.contentResolver.openInputStream(uri) }
+        }
+        SettingsLink("Save a copy of everything", { if (!busy) saveTo.launch("Fonebrew ${java.time.LocalDate.now()}.zip") })
+        SettingsLink("Bring back a copy", { if (!busy) bringFrom.launch(arrayOf("application/zip", "application/json", "application/octet-stream")) })
+        note?.let { SettingsNote(it) }
         val observer by session.observerEnabled.collectAsState()
         SettingsSwitch(
             "Describe the shape of my chats", observer, session::setObserverEnabled,

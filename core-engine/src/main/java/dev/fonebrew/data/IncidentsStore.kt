@@ -40,6 +40,12 @@ class IncidentsStore(context: Context) {
         return id
     }
 
+    fun addMissing(list: List<Incident>) {
+        val here = _incidents.value.map { it.id }.toSet()
+        val new = list.filter { it.id !in here }.distinctBy { it.id }
+        if (new.isNotEmpty()) persist(new + _incidents.value)
+    }
+
     fun remove(id: String) = persist(_incidents.value.filterNot { it.id == id })
 
     private fun persist(list: List<Incident>) {
