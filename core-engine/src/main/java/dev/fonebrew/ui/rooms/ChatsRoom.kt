@@ -61,6 +61,8 @@ import dev.fonebrew.domain.thread.ThreadChains
 import dev.fonebrew.domain.tree.Conversations
 import dev.fonebrew.domain.tree.TreeFork
 import dev.fonebrew.ui.ChatViewModel
+import dev.fonebrew.data.docs.AddResult
+import dev.fonebrew.ui.docs.chatAsDocument
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.SheetRow
 import dev.fonebrew.domain.library.Conversations as LibConversations
@@ -95,6 +97,8 @@ fun ChatsRoom(
     viewModel: ChatViewModel,
     onClose: () -> Unit,
     onOpenSearch: () -> Unit = {},
+    /** Opens the loop maker on a document; null hides the way there. */
+    onLoopFromDocument: ((docId: String) -> Unit)? = null,
 ) {
     val session = (LocalContext.current.applicationContext as FonebrewApp).container.sessionStore
     val conversations by viewModel.conversations.collectAsState()
@@ -248,7 +252,7 @@ fun ChatsRoom(
     picked?.let { p ->
         val id = when (p) { is Picked.Chat -> p.summary.rootId; is Picked.Image -> p.node.id }
         val source = lineage[id]
-        val actions = conversationCardMenuItems(id in starred, hasLineageSource = source != null, archived = id in archived)
+        val actions = conversationCardMenuItems(id in starred, hasLineageSource = source != null, archived = id in archived, canMakeLoop = onLoopFromDocument != null)
             .filter { p is Picked.Chat || it.id == "toggle_star" || it.id == "assign_project" }
         ChatSheet({ picked = null }) {
             if (p is Picked.Chat) SheetTitle(p.summary.title)
@@ -261,6 +265,11 @@ fun ChatsRoom(
                         "assign_project" -> filing = id
                         "open_source" -> source?.let { viewModel.openConversation(it.srcRootId); onClose() }
                         "record" -> container.workScope.launch { runOpen = container.chatRecords.write(id, (p as Picked.Chat).summary.title) }
+                        "loop" -> container.workScope.launch {
+                            val tree = container.repository.tree()
+                            val path = tree.descendToLeaf(id)?.let(tree::pathToRoot).orEmpty()
+                            (container.documentStore.add(chatAsDocument((p as Picked.Chat).summary.title, path)) as? AddResult.Added)?.let { onLoopFromDocument?.invoke(it.record.id) }
+                        }
                         "archive" -> session.toggleArchived(id)
                     }
                 })
@@ -317,6 +326,7 @@ private fun glyphFor(action: String): HyleGlyph = when (action) {
     "assign_project" -> HyleGlyph.DOCUMENT
     "open_source" -> HyleGlyph.TREE
     "record" -> HyleGlyph.INFO
+    "loop" -> HyleGlyph.LOOP
     else -> HyleGlyph.DOWN
 }
 

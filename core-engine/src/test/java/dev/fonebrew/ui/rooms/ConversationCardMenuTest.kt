@@ -32,6 +32,10 @@ class ConversationCardMenuTest {
         assertTrue(conversationCardMenuItems(bookmarked = true, hasLineageSource = true).none { it.destructive })
     }
 
+    @Test fun `a chat can become a loop where the loop maker can be reached`() {
+        assertEquals("Make a loop from it", conversationCardMenuItems(bookmarked = false, hasLineageSource = false, canMakeLoop = true).single { it.id == "loop" }.label)
+    }
+
     @Test fun `every item is enabled`() {
         assertFalse(conversationCardMenuItems(bookmarked = false, hasLineageSource = true).any { !it.enabled })
     }

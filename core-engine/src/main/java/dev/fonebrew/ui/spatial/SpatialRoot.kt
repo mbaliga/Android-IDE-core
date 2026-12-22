@@ -410,6 +410,7 @@ fun SpatialRoot() {
                         viewModel = chatViewModel,
                         onClose = { controller.closeAll() },
                         onOpenSearch = { searchOpen = true },
+                        onLoopFromDocument = { id -> pendingDocId = id; controller.open(SpatialTarget.LOOPS) },
                     )
                 }
             }

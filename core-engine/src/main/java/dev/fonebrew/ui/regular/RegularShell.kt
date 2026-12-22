@@ -226,6 +226,7 @@ fun RegularShell() {
                         viewModel = chatViewModel,
                         onClose = { destination = RegularDestination.CHAT },
                         onOpenSearch = { searchOpen = true },
+                        onLoopFromDocument = { id -> pendingDocId = id; showLoops = true },
                     )
                     // Same Studio seam SpatialRoot uses (docs/design/agentic-ide.md): the paid
                     // layer installs the real Project room; core falls back to the free To-do
