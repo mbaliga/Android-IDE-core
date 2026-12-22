@@ -239,7 +239,7 @@ A family of cooperating apps, not a monolith.
 Integration rule: the routing engine needs a **stable public API** from day one. Business/licensing
 decisions for these components are tracked privately, not in this repo.
 
-## Current state — v0.13.0 (2026-06-28; on `apk-dist` as `fonebrew-sd.apk`)
+## State as of 2026-06-28 (old dev-line number v0.13.0; the build on `apk-dist` is now 0.4.1 (32))
 Everything below compiled + JVM-tested + assembled; **device behaviour is owner-verified.** Full
 detail in `docs/STATE.md`.
 
