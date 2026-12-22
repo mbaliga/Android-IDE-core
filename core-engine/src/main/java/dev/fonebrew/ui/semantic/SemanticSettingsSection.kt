@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,9 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleChip
-import com.asystemofcells.hyle.component.HyleOnOffToggle
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HyleChoicePill
 
 /**
  * Settings -> Models -> "Semantic search". Off by default; nothing downloads until a Download
@@ -36,21 +34,11 @@ fun SemanticSettingsSection() {
         if (uri != null) vm.importPicked(uri)
     }
 
-    HorizontalDivider()
-    Text("Semantic search", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Find conversations by meaning as well as by words. Off by default. When on, an embedding model " +
-            "runs on this phone and results show whether they matched by words, by meaning, or both.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Use semantic search", style = MaterialTheme.typography.bodyMedium)
-        HyleOnOffToggle(checked = ui.enabled, onCheckedChange = vm::setEnabled)
+    dev.fonebrew.ui.rooms.SettingsSection("Search by meaning") {
+        dev.fonebrew.ui.rooms.SettingsSwitch(
+            "Find chats by meaning as well as words", ui.enabled, vm::setEnabled,
+            info = "A small second model reads your chats on this phone. Results say whether they matched by words, by meaning, or both.",
+        )
     }
 
     Text("${ui.glyph}  ${ui.statusLabel}", style = MaterialTheme.typography.bodyMedium)
@@ -60,10 +48,10 @@ fun SemanticSettingsSection() {
         Text("$it  (tap to dismiss)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.clickable { vm.consumeMessage() })
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (ui.canPause) HyleButton("Pause", onClick = vm::pause)
-        if (ui.canResume) HyleButton("Resume", onClick = vm::resume)
-        if (ui.canRebuild) HyleButton("Rebuild", onClick = vm::rebuild)
-        if (ui.canClear) HyleButton("Clear", onClick = vm::clear)
+        if (ui.canPause) HylePill("Pause", onClick = vm::pause)
+        if (ui.canResume) HylePill("Resume", onClick = vm::resume)
+        if (ui.canRebuild) HylePill("Rebuild", onClick = vm::rebuild)
+        if (ui.canClear) HylePill("Clear", onClick = vm::clear)
     }
     Text(ui.storageLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(ui.privacyLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -73,13 +61,13 @@ fun SemanticSettingsSection() {
     ui.models.forEach { m ->
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                HyleChip(m.selected, { vm.selectModel(m.name) }, if (m.selected) "✓ ${m.name}" else m.name)
-                HyleButton("Remove", onClick = { vm.deleteModel(m.name) })
+                HyleChoicePill(m.selected, { vm.selectModel(m.name) }, if (m.selected) "✓ ${m.name}" else m.name)
+                HylePill("Remove", onClick = { vm.deleteModel(m.name) })
             }
             Text("${m.sizeText}  ·  ${m.licenseText}", style = MaterialTheme.typography.labelSmall)
         }
     }
-    HyleButton("Choose a .gguf file", onClick = { picker.launch(arrayOf("*/*")) })
+    HylePill("Choose a .gguf file", onClick = { picker.launch(arrayOf("*/*")) })
 
     ui.catalog.forEach { e ->
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -88,10 +76,10 @@ fun SemanticSettingsSection() {
             Text(e.hostLine, style = MaterialTheme.typography.labelSmall)
             when (e.state) {
                 SemanticSettingsPresenter.DownloadState.NOT_DOWNLOADED ->
-                    HyleButton("Download (${e.sizeText})", onClick = { vm.download(e.id) })
+                    HylePill("Download (${e.sizeText})", onClick = { vm.download(e.id) })
                 SemanticSettingsPresenter.DownloadState.DOWNLOADING -> {
                     e.progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
-                    HyleButton("Cancel download", onClick = { vm.cancelDownload(e.id) })
+                    HylePill("Cancel download", onClick = { vm.cancelDownload(e.id) })
                 }
                 SemanticSettingsPresenter.DownloadState.INSTALLED -> Text("✓ On this phone", style = MaterialTheme.typography.labelSmall)
             }

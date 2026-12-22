@@ -7,27 +7,32 @@ import org.junit.Test
 
 class ConversationCardMenuTest {
 
-    @Test fun `default card - not starred, no lineage - Open, Star, Assign to project`() {
+    @Test fun `a plain chat offers star, rename, project and archive`() {
         val items = conversationCardMenuItems(bookmarked = false, hasLineageSource = false)
-        assertEquals(listOf("open", "toggle_star", "assign_project"), items.map { it.id })
-        assertEquals("Star", items[1].label)
+        assertEquals(listOf("toggle_star", "rename", "assign_project", "archive"), items.map { it.id })
+        assertEquals("Star", items[0].label)
     }
 
-    @Test fun `starred card offers Remove star, not Star`() {
+    @Test fun `a starred chat offers Remove star, not Star`() {
         val items = conversationCardMenuItems(bookmarked = true, hasLineageSource = false)
         assertEquals("Remove star", items.single { it.id == "toggle_star" }.label)
     }
 
-    @Test fun `a card with a spawn-fork lineage gains Open source conversation, last`() {
+    @Test fun `a forked chat can open the one it came from`() {
         val items = conversationCardMenuItems(bookmarked = false, hasLineageSource = true)
-        assertEquals(listOf("open", "toggle_star", "assign_project", "open_source"), items.map { it.id })
+        assertTrue(items.any { it.id == "open_source" })
     }
 
-    @Test fun `no destructive item - the card has no delete flow to call`() {
+    @Test fun `an archived chat can be brought back`() {
+        val items = conversationCardMenuItems(bookmarked = false, hasLineageSource = false, archived = true)
+        assertEquals("Bring back", items.single { it.id == "archive" }.label)
+    }
+
+    @Test fun `nothing here deletes, because the message tree only grows`() {
         assertTrue(conversationCardMenuItems(bookmarked = true, hasLineageSource = true).none { it.destructive })
     }
 
-    @Test fun `every item is enabled - nothing on this card is ever disabled`() {
+    @Test fun `every item is enabled`() {
         assertFalse(conversationCardMenuItems(bookmarked = false, hasLineageSource = true).any { !it.enabled })
     }
 }

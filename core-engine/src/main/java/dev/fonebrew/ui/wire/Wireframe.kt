@@ -8,8 +8,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import com.asystemofcells.hyle.cells.HyleCard
-import com.asystemofcells.hyle.cells.HyleChip
+import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HylePanel
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleField
 
 /**
@@ -22,17 +24,22 @@ import com.asystemofcells.hyle.cells.HyleField
 
 @Composable
 fun WireBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    HyleCard(modifier, content = content)
+    HylePanel(modifier, content = content)
 }
 
+/** A button that does something, or, when [selected] is given, one choice of several. */
 @Composable
 fun WireButton(
     label: String,
     onClick: () -> Unit,
-    selected: Boolean = false,
+    selected: Boolean? = null,
     enabled: Boolean = true,
 ) {
-    HyleChip(selected = selected, onClick = onClick, label = label, enabled = enabled)
+    if (selected == null) {
+        HylePill(label, onClick, enabled = enabled, secondary = true, height = 44.dp)
+    } else {
+        HyleChoicePill(selected = selected, onClick = onClick, label = label, enabled = enabled)
+    }
 }
 
 @Composable

@@ -31,7 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.FileImage
-import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleDropdownField
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.cells.HyleSegmentedToggle
@@ -137,7 +137,7 @@ fun ParticipantsScreen(
             .verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, top = 8.dp)) {
-            HyleButton("‹ Back", onClick = onClose)
+            HylePill("‹ Back", onClick = onClose)
         }
         HyleTitle("Participants")
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -150,8 +150,7 @@ fun ParticipantsScreen(
             )
             if (specs.isEmpty()) {
                 Text(
-                    "No runnable models yet — download one (Models) or add a cloud provider (Settings → " +
-                        "Text), then members can each pick a different model.",
+                    "No model to run yet. Download one or add a cloud provider in Settings, Models, and each member can use its own.",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -205,7 +204,7 @@ fun ParticipantsScreen(
                 WireBox {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Member ${i + 1}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                        HyleButton("Remove", onClick = { rows.removeAt(i) })
+                        HylePill("Remove", onClick = { rows.removeAt(i) })
                     }
                     Spacer(Modifier.height(6.dp))
                     DesktopHyleField(
@@ -239,10 +238,10 @@ fun ParticipantsScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HyleButton("Add member", onClick = {
+                HylePill("Add member", onClick = {
                     rows.add(Participant(UUID.randomUUID().toString(), "New member", ""))
                 })
-                HyleButton(
+                HylePill(
                     "Save",
                     onClick = {
                         store.setAll(rows.toList())
@@ -370,8 +369,8 @@ fun ParticipantsScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HyleButton("Cancel", onClick = { confirmingEmpty = false }, secondary = true)
-                        HyleButton(
+                        HylePill("Cancel", onClick = { confirmingEmpty = false }, secondary = true)
+                        HylePill(
                             "Confirm — empty group",
                             onClick = {
                                 rows.clear()

@@ -3,8 +3,6 @@ package dev.fonebrew.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -15,12 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleFocusLens
 import com.asystemofcells.hyle.cells.HyleLensActions
 import com.asystemofcells.hyle.cells.HyleLensHeading
@@ -59,7 +56,7 @@ fun FlagOutputDialog(
                 // Single-choice list. Hyle has no radio cell yet, so selection is carried
                 // by HyleCard's own selected state rather than a borrowed Material control.
                 for (c in categories) {
-                    HyleCard(
+                    HylePanel(
                         modifier = Modifier.padding(top = 4.dp),
                         onClick = { selected = c },
                         selected = selected == c,
@@ -70,13 +67,13 @@ fun FlagOutputDialog(
             }
         }
         HyleLensActions {
-            HyleButton(
+            HylePill(
                 text = "Cancel",
                 secondary = true,
                 onClick = onDismiss,
             )
             Spacer(Modifier.width(8.dp))
-            HyleButton(
+            HylePill(
                 text = "Prepare report",
                 onClick = {
                     val body = buildString {

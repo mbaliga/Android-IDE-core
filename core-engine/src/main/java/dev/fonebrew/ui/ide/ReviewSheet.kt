@@ -22,8 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.component.HyleOnOffToggle
 import com.asystemofcells.hyle.cells.HyleTitle
 import com.asystemofcells.hyle.theme.LocalHyleColors
@@ -98,9 +98,9 @@ fun ReviewSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HyleButton("Cancel", onClick = onCancel)
+            HylePill("Cancel", onClick = onCancel)
             Spacer(Modifier.weight(1f))
-            HyleButton(
+            HylePill(
                 if (busy) "…" else commitLabel,
                 onClick = { onCommit(approvedChangeSet()) },
                 enabled = anyApproved && !busy && files.isNotEmpty(),
@@ -112,7 +112,7 @@ fun ReviewSheet(
 @Composable
 private fun FileHunks(fc: FileChange, session: ReviewSession, approved: MutableList<Boolean>) {
     val c = LocalHyleColors.current
-    HyleCard(modifier = Modifier.fillMaxWidth()) {
+    HylePanel(modifier = Modifier.fillMaxWidth()) {
         Text(fc.path, style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace, maxLines = 1)
         Text(
             "${fc.op.name.lowercase()} · +${fc.stat.added} −${fc.stat.removed} · ${session.hunks.size} hunk(s)",
