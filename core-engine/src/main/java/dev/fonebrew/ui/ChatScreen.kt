@@ -164,6 +164,7 @@ import dev.fonebrew.ui.chat.TurnActionsSheet
 import dev.fonebrew.ui.chat.appendSpoken
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.modelLine
+import dev.fonebrew.ui.chat.modelName
 import dev.fonebrew.ui.chat.rememberDictation
 import dev.fonebrew.ui.chat.runningLine
 
@@ -377,6 +378,13 @@ fun ChatScreen(
     val perTurnCostVisible by container0.sessionStore.perTurnCostInChat.collectAsState()
     val costCurrencyCode by container0.pricingStore.currencyCode.collectAsState()
     val costLocale = java.util.Locale.getDefault()
+
+    val spend by viewModel.chatSpend.collectAsState()
+    var showLimit by remember { mutableStateOf(false) }
+    val money: (Long) -> String = { dev.fonebrew.domain.format.LocaleFormat.currencyMinor(it, costCurrencyCode, costLocale) }
+    // Only a cloud answer can be held back by it; a model on this phone always goes ahead.
+    val spendNotice = if (state.activeIsCloud) dev.fonebrew.domain.cost.ChatLimits.notice(spend.use, spend.limit, money) else null
+    val spendReached = spendNotice != null && spend.state == dev.fonebrew.domain.cost.ChatLimits.State.REACHED
 
     val activeDownloads by container0.downloadCenter.active.collectAsState()
     val backgroundJobs by container0.backgroundJobs.jobs.collectAsState()
@@ -826,6 +834,7 @@ fun ChatScreen(
                     ComposerNotice("There is no model on this phone to answer.", "Get one") { showModelSheet = true }
                 state.unavailableReason != null ->
                     ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { showModelSheet = true }
+                spendNotice != null -> ComposerNotice(spendNotice, if (spendReached) "Choose" else "Change") { showLimit = true }
                 state.context?.fits == false ->
                     ComposerNotice("This chat is longer than the model can read at once.", "Shorten it") { viewModel.openCompactionPreview() }
             }
@@ -836,8 +845,12 @@ fun ChatScreen(
                 dictation = dictation,
                 onAdd = { showPlus = true },
                 onSend = {
-                    viewModel.send(input)
-                    input = ""
+                    // The words stay in the box until there is an answer to where they may go.
+                    if (spendReached) showLimit = true
+                    else {
+                        viewModel.send(input)
+                        input = ""
+                    }
                 },
                 onStop = { viewModel.stopGeneration() },
                 onTalk = { readAloud.stop(); speakingStepId = null; talking = true },
@@ -929,8 +942,23 @@ fun ChatScreen(
             onVoices = { close(); showParticipants = true },
             onCompact = { close(); viewModel.openCompactionPreview() },
             onInstruments = { close(); showInstruments = true },
+            spend = dev.fonebrew.domain.cost.ChatLimits.used(spend.use, spend.limit, money).let { if (spend.limit == null) "Used $it. No limit" else "Used $it" },
+            onSpend = { close(); showLimit = true },
             onColourWords = viewModel::setEntropyColoring,
             onDismiss = close,
+        )
+    }
+
+    if (showLimit) {
+        val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }
+        val spec = container0.modelRegistry.byId(state.activeModelId)
+        dev.fonebrew.ui.chat.ChatLimitSheet(
+            spend = spend, notice = spendNotice, reached = spendReached, currency = costCurrencyCode,
+            unpriced = spec?.takeIf { !state.onFree && !container0.isPriced(it) }?.let { modelName(it.displayName) },
+            here = here?.let { modelName(it.displayName) },
+            onHere = { here?.let { viewModel.switchModel(it.id) }; showLimit = false },
+            onSave = { limit, every -> viewModel.setChatLimit(limit, every); showLimit = false },
+            onDismiss = { showLimit = false },
         )
     }
 
@@ -1605,11 +1633,11 @@ private fun ThoughtFold(thought: String) {
 
 /** Shown on every reply that left the phone; a reply made here needs no mark. */
 @Composable
-private fun CloudLine(webSearch: Boolean) {
+private fun CloudLine(webSearch: Boolean, free: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ModelMark(cloud = true)
         Text(
-            if (webSearch) "From the cloud, could search the web" else "From the cloud",
+            (if (webSearch) "From the cloud, could search the web" else "From the cloud") + (free?.let { ". $it" } ?: ""),
             style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid,
         )
     }
@@ -1732,6 +1760,7 @@ private fun MessageTurn(
                 // this turn (the watched-object fact) independent of whether any source came back;
                 // "sources" is only ever non-empty when the provider's tool actually returned one.
                 webSearch = step.node.metadata[Conversations.WEB_SEARCH_KEY] == "true",
+                free = step.node.metadata[Conversations.FREE_KEY],
                 searchPaused = step.node.metadata[Conversations.SEARCH_PAUSED_KEY] == "true",
                 sources = Sources.decode(step.node.metadata[Conversations.SOURCES_KEY]),
                 places = DocMetadata.decodePlaces(step.node.metadata[DocMetadata.PLACES_KEY]),
@@ -1847,6 +1876,8 @@ private fun MessageBubble(
     // results the provider's tool actually surfaced, if any; searchPaused = the server-side
     // search loop hit its round cap mid-turn.
     webSearch: Boolean = false,
+    /** Set on an answer that used a free allowance: who was asked and why. */
+    free: String? = null,
     searchPaused: Boolean = false,
     sources: List<Source> = emptyList(),
     /** Where in the chat's documents this reply was given to read. */
@@ -1998,7 +2029,7 @@ private fun MessageBubble(
                 ) {
                     Column(if (highlighted && !fromUser) Modifier.padding(10.dp) else Modifier) {
                         if (watched) {
-                            CloudLine(webSearch)
+                            CloudLine(webSearch, free)
                             Spacer(Modifier.height(8.dp))
                         }
                         // W1: user-node photo attachments render as a thumbnail row above the

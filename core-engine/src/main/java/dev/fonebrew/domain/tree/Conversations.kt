@@ -84,6 +84,9 @@ object Conversations {
      *  mid-turn (W2 — e.g. Anthropic's `stop_reason:"pause_turn"` hitting its round cap). */
     const val SEARCH_PAUSED_KEY = "searchPaused"
 
+    /** On an answer that used a provider's free allowance: who was asked and why, in a sentence. */
+    const val FREE_KEY = "freeAllowance"
+
     /**
      * Every image turn in the tree, newest first — "browse images" is a filter
      * over nodes (redesign §6), not a separate store.

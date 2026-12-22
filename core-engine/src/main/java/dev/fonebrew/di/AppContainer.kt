@@ -580,7 +580,16 @@ class AppContainer(context: Context) {
         devSpecs = if (BuildConfig.DEBUG) echoDevSpecs() else emptyList(),
         // A copy brought over from another build may say yes; only a build that has it lists it.
         aiCoreEnabled = { dev.fonebrew.flavor.GeminiNano.IN_THIS_BUILD && sessionStore.aiCoreEnabled.value },
+        freeAllowance = { freeAllowanceStore.pick()?.let { ModelRegistry.FreeSeat(it.use?.let { u -> providerStore.byId(u.providerId) }) } },
     )
+
+    /** The free cloud allowances the owner lets chats use, in their order. */
+    val freeAllowanceStore: dev.fonebrew.data.FreeAllowanceStore by lazy {
+        dev.fonebrew.data.FreeAllowanceStore(context, providerStore, freeTierUsageStore, freeTierStore::catalog)
+    }
+
+    /** The most each chat may take from the cloud. */
+    val chatLimitStore: dev.fonebrew.data.ChatLimitStore by lazy { dev.fonebrew.data.ChatLimitStore(context) }
 
     /** What each cloud provider has used this month, and where the owner said to stop. */
     val cloudUse: dev.fonebrew.data.CloudUseStore = dev.fonebrew.data.CloudUseStore(context)

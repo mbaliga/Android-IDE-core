@@ -186,7 +186,14 @@ fun ModelSheet(
     }
     if (cloud.isNotEmpty()) {
         SheetHeading("In the cloud. What you send leaves this phone")
-        cloud.forEach { ModelRow(it, it.id == state.activeModelId, onSelect) }
+        state.free?.let { free ->
+            SheetRow(
+                "Whoever has a free allowance left", detail = free.line?.let { "Next: $it" } ?: dev.fonebrew.domain.cost.FreeAllowance.NOBODY, enabled = free.use != null,
+                lead = { ModelMark(cloud = true, size = 11.dp) }, trailing = if (state.onFree) { { InUse() } } else null,
+                onClick = { onSelect(dev.fonebrew.data.FreeAllowanceStore.MODEL_ID) },
+            )
+        }
+        cloud.forEach { ModelRow(it, !state.onFree && it.id == state.activeModelId, onSelect) }
     }
     val standIns = state.models.filter { it.standIn }
     if (standIns.isNotEmpty()) {
@@ -199,7 +206,6 @@ fun ModelSheet(
 
 @Composable
 private fun ModelRow(m: ModelOption, active: Boolean, onSelect: (String) -> Unit) {
-    val c = LocalHyleColors.current
     val facts = listOfNotNull(
         if (m.standIn) "Repeats your message back" else null,
         m.sizeBytes?.let { "%.1f GB".format(it / 1_000_000_000.0) },
@@ -210,11 +216,14 @@ private fun ModelRow(m: ModelOption, active: Boolean, onSelect: (String) -> Unit
         modelName(m.displayName), detail = facts.ifBlank { null }, enabled = m.runnable,
         lead = { if (!m.standIn) ModelMark(cloud = m.watched, size = 11.dp) },
         trailing = if (active) {
-            { Text("In use", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = c.textHigh) }
+            { InUse() }
         } else null,
         onClick = { onSelect(m.id) },
     )
 }
+
+@Composable
+private fun InUse() = Text("In use", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LocalHyleColors.current.textHigh)
 
 /** Everything about the conversation as a whole. */
 @Composable
@@ -229,6 +238,9 @@ fun ConversationSheet(
     onVoices: () -> Unit,
     onCompact: () -> Unit,
     onInstruments: () -> Unit,
+    /** What this chat has taken from the cloud and may take, in a line; null where that isn't kept. */
+    spend: String?,
+    onSpend: () -> Unit,
     onColourWords: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) = ChatSheet(onDismiss) {
@@ -249,10 +261,11 @@ fun ConversationSheet(
     )
     if (state.steps.isNotEmpty()) {
         SheetRow("What the model reads", HyleGlyph.INFO, contextFact(state), onClick = onInstruments)
+        if (spend != null) SheetRow("What this chat may spend", HyleGlyph.GLOBE, spend, onClick = onSpend)
         SheetRow("Shorten this chat", HyleGlyph.FILTER, "Sums up the older part so more fits. You see it first", onClick = onCompact)
     }
     SheetRow(
-        "Colour words by certainty", detail = "While a model on this phone is answering",
+        "Colour words by certainty", detail = "Where the model says how sure it was",
         trailing = { HyleOnOffToggle(colourWords, onColourWords, description = "Colour words by certainty") },
         onClick = { onColourWords(!colourWords) },
     )

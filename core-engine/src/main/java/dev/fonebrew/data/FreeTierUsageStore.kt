@@ -28,6 +28,9 @@ class FreeTierUsageStore(context: Context) {
     private val _usage = MutableStateFlow(load())
     val usage: StateFlow<Map<String, ProviderUsage>> = _usage.asStateFlow()
 
+    /** The counts as they stand now, with a day or month that has passed set back to nothing. */
+    fun today(): Map<String, ProviderUsage> { rolloverIfNeeded(); return _usage.value }
+
     /** Record one cloud turn's usage against [providerId]. */
     fun record(providerId: String, inputTokens: Long, outputTokens: Long) {
         rolloverIfNeeded()

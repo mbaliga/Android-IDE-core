@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.AttachmentStore
 import dev.fonebrew.data.docs.DocumentLookup
+import dev.fonebrew.domain.cost.ChatLimits
 import dev.fonebrew.domain.docs.DocMetadata
 import dev.fonebrew.domain.docs.DocPlace
 import dev.fonebrew.domain.docs.DocRef
@@ -227,6 +228,10 @@ data class ChatUiState(
     val documents: List<DocRef> = emptyList(),
     /** The active model answers off this phone, so passages it is given leave the phone. */
     val activeIsCloud: Boolean = false,
+    /** Who would answer on a free allowance now; null while those are off. */
+    val free: dev.fonebrew.domain.cost.FreePick? = null,
+    /** This chat asks whoever has room in a free allowance, and [activeModelId] is who that is now. */
+    val onFree: Boolean = false,
 ) {
     val composerMode: ComposerMode
         get() = when {
@@ -329,6 +334,8 @@ class ChatViewModel(
     private val photoStore: ((ByteArray) -> String?)? = null,
     /** Finds the documents a chat was given; null in callers that don't wire one. */
     private val documents: DocumentLookup? = null,
+    private val chatLimits: dev.fonebrew.data.ChatLimitStore? = null,
+    private val freeAllowance: dev.fonebrew.data.FreeAllowanceStore? = null,
 ) : ViewModel() {
 
     /** Content routed in from share / text-selection / assist (§7). */
@@ -534,7 +541,77 @@ class ChatViewModel(
     }
 
     /** Emits whenever the available model set changes (cloud providers or downloads). */
-    private val registryChanges = combine(providers.providers, locals.models) { _, _ -> Unit }
+    private val registryChanges = combine(
+        providers.providers, locals.models, freeAllowance?.choices ?: MutableStateFlow(null), freeTierUsage.usage,
+    ) { _, _, _, _ -> Unit }
+
+    private fun onFree(modelId: String? = activeModelId.value) = modelId == dev.fonebrew.data.FreeAllowanceStore.MODEL_ID
+
+    /** What this chat has taken from the cloud, and the most it may. */
+    data class ChatSpend(
+        val rootId: String? = null,
+        val use: dev.fonebrew.domain.cost.ChatUse = dev.fonebrew.domain.cost.ChatUse(),
+        val limit: dev.fonebrew.domain.cost.ChatLimit? = null,
+    ) {
+        val state: ChatLimits.State get() = ChatLimits.state(use, limit)
+    }
+
+    val chatSpend: StateFlow<ChatSpend> =
+        if (chatLimits == null) MutableStateFlow(ChatSpend())
+        else combine(activeLeafId, repository.observeTree(), ledgerStore.entries(), chatLimits.limits) { leaf, tree, entries, limits ->
+            val root = leaf?.let { Conversations.rootOf(tree, it) }
+            ChatSpend(root, ChatLimits.useOf(entries, root), limits.of(root))
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatSpend())
+
+    fun setChatLimit(limit: dev.fonebrew.domain.cost.ChatLimit, everyChat: Boolean) {
+        chatLimits?.set(chatSpend.value.rootId, limit, everyChat)
+    }
+
+    /** Read afresh, not from [chatSpend]: nothing may slip out because a screen hadn't caught up. */
+    private suspend fun limitReached(spec: ModelSpec): Boolean {
+        val limits = chatLimits?.limits?.value ?: return false
+        if (spec.isOnDevice) return false
+        val root = activeLeafId.value?.let { Conversations.rootOf(repository.tree(), it) }
+        val limit = limits.of(root) ?: return false
+        return ChatLimits.state(ChatLimits.useOf(ledgerStore.entries().first(), root), limit) == ChatLimits.State.REACHED
+    }
+
+    private fun sayLimitReached() {
+        transient.value = transient.value.copy(
+            genPhase = GenPhase.IDLE, error = "This chat has used what you allowed it, so nothing was sent. Raise its limit, or carry on with a model on this phone.",
+        )
+    }
+
+    /** What the provider says one request used, counted against its free allowance. Null for anything on this phone. */
+    private class CloudBill(val usage: dev.fonebrew.domain.cost.UsageReport, val costMinor: Long) {
+        val metadata: Map<String, String> get() =
+            mapOf("costMinor" to "$costMinor", "tokensIn" to "${usage.inputTokens}", "tokensOut" to "${usage.outputTokens}")
+    }
+
+    private fun billOf(spec: ModelSpec, engine: InferenceEngine): CloudBill? {
+        val usage = (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 } ?: return null
+        spec.providerId?.let { freeTierUsage.record(it, usage.inputTokens.toLong(), usage.outputTokens.toLong()) }
+        // On a free allowance no money changes hands, whatever the price list says the model costs.
+        val cost = if (onFree()) 0L else usage.toAdviceCost(pricingStore.book.value.priceFor(engine.tokenizerId)).moneyMinor
+        return CloudBill(usage, cost)
+    }
+
+    /** One line in the usage record for something other than the plain turn, such as one voice of several. Never fails the turn. */
+    private suspend fun recordBill(spec: ModelSpec, bill: CloudBill?, root: String?, nodeId: String, startedAt: Long, member: String? = null) {
+        if (bill == null || root == null) return
+        runCatching {
+            val entry = dev.fonebrew.domain.ledger.LedgerCapture.singleTurn(
+                timestampMillis = System.currentTimeMillis(), chatId = root, nodeId = nodeId,
+                projectId = session.conversationProjects.value[root], model = spec.id, provider = spec.providerId ?: "cloud",
+                tier = dev.fonebrew.domain.ledger.Tier.CLOUD, inputTokens = bill.usage.inputTokens.toLong(), outputTokens = bill.usage.outputTokens.toLong(),
+                estCostMinor = bill.costMinor, latencyMs = System.currentTimeMillis() - startedAt,
+                status = if (stopRequested) dev.fonebrew.domain.ledger.Status.STOPPED else dev.fonebrew.domain.ledger.Status.COMPLETE, estimated = false,
+            )
+            ledgerStore.append(if (member == null) entry else entry.copy(
+                interactionModel = if (transient.value.modelDiversity) dev.fonebrew.domain.ledger.InteractionModel.COUNCIL_MODELS else dev.fonebrew.domain.ledger.InteractionModel.COUNCIL_PERSONAS,
+                councilMemberId = member))
+        }
+    }
 
     /** A downloaded file's catalog name ("Gemma 3 4B Instruct") instead of its file name. */
     private val catalogNames: Map<String, String> by lazy {
@@ -780,7 +857,7 @@ class ChatViewModel(
                 noModelActive = spec == null,
                 standInActive = spec?.runtime == Runtime.ECHO_DEV,
                 standInChosen = spec?.runtime == Runtime.ECHO_DEV && session.activeModelId.value == spec.id,
-                unavailableReason = spec?.let { engines.unavailableReason(it) },
+                unavailableReason = spec?.let { if (it.providerId == null && onFree(modelId)) dev.fonebrew.domain.cost.FreeAllowance.NOBODY else engines.unavailableReason(it) },
                 error = t.error,
                 canRegenerate = steps.lastOrNull()?.node?.role == Role.USER &&
                     councilCards.isEmpty() && t.genPhase == GenPhase.IDLE,
@@ -798,6 +875,8 @@ class ChatViewModel(
                 activeSupportsSearch = spec?.supportsSearch ?: false,
                 documents = t.documents ?: DocMetadata.current(steps.map { it.node.metadata }),
                 activeIsCloud = spec != null && !spec.isOnDevice,
+                free = freeAllowance?.pick(),
+                onFree = onFree(modelId),
             )
         }.stateIn(
             viewModelScope,
@@ -996,6 +1075,7 @@ class ChatViewModel(
 
         viewModelScope.launch {
             transient.value = transient.value.copy(error = null)
+            if (limitReached(spec)) { sayLimitReached(); return@launch }
             try {
                 val parent = activeLeafId.value?.let { repository.node(it) }
                 val metadata = buildMap {
@@ -1086,6 +1166,7 @@ class ChatViewModel(
         userNode: MessageNode,
         webSearchEnabled: Boolean = false,
     ) {
+        if (limitReached(spec)) { sayLimitReached(); return }
         val isLocal = spec.runtime == Runtime.LOCAL_GGUF
         val loadPath = userNode.parentId
             ?.takeIf { isLocal && kvCache.exists(it) }
@@ -1149,21 +1230,11 @@ class ChatViewModel(
             // engine captured this turn (UsageAccumulator). On-device turns report no usage,
             // so they carry no cost line — the honest "no money changed hands" state.
             val cloudEngine = engine as? dev.fonebrew.inference.cloud.CloudEngine
-            val cloudUsage = cloudEngine?.lastUsage?.takeIf { it.totalTokens > 0 }
-            val cloudCostMinor: Long? = cloudUsage?.let { usage ->
-                // Count this turn against the provider's free-tier usage (owner ask).
-                spec.providerId?.let { freeTierUsage.record(it, usage.inputTokens.toLong(), usage.outputTokens.toLong()) }
-                usage.toAdviceCost(pricingStore.book.value.priceFor(engine.tokenizerId)).moneyMinor
-            }
-            val costMeta = if (cloudUsage != null) {
-                mapOf(
-                    "costMinor" to cloudCostMinor.toString(),
-                    "tokensIn" to cloudUsage.inputTokens.toString(),
-                    "tokensOut" to cloudUsage.outputTokens.toString(),
-                )
-            } else {
-                emptyMap()
-            }
+            val freeWhy = if (onFree()) freeAllowance?.pick()?.takeIf { it.use?.providerId == spec.providerId }?.why else null
+            val bill = billOf(spec, engine)
+            val cloudUsage = bill?.usage
+            val cloudCostMinor = bill?.costMinor
+            val costMeta = bill?.metadata.orEmpty() + freeWhy?.let { mapOf(Conversations.FREE_KEY to it) }.orEmpty()
             // W2 (web search): metadata["webSearch"]="true" records that the model was
             // *allowed* to search this turn — the watched-object fact — regardless of whether
             // it actually used the tool or any source came back. Sources/pause are only ever
@@ -1243,12 +1314,22 @@ class ChatViewModel(
         } catch (t: Throwable) {
             transient.value = transient.value.copy(
                 stream = StreamState(),
-                error = t.message ?: "generation failed",
+                error = freeRefusal(spec, t) ?: t.message ?: "generation failed",
                 genPhase = GenPhase.IDLE,
             )
         } finally {
             if (isLocal) stopGenerationService()
         }
+    }
+
+    /** A free allowance that ran out: that provider sits out today, and whoever is next is named before anything goes to them. */
+    private fun freeRefusal(spec: ModelSpec, t: Throwable): String? {
+        val free = freeAllowance?.takeIf { onFree() } ?: return null
+        val id = spec.providerId?.takeIf { dev.fonebrew.domain.cost.FreeAllowance.turnedAway(t.message) } ?: return null
+        val name = providers.byId(id)?.displayName ?: "That provider"
+        free.turnedAway(id)
+        val next = free.pick()?.use?.name
+        return "$name said its free allowance is used up. " + (next?.let { "$it is next. Retry to ask it." } ?: dev.fonebrew.domain.cost.FreeAllowance.NOBODY)
     }
 
     fun toggleCouncil() {
@@ -1336,6 +1417,7 @@ class ChatViewModel(
 
         viewModelScope.launch {
             transient.value = transient.value.copy(error = null)
+            voices.firstOrNull { !it.spec.isOnDevice }?.let { if (limitReached(it.spec)) { sayLimitReached(); return@launch } }
             val parent = activeLeafId.value?.let { repository.node(it) }
             val userNode = Nodes.child(
                 parent, Role.USER, text, System.currentTimeMillis(),
@@ -1388,6 +1470,7 @@ class ChatViewModel(
                             addAll(grounded.path)
                         }
                         val sb = StringBuilder()
+                        val startedAt = System.currentTimeMillis()
                         collectCancellable {
                             voice.engine.generate(msgs, SamplingParams()).collect { tok ->
                                 sb.append(tok.text)
@@ -1395,6 +1478,7 @@ class ChatViewModel(
                                 transient.value = transient.value.copy(councilStreaming = cards.toList())
                             }
                         }
+                        val bill = billOf(voice.spec, voice.engine)
                         if (sb.isBlank() && stopRequested) break
                         val node = Nodes.child(
                             parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(),
@@ -1404,9 +1488,11 @@ class ChatViewModel(
                                 put("agent", voice.label)
                                 if (stopRequested) put("stopped", "true")
                                 putAll(grounded.metadata)
+                                putAll(bill?.metadata.orEmpty())
                             },
                         )
                         repository.insert(node)
+                        recordBill(voice.spec, bill, basePath.firstOrNull()?.id, node.id, startedAt, voice.label)
                         repository.setTokenCount(node.id, voice.spec.tokenizerId, runCatching { voice.engine.countTokens(sb.toString()) }.getOrDefault(0))
                         cards[i] = cards[i].copy(done = true, nodeId = node.id)
                     } catch (c: kotlinx.coroutines.CancellationException) {
@@ -1683,6 +1769,7 @@ class ChatViewModel(
             if (userNode.role != Role.USER) return@launch
             val kids = tree.childrenOf(userNode.id).filter { it.metadata.containsKey("agent") }
             if (kids.isEmpty()) return@launch
+            if (limitReached(spec)) { sayLimitReached(); return@launch }
             startGenerationService()
             stopRequested = false
             try {
@@ -1699,6 +1786,7 @@ class ChatViewModel(
                 collectCancellable {
                     engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
                 }
+                val bill = billOf(spec, engine)
                 if (sb.isBlank() && stopRequested) {
                     transient.value = transient.value.copy(genPhase = GenPhase.IDLE)
                     return@launch
@@ -1709,9 +1797,11 @@ class ChatViewModel(
                     metadata = buildMap {
                         put("aggregator", "model")
                         if (stopRequested) put("stopped", "true")
+                        putAll(bill?.metadata.orEmpty())
                     },
                 )
                 repository.insert(node)
+                recordBill(spec, bill, rootIdFor(node.id), node.id, now)
                 moveLeaf(node.id) // continue from the convergence
                 // THREAD_TOPOLOGY_PLAN.md WP8: council auto-merge acceptance is one of the four
                 // unified "choose for me" surfaces (owner decision 2) — record it the same way
@@ -1750,6 +1840,7 @@ class ChatViewModel(
         val spec = activeModelId.value?.let { registry.byId(it) } ?: return
         val engine = engines.engineFor(spec) ?: return
         viewModelScope.launch {
+            if (limitReached(spec)) { sayLimitReached(); return@launch }
             transient.value = transient.value.copy(rewriting = true, promptSuggestion = null, error = null)
             try {
                 engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
@@ -1760,6 +1851,7 @@ class ChatViewModel(
                 )
                 val sb = StringBuilder()
                 engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
+                recordBill(spec, billOf(spec, engine), activeLeafId.value?.let { rootIdFor(it) }, java.util.UUID.randomUUID().toString(), now)
                 transient.value = transient.value.copy(rewriting = false, promptSuggestion = sb.toString().trim())
             } catch (e: Throwable) {
                 transient.value = transient.value.copy(rewriting = false, error = e.message ?: "rewrite failed")
@@ -1831,6 +1923,7 @@ class ChatViewModel(
             }
             val compare = dev.fonebrew.domain.tree.SiblingCompares.build(tree, branchNodeId, activeChildId)
             if (compare.alternatives.size < 2) return@launch
+            if (limitReached(spec)) { sayLimitReached(); return@launch }
             startGenerationService()
             stopRequested = false
             try {
@@ -1854,6 +1947,7 @@ class ChatViewModel(
                 collectCancellable {
                     engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
                 }
+                recordBill(spec, billOf(spec, engine), rootIdFor(branchNodeId), java.util.UUID.randomUUID().toString(), now)
                 val idx = dev.fonebrew.domain.thread.DelegationPrompts.parseChoice(sb.toString(), compare.alternatives.size)
                 if (idx == null) {
                     transient.value = transient.value.copy(genPhase = GenPhase.IDLE, error = "Couldn't parse a choice from the model's reply.")
@@ -2672,6 +2766,8 @@ class ChatViewModel(
                     app.applicationContext,
                     generationStatus = c.generationStatus,
                     documents = c.documentStore,
+                    chatLimits = c.chatLimitStore,
+                    freeAllowance = c.freeAllowanceStore,
                 )
             }
         }
