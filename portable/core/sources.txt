@@ -1,0 +1,42 @@
+# Which of the app's own files portable/core compiles, and the few that need a word changed first.
+# Read by sources.py, which mirrors them into build/. Nothing here is a copy kept by hand.
+#
+#   root | <folder>                       every .kt under it
+#   skip | <file or folder> | <why>       left out
+#   swap | <file> | <from> | <to>         one exact text changed on the way in; fails if <from> is gone
+#   js   | <file> | <from> | <to>         the same, for the Node test build only
+
+root | core-engine/src/main/java/dev/fonebrew/domain
+root | contracts/kotlin
+
+skip | domain/authority/AuditedAuthorityEngine.kt | needs data/ReceiptStore (Room)
+skip | domain/execution/CiActionsExecutionProvider.kt | needs data/GitTransport (OkHttp)
+skip | domain/mode/GestureModeDefaults.kt | needs an Android library
+skip | domain/execution/LocalProcessExecutionProvider.kt | starts processes, which iOS does not allow
+skip | domain/language/ProcessLspTransport.kt | starts processes
+skip | domain/runtime/termux/ | Termux is an Android app
+skip | domain/runtime/RuntimeProfileRegistry.kt | Termux
+skip | domain/execution/TermuxExecutionProvider.kt | Termux
+skip | domain/execution/ProjectRunner.kt | Termux
+skip | domain/workspace/tree/DirectoryWatcher.kt | the JVM's file watcher
+skip | domain/workspace/LocalWorkspaceProvider.kt | the JVM's file watcher
+skip | domain/format/LocaleFormat.kt | java.text number formats; src/commonMain has its own
+skip | domain/device/usb/ | USB serial, which iOS keeps to licensed accessories
+skip | domain/device/flipper/ | USB serial
+skip | domain/kindle/ | the Kindle link is Android only
+skip | domain/workdeck/ | the Kindle link is Android only
+skip | domain/builds/ApkInspector.kt | reads Android packages
+
+swap | domain/gitcore/PackReader.kt | object : LinkedHashMap<Long, RawObject>(64, 0.75f, true) {} | AccessOrderMap<Long, RawObject>()
+swap | domain/workspace/grep/BudgetCharSequence.kt | ", null, false, false) | ", null)
+swap | domain/workspace/grep/SearchInFiles.kt | RuntimeException(null, null, false, false) | RuntimeException()
+
+js   | domain/agent/AgentMemory.kt | .*?\\n<<<END_RESULT>>>", RegexOption.DOT_MATCHES_ALL) | [\\s\\S]*?\\n<<<END_RESULT>>>")
+js   | domain/organise/Organise.kt | Regex("```.*", RegexOption.DOT_MATCHES_ALL) | Regex("```[\\s\\S]*")
+swap | domain/gitcore/FileSystemPort.kt | Files.createDirectories(p(to).parent) | p(to).parent?.let { Files.createDirectories(it) }
+js   | domain/contracts/IdGenerator.kt | String(chars) | chars.concatToString()
+js   | domain/loop/DocumentExtract.kt | String(Character.toChars(code)) | Character.toString(code)
+js   | domain/remote/term/ScreenBuffer.kt | String(Character.toChars(cp)) | Character.toString(cp)
+js   | domain/docs/OfficeReaders.kt | .append(ch, start, length) | .appendRange(ch, start, start + length)
+js   | domain/record/sessions/SessionImport.kt | line.append(chunk, from, i - from) | line.appendRange(chunk, from, i)
+js   | domain/record/sessions/SessionImport.kt | line.append(chunk, from, n - from) | line.appendRange(chunk, from, n)
