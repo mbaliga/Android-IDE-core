@@ -16,6 +16,15 @@ Item {
     onDirChanged: read()
     onPChanged: read()
     onVisibleChanged: if (visible) read()
+    // To the trash, with a way back. Only what doesn't fit in it is asked about.
+    function remove(path, name) {
+        var id = p.id
+        Core.call("project.delete", {"id": id, "path": path}, function (r) {
+            view.read()
+            if (r.back) view.shell.tell(qsTr("%1 is deleted").arg(name), qsTr("Put it back"), function () { Core.call("project.putBack", {"id": id, "back": r.back}, view.read) })
+            else if (r.tooBig) view.shell.ask(qsTr("Delete %1 for good?").arg(name), r.say, qsTr("Delete"), function () { Core.call("project.delete", {"id": id, "path": path, "forGood": true}, view.read) }, true)
+        })
+    }
     function file(path) { shell.open("rooms/FileView.qml", {"project": p.id, "path": path}) }
     Scroll {
         edge: view.edge
@@ -67,6 +76,6 @@ Item {
         Item { width: 1; height: Hyle.dp(8) }
         Row { spacing: Hyle.dp(8)
             Pill { text: qsTr("Move it there"); tone: "secondary"; onClicked: { it.hide(); Core.call("project.move", {"id": view.p.id, "from": it.of.path, "to": to.text.trim()}, view.read) } }
-            Pill { text: qsTr("Delete"); tone: "danger"; onClicked: { it.hide(); view.shell.ask(qsTr("Delete %1?").arg(it.of.name), "", qsTr("Delete"), function () { Core.call("project.delete", {"id": view.p.id, "path": it.of.path}, view.read) }, true) } } }
+            Pill { text: qsTr("Delete"); tone: "danger"; onClicked: { it.hide(); view.remove(it.of.path, it.of.name) } } }
     }
 }

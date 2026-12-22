@@ -26,6 +26,7 @@ import dev.fonebrew.domain.gitcore.diffTrees
 import dev.fonebrew.domain.gitcore.diffWorktree
 import dev.fonebrew.domain.gitcore.unifiedDiff
 import dev.fonebrew.domain.project.DocumentSession
+import dev.fonebrew.domain.project.FileAnswer
 import dev.fonebrew.domain.project.PracticeProject
 import dev.fonebrew.domain.project.ProjectEvent
 import dev.fonebrew.domain.project.ProjectFinder
@@ -138,7 +139,7 @@ internal fun Rooms.develop(wire: Wire) {
     wire.op("project.open") { a ->
         files(a) { ws, p ->
             val path = a.must("path")
-            when (val o = DocumentSession.open(ws, path, c.draftJournal)) {
+            when (val o = DocumentSession.open(ws, path, c.draftJournal(p))) {
                 is DocumentSession.Companion.Opened.Refused -> say(o.detail.replaceFirstChar { it.uppercase() })
                 is DocumentSession.Companion.Opened.Ok -> obj("path" to path, "text" to o.session.text, "revision" to o.session.revision, "readOnly" to o.session.readOnly, "note" to if (o.session.readOnly) "This file can be read and not changed." else "")
             }
@@ -146,7 +147,7 @@ internal fun Rooms.develop(wire: Wire) {
     }
     wire.op("project.save") { a ->
         files(a) { ws, p ->
-            val s = when (val o = DocumentSession.open(ws, a.must("path"), c.draftJournal)) {
+            val s = when (val o = DocumentSession.open(ws, a.must("path"), c.draftJournal(p))) {
                 is DocumentSession.Companion.Opened.Refused -> say(o.detail.replaceFirstChar { it.uppercase() })
                 is DocumentSession.Companion.Opened.Ok -> o.session
             }
@@ -164,7 +165,24 @@ internal fun Rooms.develop(wire: Wire) {
     }
     wire.op("project.make") { a -> files(a) { ws, _ -> a.must("path").let { if (it.endsWith("/")) ws.mkdirs(it.trimEnd('/')) else if (ws.stat(it) != null) say("There is a file called $it already.") else ws.write(it, ByteArray(0), createOnly = true) }; touched.value++; null } }
     wire.op("project.move") { a -> files(a) { ws, _ -> ws.rename(a.must("from"), a.must("to")); touched.value++; null } }
-    wire.op("project.delete") { a -> files(a) { ws, _ -> ws.delete(a.must("path"), recursive = true); touched.value++; null } }
+    wire.op("project.delete") { a ->
+        val p = project(a.must("id")); val path = a.must("path")
+        withContext(Dispatchers.IO) {
+            val r = c.projectFiles(p).let { if (a.on("forGood")) it.deleteForGood(path) else it.delete(path) }
+            touched.value++
+            when (r) { is FileAnswer.Done -> obj("back" to r.token?.id); is FileAnswer.No -> if (r.tooBig) obj("tooBig" to true, "say" to r.words) else say(r.words) }
+        }
+    }
+    // Deleted files wait in a trash beside the project.
+    wire.op("project.putBack") { a ->
+        val p = project(a.must("id"))
+        withContext(Dispatchers.IO) {
+            val f = c.projectFiles(p)
+            val r = f.trashed().firstOrNull { it.token.id == a.must("back") }?.let { f.putBack(it.token) } ?: say("It is no longer in the trash.")
+            touched.value++
+            if (r is FileAnswer.No) say(r.words) else null
+        }
+    }
     wire.op("project.restore") { a ->
         val p = project(a.must("id")); val path = a.must("path")
         work("Putting $path back") {

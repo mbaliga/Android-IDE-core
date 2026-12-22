@@ -33,6 +33,8 @@ class DownloadService {
 
 class LoopJobService
 
+class QuietJobService { companion object { const val GIT = 4108; const val TIDY = 4109 } }
+
 /** Nothing here writes out what is said in a file yet. */
 class SpeechInFile(private val context: Context) {
     fun whyNot(): String? = "What is said in it can't be written out on Ubuntu Touch yet."

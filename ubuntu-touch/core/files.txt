@@ -374,6 +374,7 @@ main core-engine/src/main/java/dev/fonebrew/domain/loop/LoopCanon.kt
 main core-engine/src/main/java/dev/fonebrew/domain/loop/LoopCatalog.kt
 main core-engine/src/main/java/dev/fonebrew/domain/loop/LoopCatalogSeeder.kt
 main core-engine/src/main/java/dev/fonebrew/domain/loop/LoopCourse.kt
+main core-engine/src/main/java/dev/fonebrew/domain/loop/LoopDraftShelf.kt
 main core-engine/src/main/java/dev/fonebrew/domain/loop/LoopPackageCodec.kt
 main core-engine/src/main/java/dev/fonebrew/domain/loop/LoopParams.kt
 main core-engine/src/main/java/dev/fonebrew/domain/loop/LoopProvenance.kt
@@ -388,6 +389,7 @@ main core-engine/src/main/java/dev/fonebrew/domain/loop/RunLog.kt
 main core-engine/src/main/java/dev/fonebrew/domain/loop/RunPlan.kt
 main core-engine/src/main/java/dev/fonebrew/domain/loop/RunProgress.kt
 main core-engine/src/main/java/dev/fonebrew/domain/loop/RunView.kt
+main core-engine/src/main/java/dev/fonebrew/domain/loop/ToolWords.kt
 main core-engine/src/main/java/dev/fonebrew/domain/markdown/SpeechText.kt
 main core-engine/src/main/java/dev/fonebrew/domain/mirror/AarsoEvent.kt
 main core-engine/src/main/java/dev/fonebrew/domain/mirror/AarsoEventLog.kt
@@ -406,6 +408,7 @@ main core-engine/src/main/java/dev/fonebrew/domain/project/GitAccess.kt
 main core-engine/src/main/java/dev/fonebrew/domain/project/LooseReplace.kt
 main core-engine/src/main/java/dev/fonebrew/domain/project/PracticeProject.kt
 main core-engine/src/main/java/dev/fonebrew/domain/project/ProjectAgent.kt
+main core-engine/src/main/java/dev/fonebrew/domain/project/ProjectFiles.kt
 main core-engine/src/main/java/dev/fonebrew/domain/project/ProjectFinder.kt
 main core-engine/src/main/java/dev/fonebrew/domain/project/ProjectGit.kt
 main core-engine/src/main/java/dev/fonebrew/domain/project/ProjectWork.kt
@@ -469,6 +472,7 @@ main core-engine/src/main/java/dev/fonebrew/domain/text/Thinking.kt
 main core-engine/src/main/java/dev/fonebrew/domain/thread/DelegationCounts.kt
 main core-engine/src/main/java/dev/fonebrew/domain/thread/DelegationOutcomes.kt
 main core-engine/src/main/java/dev/fonebrew/domain/thread/DelegationPrompts.kt
+main core-engine/src/main/java/dev/fonebrew/domain/thread/GraphWords.kt
 main core-engine/src/main/java/dev/fonebrew/domain/thread/MessageConfidence.kt
 main core-engine/src/main/java/dev/fonebrew/domain/thread/ObserverScript.kt
 main core-engine/src/main/java/dev/fonebrew/domain/thread/ThreadChains.kt
@@ -493,6 +497,8 @@ main core-engine/src/main/java/dev/fonebrew/domain/video/VideoApi.kt
 main core-engine/src/main/java/dev/fonebrew/domain/video/VideoFrames.kt
 main core-engine/src/main/java/dev/fonebrew/domain/video/VideoJob.kt
 main core-engine/src/main/java/dev/fonebrew/domain/workspace/files/AtomicFileWriter.kt
+main core-engine/src/main/java/dev/fonebrew/domain/workspace/files/FileOperations.kt
+main core-engine/src/main/java/dev/fonebrew/domain/workspace/files/Trash.kt
 main core-engine/src/main/java/dev/fonebrew/domain/workspace/fuzzy/Frecency.kt
 main core-engine/src/main/java/dev/fonebrew/domain/workspace/fuzzy/FuzzyMatcher.kt
 main core-engine/src/main/java/dev/fonebrew/domain/workspace/fuzzy/QuickOpenIndex.kt
@@ -543,8 +549,10 @@ main core-engine/src/main/java/dev/fonebrew/inference/object3d/CloudObject3dEngi
 main core-engine/src/main/java/dev/fonebrew/inference/object3d/ProceduralObjectEngine.kt
 main core-engine/src/main/java/dev/fonebrew/inference/video/OkHttpVideoNet.kt
 main core-engine/src/main/java/dev/fonebrew/ui/ChatViewModel.kt
+main core-engine/src/main/java/dev/fonebrew/ui/loops/LoopEditing.kt
 main core-engine/src/main/java/dev/fonebrew/ui/loops/LoopRunState.kt
 main core-engine/src/main/java/dev/fonebrew/ui/loops/LoopRunner.kt
+main core-engine/src/main/java/dev/fonebrew/ui/loops/LoopSpacing.kt
 main core-engine/src/main/java/dev/fonebrew/ui/search/Answerer.kt
 main core-engine/src/main/java/dev/fonebrew/ui/search/SearchPresenter.kt
 main core-engine/src/main/java/dev/fonebrew/ui/search/SearchResultsPresenter.kt
