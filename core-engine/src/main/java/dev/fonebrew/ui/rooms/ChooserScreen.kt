@@ -81,6 +81,6 @@ private fun SeatRow(seat: Seat, takesPart: Boolean, onTakePart: (Boolean) -> Uni
             Text(seat.name, style = MaterialTheme.typography.bodyLarge, color = c.textHigh, modifier = Modifier.weight(1f))
             HyleOnOffToggle(takesPart, onTakePart, description = "Let ${seat.name} take part")
         }
-        if (takesPart) HyleField(words, { words = it; onDescribe(it) }, label = "What it's for", modifier = Modifier.fillMaxWidth())
+        if (takesPart) HyleField(words, { words = it.replace('\n', ' '); onDescribe(words) }, label = "What it's for", modifier = Modifier.fillMaxWidth(), singleLine = false)
     }
 }

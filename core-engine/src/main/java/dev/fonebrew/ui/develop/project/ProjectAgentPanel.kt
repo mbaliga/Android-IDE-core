@@ -272,7 +272,7 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
         },
     )
     Spacer(Modifier.height(8.dp))
-    if (files > 0) WireButton("Look at the changes", onClick = { looking = true })
+    if (files > 0) { WireButton("Look at the changes", onClick = { looking = true }); Spacer(Modifier.height(8.dp)) }
     WireButton(if (steps) "Hide the steps" else "Show the steps", onClick = { steps = !steps })
     if (steps) AgentRunLogView(engineOf(now), emptyList(), now.steps, now.totals, o.words, money())
     Spacer(Modifier.height(8.dp))
@@ -281,7 +281,7 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     if (looking) androidx.compose.ui.window.Dialog({ looking = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             dev.fonebrew.ui.ide.ReviewSheet(
-                changeSet = o.changes, title = "What the agent changed", commitLabel = "Keep what's ticked", busy = false,
+                changeSet = o.changes, title = "What the agent changed", commitLabel = "Keep what's on", busy = false,
                 onCancel = { looking = false },
                 onCommit = { kept -> looking = false; scope.launch { work.keep(kept); c.refresh() } },
             )
