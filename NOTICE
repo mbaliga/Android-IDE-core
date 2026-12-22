@@ -159,6 +159,7 @@ by the 2026-09-15 audit fix above — see that note.
 - `com.google.guava:listenablefuture:1.0`
 - `com.hierynomus:asn-one:0.6.0`
 - `com.hierynomus:sshj:0.39.0`
+- `com.tom-roush:pdfbox-android:2.0.27.0`
 - `com.mikepenz:multiplatform-markdown-renderer:0.35.0`
 - `com.mikepenz:multiplatform-markdown-renderer-jvm:0.35.0`
 - `com.mikepenz:multiplatform-markdown-renderer-m3:0.35.0`

@@ -230,6 +230,12 @@ dependencies {
     implementation(libs.okhttp.sse)
     // SSH/SFTP transport for the remote-exec spine (data/remote). Runtime owner-verified.
     implementation(libs.sshj)
+    // Reads the text of a PDF, on the phone (domain/docs, data/docs/AndroidPages.kt). Apache 2.0, no
+    // network code. Its Bouncy Castle build is left out: sshj already brings the jdk18on one, and two
+    // copies of the same classes do not dex. PdfBox needs it only for certificate-locked files.
+    implementation(libs.pdfbox.android) {
+        exclude(group = "org.bouncycastle")
+    }
     // On-device OCR (offline, bundled) for the screen-capture content tier (§7) —
     // full flavor only; the play build ships without screen capture.
     "fullImplementation"(libs.mlkit.text)
