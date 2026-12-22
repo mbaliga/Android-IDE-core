@@ -51,7 +51,7 @@ class WorkNoticePoster(
             var before = jobs.jobs.value
             jobs.jobs.collect { now ->
                 WorkNotices.ended(before, now).forEach { post(it.id.hashCode(), WorkNotices.of(it, review.pending.value?.changeCount)) }
-                WorkNotices.asking(before, now).forEach { post(it.id.hashCode(), WorkNotices.QUESTION) }
+                WorkNotices.asking(before, now).forEach { post(it.id.hashCode(), WorkNotices.question(it)) }
                 before = now
             }
         }

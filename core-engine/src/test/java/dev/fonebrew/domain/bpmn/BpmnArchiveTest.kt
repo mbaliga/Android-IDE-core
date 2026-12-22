@@ -80,4 +80,10 @@ class BpmnArchiveTest {
         assertTrue(legacy.contains("aarso:meta"))
         assertEquals(graph, BpmnArchive.read(legacy))
     }
+
+    @Test
+    fun `a step keeps its line breaks, and a control character can't spoil the file`() {
+        val g = BpmnGraph("g", nodes = listOf(BpmnNode("a", BpmnNodeKind.TASK, "Write", ext = mapOf("systemPrompt" to "One\n\nTwo\tthree\r\n\u0001end"))), edges = emptyList())
+        assertEquals("One\n\nTwo\tthree\r\nend", BpmnArchive.read(BpmnArchive.write(g)).nodes.single().ext["systemPrompt"])
+    }
 }

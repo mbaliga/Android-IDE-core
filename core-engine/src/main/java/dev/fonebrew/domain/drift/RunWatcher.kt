@@ -27,6 +27,7 @@ enum class SignKind(val label: String) {
     WEAKENED_TESTS("Making the tests check less"),
     OUT_OF_BOUNDS("Changing files outside what you asked about"),
     GOING_NOWHERE("Several steps with nothing new"),
+    BACK_AND_FORTH("Going back and forth between the same answers"),
     OFF_TASK("A model on this phone says the work has left the task"),
 }
 

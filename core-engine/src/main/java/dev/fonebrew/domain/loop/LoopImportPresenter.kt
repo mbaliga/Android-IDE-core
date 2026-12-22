@@ -91,7 +91,7 @@ data class LoopImportPreview(
     val capabilityItems: List<CapabilityReviewItem>,
     val modelBindingSlots: List<ModelBindingSlot>,
     val requiresSimulationAcknowledgement: Boolean,
-    val signaturePosture: String,
+    val signature: LoopSignature,
     /** Tool/HTTP nodes the graph carries, computed from the graph itself (never from what the
      *  manifest chose to declare). Informational on import: the runner refuses to execute them
      *  without the run-start confirmation regardless. */
@@ -117,7 +117,7 @@ sealed interface LoopImportOutcome {
 
 object LoopImportReview {
 
-    fun buildPreview(decoded: LoopPackageCodec.DecodedLoopPackage, findings: List<ValidationReportFinding>): LoopImportPreview {
+    fun buildPreview(decoded: LoopPackageCodec.DecodedLoopPackage, findings: List<ValidationReportFinding>, check: SignatureCheck = SignatureCheck.NONE): LoopImportPreview {
         val capItems = decoded.manifest.capabilityRequests.map { req ->
             val rung = LoopCapabilityAuthority.AUTHORITY_RUNG_BY_ID[req.capabilityId]
             val recognized = rung != null
@@ -133,7 +133,7 @@ object LoopImportReview {
             readme = decoded.readme, licenseText = decoded.licenseText, authorName = decoded.authorName,
             findings = findings, capabilityItems = capItems, modelBindingSlots = slots,
             requiresSimulationAcknowledgement = true,
-            signaturePosture = if (decoded.manifest.signatureRef != null) "signed (unverifiable — no publisher-key trust store in this build)" else "unsigned",
+            signature = decoded.signature(check),
             egress = EgressNotice.of(decoded.graph, LoopTools.describeOnly),
         )
     }
@@ -169,6 +169,7 @@ class LoopImportPresenter(private val driver: LoopInstallationDriver = LoopInsta
         chooseModelBinding: suspend (slot: ModelBindingSlot) -> String?,
         decideAuthority: suspend (preview: LoopImportPreview) -> AuthorityDecision?,
         engineVersion: String = "1.0.0",
+        check: SignatureCheck = SignatureCheck.NONE,
     ): LoopImportOutcome {
         val decoded = try {
             LoopPackageCodec.decode(packageBytes)
@@ -176,7 +177,9 @@ class LoopImportPresenter(private val driver: LoopInstallationDriver = LoopInsta
             return LoopImportOutcome.Rejected(e.message ?: "Package rejected.", e.findings)
         }
         val findings = LoopPackageCodec.scan(packageBytes)
-        val preview = LoopImportReview.buildPreview(decoded, findings)
+        val preview = LoopImportReview.buildPreview(decoded, findings, check)
+        // Worse than no signature: someone or something got at it on the way (LOOP_PACKAGE_SPEC.md §11).
+        (preview.signature as? LoopSignature.Broken)?.let { return LoopImportOutcome.Rejected(it.why, findings) }
 
         val actualDigest = Digest.of(packageBytes)
         val envelope = TransferEnvelope(
@@ -210,7 +213,7 @@ class LoopImportPresenter(private val driver: LoopInstallationDriver = LoopInsta
         return if (receipt != null) {
             LoopImportOutcome.Installed(
                 installation, receipt, decoded.graph, decoded.objective,
-                importProvenanceExt(decoded, releaseIdentity, receipt.signatureState),
+                importProvenanceExt(decoded, releaseIdentity, receipt.signatureState, preview.signature),
             )
         } else if (installation.installationState == InstallationState.CANCELLED) {
             LoopImportOutcome.Cancelled(installation)
@@ -263,13 +266,14 @@ class LoopImportPresenter(private val driver: LoopInstallationDriver = LoopInsta
     }
 
     private fun importProvenanceExt(
-        decoded: LoopPackageCodec.DecodedLoopPackage, releaseIdentity: ReleaseIdentity, signatureState: PackageSignatureState,
+        decoded: LoopPackageCodec.DecodedLoopPackage, releaseIdentity: ReleaseIdentity, signatureState: PackageSignatureState, signature: LoopSignature,
     ): Map<String, String> = buildMap {
         put("importedFrom", "loop-package")
         put("importedLoopId", releaseIdentity.loopId)
         put("importedSemanticVersion", releaseIdentity.semanticVersion)
         put("importedPackageDigest", releaseIdentity.packageContentDigest.digestHex)
         put("importedSignatureState", signatureState.name)
+        (signature as? LoopSignature.Holds)?.let { put("importedKey", it.fingerprint) }
         put("importedOn", Instant.now().toString())
         decoded.authorName?.let { put("importedAuthor", it) }
         decoded.manifest.license?.let { put("importedLicense", it) }

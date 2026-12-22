@@ -4,7 +4,11 @@ import dev.fonebrew.domain.agent.AgentPaths
 import dev.fonebrew.domain.agent.AgentWorkspace
 import dev.fonebrew.domain.agent.BuiltinTools
 import dev.fonebrew.domain.agent.Fetch
+import dev.fonebrew.domain.agent.Opening
 import dev.fonebrew.domain.agent.ParamSpec
+import dev.fonebrew.domain.agent.RawCall
+import dev.fonebrew.domain.agent.RepoEntry
+import dev.fonebrew.domain.agent.RepoOutcome
 import dev.fonebrew.domain.agent.SideEffect
 import dev.fonebrew.domain.agent.ToolRegistry
 import dev.fonebrew.domain.agent.ToolResult
@@ -90,16 +94,56 @@ class ProjectWork(
 
     fun undo(): List<ProjectEditApplier.Result> = keep(ChangeSet(emptyList()))
 
-    fun registry(): ToolRegistry = BuiltinTools.readingRegistry(view)
+    /**
+     * What the run starts from, so that a small model needn't find its way around first: the names of the
+     * files, what is in the ones that fit (those the person named, then the shortest), and how the tests
+     * stand. The session runs these as it runs any other call, with the same permissions.
+     */
+    suspend fun opening(objective: String): Opening {
+        val room = (view.budgets.maxPromptChars / 3).coerceAtMost(OPENING_CHARS)
+        val files = ArrayList<RepoEntry>()
+        val dirs = ArrayDeque(listOf(""))
+        while (dirs.isNotEmpty() && files.size < OPENING_FILES) {
+            val here = (view.listDir(dirs.removeFirst()) as? RepoOutcome.Ok)?.value ?: continue
+            here.sortedBy { it.name.lowercase() }.forEach { if (!it.isDir) files += it else if (!it.name.startsWith(".")) dirs += it.path }
+        }
+        val shown = files.take(OPENING_FILES)
+        val names = shown.joinToString("\n") { it.path } + if (files.size > shown.size || dirs.isNotEmpty()) "\n(there are more; use list_dir)" else ""
+        val lower = objective.lowercase()
+        val calls = ArrayList<RawCall>()
+        var left = room - names.length
+        for (f in shown.sortedWith(compareByDescending<RepoEntry> { it.name.lowercase() in lower }.thenBy { it.size ?: Long.MAX_VALUE })) {
+            if ((f.size ?: 0) > left) continue
+            val text = (view.fetch(f.path) as? Fetch.Text)?.text ?: continue
+            if (text.isBlank() || text.length > left) continue
+            left -= text.length + 160
+            calls += RawCall(calls.size, "read_file", mapOf("path" to f.path), null)
+        }
+        if (orders.testCommand != null) calls += RawCall(calls.size, TEST, emptyMap(), null)
+        return Opening(names, calls)
+    }
+
+    private val saidOnce = HashSet<String>()
+
+    /** Said once, because the model may have a reason; after that it may end the run. */
+    private fun halfDone(): String? = when {
+        uncommitted.isNotEmpty() && _lastTestPassed == false -> "The tests still fail, so this isn't done. Fix the cause and run the tests again, or finish again to stop here."
+        uncommitted.isNotEmpty() && orders.testCommand != null && _lastTestPassed == null -> "You changed files and haven't run the tests since. Run them first, or finish again to stop here."
+        uncommitted.isNotEmpty() && orders.commitsAllowed && uncommitted.none { it in notMine } -> "Your changes aren't committed yet. Commit them first, or finish again to leave them."
+        asFound.isEmpty() && _lastTestPassed == false -> "Nothing has been changed and the tests fail. Fix the cause first, or finish again to stop here."
+        else -> null
+    }?.takeIf(saidOnce::add)
+
+    fun registry(): ToolRegistry = BuiltinTools.readingRegistry(view, ::halfDone)
         .register(write()).register(replace()).register(delete()).register(test()).register(command()).register(commit())
         .also { ProjectGitTools.registerSharing(it, git, projectPath, identity) }
 
     private fun write() = ToolSpec(
         WRITE, SideEffect.WRITE_LOCAL, "write the COMPLETE new content of one file (new or existing)",
-        listOf(ParamSpec("path")), takesBody = true, kind = ActKind.EDIT,
+        listOf(ParamSpec("path")), takesBody = true, kind = ActKind.EDIT, sample = "path: notes.txt\n---\nevery line of the file,\nnot only the changed ones",
     ) { a ->
         at(a.text("path")) { p ->
-            val body = a.body.orEmpty()
+            val body = unfenced(p, a.body.orEmpty())
             if (body.isBlank()) return@at ToolResult.error("$WRITE: content is empty; use $DELETE to remove a file")
             when (val f = view.fetch(p)) {
                 is Fetch.Refused -> ToolResult.error(f.reason)
@@ -112,7 +156,8 @@ class ProjectWork(
     private fun replace() = ToolSpec(
         REPLACE, SideEffect.WRITE_LOCAL,
         "swap one exact piece of a file: the body is the old text, a line with only $SPLIT, then the new text; the old text must be there exactly once",
-        listOf(ParamSpec("path")), takesBody = true, kind = ActKind.EDIT,
+        listOf(ParamSpec("path")), takesBody = true, kind = ActKind.EDIT, bodySplit = SPLIT,
+        sample = "path: notes.txt\n---\nthe line as it is now\n$SPLIT\nthe line as it should be",
     ) { a ->
         at(a.text("path")) { p ->
             val lines = a.body.orEmpty().split('\n')
@@ -125,7 +170,10 @@ class ProjectWork(
                 is Fetch.Text -> {
                     val at = f.text.indexOf(old)
                     when {
-                        at < 0 -> ToolResult.error("$REPLACE: that text isn't in $p; read the file again and copy it exactly")
+                        at < 0 -> when (val near = LooseReplace.apply(f.text, old, new)) {
+                            null -> notThere(p, f.text)
+                            else -> put(p, f.text, near)
+                        }
                         f.text.indexOf(old, at + 1) >= 0 -> ToolResult.error("$REPLACE: that text is in $p more than once; include more lines around it")
                         else -> put(p, f.text, f.text.replaceRange(at, at + old.length, new))
                     }
@@ -134,7 +182,19 @@ class ProjectWork(
         }
     }
 
-    private fun delete() = ToolSpec(DELETE, SideEffect.WRITE_LOCAL, "delete one file", listOf(ParamSpec("path")), kind = ActKind.EDIT) { a ->
+    private fun notThere(path: String, text: String): ToolResult {
+        val why = "$REPLACE: that text isn't in $path; copy it exactly as it stands in the file"
+        return ToolResult.error(why, if (text.length <= SMALL_FILE) "$why. The file is:\n$text" else "$why. Read the file again first.")
+    }
+
+    /** Some models put a file in a Markdown fence. In a file that isn't Markdown, that is never meant. */
+    private fun unfenced(path: String, body: String): String {
+        val lines = body.trim('\n').split('\n')
+        val fenced = lines.size >= 3 && lines.first().startsWith("```") && lines.last().trim() == "```"
+        return if (fenced && !path.endsWith(".md", ignoreCase = true)) lines.subList(1, lines.size - 1).joinToString("\n") else body
+    }
+
+    private fun delete() = ToolSpec(DELETE, SideEffect.WRITE_LOCAL, "delete one file", listOf(ParamSpec("path")), kind = ActKind.EDIT, sample = "path: notes.txt") { a ->
         at(a.text("path")) { p ->
             when (val f = view.fetch(p)) {
                 is Fetch.Missing -> ToolResult.error("no such file: $p")
@@ -155,11 +215,26 @@ class ProjectWork(
                 now[path] = new; uncommitted += path; _lastTestPassed = null
                 view.wrote(path, new)
                 val s = dev.fonebrew.domain.diff.LineDiff.stat(old.orEmpty(), new.orEmpty())
-                ToolResult.ok("${if (old == null) "created" else if (new == null) "deleted" else "changed"} $path (+${s.added} -${s.removed})", wrote = Wrote(path, old, new))
+                val did = "${if (old == null) "created" else if (new == null) "deleted" else "changed"} $path (+${s.added} -${s.removed})"
+                ToolResult.ok(
+                    did, if (new == null) did else "$did. It now reads:\n${around(old.orEmpty(), new)}", wrote = Wrote(path, old, new),
+                    next = if (orders.testCommand != null) "Run the tests now." else null,
+                )
             }
             is ProjectEditApplier.Result.Stale -> { view.readAgain(); ToolResult.error("$path changed since you read it; nothing was written. Read it again.") }
             is ProjectEditApplier.Result.Failed -> ToolResult.error("$path: ${r.reason}")
         }
+    }
+
+    /** The part of [new] that differs from [old], with a few lines on either side. */
+    private fun around(old: String, new: String): String {
+        val a = old.split('\n'); val b = new.split('\n')
+        if (b.size <= WHOLE_FILE_LINES) return new
+        val top = a.zip(b).takeWhile { (x, y) -> x == y }.size
+        val tail = a.asReversed().zip(b.asReversed()).takeWhile { (x, y) -> x == y }.size
+        val from = (top - 3).coerceAtLeast(0); val to = (b.size - tail + 3).coerceIn(from + 1, b.size)
+        val cut = b.subList(from, minOf(to, from + WHOLE_FILE_LINES))
+        return "(from line ${from + 1})\n" + cut.joinToString("\n")
     }
 
     private fun test() = ToolSpec(
@@ -171,15 +246,18 @@ class ProjectWork(
         val o = run(cmd, orders.testTarget, orders.waitSeconds)
         if (o.kind == CommandOutcome.Kind.SUCCEEDED || o.kind == CommandOutcome.Kind.FAILED) _lastTestPassed = o.ok
         when (o.kind) {
-            CommandOutcome.Kind.SUCCEEDED -> ToolResult.ok("the tests passed", o.text)
-            CommandOutcome.Kind.FAILED -> ToolResult(false, "the tests failed", o.text)
+            CommandOutcome.Kind.SUCCEEDED -> ToolResult.ok(
+                "the tests passed", o.text.ifBlank { "the tests passed" },
+                next = if (uncommitted.isNotEmpty()) "The tests pass. Commit now." else if (_commits.isNotEmpty()) "The tests pass and your work is committed. Finish now." else null,
+            )
+            CommandOutcome.Kind.FAILED -> ToolResult(false, "the tests failed", o.text.ifBlank { "the tests failed and said nothing" }, next = "The tests fail. Work out the cause from what they say and from the code, then change the code.")
             else -> ToolResult.error("the tests did not run: ${o.text}")
         }
     }
 
     private fun command() = ToolSpec(
         COMMAND, SideEffect.WRITE_LOCAL, "run another shell command in the project; the command is the body, optional wait in seconds",
-        listOf(ParamSpec("wait", dev.fonebrew.domain.agent.ParamType.INT, required = false)), takesBody = true, kind = ActKind.COMMAND,
+        listOf(ParamSpec("wait", dev.fonebrew.domain.agent.ParamType.INT, required = false)), takesBody = true, kind = ActKind.COMMAND, sample = "---\nls -l",
     ) { a ->
         val cmd = a.body.orEmpty().trim()
         if (cmd.isEmpty()) return@ToolSpec ToolResult.error("$COMMAND: empty command")
@@ -193,7 +271,7 @@ class ProjectWork(
         commands.run(LaunchSource.AGENT, cmd, target, projectId, wait).also { view.readAgain() }
 
     private fun commit() = ToolSpec(
-        COMMIT, SideEffect.WRITE_LOCAL, "commit the files you changed in this run, with the message in the body", takesBody = true, kind = ActKind.COMMIT,
+        COMMIT, SideEffect.WRITE_LOCAL, "commit the files you changed in this run, with the message in the body", takesBody = true, kind = ActKind.COMMIT, sample = "---\nSay what the change does",
     ) { a ->
         val msg = a.body.orEmpty().trim()
         val who = identity()
@@ -210,7 +288,7 @@ class ProjectWork(
                 val id = git.commit(projectPath, msg, who)
                 val n = uncommitted.size
                 _commits += id; uncommitted.clear()
-                ToolResult.ok("committed ${id.take(10)} with $n file${if (n == 1) "" else "s"}", committed = id)
+                ToolResult.ok("committed ${id.take(10)} with $n file${if (n == 1) "" else "s"}", committed = id, next = "That is committed. If nothing is left to do, finish now.")
             } catch (e: CancellationException) { throw e
             } catch (e: GitClientException) { ToolResult.error(e.failure.explanation)
             } catch (e: GitException) { ToolResult.error(e.message ?: "git error") }
@@ -230,6 +308,10 @@ class ProjectWork(
         const val COMMAND = "run_command"
         const val COMMIT = "commit"
         const val SPLIT = "======="
+        private const val OPENING_FILES = 60
+        private const val OPENING_CHARS = 16_000
+        private const val SMALL_FILE = 4_000
+        private const val WHOLE_FILE_LINES = 40
 
         /** A branch name for a run: what was asked, cut to something a person can read in a list. */
         fun branchName(objective: String, taken: Collection<String>): String {

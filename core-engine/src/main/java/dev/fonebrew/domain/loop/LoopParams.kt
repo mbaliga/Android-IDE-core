@@ -11,7 +11,8 @@ import dev.fonebrew.domain.bpmn.BpmnGraph
  * what's absent. Pure; JVM-tested.
  */
 object LoopParams {
-    private val PLACEHOLDER = Regex("""\$\{([^}]+)}""")
+    // The last brace is escaped for Android, whose regular expressions refuse a bare one. The JVM's don't mind.
+    private val PLACEHOLDER = Regex("""\$\{([^}]+)\}""")
 
     /** Every distinct `${key}` referenced by [text], in first-seen order. */
     fun placeholdersIn(text: String): List<String> =

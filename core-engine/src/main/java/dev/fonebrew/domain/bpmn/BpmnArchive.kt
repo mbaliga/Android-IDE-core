@@ -170,7 +170,12 @@ object BpmnArchive {
             '<' -> append("&lt;")
             '>' -> append("&gt;")
             '"' -> append("&quot;")
-            else -> append(ch)
+            // A reader turns a bare line break inside an attribute into a space, and a step's words live in one.
+            '\n' -> append("&#10;")
+            '\r' -> append("&#13;")
+            '\t' -> append("&#9;")
+            // XML has no way at all to hold the other control characters, and refuses a file with one in it.
+            else -> if (ch >= ' ') append(ch)
         }
     }
 }

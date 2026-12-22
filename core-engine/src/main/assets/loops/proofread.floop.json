@@ -1,0 +1,166 @@
+{
+  "packageFormat": "fonebrew-loop-package-document",
+  "packageFormatVersion": "1.0.0",
+  "manifest": {
+    "schemaVersion": "1.0.0",
+    "packageIdentity": {
+      "loopId": "fonebrew.oss.proofread",
+      "semanticVersion": "1.0.0"
+    },
+    "capabilityRequests": [],
+    "compatibilityDeclaration": {
+      "engineVersionRange": ">=1.0.0 <2.0.0"
+    },
+    "packageInventory": [
+      {
+        "path": "definition.json",
+        "byteLength": 1660,
+        "sha256": "548e3ae4bf379e03af8fe9f19fc39e7af42c2d7aa5808932ddd0d7be9b2cf628",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "docs/README.md",
+        "byteLength": 148,
+        "sha256": "4f2b92b9c73680c6f91857efc431c2540c28bea09b1c0b6b6444ac9c0c339df5",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "compatibility.json",
+        "byteLength": 63,
+        "sha256": "d886f5f28e3f3a6a7dd0e547f146b2ab3178414670181d58326b5417072f1bb8",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "provenance.json",
+        "byteLength": 97,
+        "sha256": "3b11dfed785db3e4cb33990c7dba3d51fc84776363971aeef27d30c8a7657078",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "definition.bpmn",
+        "byteLength": 3877,
+        "sha256": "5d81187c70b56259f982a9f15a4effc65a0870527c5f2b3d16000ae548b6c8df",
+        "classification": "derivedFile"
+      }
+    ],
+    "packageContentDigest": {
+      "algorithm": "SHA-256",
+      "digestHex": "573d9016c941e7750dd9f1ad69671cbd9820a3866dd343279921277e628bd797",
+      "byteLength": 482
+    },
+    "signatureRef": null,
+    "license": "Apache-2.0",
+    "provenance": {
+      "producer": {
+        "name": "Fonebrew",
+        "version": "0.2.7",
+        "instanceId": null
+      },
+      "sourceDraftRevision": null,
+      "createdAtUtc": "2026-12-22T14:16:09.108031483Z",
+      "authorName": "Fonebrew"
+    }
+  },
+  "definition": {
+    "id": "proofread",
+    "name": "Proofread",
+    "objective": "Correct this text without changing what it says:\n${text}",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "START_EVENT",
+        "name": "Start",
+        "x": 40,
+        "y": 154,
+        "width": 36,
+        "height": 36,
+        "ext": {}
+      },
+      {
+        "id": "fix",
+        "kind": "TASK",
+        "name": "Correct it",
+        "x": 126,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "role": "proofreader",
+          "systemPrompt": "Correct the spelling, grammar and punctuation of the text. Keep its meaning, its voice and its line breaks. Do not make it more formal and do not add anything. Reply with the corrected text only."
+        }
+      },
+      {
+        "id": "check",
+        "kind": "TASK",
+        "name": "Check",
+        "x": 306,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "role": "checker",
+          "systemPrompt": "Compare the latest corrected text with the original. It must have no mistakes left, keep every fact, name and number, and sound like the same person. If it does, start your reply with APPROVE and then give the finished text in full. If it does not, start with REFINE and list exactly what to put right. Under the finished text, list what was changed, one line each."
+        }
+      },
+      {
+        "id": "holds",
+        "kind": "EXCLUSIVE_GATEWAY",
+        "name": "Does it hold up?",
+        "x": 486,
+        "y": 147,
+        "width": 50,
+        "height": 50,
+        "ext": {}
+      },
+      {
+        "id": "end",
+        "kind": "END_EVENT",
+        "name": "Done",
+        "x": 586,
+        "y": 154,
+        "width": 36,
+        "height": 36,
+        "ext": {}
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "sourceId": "start",
+        "targetId": "fix",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e1",
+        "sourceId": "fix",
+        "targetId": "check",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e2",
+        "sourceId": "check",
+        "targetId": "holds",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "yes",
+        "sourceId": "holds",
+        "targetId": "end",
+        "name": "yes",
+        "condition": "approved"
+      },
+      {
+        "id": "no",
+        "sourceId": "holds",
+        "targetId": "fix",
+        "name": "no",
+        "condition": "!approved"
+      }
+    ]
+  },
+  "definitionBpmnXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:bpmndi=\"http://www.omg.org/spec/BPMN/20100524/DI\" xmlns:dc=\"http://www.omg.org/spec/DD/20100524/DC\" xmlns:di=\"http://www.omg.org/spec/DD/20100524/DI\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:fonebrew=\"https://fonebrew.dev/bpmn\" id=\"defs_proofread\" targetNamespace=\"https://fonebrew.dev/loops\">\n  <bpmn:process id=\"proofread\" name=\"Proofread\" isExecutable=\"false\">\n    <bpmn:startEvent id=\"start\" name=\"Start\">\n      <bpmn:outgoing>e0</bpmn:outgoing>\n    </bpmn:startEvent>\n    <bpmn:task id=\"fix\" name=\"Correct it\">\n      <bpmn:extensionElements><fonebrew:meta role=\"proofreader\" systemPrompt=\"Correct the spelling, grammar and punctuation of the text. Keep its meaning, its voice and its line breaks. Do not make it more formal and do not add anything. Reply with the corrected text only.\"/></bpmn:extensionElements>\n      <bpmn:incoming>e0</bpmn:incoming>\n      <bpmn:incoming>no</bpmn:incoming>\n      <bpmn:outgoing>e1</bpmn:outgoing>\n    </bpmn:task>\n    <bpmn:task id=\"check\" name=\"Check\">\n      <bpmn:extensionElements><fonebrew:meta role=\"checker\" systemPrompt=\"Compare the latest corrected text with the original. It must have no mistakes left, keep every fact, name and number, and sound like the same person. If it does, start your reply with APPROVE and then give the finished text in full. If it does not, start with REFINE and list exactly what to put right. Under the finished text, list what was changed, one line each.\"/></bpmn:extensionElements>\n      <bpmn:incoming>e1</bpmn:incoming>\n      <bpmn:outgoing>e2</bpmn:outgoing>\n    </bpmn:task>\n    <bpmn:exclusiveGateway id=\"holds\" name=\"Does it hold up?\">\n      <bpmn:incoming>e2</bpmn:incoming>\n      <bpmn:outgoing>yes</bpmn:outgoing>\n      <bpmn:outgoing>no</bpmn:outgoing>\n    </bpmn:exclusiveGateway>\n    <bpmn:endEvent id=\"end\" name=\"Done\">\n      <bpmn:incoming>yes</bpmn:incoming>\n    </bpmn:endEvent>\n    <bpmn:sequenceFlow id=\"e0\" sourceRef=\"start\" targetRef=\"fix\"/>\n    <bpmn:sequenceFlow id=\"e1\" sourceRef=\"fix\" targetRef=\"check\"/>\n    <bpmn:sequenceFlow id=\"e2\" sourceRef=\"check\" targetRef=\"holds\"/>\n    <bpmn:sequenceFlow id=\"yes\" sourceRef=\"holds\" targetRef=\"end\" name=\"yes\">\n      <bpmn:conditionExpression xsi:type=\"bpmn:tFormalExpression\">approved</bpmn:conditionExpression>\n    </bpmn:sequenceFlow>\n    <bpmn:sequenceFlow id=\"no\" sourceRef=\"holds\" targetRef=\"fix\" name=\"no\">\n      <bpmn:conditionExpression xsi:type=\"bpmn:tFormalExpression\">!approved</bpmn:conditionExpression>\n    </bpmn:sequenceFlow>\n  </bpmn:process>\n  <bpmndi:BPMNDiagram id=\"diagram_proofread\">\n    <bpmndi:BPMNPlane id=\"plane_proofread\" bpmnElement=\"proofread\">\n      <bpmndi:BPMNShape id=\"shape_start\" bpmnElement=\"start\">\n        <dc:Bounds x=\"40.0\" y=\"154.0\" width=\"36.0\" height=\"36.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_fix\" bpmnElement=\"fix\">\n        <dc:Bounds x=\"126.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_check\" bpmnElement=\"check\">\n        <dc:Bounds x=\"306.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_holds\" bpmnElement=\"holds\">\n        <dc:Bounds x=\"486.0\" y=\"147.0\" width=\"50.0\" height=\"50.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_end\" bpmnElement=\"end\">\n        <dc:Bounds x=\"586.0\" y=\"154.0\" width=\"36.0\" height=\"36.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNEdge id=\"edge_e0\" bpmnElement=\"e0\"/>\n      <bpmndi:BPMNEdge id=\"edge_e1\" bpmnElement=\"e1\"/>\n      <bpmndi:BPMNEdge id=\"edge_e2\" bpmnElement=\"e2\"/>\n      <bpmndi:BPMNEdge id=\"edge_yes\" bpmnElement=\"yes\"/>\n      <bpmndi:BPMNEdge id=\"edge_no\" bpmnElement=\"no\"/>\n    </bpmndi:BPMNPlane>\n  </bpmndi:BPMNDiagram>\n</bpmn:definitions>\n",
+  "readme": "Proofread\n\nCorrects a text and then checks that nothing in it changed meaning. Sends it back if something did.\n\nYou fill in:\n- text: what to correct"
+}

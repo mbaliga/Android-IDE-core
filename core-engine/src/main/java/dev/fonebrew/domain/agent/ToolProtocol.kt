@@ -28,7 +28,9 @@ data class ParsedTurn(val calls: List<RawCall>, val errors: List<ToolError>) {
 object ToolCallParser {
     const val OPEN = "<<<TOOL"
     const val END = "<<<END>>>"
-    private val HEADER = Regex("^<<<TOOL\\s+([A-Za-z0-9_]{1,40})\\s*>>>\\s*$")
+    // Some models write the call the way they were taught elsewhere: name(), or name(path: a, end: 3).
+    private val HEADER = Regex("^<<<TOOL\\s+([A-Za-z0-9_]{1,40})\\s*(?:\\(([^()]*)\\))?\\s*>>>\\s*$")
+    private val INLINE = Regex("([A-Za-z_][A-Za-z0-9_]{0,30})\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^,]*)")
     private val KEY = Regex("^([A-Za-z_][A-Za-z0-9_]{0,30})\\s*:\\s?(.*)$")
 
     fun parse(modelText: String): ParsedTurn {
@@ -66,6 +68,7 @@ object ToolCallParser {
             val body = if (sep >= 0) inner.subList(sep + 1, inner.size).joinToString("\n") else null
             val args = LinkedHashMap<String, String>()
             var bad: String? = null
+            for (kv in INLINE.findAll(m.groupValues[2])) args[kv.groupValues[1]] = kv.groupValues[2].trim().trim('"', '\'')
             for (h in head) {
                 if (h.isBlank()) continue
                 val km = KEY.matchEntire(h)
@@ -98,10 +101,14 @@ data class ToolArgs(val text: Map<String, String>, val ints: Map<String, Int>, v
 data class Wrote(val path: String, val before: String?, val after: String?)
 
 /** A tool's result. [ok] false = a tool error fed back to the model. [data] is the untrusted payload. */
-data class ToolResult(val ok: Boolean, val summary: String, val data: String = "", val wrote: Wrote? = null, val committed: String? = null) {
+data class ToolResult(
+    val ok: Boolean, val summary: String, val data: String = "", val wrote: Wrote? = null, val committed: String? = null,
+    /** The app's own word on what usually comes next. Shown to the model outside the result, because a result is only data. */
+    val next: String? = null,
+) {
     companion object {
-        fun ok(summary: String, data: String = "", wrote: Wrote? = null, committed: String? = null) = ToolResult(true, summary, data, wrote, committed)
-        fun error(message: String) = ToolResult(false, message, message)
+        fun ok(summary: String, data: String = "", wrote: Wrote? = null, committed: String? = null, next: String? = null) = ToolResult(true, summary, data, wrote, committed, next)
+        fun error(message: String, data: String = message, next: String? = null) = ToolResult(false, message, data, next = next)
     }
 }
 
@@ -115,6 +122,10 @@ class ToolSpec(
     val terminal: Boolean = false,
     /** What a call to it counts as when the run's course is watched. */
     val kind: ActKind = if (effect == SideEffect.READ_LOCAL) ActKind.READ else ActKind.OTHER,
+    /** What goes inside the block, written out once, for a model that copies better than it reads. */
+    val sample: String? = null,
+    /** A line the body has to have in it, between its two halves. */
+    val bodySplit: String? = null,
     val execute: suspend (ToolArgs) -> ToolResult,
 )
 
@@ -165,6 +176,28 @@ class ToolRegistry {
         data class Bad(val message: String) : Validated
     }
 
+    /**
+     * Puts what the model wrote where it belongs, when there is only one place it can go: words in a body
+     * for a tool that takes one argument, or an argument where the body should be. Anything less certain
+     * is left as it is, for [validate] to send back.
+     */
+    fun settle(call: RawCall): RawCall {
+        val spec = specs[call.name] ?: return call
+        val known = spec.params.map { it.name }.toSet()
+        val missing = spec.params.filter { it.required && call.args[it.name].isNullOrEmpty() }
+        val strange = call.args.keys.filter { it !in known }
+        return when {
+            !spec.takesBody && call.body != null && call.body.isBlank() -> call.copy(body = null)
+            !spec.takesBody && call.body != null && strange.isEmpty() && missing.size == 1 && missing[0].type == ParamType.TEXT ->
+                call.copy(args = call.args + (missing[0].name to call.body.trim().replace(Regex("\\s*\\n\\s*"), " ")), body = null)
+            spec.takesBody && call.body == null && strange.size == 1 && missing.isEmpty() ->
+                call.copy(args = call.args - strange[0], body = call.args.getValue(strange[0]))
+            !spec.takesBody && call.body == null && strange.size == 1 && missing.size == 1 && missing[0].type == ParamType.TEXT ->
+                call.copy(args = (call.args - strange[0]) + (missing[0].name to call.args.getValue(strange[0])))
+            else -> call
+        }
+    }
+
     /** Never throws: unknown tools, missing/unknown/ill-typed arguments and body mismatches are [Validated.Bad]. */
     fun validate(call: RawCall): Validated {
         val spec = specs[call.name]
@@ -196,5 +229,11 @@ class ToolRegistry {
     fun describe(): String = all.joinToString("\n") { s ->
         val ps = s.params.joinToString(", ") { it.name + if (it.required) "" else "?" } + if (s.takesBody) ", body" else ""
         "- ${s.name}($ps): ${s.doc}"
+    }
+
+    /** The same list with each tool's block written out, for a model that needs to see one. */
+    fun describeWithSamples(): String = all.joinToString("\n\n") { s ->
+        val optional = s.params.filter { !it.required }.takeIf { it.isNotEmpty() }?.joinToString(", ", " You can add: ") { it.name }.orEmpty()
+        "${s.name}: ${s.doc}.$optional\n${ToolCallParser.OPEN} ${s.name}>>>\n${s.sample?.let { "$it\n" }.orEmpty()}${ToolCallParser.END}"
     }
 }

@@ -16,4 +16,6 @@ data class SamplingParams(
     val repeatPenalty: Float = 1.1f,
     val maxTokens: Int = 8192,
     val seed: Long? = null,
+    /** A GBNF grammar the answer has to fit, for a model on this phone; every other engine ignores it. */
+    val grammar: String? = null,
 )

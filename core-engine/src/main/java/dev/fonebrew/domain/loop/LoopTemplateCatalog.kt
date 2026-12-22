@@ -33,10 +33,12 @@ data class LoopTemplateInfo(
 object LoopTemplateCatalog {
 
     val ALL: List<LoopTemplateInfo> = listOf(
-        LoopTemplateInfo(
-            assetName = "localization-draft.floop.json",
-            displayName = "Localization draft",
-            description = "Translate one UI string into a target locale. Params: locale, fieldKey, sourceText.",
-        ),
+        LoopTemplateInfo("weigh-options.floop.json", "Weigh up a choice", "Makes an honest case for every option, then picks one"),
+        LoopTemplateInfo("answer-a-message.floop.json", "Answer a message", "Drafts an answer and checks that nothing was missed"),
+        LoopTemplateInfo("proofread.floop.json", "Proofread", "Corrects a text without changing what it says"),
+        LoopTemplateInfo("explain-it.floop.json", "Explain it to someone", "Writes for the reader you describe, then reads it as they would"),
+        LoopTemplateInfo("look-back.floop.json", "Look back at a subject", "What your chats and notes say was decided, and what is open"),
+        LoopTemplateInfo("read-a-page.floop.json", "Read a page for an answer", "Gets one web page and answers from it"),
+        LoopTemplateInfo("localization-draft.floop.json", "Localization draft", "Translates one piece of an app's text"),
     )
 }
