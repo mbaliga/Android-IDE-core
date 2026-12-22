@@ -22,6 +22,11 @@
 > everything that runs on a device — rendering, gestures, Regular/asoc feel, inference, cloud,
 > USB, SSH, WatchBrew pairing/Tile/battery. This environment has no device or emulator.
 
+> **22 Dec 2026, choosing and looking back:** a model on the phone can pick who answers a message, a loop step or
+> the agent (`docs/design/model-choice.md`), and kept or imported runs are looked over for signs that they went
+> wrong (`docs/design/drift.md`). The Aarso drift surface stays inert. `docs/phone-proof.md` is what only a phone
+> can show, step by step.
+
 > **22 Dec 2026, reach:** GitLab, Bitbucket and any Git address; themes from a file; video by cloud key, and
 > showing a video to a model. Choices and what isn't proved: `docs/design/reach-completion.md`.
 
