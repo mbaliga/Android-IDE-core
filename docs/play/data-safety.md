@@ -1,16 +1,10 @@
 # Data safety form — answers (truthful, verifiable from the dependency list)
 
-> **Two builds, two answers.** This form is for the Play build. The sideload build isn't on Play,
-> but it differs in one way that matters here:
->
-> - **Play build (`play`)**: no analytics library was found in it. It does include Google Play services (for
->   the watch link) and AICore (for Gemini Nano). Before you submit, check Google's current
->   data disclosure for each library that the dependency report lists, because you answer for them too.
-> - **Sideload build (`full`)**: includes Google's ML Kit text recognition, which brings Google's
->   logging transport with it (`transport-backend-cct`, listed in `NOTICE`). Google's
->   [ML Kit disclosure](https://developers.google.com/ml-kit/android-data-disclosure) says that its
->   SDKs send device, app and performance data for diagnostics and usage analytics. So don't say
->   "no telemetry" about this build until ML Kit is out of it.
+> **Which build this is for.** This form is for the Play build (`play`). No analytics library was
+> found in any build, and `:app:checkNoTrackers` fails the build if one appears. The Play build does
+> include Google Play services (for the watch link) and AICore (for Gemini Nano). Before you submit,
+> check Google's current data disclosure for each library that the dependency report lists, because
+> you answer for them too. The open build (`foss`) carries neither library, and isn't on Play.
 
 **Does your app collect or share any of the required user data types?** → **No**, for the Play
 build, once the library check above is done.
@@ -20,10 +14,13 @@ Rationale the form may ask you to confirm:
 - **Collection**: none. Conversations, downloaded models, embeddings, and
   preferences live in app-private storage (Room/SharedPreferences/files) on the
   device. Nothing is transmitted to the developer — there is no backend.
-- **Sharing**: none by Fonebrew. No analytics, ads, or crash-reporting SDKs in the
-  Play build (check the `:core-engine:checkLicense` report for the `play` flavor,
-  because `gradle/libs.versions.toml` doesn't show what a library brings with it).
-- **Network traffic exists only as user actions**: (1) model downloads the user
+- **Sharing**: none by Fonebrew. No analytics, ads, or crash-reporting SDKs
+  (check the `:core-engine:checkLicense` report for the `play` flavor, because
+  `gradle/libs.versions.toml` doesn't show what a library brings with it, and
+  `:app:checkNoTrackers`, which fails the build if one appears). Words in
+  pictures are read by Tesseract on the phone.
+- **Network traffic exists only as user actions** (the whole list:
+  `docs/network.md`), chiefly: (1) model downloads the user
   taps (Hugging Face URLs), (2) requests to cloud AI providers the user has
   configured with their own API key — chat content goes to that provider, by
   explicit per-use choice, under that provider's policy, (3) the Git hosts, SSH

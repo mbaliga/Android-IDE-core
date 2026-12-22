@@ -57,6 +57,11 @@
     -->
     <application android:allowBackup="false" android:supportsRtl="true" android:networkSecurityConfig="@xml/network_security_config">
 
+        <!-- The pages drawn inside the app (chat map, 3D object, a preview of your own page) load from this
+             phone. Android's WebView would otherwise report its use to Google and check addresses there. -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
+
         <!-- configChanges: docking, undocking, rotation and keyboard attach are delivered to
              MainActivity.onConfigurationChanged / Compose instead of restarting it (docked-layout
              lane; the restart audit is in docs/design/docked-layout.md). adjustResize is kept:
@@ -102,28 +107,6 @@
             android:name="dev.fonebrew.service.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
-
-        <!--
-          WatchBrew phone-side relay (docs/design/watchbrew.md): receives the paired watch's
-          requests over the Wearable Data Layer, device-local pair transport (Bluetooth / Wi-Fi
-          between the two devices) — not telemetry, nothing leaves the pair. Exported because the
-          Data Layer (Play services) binds it from outside this process; the Data Layer only routes
-          messages from a watch app with the SAME application id and signing key. The filter is
-          scoped to the /watchbrew/ path prefix and nothing wider (the paths are
-          dev.fonebrew.watchbridge.WatchPaths; a unit test keeps this filter equal to that
-          contract). Reply streaming is phone -> watch over ChannelClient, so no channel filter here.
-        -->
-        <service
-            android:name="dev.fonebrew.data.watch.WearRelayService"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
-                <data
-                    android:scheme="wear"
-                    android:host="*"
-                    android:pathPrefix="/watchbrew/" />
-            </intent-filter>
-        </service>
 
         <!-- §7: device assistant (assist-gesture summon). Select Fonebrew under
              Settings → Default apps → Digital assistant. -->

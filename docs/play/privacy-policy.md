@@ -19,10 +19,10 @@ data.** There is no Fonebrew server, and Fonebrew has no analytics of its own.
   send with that provider selected go to that provider under their privacy
   policy. Fonebrew marks every cloud provider as "watched" in the UI and never
   routes to the cloud by default.
-- **Google libraries**: the build you install directly (not the Play build) uses Google's ML Kit to
-  read text in screenshots. The reading happens on the phone, but Google says that ML Kit
-  [sends it device, app and performance data](https://developers.google.com/ml-kit/android-data-disclosure).
-  We don't receive any of it.
+- **Google libraries**: the Play build and the standard build you install directly include Google
+  Play services (for the watch link) and AICore (for Gemini Nano). The open build (`foss`) includes
+  neither. No build includes an analytics or crash-reporting library. Text in pictures is read on
+  the phone by Tesseract, which is open source and can't use the network.
 - **Hosts you connect**: if you add a Git host, an SSH host or your own AI server, the app talks to
   it directly.
 - **API keys** are encrypted at rest with Android Keystore and are sent only to

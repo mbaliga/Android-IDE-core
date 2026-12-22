@@ -17,6 +17,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # arm64 core; this app targets such devices and gates downloads by spec.)
 add_compile_options(-O3 -march=armv8.2-a+dotprod+i8mm+fp16)
 
+# The same commit must give the same bytes wherever it is built (docs/reproducible-builds.md): no path
+# of the build machine in the library, and no id made from one.
+add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=src -ffile-prefix-map=${CMAKE_BINARY_DIR}=build
+    -ffile-prefix-map=${CMAKE_ANDROID_NDK}=ndk)
+add_link_options(-Wl,--build-id=none)
+
 # --- llama.cpp build options (set before add_subdirectory) ---
 # GGML_NATIVE must be OFF when cross-compiling (no -march=native on the host CPU).
 set(GGML_NATIVE      OFF CACHE BOOL "" FORCE)

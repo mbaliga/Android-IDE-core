@@ -26,8 +26,8 @@ phone is for the owner to check, and this list doesn't claim it.
 
 ## Binding rules (do not relax)
 1. **No telemetry, analytics, or phoning home. Ever.** Fonebrew has no server and no analytics code.
-   One gap is open: the sideload build includes Google's ML Kit to read text in screenshots, and
-   Google says that ML Kit sends it device and usage data. `docs/play/data-safety.md` has the details.
+   The builds that carry Google's own libraries (`full` and `play`) use them for the watch link and
+   Gemini Nano. The `foss` build carries none. `docs/network.md` lists every connection the app makes.
 2. **On-device is the default**; cloud is opt-in per use and visibly a **watched object**.
 3. The council is a **Council** (mixture-of-agents), never "MoE".
 4. **API keys** are encrypted in the Android Keystore, never logged, never sent anywhere

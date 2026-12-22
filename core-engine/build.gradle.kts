@@ -100,6 +100,11 @@ android {
         create("play") {
             dimension = "dist"
         }
+        // The build for F-Droid: everything `full` has except what needs a closed Google library
+        // (Gemini Nano, the watch link). docs/fdroid.md; the gate is :app:checkNoTrackers.
+        create("foss") {
+            dimension = "dist"
+        }
     }
 
     compileOptions {
@@ -123,6 +128,14 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.srcDir("../contracts/kotlin")
+        }
+        // Everything that touches a closed Google library lives in src/google, compiled into full and
+        // play only. foss is full's own code plus stand-ins (src/foss) that say what isn't there.
+        listOf("full", "play").forEach { getByName(it).java.srcDir("src/google/java") }
+        listOf("testFull", "testPlay").forEach { getByName(it).java.srcDir("src/testGoogle/java") }
+        getByName("foss") {
+            java.srcDir("src/full/java")
+            manifest.srcFile("src/full/AndroidManifest.xml")
         }
     }
 
@@ -156,6 +169,13 @@ android {
                 "module-info.class",
             )
         }
+    }
+}
+
+// The Data Layer service is declared next to its code, so the foss build's manifest never names it.
+androidComponents {
+    onVariants { variant ->
+        if (variant.flavorName != "foss") variant.sources.manifests.addStaticManifestFile("src/google/AndroidManifest.xml")
     }
 }
 
@@ -197,8 +217,10 @@ dependencies {
     implementation("com.asystemofcells:interaction-mode:0.1.0")
     // On-device Gemini Nano via Android's AICore system service — an experimental preview SDK
     // (0.0.1-exp01) that only runs on a narrow device set (Pixel 8+/9 class, a Galaxy S24
-    // subset); AiCoreEngine/AiCoreAvailability gate and fail closed everywhere else.
-    implementation("com.google.ai.edge.aicore:aicore:0.0.1-exp01")
+    // subset); AiCoreEngine/AiCoreAvailability gate and fail closed everywhere else. Closed source,
+    // so it is not in the foss build (flavor/GeminiNano is the seam).
+    "fullImplementation"("com.google.ai.edge.aicore:aicore:0.0.1-exp01")
+    "playImplementation"("com.google.ai.edge.aicore:aicore:0.0.1-exp01")
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
@@ -236,9 +258,8 @@ dependencies {
     implementation(libs.pdfbox.android) {
         exclude(group = "org.bouncycastle")
     }
-    // On-device OCR (offline, bundled) for the screen-capture content tier (§7) —
-    // full flavor only; the play build ships without screen capture.
-    "fullImplementation"(libs.mlkit.text)
+    // Words in a picture (scans, photos of pages, the screen): Tesseract, built from source.
+    implementation(project(":textengine"))
 
     // On-device image generation native library (libfonebrew_sd.so).
     implementation(project(":sdengine"))
@@ -250,10 +271,11 @@ dependencies {
     // is the platform's, and JVM tests below already bring a real one.
     implementation(project(":watch-bridge"))
     // The Wearable Data Layer (MessageClient in, ChannelClient out, WearableListenerService). Device-
-    // local pair transport — not telemetry; nothing leaves the paired phone and watch. Both flavors:
-    // the Data Layer is plain Play services, nothing the policy-safe `play` flavor excludes. License
+    // local pair transport — not telemetry; nothing leaves the paired phone and watch. full and play
+    // only: it is closed source, so the foss build has no watch link (flavor/WatchLink). License
     // is the Android SDK License, admitted by the GMS-scoped rule in config/allowed-licenses.json.
-    implementation(libs.play.services.wearable)
+    "fullImplementation"(libs.play.services.wearable)
+    "playImplementation"(libs.play.services.wearable)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
@@ -339,7 +361,7 @@ val licenseScanAttrs: (org.gradle.api.attributes.AttributeContainer) -> Unit = {
         objects.named(com.android.build.api.attributes.BuildTypeAttr::class.java, "debug"),
     )
 }
-listOf("full", "play").forEach { flavor ->
+listOf("full", "play", "foss").forEach { flavor ->
     configurations.create("${flavor}LicenseScan") {
         isCanBeResolved = true
         isCanBeConsumed = false
@@ -348,7 +370,7 @@ listOf("full", "play").forEach { flavor ->
     }
 }
 licenseReport {
-    configurations = arrayOf("fullLicenseScan", "playLicenseScan")
+    configurations = arrayOf("fullLicenseScan", "playLicenseScan", "fossLicenseScan")
     filters = arrayOf(LicenseBundleNormalizer())
     allowedLicensesFile = rootProject.file("config/allowed-licenses.json")
 }

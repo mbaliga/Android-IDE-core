@@ -101,6 +101,10 @@ android {
             // R8 — a library's own isMinifyEnabled is a no-op; :core-engine instead ships a
             // consumerProguardFiles rule carrying the same intent forward.
             isMinifyEnabled = false
+            // Off so that the same commit gives the same APK wherever it is built (docs/reproducible-builds.md):
+            // the crunched pictures depend on the machine, and the commit note on having the .git folder.
+            isCrunchPngs = false
+            vcsInfo.include = false
             if (uploadKeystore != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -120,6 +124,11 @@ android {
         }
         create("play") {
             dimension = "dist"
+        }
+        // For F-Droid: no closed Google library in it (docs/fdroid.md).
+        create("foss") {
+            dimension = "dist"
+            applicationIdSuffix = ".foss"
         }
     }
 
@@ -149,6 +158,10 @@ android {
         }
     }
 
+    // A list of dependencies encrypted for Google, different on every build. Only an app store wants it, so
+    // it stays in the Play bundle and out of the APKs.
+    dependenciesInfo { includeInApk = false }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -176,4 +189,43 @@ dependencies {
     // InteractionMode appears in InteractionModeBridge.setMode's signature; core-engine keeps it
     // `implementation`, so the test names it itself.
     androidTestImplementation("com.asystemofcells:interaction-mode:0.1.0")
+}
+
+// Closed Google libraries, and the reporting kits other apps embed, checked against what each build
+// really resolves to (transitive dependencies included). CI runs this on every push.
+val reporting = listOf(
+    "com.google.mlkit", "com.google.firebase", "com.google.android.datatransport", "com.google.android.ump",
+    "com.facebook", "io.sentry", "com.bugsnag", "com.amplitude", "com.mixpanel", "com.segment", "com.appsflyer",
+    "com.adjust", "com.datadoghq", "com.newrelic", "com.microsoft.appcenter", "com.posthog", "org.matomo",
+)
+val closedGoogle = listOf(
+    "com.google.android.gms", "com.google.android.odml", "com.google.android.play", "com.google.ai.edge",
+    "com.google.android.libraries", "com.android.billingclient", "com.android.installreferrer",
+)
+tasks.register("checkNoTrackers") {
+    group = "verification"
+    description = "No build carries a reporting kit; the foss build carries no closed Google library."
+    val graphs = mapOf("full" to reporting, "play" to reporting, "foss" to reporting + closedGoogle).map { (flavor, refused) ->
+        Triple(flavor, refused, configurations.getByName("${flavor}ReleaseRuntimeClasspath").incoming.resolutionResult.rootComponent)
+    }
+    doLast {
+        for ((flavor, refused, root) in graphs) {
+            val seen = linkedMapOf<String, org.gradle.api.artifacts.result.ResolvedComponentResult>()
+            val queue = ArrayDeque(listOf(root.get()))
+            while (queue.isNotEmpty()) {
+                val c = queue.removeFirst()
+                if (seen.put(c.id.displayName, c) != null) continue
+                c.dependencies.forEach { d ->
+                    when (d) {
+                        is org.gradle.api.artifacts.result.ResolvedDependencyResult -> queue.add(d.selected)
+                        else -> throw GradleException("$flavor: ${d.requested} did not resolve, so it can't be checked")
+                    }
+                }
+            }
+            if (seen.size < 50) throw GradleException("$flavor: only ${seen.size} dependencies found; the check isn't looking at the real build")
+            val bad = seen.keys.filter { id -> refused.any { id.startsWith("$it:") || id.startsWith("$it.") } }
+            if (bad.isNotEmpty()) throw GradleException("$flavor must not contain: ${bad.joinToString()}")
+            println("$flavor: ${seen.size} dependencies, none of them refused")
+        }
+    }
 }

@@ -16,17 +16,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import android.widget.Toast
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.core_engine.R
 import dev.fonebrew.data.Intake
+import dev.fonebrew.flavor.PictureText
 import dev.fonebrew.ui.MainActivity
+import kotlin.concurrent.thread
 
 /**
- * Captures one screen frame via MediaProjection and OCRs it on-device (ML Kit,
- * offline), then routes the recognized text into Fonebrew (handoff §7, tier 2 — for
+ * Captures one screen frame via MediaProjection and reads its words on the phone
+ * ([PictureText], no network), then routes the recognized text into Fonebrew (handoff §7, tier 2 — for
  * when the Assist API's text is thin). Costs the system consent prompt and yields
  * a screenshot's text, not the source file.
  */
@@ -101,15 +101,20 @@ class ScreenCaptureService : Service() {
     }
 
     private fun ocr(bmp: Bitmap) {
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        recognizer.process(InputImage.fromBitmap(bmp, 0))
-            .addOnSuccessListener { finishUp(it.text) }
-            .addOnFailureListener { finishUp("") }
+        // One frame is all this needs, so the screen stops being shared before the reading starts.
+        cleanup()
+        thread(name = "read-screen") {
+            val words = runCatching { PictureText.reader?.invoke(bmp) }.getOrNull()
+            handler.post { finishUp(words.orEmpty(), readable = PictureText.reader != null) }
+        }
     }
 
-    private fun finishUp(text: String) {
+    private fun finishUp(text: String, readable: Boolean = true) {
         if (text.isNotBlank()) {
             (applicationContext as FonebrewApp).container.sharedIntake.offer(Intake(text = text, source = "screen"))
+        } else {
+            val why = if (readable) "No words found on that screen." else "This phone can't read the words in a picture."
+            Toast.makeText(applicationContext, why, Toast.LENGTH_LONG).show()
         }
         startActivity(
             Intent(this, MainActivity::class.java)

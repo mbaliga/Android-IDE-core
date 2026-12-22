@@ -10,6 +10,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Optimize (debug variant defaults to -O0) and target the device's CPU features.
 add_compile_options(-O3 -march=armv8.2-a+dotprod+i8mm+fp16)
 
+# The same commit must give the same bytes wherever it is built (docs/reproducible-builds.md): no path
+# of the build machine in the library, and no id made from one.
+add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=src -ffile-prefix-map=${CMAKE_BINARY_DIR}=build
+    -ffile-prefix-map=${CMAKE_ANDROID_NDK}=ndk)
+add_link_options(-Wl,--build-id=none)
+
 set(GGML_NATIVE          OFF CACHE BOOL "" FORCE)  # required for cross-compile
 set(GGML_OPENMP          OFF CACHE BOOL "" FORCE)
 set(SD_BUILD_EXAMPLES    OFF CACHE BOOL "" FORCE)

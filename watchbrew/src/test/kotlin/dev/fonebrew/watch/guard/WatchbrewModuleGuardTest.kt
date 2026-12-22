@@ -170,7 +170,10 @@ class WatchbrewModuleGuardTest {
         val phone = appId(SourceTree.repoFile("app/build.gradle.kts").path)
         val watch = appId(SourceTree.file("build.gradle.kts").path)
         assertEquals("dev.fonebrew", phone.base) // the phone's own contract, asserted so a phone change is noticed here
-        assertEquals(phone, watch)
+        // The phone also has a foss flavor, which has no watch link at all (that link is Play services),
+        // so it has nothing to pair with. Every flavor the watch does have must match the phone exactly.
+        assertEquals(phone.copy(flavors = phone.flavors - "foss"), watch)
+        assertEquals(setOf("full", "play", "foss"), phone.flavors)
         assertEquals(".full", watch.fullSuffix)
         assertEquals("dist", watch.dimension)
         assertEquals(setOf("full", "play"), watch.flavors)
