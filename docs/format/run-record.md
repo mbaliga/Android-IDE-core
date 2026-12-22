@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # The Fonebrew run record, version 1.0
 
 One file says what one run did: which model answered each step and where, what it was given and what was kept from it, which tools ran and who allowed them, what it used and cost, which files it read and changed, and how it ended.
@@ -8,7 +9,7 @@ Fonebrew writes one for every agent run and every loop run, on the phone, as the
 - [`example.run.jsonl`](example.run.jsonl): a made-up run
 - [`check_run_record.py`](check_run_record.py): checks a file, using only Python's standard library
 
-Anyone may read, write or build on this format, in any product, without asking. These four files are under the same licence as the rest of this repository.
+Anyone may read, write or build on this format, in any product, without asking. These four files are under the Apache License 2.0, whatever licence the rest of this repository has.
 
 ## The file
 

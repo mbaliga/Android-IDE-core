@@ -10,7 +10,7 @@ class LineSchema(private val root: JSONObject) {
 
     private fun check(v: Any?, s: JSONObject, at: String, out: MutableList<String>) {
         for (k in s.keys()) when (k) {
-            "\$schema", "\$id", "\$defs", "title", "description", "then" -> Unit
+            "\$schema", "\$id", "\$comment", "\$defs", "title", "description", "then" -> Unit
             "\$ref" -> check(v, root.getJSONObject("\$defs").getJSONObject(s.getString(k).removePrefix("#/\$defs/")), at, out)
             "type" -> if (!isA(v, s.getString(k))) out += "$at should be ${s.getString(k)} but is $v"
             "required" -> if (v is JSONObject) s.getJSONArray(k).each { if (!v.has(it.toString())) out += "$at/$it is missing" }

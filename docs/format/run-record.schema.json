@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fonebrew.dev/format/run-record-1.0.schema.json",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
   "title": "Fonebrew run record, one line",
   "description": "A run record is JSON Lines: UTF-8, one object a line. This describes one line. docs/format/run-record.md says how the lines fit together.",
   "type": "object",

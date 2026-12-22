@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Checks a Fonebrew run record: python3 check_run_record.py FILE [FILE ...]
 
 Uses only Python's standard library, and shares no code with the app on purpose. It checks that every
