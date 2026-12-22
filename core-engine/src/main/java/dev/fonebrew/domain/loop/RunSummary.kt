@@ -28,53 +28,32 @@ object BudgetEnforcementPresenter {
 
 object RunSummaryPresenter {
 
-    /** Lines for the run summary. [formatMoney] renders minor units in the user's currency label. */
-    fun lines(result: GraphRunResult, budget: LoopBudget?, formatMoney: (Long) -> String): List<String> = buildList {
+    /** What a run took and which way it went, one line each. [formatMoney] writes minor units in the person's currency, [nameOf] names a step by its id. */
+    fun lines(result: GraphRunResult, budget: LoopBudget?, formatMoney: (Long) -> String, nameOf: (String) -> String = { it }): List<String> = buildList {
         val spend = result.totalSpendMinor
         val unpriced = result.unpricedSteps
+        val some = if (unpriced == 1) "1 step" else "$unpriced steps"
         when {
-            spend == null && unpriced > 0 -> add("Money: not measured for this run ($unpriced step${if (unpriced == 1) "" else "s"} unpriced).")
+            spend == null && unpriced > 0 -> add("What it cost isn't known.")
             spend == null -> Unit
-            unpriced > 0 -> add("Money: at least ${formatMoney(spend)} from provider usage × your prices; $unpriced step${if (unpriced == 1) "" else "s"} unknown or unmeasured.")
-            else -> add("Money: ${formatMoney(spend)} from provider usage × your prices (on-device and tool steps are zero).")
+            unpriced > 0 -> add("At least ${formatMoney(spend)}. What $some cost isn't known.")
+            spend == 0L -> add("It cost nothing.")
+            else -> add("${formatMoney(spend)}, at the prices you set.")
         }
-        if (budget?.maxSpendMinor != null) {
-            add("Money cap ${formatMoney(budget.maxSpendMinor)} — checked between steps; one step can overshoot.")
-        }
+        if (budget?.maxSpendMinor != null) add("Your limit was ${formatMoney(budget.maxSpendMinor)}. It is looked at before each step, so the last one can go a little over.")
         val hosts = result.hostsContacted
-        if (hosts.isNotEmpty()) {
-            add("${ToolSideEffect.NETWORK.glyph} Network: contacted ${hosts.joinToString(", ")}")
-        } else if (result.steps.any { it.isTool }) {
-            add("${ToolSideEffect.NETWORK.glyph} Network: no host contacted.")
-        }
-        val tools = result.steps.filter { it.isTool }
-        if (tools.isNotEmpty()) add("Tools: ${tools.groupingBy { it.toolId!! }.eachCount().entries.joinToString(", ") { "${it.key}×${it.value}" }}")
-        result.gatewayDecisions.forEach { add("◇ ${it.nodeId}: ${it.reason}") }
+        if (hosts.isNotEmpty()) add("${ToolSideEffect.NETWORK.glyph} Reached ${ToolWords.list(hosts.toList())}.")
+        else if (result.steps.any { it.isTool }) add("${ToolSideEffect.NETWORK.glyph} Its tools reached no address.")
+        result.gatewayDecisions.forEach { d -> add("At ${nameOf(d.nodeId)}: ${because(d.reason)}") }
     }
 
-    /** One run-log row for a tool/HTTP step: id, args summary, size, duration (and failure). */
-    fun toolStepLine(step: GraphStep): String? {
-        val id = step.toolId ?: return null
-        val g = step.sideEffect?.glyph ?: "▤"
-        return buildString {
-            append(g).append(' ').append(id)
-            step.argsSummary?.let { append(" · ").append(it) }
-            append(" · ").append(step.resultChars ?: 0).append(" chars")
-            if (step.truncated) append(" (truncated)")
-            append(" · ").append(step.durationMs).append("ms")
-            if (step.failed) append(" · ⚠ failed")
-        }
-    }
-
-    /** The label for a stop reason, glyph first (never colour). Null when it is not a tool/budget reason. */
-    fun stopLabel(reason: String): Pair<String, String>? = when {
-        reason == "budget:spend" -> "⏸" to "Money budget reached"
-        reason == StepPricing.UNKNOWN_STOP_REASON -> "⚠" to "Stopped: $reason"
-        reason.startsWith("unsupported in this version") -> "⛔" to "Unsupported in this version — ${reason.removePrefix("unsupported in this version: ")}"
-        reason.startsWith("egress not confirmed") -> "⛔" to "Not run: ${reason}"
-        reason.startsWith("tool error") -> "⚠" to reason
-        reason.startsWith("tool node") -> "⚠" to reason
-        else -> null
+    /** Why a choice went the way it did, from the runner's own note. */
+    fun because(reason: String): String = when {
+        reason.startsWith("branch label") || reason.startsWith("condition matched") -> "it went the way the answer called for."
+        reason == "no condition matched - default branch" -> "nothing fitted the answer, so it took the way for that."
+        reason == "only one outgoing edge" -> "there was only one way to go."
+        reason == "no outgoing edge" -> "there was no way on."
+        else -> reason
     }
 }
 

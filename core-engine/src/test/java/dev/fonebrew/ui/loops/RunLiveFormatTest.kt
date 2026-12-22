@@ -31,14 +31,14 @@ class RunLiveFormatTest {
         var v = RunViewReducer.reduce(RunView.IDLE, RunProgress.RunStarted(0, "o", 4, 24))
         v = RunViewReducer.reduce(v, RunProgress.StepStarted(10, 0, "n", "Critic", null))
         val h = RunLiveFormat.header(v, nowMs = 1_500)
-        assertTrue(h, h.startsWith("running · Critic · step 1 of ≤24 · 1.5s"))
+        assertTrue(h, h.startsWith("Running Critic · step 1 · 1.5s"))
         assertFalse(h, h.contains("tok"))
     }
 
     @Test fun `gateway line shows the branch taken and what was passed over`() {
         val g = GatewayDecision("gw", "no", "refine", listOf("yes"), 1)
-        val line = RunLiveFormat.gateway(g, { "ok?" }, { if (it == "yes") "approve" else null })
-        assertEquals("◇ ok? → refine (not: approve)", line)
+        val line = RunLiveFormat.gateway(g, { "ok?" }, { if (it == "yes") "Approved" else null })
+        assertEquals("ok? → Not approved, passing over Approved", line)
     }
 
     @Test fun `tail keeps the end of long text`() {
@@ -50,6 +50,6 @@ class RunLiveFormatTest {
     @Test fun `agent meta shows model, ticking elapsed and measured tokens only`() {
         val a = AgentRow("s", "run", "n", "r", "qwen", AgentStatus.RUNNING, startedAt = 100)
         assertEquals("qwen · 0.9s", RunLiveFormat.agentMeta(a, 1_000))
-        assertEquals("qwen · 0.4s · 7 tok", RunLiveFormat.agentMeta(a.copy(status = AgentStatus.DONE, endedAt = 500, tokensIn = 3, tokensOut = 4), 9_999))
+        assertEquals("qwen · 0.4s · 7 tokens", RunLiveFormat.agentMeta(a.copy(status = AgentStatus.DONE, endedAt = 500, tokensIn = 3, tokensOut = 4), 9_999))
     }
 }

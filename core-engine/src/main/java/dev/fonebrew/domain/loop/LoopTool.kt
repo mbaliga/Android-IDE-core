@@ -127,7 +127,7 @@ fun interface WorkspaceSearcher {
 /** `search_workspace`: the top hits of the on-device search index, as text. Reads local data only. */
 class SearchWorkspaceTool(private val searcher: WorkspaceSearcher) : LoopTool {
     override val id = ID
-    override val label = "Search workspace"
+    override val label = "Look through what is on this phone"
     override val sideEffect = ToolSideEffect.READ_LOCAL
     override val args = listOf(
         ToolArg("query", true, "Words to look for in your local conversations, loops and tasks."),
@@ -181,7 +181,7 @@ class SearchWorkspaceTool(private val searcher: WorkspaceSearcher) : LoopTool {
  */
 class RunCommandTool(private val commands: dev.fonebrew.domain.execution.CommandPort) : LoopTool {
     override val id = ID
-    override val label = "Run command"
+    override val label = "Run a command"
     override val sideEffect = ToolSideEffect.EXECUTE
     override val args = listOf(
         ToolArg("command", true, "The command line to run."),

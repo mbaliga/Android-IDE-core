@@ -35,10 +35,10 @@ import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.loop.LoopPackageCodec
 
-/** A short common SPDX list plus a free field — export UI never invents a license, it only offers one. */
+/** The usual ones by their short names, and room for any other. */
 private val COMMON_SPDX_LICENSES = listOf(
     "MIT", "Apache-2.0", "BSD-3-Clause", "GPL-3.0-only", "LGPL-3.0-only",
-    "MPL-2.0", "CC0-1.0", "CC-BY-4.0", "Proprietary", "Other…",
+    "MPL-2.0", "CC0-1.0", "CC-BY-4.0", "Proprietary", "Another",
 )
 
 private val SEMVER = Regex("^\\d+\\.\\d+\\.\\d+$")
@@ -115,7 +115,7 @@ fun ExportLoopPackageDialog(
                     }
                 }
             }
-            if (license == "Other…") {
+            if (license == "Another") {
                 HyleField(customLicense, { customLicense = it }, label = "Which licence?", modifier = Modifier.fillMaxWidth())
             }
             HyleField(author, { author = it }, label = "Author (optional)", modifier = Modifier.fillMaxWidth())
@@ -132,7 +132,7 @@ fun ExportLoopPackageDialog(
                 height = 56.dp, modifier = Modifier.fillMaxWidth(),
                 enabled = idValid && versionValid && !working,
                 onClick = {
-                    val effectiveLicense = (if (license == "Other…") customLicense else license).ifBlank { null }
+                    val effectiveLicense = (if (license == "Another") customLicense else license).ifBlank { null }
                     val fileName = "$loopId-$version${LoopPackageCodec.PACKAGE_FILE_EXTENSION}"
                     val request = LoopPackageCodec.ExportRequest(
                         graph = graph, objective = objective, loopId = loopId, semanticVersion = version,

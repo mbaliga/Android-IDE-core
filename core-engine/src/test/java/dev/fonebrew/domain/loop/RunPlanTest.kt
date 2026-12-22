@@ -53,22 +53,21 @@ class RunPlanTest {
 
     // ── the sheet ────────────────────────────────────────────────────────────────
 
-    @Test fun `the sheet lists every host with a network glyph and label`() {
+    @Test fun `the sheet lists every host with a glyph and its name`() {
         val g = graph(httpNode("a", "https://one.example/x"), httpNode("b", "https://two.example/y"))
         val sheet = RunConfirmationPresenter.present(RunPlan.of(g, registry, emptyMap()), setOf("one.example", "two.example"), false, false)
         assertTrue(sheet.needed)
         assertEquals(2, sheet.hostLines.size)
-        assertTrue(sheet.hostLines.all { it.startsWith("⇄ network: ") })
-        assertTrue(sheet.headline, sheet.headline.contains("2 hosts"))
-        assertTrue(sheet.toolLines.single().contains("http_request"))
-        assertTrue(sheet.toolLines.single().contains("network"))
+        assertTrue(sheet.hostLines.all { it.startsWith("⇄ ") && it.endsWith(".example") })
+        assertTrue(sheet.headline, sheet.headline == "This run reaches 2 addresses.")
+        assertEquals("⇄ Ask a web address, in a and b", sheet.toolLines.single())
     }
 
-    @Test fun `a host not in the last confirmed set is flagged NEW`() {
+    @Test fun `a host not in the last confirmed set is called new`() {
         val g = graph(httpNode("a", "https://one.example/x"), httpNode("b", "https://two.example/y"))
         val sheet = RunConfirmationPresenter.present(RunPlan.of(g, registry, emptyMap()), setOf("one.example"), false, false)
-        assertFalse(sheet.hostLines.first { it.contains("one.example") }.contains("NEW"))
-        assertTrue(sheet.hostLines.first { it.contains("two.example") }.contains("NEW since you last confirmed"))
+        assertFalse(sheet.hostLines.first { it.contains("one.example") }.contains("new"))
+        assertTrue(sheet.hostLines.first { it.contains("two.example") }.endsWith("new since last time"))
     }
 
     @Test fun `a loop never confirmed before says so`() {
@@ -80,21 +79,21 @@ class RunPlanTest {
     @Test fun `an imported loop is called out prominently`() {
         val g = graph(httpNode("a", "https://one.example/x"))
         val sheet = RunConfirmationPresenter.present(RunPlan.of(g, registry, emptyMap()), null, imported = true, hasCloudSteps = false)
-        assertTrue(sheet.warnings.first().startsWith("⚠ This loop came from an import"))
+        assertTrue(sheet.warnings.first().startsWith("⚠ This loop came from a file"))
     }
 
     @Test fun `cloud steps get the flow-into-cloud warning`() {
         val g = graph(httpNode("a", "https://one.example/x"))
         val sheet = RunConfirmationPresenter.present(RunPlan.of(g, registry, emptyMap()), null, false, hasCloudSteps = true)
-        assertTrue(sheet.warnings.any { it.contains("cloud models (watched objects)") })
+        assertTrue(sheet.warnings.any { it.contains("the cloud model") })
     }
 
     @Test fun `unsupported and invalid nodes block the sheet`() {
         val g = graph(BpmnNode("u", BpmnNodeKind.SERVICE_TASK, ext = ToolNodes.toExt("teleport", emptyMap())), httpNode("a", "http://insecure.example"))
         val sheet = RunConfirmationPresenter.present(RunPlan.of(g, registry, emptyMap()), null, false, false)
         assertTrue(sheet.blocked)
-        assertTrue(sheet.warnings.any { it.contains("Unsupported in this version") })
-        assertTrue(sheet.warnings.any { it.contains("https only") })
+        assertTrue(sheet.warnings.any { it == "⚠ u needs “teleport”, which this version doesn't have. The loop can't run." })
+        assertTrue(sheet.warnings.any { it == "⚠ a isn't filled in right. The address has to start with https." })
     }
 
     // ── the import notice ────────────────────────────────────────────────────────
@@ -103,8 +102,8 @@ class RunPlanTest {
         val g = graph(httpNode("a", "https://one.example/x"), httpNode("b", "https://\${h}/y"))
         val notice = EgressNotice.of(g, registry)
         assertTrue(notice.present)
-        assertEquals(listOf("one.example", "(host set by a parameter)"), notice.hosts)
-        assertTrue(notice.lines().first().startsWith("⇄ Network: this loop contacts one.example"))
+        assertEquals(listOf("one.example", "an address you fill in"), notice.hosts)
+        assertTrue(notice.lines().first().startsWith("⇄ Reaches one.example and an address you fill in."))
     }
 
     @Test fun `import notice is absent for a model-only loop`() {
