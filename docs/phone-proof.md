@@ -21,8 +21,7 @@ Before you start: 6 GB free, the phone charged and cool, and notices from other 
    each time**. Tap **Start**.
 4. Wait. It should say "✓ The tests passed on what is there now" and "✓ Committed".
 5. Tap **Look at the changes**, then go back and open **Changes** to show the commit in the history.
-6. Open **Develop, Terminal** and run `cd` into the project, then `git log -1`, if you want it seen a second way.
-7. Pull down the quick settings once more, so that airplane mode is seen at the end, and stop the recording.
+6. Pull down the quick settings once more, so that airplane mode is seen at the end, and stop the recording.
 
 To do it on work of your own, make or clone a project first, with the network on, and say how its tests are
 run. The phone alone has a basic shell. Python, Node and compilers need Termux, which Fonebrew can use.
@@ -32,7 +31,7 @@ run. The phone alone has a basic shell. Python, Node and compilers need Termux, 
 - The phone, its memory and its Android version.
 - The model, and how long the run took from Start to Committed.
 - Whether the phone got hot, and whether Android closed anything.
-- If it didn't finish: tap the run in **Loops, Past runs**, then **Save as a file**. That file holds all that is
+- If it didn't finish: tap the run in **Develop, Past runs**, then **Save as a file**. That file holds all that is
   needed to see why.
 
 ## Also only a phone can show
