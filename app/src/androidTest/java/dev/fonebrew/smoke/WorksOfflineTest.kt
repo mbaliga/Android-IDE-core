@@ -123,6 +123,8 @@ class WorksOfflineTest {
         try {
             container.providerStore.upsert(provider, "not-a-real-key")
             container.sessionStore.setOnboardingDone()
+            // Android's own question about notices comes up when the agent starts, and would cover the app.
+            container.sessionStore.askedToNotify = true
             container.sessionStore.setActiveModelId("echo-chatml")
             container.interactionMode.setMode(InteractionMode.REGULAR)
             container.gitAccessStore.setIdentity("Phone User", "phone@example.test")
