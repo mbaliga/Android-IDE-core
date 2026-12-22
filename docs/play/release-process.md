@@ -53,6 +53,10 @@ is what produces the AAB — Studio is not part of this build:
 | `FONEBREW_KEYSTORE_ALIAS` | key alias (e.g. `fonebrew-upload`) |
 | `FONEBREW_KEY_PASSWORD` | key password |
 
+The same four secrets sign trial builds (Actions → CI → Run workflow). With them, each "Fonebrew
+trial" installs over the last one and keeps its data. Without them every trial has a new key, so
+Android asks for the old one to be removed first.
+
 Constraints, up front: the native cross-compile is memory-heavy (the job adds 12 GB
 swap, same as CI's native-assemble canary); and on this **private** repo the job
 won't start at all if Actions minutes / the spending limit are exhausted (runs die
