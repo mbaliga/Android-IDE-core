@@ -81,6 +81,8 @@ fun JSONObject.rows(name: String = "rows"): List<JSONObject> = getJSONArray(name
 /** A model at an address on this computer. It answers what [says] makes of the messages it was sent. */
 object Model {
     @Volatile var says: (String) -> String = { "All good." }
+    /** How long it takes over a word. With none, an answer can be whole before anyone has looked. */
+    @Volatile var pace = 0L
     val asked = CopyOnWriteArrayList<String>()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         executor = Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
@@ -90,7 +92,7 @@ object Model {
             val words = says(body)
             x.responseHeaders.add("Content-Type", "text/event-stream"); x.sendResponseHeaders(200, 0)
             x.responseBody.use { o ->
-                for (w in Regex("\\S*\\s*").findAll(words).map { it.value }.filter { it.isNotEmpty() }) { o.write("data: ${obj("choices" to listOf(obj("index" to 0, "delta" to obj("content" to w))))}\n\n".toByteArray()); o.flush() }
+                for (w in Regex("\\S*\\s*").findAll(words).map { it.value }.filter { it.isNotEmpty() }) { o.write("data: ${obj("choices" to listOf(obj("index" to 0, "delta" to obj("content" to w))))}\n\n".toByteArray()); o.flush(); if (pace > 0) Thread.sleep(pace) }
                 o.write("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}\n\ndata: [DONE]\n\n".toByteArray())
             }
         }

@@ -11,10 +11,10 @@ import java.io.File
 
 /** What a person does in each room, through the same messages the window sends. */
 class RoomsTest {
-    @Before fun model() { Model.ready; Model.says = { "All good." } }
+    @Before fun model() { Model.ready; Model.says = { "All good." }; Model.pace = 0 }
 
     @Test fun `a message gets an answer, piece by piece, and the chat is kept`() {
-        Model.says = { "Four **evenings**, then an early night." }
+        Model.says = { "Four **evenings**, then an early night." }; Model.pace = 100
         val chat = Core.watch("chat")
         Core.done("chat.new")
         Core.done("chat.send", "text" to "Make me a study plan")
