@@ -150,7 +150,14 @@ class NothingLeavesTest {
         val provider = CloudProvider("leaves-test", "Pretend", ProviderKind.OPENAI_COMPATIBLE, "http://127.0.0.1:${server.localPort}/v1", "pretend-1", 8192)
         try {
             container.providerStore.upsert(provider, "not-a-real-key")
+            // Even with the cloud picked last time, a chat opens without it: the cloud is chosen, never resumed.
             open("cloud:${provider.id}")
+            for (tap in listOf("No model yet", provider.displayName)) {
+                val row = hasText(tap, substring = true) and hasClickAction()
+                waitFor(tap) { present(row) }
+                compose.onAllNodes(row).onLast().performClick()
+            }
+            waitFor("the chat, saying that this goes out") { present(hasText("A cloud model will answer", substring = true)) }
             send("for the cloud")
             waitFor("the provider's answer", { "Asked $asked, got ${requests.size} requests." }) { present(hasText("heard in the cloud", substring = true)) }
             assertTrue(requests.any { it.contains("for the cloud") && it.contains("Bearer not-a-real-key") })
