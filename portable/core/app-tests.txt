@@ -3,7 +3,7 @@
 #                          rule that swaps the main thread in and out is called by hand.
 each | val main = MainDispatcherRule() | val main = MainDispatcherRule(); @kotlin.test.BeforeTest fun mainUp() = main.up(); @kotlin.test.AfterTest fun mainDown() = main.down()
 each | val main = dev.fonebrew.ui.chatharness.MainDispatcherRule() | val main = dev.fonebrew.ui.chatharness.MainDispatcherRule(); @kotlin.test.BeforeTest fun mainUp() = main.up(); @kotlin.test.AfterTest fun mainDown() = main.down()
-root | core-engine/src/test/java/dev/fonebrew/domain/agent/FakeRepo.kt
+rootjs | core-engine/src/test/java/dev/fonebrew/domain/agent/FakeRepo.kt
 root | core-engine/src/test/java/dev/fonebrew/data
 root | core-engine/src/test/java/dev/fonebrew/inference
 root | core-engine/src/test/java/dev/fonebrew/ui/chatharness
@@ -52,14 +52,14 @@ skip | data/project/RealModelAgentTest.kt | needs a model
 skip | data/AgentPublisherGitTest.kt | drives the git program
 skipjs | data/backup/GitCopiesByItselfTest.kt | runBlocking
 skipjs | data/organise/OrganiserTest.kt | runBlocking
-skipjs | data/project/ProjectAgentTest.kt | runBlocking
-skipjs | data/project/ProjectWorkTest.kt | runBlocking
-skipjs | data/project/ProjectGitFlowTest.kt | runBlocking
+skip | data/project/ProjectAgentTest.kt | drives the git program
+skip | data/project/ProjectWorkTest.kt | drives the git program
+skip | data/project/ProjectGitFlowTest.kt | drives the git program
 skipjs | data/record/RunRecordsTest.kt | runBlocking
 skipjs | data/OnPhoneWriterTest.kt | runBlocking
 skipjs | data/video/VideoJobsTest.kt | runBlocking
 skipjs | data/docs/DocumentStoreTest.kt | runBlocking
-skipjs | inference/LoadedModelSlotTest.kt | runBlocking
+#runBlocking
 skipjs | ui/search/AnswererTest.kt | runBlocking
 skip | data/BuildsRepoArtifactTest.kt | an HTTP server
 skip | data/search/SearchDatabaseFactoryTest.kt | SQLite
@@ -76,3 +76,5 @@ skip | data/project/GitAccessTest.kt | SSH
 swap | data/project/ProjectRegistryTest.kt | parentFile.parentFile, | parentFile!!.parentFile!!,
 skip | ui/ChatViewModelShellEscapeTest.kt | an iPhone app runs no commands
 skipjs | data/loop/LoopSigningTest.kt | signed by CryptoKit
+swap | data/record/RunRecordsTest.kt | kotlin.io.path.createTempDirectory("runs").toFile() | java.nio.file.Files.createTempDirectory("runs").toFile()
+skip | inference/LoadedModelSlotTest.kt | starts threads of its own

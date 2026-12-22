@@ -48,12 +48,7 @@ class TalkRoom internal constructor(private val f: Fonebrew, ears: VoiceEars, mo
             loading -> "Getting the model ready. The first time takes longest"
             v.phase == VoicePhase.LISTENING -> "Listening"; v.phase == VoicePhase.THINKING -> "Thinking"; v.phase == VoicePhase.SPEAKING -> "Tap to interrupt"
             v.phase == VoicePhase.MUTED -> "Muted. Tap to talk"; v.phase == VoicePhase.PAUSED -> "Tap to talk"; else -> "Tap to try again"
-        }, v.words, m, c.activeModelLabel.removePrefix("☁").trim(), c.activeIsCloud, v.problem?.let { p -> when (p) {
-            VoiceProblem.NO_EARS -> "This device can't turn speech into text by itself, and Fonebrew won't send your voice anywhere."
-            VoiceProblem.LANGUAGE_MISSING -> "iOS hasn't got your language for speech on this device yet. Turn on Dictation in Settings, General, Keyboard, and it is fetched once."
-            VoiceProblem.NO_MICROPHONE -> "Fonebrew needs the microphone and speech recognition for this. It listens only while this screen is open."
-            VoiceProblem.HEARING -> "It couldn't hear you just then."; VoiceProblem.REPLY -> "The model didn't answer."
-        } })
+        }, v.words, m, c.activeModelLabel.removePrefix("☁").trim(), c.activeIsCloud, v.problem?.let(::problemLine))
     }.feed(f.scope, TalkState("paused", "Tap to talk", "", false, "", false, null))
 
     private suspend fun ask(text: String) {
@@ -78,4 +73,26 @@ class TalkRoom internal constructor(private val f: Fonebrew, ears: VoiceEars, mo
     fun mute(on: Boolean) { session.mute(on); muted.value = session.muted }
     fun leave() = session.leave()
     fun end() { watching?.cancel(); waiting = false; session.end() }
+}
+
+/** Speaking instead of typing. [words] gets everything heard so far; [ended] gets what went wrong, or null. */
+class Dictation internal constructor(private val ears: VoiceEars) {
+    var on = false; private set
+    fun begin(words: (String) -> Unit, ended: (String?) -> Unit) {
+        on = true
+        ears.listen(Hearing(object : Ears.Heard {
+            override fun partly(text: String) { if (on) words(text) }
+            override fun finished(text: String) { if (on) { on = false; if (text.isNotBlank()) words(text); ended(null) } }
+            override fun failed(problem: VoiceProblem) { if (on) { on = false; ended(problemLine(problem)) } }
+        }))
+    }
+    fun end() { if (on) { on = false; ears.stop() } }
+}
+
+internal fun problemLine(p: VoiceProblem): String = when (p) {
+    VoiceProblem.NO_EARS -> "This device can't turn speech into text by itself, and Fonebrew won't send your voice anywhere."
+    VoiceProblem.LANGUAGE_MISSING -> "iOS hasn't got your language for speech on this device yet. Turn on Dictation in Settings, General, Keyboard, and it is fetched once."
+    VoiceProblem.NO_MICROPHONE -> "Fonebrew needs the microphone and speech recognition for this. It listens only while you ask it to."
+    VoiceProblem.HEARING -> "It couldn't hear you just then."
+    VoiceProblem.REPLY -> "The model didn't answer."
 }

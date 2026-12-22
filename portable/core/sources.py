@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Mirrors the app's shared Kotlin into a build folder, as sources.txt says. Usage: sources.py OUT [--js] [--app] [--tests]"""
-import os, shutil, sys
+import os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -20,7 +20,7 @@ def main():
     dest = sys.argv[1]; js = "--js" in sys.argv; name = ("app-" if "--app" in sys.argv else "") + ("tests.txt" if "--tests" in sys.argv else "sources.txt")
     rs = rules(name); files = []; bad = []
     for _, kind, a in rs:
-        if kind == "root":
+        if kind == "root" or kind == "rootjs" and js:
             if a[0].endswith(".kt"): files.append(os.path.join(REPO, a[0])); continue
             for d, _, fs in os.walk(os.path.join(REPO, a[0])):
                 files += [os.path.join(d, f) for f in fs if f.endswith(".kt")]
@@ -34,6 +34,7 @@ def main():
     for n, kind, a in rs:
         if kind == "swap" or kind == "js" and js:
             hit = [r for r in texts if r.endswith("/" + a[0])]
+            if kind == "swap" and any(("/" + s) in "/" + a[0] for _, s in skips): continue
             if len(hit) != 1 or a[1] not in texts[hit[0]]: bad.append(f"{name}:{n}: {a[0]} no longer holds the text to change"); continue
             texts[hit[0]] = texts[hit[0]].replace(a[1], a[2] if len(a) > 2 else "")
         if kind == "each":
@@ -42,6 +43,8 @@ def main():
             hit = [r for r in texts if r.endswith("/" + a[0])]
             if len(hit) != 1 or "\ninternal " not in texts[hit[0]]: bad.append(f"{name}:{n}: {a[0]} keeps nothing to itself"); continue
             texts[hit[0]] = texts[hit[0]].replace("\ninternal ", "\n")
+    if "--tests" in sys.argv:  # Kotlin for iPhone allows fewer signs in a name than the JVM does
+        for r in texts: texts[r] = re.sub(r"fun `([^`]+)`", lambda m: "fun `" + re.sub(r"[.;,()\[\]{}/<>:\\$&~*?#|§%@\"]", " ", m[1]) + "`", texts[r])
     if js:  # Kotlin's Node library already has an org.w3c.dom, the browser's
         for r in texts: texts[r] = texts[r].replace("org.w3c.dom", "org.w3c.domx")
     if bad:

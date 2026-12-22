@@ -62,3 +62,4 @@ skip | domain/workspace/tree/TreeTest.kt | uses JVM threads
 js   | domain/agent/ToolGrammarTest.kt | <<<TOOL .*?<<<END>>>", RegexOption.DOT_MATCHES_ALL) | <<<TOOL [\\s\\S]*?<<<END>>>")
 swap | domain/project/ProjectFilesTest.kt | parentFile.mkdirs() | parentFile!!.mkdirs()
 skipjs | domain/record/RunRecordTest.kt | hands a class over as a function, which Node cannot call
+swap | domain/workspace/grep/GrepTest.kt | parentFile.mkdirs() | parentFile!!.mkdirs()

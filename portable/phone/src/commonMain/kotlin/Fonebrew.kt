@@ -3,6 +3,9 @@ package dev.fonebrew.iphone
 
 import android.content.Context
 import dev.fonebrew.FonebrewApp
+import dev.fonebrew.data.GenerationStatus
+import dev.fonebrew.data.notice.WorkNotice
+import dev.fonebrew.data.notice.WorkNotices
 import dev.fonebrew.di.AppContainer
 import dev.fonebrew.domain.format.LocaleFormat
 import dev.fonebrew.phone.Phone
@@ -13,6 +16,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -52,11 +56,46 @@ class Fonebrew(files: String, cache: String, assets: String, val version: String
     val incognito = IncognitoRoom(this)
     val voices = VoicesRoom(this)
     fun talk(ears: VoiceEars, mouth: VoiceMouth): TalkRoom = TalkRoom(this, ears, mouth)
+    fun dictation(ears: VoiceEars): Dictation = Dictation(ears)
 
     /** The parts that work while no screen asks for them. Called once, after the first screen is up. */
     fun start() {
         container.startOrganiser()
         search.start()
+        container.gitCopiesByItself.schedule()
+        container.loopsByThemselves.resume()
+        go { while (true) { look(); delay(60_000) } }
+    }
+
+    /** Does what is due: a copy to Git, a loop with a time. iOS wakes the app for this now and then; [done] says it may sleep again. */
+    fun lookIn(done: () -> Unit) { go { try { look() } finally { done() } } }
+    private suspend fun look() {
+        container.loopsByThemselves.look()
+        container.gitCopiesByItself.save()
+    }
+
+    /** Hears of what finishes or waits for an answer. The screens' side decides whether anybody is looking. [tell] gets a title, a line, and what a locked phone may show. */
+    fun hearOfWork(tell: (title: String, line: String, quiet: String) -> Unit) {
+        fun say(n: WorkNotice) { if (container.sessionStore.finishedNotices.value) tell(n.title, n.text, n.quiet) }
+        go {
+            var before = container.backgroundJobs.jobs.value
+            container.backgroundJobs.jobs.collect { now ->
+                WorkNotices.ended(before, now).forEach { say(WorkNotices.of(it, container.agentReview.pending.value?.changeCount)) }
+                WorkNotices.asking(before, now).forEach { say(WorkNotices.question(it)) }
+                before = now
+            }
+        }
+        go {
+            var before = container.generationStatus.state.value.phase
+            container.generationStatus.state.collect { now ->
+                if (before == GenerationStatus.Phase.GENERATING && now.phase == GenerationStatus.Phase.IDLE) say(WorkNotices.ANSWER)
+                before = now.phase
+            }
+        }
+        go {
+            var before = container.gitCopiesByItself.kept.value.failure
+            container.gitCopiesByItself.kept.collect { now -> WorkNotices.copyFailed(before, now.failure)?.let(::say); before = now.failure }
+        }
     }
 
     /** Runs [body] where a mistake becomes a line on screen and never ends the app. */

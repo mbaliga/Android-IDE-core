@@ -1,0 +1,12 @@
+# For the iPhone build only (owner ruling OQ-38, 7 Oct 2026: Kotlin 2.2.21). The Android build keeps its own versions.
+[versions]
+kotlin = "2.2.21"
+coroutines = "1.10.2"
+
+[libraries]
+kotlin-test = { group = "org.jetbrains.kotlin", name = "kotlin-test", version.ref = "kotlin" }
+coroutines = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
+coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
