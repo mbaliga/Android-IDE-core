@@ -66,7 +66,8 @@ class AgentSession(
             AgentMessage(Role.SYSTEM, if (oneCall) AgentPrompt.oneCallAtATime(registry, budgets, mode) else AgentPrompt.system(registry, budgets, mode)),
             AgentMessage(Role.USER, AgentPrompt.user(objective, seed, look(opening))),
         )
-        val grammar = if (oneCall) ToolGrammar.of(registry) else null
+        val closed = HashMap<String, String>()
+        var grammar = if (oneCall) ToolGrammar.of(registry) else null
         var shakeUp = false
         var contextBytes = messages.sumOf { bytes(it.text) }
         val steps = mutableListOf<AgentStep>()
@@ -199,7 +200,7 @@ class AgentSession(
                         feed(raw.name, "invalid call", false, v.message)
                     }
                     is ToolRegistry.Validated.Ok -> {
-                        val standing = v.spec.name in policy.allowedForRun
+                        val standing = v.spec.name in policy.allowedForRun && !v.spec.askAgain()
                         val consent = if (standing) Consent.AUTO else policy.forEffect(v.spec.effect)
                         if (standing) observer.onEvent(RunEvent.Approval(v.spec.name, v.spec.effect.name.lowercase(), argsSummary, ApprovalDecision.ALLOWED_FOR_RUN, step = n))
                         val allowed = when (consent) {
@@ -226,6 +227,11 @@ class AgentSession(
                             calls += StepCall(raw.name, argsSummary, if (r.ok) CallStatus.OK else CallStatus.ERROR, r.summary)
                             feed(raw.name, r.summary, r.ok, r.data.ifEmpty { r.summary })
                             r.next?.let { feedback.append("From the app: ").append(it).append('\n') }
+                            if (oneCall) {
+                                val before = closed.keys.toSet()
+                                if (r.ok) closed.values.removeAll { it == raw.name } else r.instead?.let { closed[raw.name] = it }
+                                if (closed.keys != before) grammar = ToolGrammar.of(registry, closed.keys)
+                            }
                             r.wrote?.let { w -> observer.onEvent(RunEvent.FileTouch(w.path, w.act(), w.before?.let(Sha::hex), w.after?.let(Sha::hex), Words.of(FileChange(w.path, w.before.orEmpty(), w.after.orEmpty()).unifiedDiff()), step = n)) }
                             r.committed?.let { observer.onEvent(RunEvent.CommitMade(it, message = raw.body?.let(Words::of))) }
                             course?.watcher?.see(
@@ -272,7 +278,7 @@ class AgentSession(
         if (opening.files.isNotEmpty()) append(ToolResultFormat.wrap("files", "in the project", true, opening.files)).append('\n')
         for (raw in opening.calls) {
             val v = registry.validate(raw) as? ToolRegistry.Validated.Ok ?: continue
-            val standing = v.spec.name in policy.allowedForRun
+            val standing = v.spec.name in policy.allowedForRun && !v.spec.askAgain()
             if (!standing && policy.forEffect(v.spec.effect) != Consent.AUTO) continue
             val args = summarizeArgs(raw)
             if (standing) observer.onEvent(RunEvent.Approval(v.spec.name, v.spec.effect.name.lowercase(), args, ApprovalDecision.ALLOWED_FOR_RUN, step = 0))

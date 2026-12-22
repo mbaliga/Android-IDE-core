@@ -105,10 +105,12 @@ data class ToolResult(
     val ok: Boolean, val summary: String, val data: String = "", val wrote: Wrote? = null, val committed: String? = null,
     /** The app's own word on what usually comes next. Shown to the model outside the result, because a result is only data. */
     val next: String? = null,
+    /** After a call that went wrong: the tool that will do instead. A model held to a grammar can't pick the first one again until that one has worked. */
+    val instead: String? = null,
 ) {
     companion object {
         fun ok(summary: String, data: String = "", wrote: Wrote? = null, committed: String? = null, next: String? = null) = ToolResult(true, summary, data, wrote, committed, next)
-        fun error(message: String, data: String = message, next: String? = null) = ToolResult(false, message, data, next = next)
+        fun error(message: String, data: String = message, next: String? = null, instead: String? = null) = ToolResult(false, message, data, next = next, instead = instead)
     }
 }
 
@@ -126,6 +128,8 @@ class ToolSpec(
     val sample: String? = null,
     /** A line the body has to have in it, between its two halves. */
     val bodySplit: String? = null,
+    /** Whether something has happened in this run that a standing yes to this tool didn't cover, so that this call is asked for. */
+    val askAgain: () -> Boolean = { false },
     val execute: suspend (ToolArgs) -> ToolResult,
 )
 
