@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.theme.LocalHyleColors
@@ -819,55 +818,33 @@ private fun GitConnect() {
             CiPanel(h, store.token(h.id).orEmpty(), transport) { ciOpen = false }
         }
         var showActions by remember(h.id) { mutableStateOf(false) }
-        val haptics = com.asystemofcells.hyle.cells.rememberHyleHaptics()
-        HylePanel(
-            modifier = Modifier.combinedClickable(
-                onClick = {},
-                onLongClick = { haptics.tap(); showActions = true },
-            ),
-        ) {
-            Text("${h.displayName} · watched", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "${h.kind.label} · ${h.owner}/${h.repo}@${h.branch}" +
-                    (if (store.hasToken(h.id)) " · token set" else " · no token"),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            status?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
-            // Test is the one inline action — a read-only connectivity check, safe to leave a
-            // single tap away. Everything else (Back up/Pull/Browse/CI/Remove) is a
-            // longer-running or destructive action, so it moves behind the long-press sheet
-            // below (mirrors ChatsRoom.kt's ConversationActionsSheet pattern).
-            TextButton(onClick = {
-                val token = store.token(h.id)
-                if (token.isNullOrBlank()) {
-                    status = "no token stored"
-                } else {
-                    status = "testing…"
-                    scope.launch {
-                        status = transport.testConnection(h, token)
-                            .fold({ "✓ connected · $it branch(es)" }, { "✗ ${it.message}" })
-                    }
-                }
-            }) { Text("Test") }
-        }
+        SettingsLink(h.displayName, { showActions = true }, "${h.owner}/${h.repo}" + if (store.hasToken(h.id)) "" else ", needs a token")
+        status?.let { SettingsNote(it) }
         if (showActions) {
             GitHostActionsSheet(
                 title = h.displayName,
+                onTest = {
+                    showActions = false
+                    val token = store.token(h.id)
+                    if (token.isNullOrBlank()) {
+                        status = "Add a token first."
+                    } else {
+                        status = "Checking"
+                        scope.launch { status = transport.testConnection(h, token).fold({ "Connected." }, { "Couldn't connect: ${it.message}" }) }
+                    }
+                },
                 onBackUp = {
                     showActions = false
                     val token = store.token(h.id)
                     if (token.isNullOrBlank()) {
-                        status = "no token stored"
+                        status = "Add a token first."
                     } else {
-                        status = "backing up…"
+                        status = "Saving your chats there"
                         scope.launch {
                             status = container.gitBackup.backUp(h, token).fold(
-                                { "✓ backed up · ${it.created} new, ${it.skipped} already there" +
-                                    (if (it.failed > 0) ", ${it.failed} failed" else "") },
-                                { "✗ ${it.message}" },
+                                { "Saved. ${it.created} new, ${it.skipped} already there" +
+                                    (if (it.failed > 0) ", ${it.failed} didn't go through" else "") + "." },
+                                { "That didn't work: ${it.message}" },
                             )
                         }
                     }
@@ -876,25 +853,25 @@ private fun GitConnect() {
                     showActions = false
                     val token = store.token(h.id)
                     if (token.isNullOrBlank()) {
-                        status = "no token stored"
+                        status = "Add a token first."
                     } else {
-                        status = "pulling…"
+                        status = "Bringing chats back"
                         scope.launch {
                             status = container.gitBackup.pull(h, token).fold(
-                                { "✓ pulled · ${it.imported} imported, ${it.alreadyHad} already here" +
-                                    (if (it.orphans > 0) ", ${it.orphans} skipped" else "") },
-                                { "✗ ${it.message}" },
+                                { "Done. ${it.imported} new here, ${it.alreadyHad} you already had" +
+                                    (if (it.orphans > 0) ", ${it.orphans} left out" else "") + "." },
+                                { "That didn't work: ${it.message}" },
                             )
                         }
                     }
                 },
                 onBrowse = {
                     showActions = false
-                    if (store.token(h.id).isNullOrBlank()) status = "no token stored" else browsing = true
+                    if (store.token(h.id).isNullOrBlank()) status = "Add a token first." else browsing = true
                 },
                 onCi = {
                     showActions = false
-                    if (store.token(h.id).isNullOrBlank()) status = "no token stored" else ciOpen = true
+                    if (store.token(h.id).isNullOrBlank()) status = "Add a token first." else ciOpen = true
                 },
                 onRemove = {
                     showActions = false
@@ -908,13 +885,11 @@ private fun GitConnect() {
     GitConnectForm(newId = store.newId(), transport = transport) { host, token -> store.upsert(host, token) }
 }
 
-/** Long-press actions for a connected Git host row (mirrors ChatsRoom.kt's
- *  ConversationActionsSheet/FolderTabActionsSheet pattern): only "Test" — a safe, read-only
- *  connectivity check — stays inline on the row; Back up/Pull/Browse/CI and the destructive
- *  Remove live here instead, off a long-press rather than six buttons crammed into one row. */
+/** What can be done with a connected Git host. Taking it out asks first, since its token goes too. */
 @Composable
 private fun GitHostActionsSheet(
     title: String,
+    onTest: () -> Unit,
     onBackUp: () -> Unit,
     onPull: () -> Unit,
     onBrowse: () -> Unit,
@@ -922,15 +897,27 @@ private fun GitHostActionsSheet(
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            TextButton(onClick = onBackUp, modifier = Modifier.fillMaxWidth()) { Text("Back up") }
-            TextButton(onClick = onPull, modifier = Modifier.fillMaxWidth()) { Text("Pull") }
-            TextButton(onClick = onBrowse, modifier = Modifier.fillMaxWidth()) { Text("Browse") }
-            TextButton(onClick = onCi, modifier = Modifier.fillMaxWidth()) { Text("CI") }
-            TextButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) { Text("Remove") }
+    var removing by remember { mutableStateOf(false) }
+    dev.fonebrew.ui.chat.ChatSheet(onDismiss) {
+        if (removing) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Text(
+                    "Remove $title and its token?", style = MaterialTheme.typography.headlineSmall, color = LocalHyleColors.current.textHigh,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                HylePill("Remove", onRemove, tone = HylePillTone.DANGER, height = 56.dp)
+                HylePill("Take me back", onDismiss, tone = HylePillTone.TEXT)
+            }
+        } else {
+            dev.fonebrew.ui.chat.SheetRow("Save my chats there", HyleGlyph.UP, "Only what isn't there yet", onClick = onBackUp)
+            dev.fonebrew.ui.chat.SheetRow("Bring chats from there", HyleGlyph.DOWN, "Changes nothing you have here", onClick = onPull)
+            dev.fonebrew.ui.chat.SheetRow("Look through its files", HyleGlyph.SEARCH, onClick = onBrowse)
+            dev.fonebrew.ui.chat.SheetRow("Its builds and checks", HyleGlyph.LOOP, onClick = onCi)
+            dev.fonebrew.ui.chat.SheetRow("Check the connection", HyleGlyph.INFO, onClick = onTest)
+            dev.fonebrew.ui.chat.SheetRow("Remove", HyleGlyph.DELETE, onClick = { removing = true })
         }
     }
 }
@@ -1388,25 +1375,18 @@ private fun GitConnectForm(
         when (step) {
 
             ConnectStep.TOKEN -> {
-                HyleDropdownField(
-                    value    = kind.label,
-                    options  = GitHostKind.entries.map { it.label },
-                    onSelect = { kind = GitHostKind.entries[it] },
-                    label    = "Host",
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                SettingsChoice(null, GitHostKind.entries.map { it to it.label }, kind) { kind = it }
                 if (kind.needsBaseUrl) {
                     DesktopHyleField(
                         baseUrl, { baseUrl = it },
-                        label = "Instance URL", mandatory = true,
+                        label = "Address", mandatory = true,
                         placeholder = "https://gitea.example.com",
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 DesktopHyleField(
                     token, { token = it },
-                    label = "Access token (PAT, encrypted on-device)", mandatory = true,
-                    placeholder = "paste your personal access token",
+                    label = "Access token", mandatory = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1422,7 +1402,7 @@ private fun GitConnectForm(
                         scope.launch {
                             val uResp = transport.execute(GitLookupApi.whoAmI(kind, url, token))
                             if (uResp.code !in 200..299) {
-                                connectErr = "couldn't reach ${kind.label} (HTTP ${uResp.code})"
+                                connectErr = if (uResp.code == 401 || uResp.code == 403) "${kind.label} didn't accept that token." else "${kind.label} didn't answer as expected (${uResp.code})."
                                 connecting = false; return@launch
                             }
                             val user = runCatching { GitLookupApi.parseUser(uResp.body, kind) }.getOrElse {
@@ -1437,7 +1417,6 @@ private fun GitConnectForm(
                         }
                     },
                     enabled = !connecting && token.isNotBlank() && (!kind.needsBaseUrl || baseUrl.isNotBlank()),
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
