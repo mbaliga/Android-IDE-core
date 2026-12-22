@@ -671,6 +671,8 @@ class AppContainer(context: Context) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     val loopRun: dev.fonebrew.ui.loops.LoopRunState = dev.fonebrew.ui.loops.LoopRunState()
     val loopRunner: dev.fonebrew.ui.loops.LoopRunner by lazy { dev.fonebrew.ui.loops.LoopRunner(this, context) }
+    /** The key loops are signed with, and the names given to other people's. */
+    val loopKeys: dev.fonebrew.data.loop.LoopKeys by lazy { dev.fonebrew.data.loop.LoopKeys(context) }
     /** Loops that start at a time the owner set. None until they set one. */
     val loopsByThemselves: dev.fonebrew.data.loop.LoopsByThemselves by lazy { dev.fonebrew.data.loop.LoopsByThemselves(context, loopStore, backgroundJobs) { loopRunner } }
     val agentWork: dev.fonebrew.data.AgentWork = dev.fonebrew.data.AgentWork(

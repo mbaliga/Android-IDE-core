@@ -1,5 +1,14 @@
 package dev.fonebrew.ui.loops
 
+import androidx.compose.runtime.collectAsState
+import com.asystemofcells.hyle.cells.HyleField
+import dev.fonebrew.FonebrewApp
+import dev.fonebrew.data.loop.Ed25519
+import dev.fonebrew.domain.loop.LoopSignature
+import dev.fonebrew.domain.loop.LoopSigning
+import dev.fonebrew.domain.loop.ModelBindingSlot
+import dev.fonebrew.ui.rooms.SettingsNote
+import dev.fonebrew.ui.rooms.SettingsSection
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +61,18 @@ private sealed interface ImportStage {
     data class Rejected(val reason: String, val findings: List<ValidationReportFinding>) : ImportStage
 }
 
+/** What to show for [bytes]: the review, or why it can't be opened. */
+private fun look(bytes: ByteArray): ImportStage = try {
+    val decoded = LoopPackageCodec.decode(bytes)
+    val preview = LoopImportReview.buildPreview(decoded, LoopPackageCodec.scan(bytes), Ed25519)
+    when (val s = preview.signature) {
+        is LoopSignature.Broken -> ImportStage.Rejected("${s.why} Ask whoever sent it for a fresh copy.", emptyList())
+        else -> ImportStage.Reviewing(bytes, preview)
+    }
+} catch (e: LoopPackageCodec.UnsafePackageException) {
+    ImportStage.Rejected(e.message ?: "It couldn't be opened.", e.findings)
+}
+
 /**
  * "Import package…" (LoopRoom): SAF `OPEN_DOCUMENT` → [LoopPackageCodec] decode + safety scan →
  * an authority-review screen showing the manifest's identity/license/provenance AND every
@@ -83,13 +104,7 @@ fun ImportLoopPackageDialog(
     var stage by remember {
         mutableStateOf<ImportStage>(
             if (initialBytes != null) {
-                try {
-                    val decoded = LoopPackageCodec.decode(initialBytes)
-                    val findings = LoopPackageCodec.scan(initialBytes)
-                    ImportStage.Reviewing(initialBytes, LoopImportReview.buildPreview(decoded, findings))
-                } catch (e: LoopPackageCodec.UnsafePackageException) {
-                    ImportStage.Rejected(e.message ?: "Package rejected.", e.findings)
-                }
+                look(initialBytes)
             } else {
                 ImportStage.PickingFile
             },
@@ -100,13 +115,7 @@ fun ImportLoopPackageDialog(
         if (uri == null) { onDismiss(); return@rememberLauncherForActivityResult }
         val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
         if (bytes == null) { stage = ImportStage.Rejected("Couldn't read that file.", emptyList()); return@rememberLauncherForActivityResult }
-        try {
-            val decoded = LoopPackageCodec.decode(bytes)
-            val findings = LoopPackageCodec.scan(bytes)
-            stage = ImportStage.Reviewing(bytes, LoopImportReview.buildPreview(decoded, findings))
-        } catch (e: LoopPackageCodec.UnsafePackageException) {
-            stage = ImportStage.Rejected(e.message ?: "Package rejected.", e.findings)
-        }
+        stage = look(bytes)
     }
     // A Templates pick already has its bytes — only the SAF flow needs the picker launched.
     LaunchedEffect(Unit) { if (initialBytes == null) picker.launch(arrayOf("*/*")) }
@@ -124,15 +133,43 @@ fun ImportLoopPackageDialog(
                         packageBytes = s.bytes, sourceDescription = sourceDescription,
                         chooseModelBinding = { slot -> bindings[slot.slotId] },
                         decideAuthority = { AuthorityDecision(approvedCapIds, simulationGapAcknowledged = true) },
+                        check = Ed25519,
                     )
                     when (outcome) {
-                        is LoopImportOutcome.Installed -> onImported(outcome.graph, outcome.objective, outcome.importProvenanceExt)
+                        is LoopImportOutcome.Installed -> onImported(withModels(outcome.graph, s.preview.modelBindingSlots, bindings), outcome.objective, outcome.importProvenanceExt)
                         is LoopImportOutcome.Rejected -> stage = ImportStage.Rejected(outcome.reason, outcome.findings)
                         is LoopImportOutcome.Cancelled -> onDismiss()
                     }
                 }
             },
         )
+    }
+}
+
+/** Puts the models the person chose into the steps that asked for others. */
+private fun withModels(graph: BpmnGraph, slots: List<ModelBindingSlot>, chosen: Map<String, String>): BpmnGraph {
+    val byNode = slots.flatMap { slot -> slot.nodeIds.mapNotNull { id -> chosen[slot.slotId]?.let { id to it } } }.toMap()
+    return graph.copy(nodes = graph.nodes.map { n -> byNode[n.id]?.let { n.copy(ext = n.ext + ("model" to it)) } ?: n })
+}
+
+/** Whose key signed it, in plain words, and a way to remember one that is new. */
+@Composable
+private fun SignatureBlock(signature: LoopSignature) {
+    val keys = (LocalContext.current.applicationContext as FonebrewApp).container.loopKeys
+    val known by keys.known.collectAsState()
+    var whose by remember { mutableStateOf("") }
+    val print = (signature as? LoopSignature.Holds)?.fingerprint
+    val name = print?.let { if (it == keys.mine()) "you" else known[it] }
+    SettingsSection(
+        when { print == null -> "Not signed"; name != null -> "✓ Signed by $name"; else -> "Signed by a key you haven't seen" },
+        info = "A signature shows that a file hasn't changed since the holder of a key signed it. It says nothing about who that is, or whether the loop is safe. " +
+            "To know a key is someone's, compare the fingerprint with them another way, such as on a call.",
+    ) {
+        if (print != null) SettingsNote("Key ${LoopSigning.short(print)}")
+        if (print != null && name == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HyleField(whose, { whose = it }, label = "Whose is it?", modifier = Modifier.weight(1f))
+            HylePill("Remember", { keys.remember(print, whose) }, enabled = whose.isNotBlank(), secondary = true)
+        }
     }
 }
 
@@ -150,7 +187,7 @@ private fun BusyLens(label: String) {
 @Composable
 private fun RejectedPackageLens(reason: String, findings: List<ValidationReportFinding>, onDismiss: () -> Unit) {
     HyleFocusLens(visible = true, onDismiss = onDismiss) {
-        HyleLensHeading("Can't import this package", reason)
+        HyleLensHeading("This loop can't be opened", reason)
         Column(
             Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -202,11 +239,11 @@ private fun AuthorityReviewLens(
             HylePanel {
                 Text("${m.packageIdentity.loopId} · v${m.packageIdentity.semanticVersion}", style = MaterialTheme.typography.titleSmall)
                 Text("License: ${m.license ?: "not declared"}", style = MaterialTheme.typography.labelSmall)
-                Text("Signature: ${preview.signaturePosture}", style = MaterialTheme.typography.labelSmall, color = LocalHyleColors.current.violet)
                 m.provenance?.producer?.let { Text("Producer: ${it.name} ${it.version}", style = MaterialTheme.typography.labelSmall) }
-                m.provenance?.createdAtUtc?.let { Text("Exported: $it", style = MaterialTheme.typography.labelSmall) }
                 preview.authorName?.let { Text("Author: $it", style = MaterialTheme.typography.labelSmall) }
             }
+
+            SignatureBlock(preview.signature)
 
             // Prominent, first: a package whose graph contacts the network says so before anything else.
             // Informational — the runner itself refuses to execute any tool/host the user has not
@@ -271,10 +308,10 @@ private fun AuthorityReviewLens(
             HylePanel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        "No simulator is available to preview this loop's behavior before its first real run.",
+                        "Nothing in it has run here. Read its steps, or choose Try it out in the run sheet, before its first real run.",
                         style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f),
                     )
-                    HyleChoicePill(simulationAck, { simulationAck = !simulationAck }, if (simulationAck) "Acknowledged" else "Acknowledge")
+                    HyleChoicePill(simulationAck, { simulationAck = !simulationAck }, if (simulationAck) "✓ Understood" else "Understood")
                 }
             }
         }

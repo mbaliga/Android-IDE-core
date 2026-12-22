@@ -843,7 +843,7 @@ fun LoopRoom(
                     ?.let { prov ->
                         Text(
                             "Imported from “${prov["importedLoopId"]}” v${prov["importedSemanticVersion"]} " +
-                                "(${prov["importedSignatureState"]?.lowercase()?.replace('_', ' ')}) " +
+                                (prov["importedKey"]?.let { k -> "(signed by ${container.loopKeys.known.value[k] ?: "key " + dev.fonebrew.domain.loop.LoopSigning.short(k)}) " } ?: "(not signed) ") +
                                 "on ${prov["importedOn"]?.substringBefore('T')}.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

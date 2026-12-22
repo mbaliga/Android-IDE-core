@@ -252,6 +252,8 @@ dependencies {
     implementation(libs.okhttp.sse)
     // SSH/SFTP transport for the remote-exec spine (data/remote). Runtime owner-verified.
     implementation(libs.sshj)
+    // Signs and checks shared loops (data/loop/LoopKeys.kt). sshj brings the same one.
+    implementation(libs.bouncycastle.prov)
     // Reads the text of a PDF, on the phone (domain/docs, data/docs/AndroidPages.kt). Apache 2.0, no
     // network code. Its Bouncy Castle build is left out: sshj already brings the jdk18on one, and two
     // copies of the same classes do not dex. PdfBox needs it only for certificate-locked files.

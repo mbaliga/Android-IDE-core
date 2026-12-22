@@ -25,27 +25,18 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.text.Normalizer
 import java.time.Instant
+import kotlin.math.roundToLong
 
 /**
  * Encodes/decodes a Loop as an importable, exportable package document, and runs the local,
  * on-device content-safety scan every import MUST pass before a person ever reviews it
  * (`LOOP_PACKAGE_SPEC.md` §6-§7, `loop-validation-rules.v1.json` LOOP-PKG-001/002/003/006/008).
  *
- * HONEST SCOPE NOTE (do not remove): this is deliberately NOT the frozen `.floop` ZIP container
- * (`schemas/loops/registries/floop-container-format.v1.json`) — that byte format, its
- * `fb-loop-canon-1` RFC 8785 canonicalization, and Ed25519 publisher signing are a materially
- * larger undertaking (a certified JCS canonicalizer, a ZIP structural-safety parser, Keystore
- * signing key provisioning) than this work package's scope. What this codec produces instead is
- * a single canonical JSON document — the `.floop.json` extension CLAUDE.md's task brief names as
- * the fallback when a byte format isn't fully prescribed, and `floop-container-format.v1.json`
- * itself says the public-facing extension is still `FB-RAT-LBX-010` EXPERIMENTAL. The
- * `LoopPackageManifest`/`PackageInventoryEntry`/adversarial-class vocabulary this file implements
- * against is the REAL one (`schemas/loops/loop-package-manifest.schema.json`,
- * `loop-validation-rules.v1.json` LOOP-PKG-001..008) — only the outer container bytes are
- * simplified, not the safety model. A package built here MUST NOT be presented as a signed,
- * marketplace-publishable `.floop` release (`LOOP_PACKAGE_SPEC.md` §10-§11) — it is always
- * `UNSIGNED` (no publisher key infrastructure exists in this codebase) and always a local/direct
- * transfer, never a marketplace listing.
+ * Scope: this is not the frozen `.floop` ZIP container (`floop-container-format.v1.json`) but one JSON
+ * document, `.floop.json`, with the same manifest, inventory and safety rules. A file can carry a
+ * signature ([LoopSigning]); its digests are taken over the `fb-loop-canon-1` form ([LoopCanon]) of what
+ * the file really holds, so any reader can work them out again. There is no marketplace behind it: files go
+ * from hand to hand, and no list of withdrawn keys exists to check against.
  */
 object LoopPackageCodec {
 
@@ -68,7 +59,17 @@ object LoopPackageCodec {
         val readme: String?,
         val licenseText: String?,
         val authorName: String?,
-    )
+        /** The signature the file carries, unchecked, or null. */
+        val signatureRecord: JSONObject? = null,
+        /** The digest of what the file really holds, or null when it has no agreed form. */
+        val contentDigest: IntegrityRef? = null,
+    ) {
+        fun signature(check: SignatureCheck): LoopSignature = when {
+            signatureRecord != null -> LoopSigning.judge(signatureRecord, manifest.packageIdentity, contentDigest, check)
+            manifest.signatureRef != null -> LoopSignature.Broken("It says it is signed, but the signature is missing.")
+            else -> LoopSignature.None
+        }
+    }
 
     /** What LoopRoom's export dialog collects before calling [encode]. */
     data class ExportRequest(
@@ -87,72 +88,81 @@ object LoopPackageCodec {
     // Encode
     // =====================================================================================
 
-    fun encode(request: ExportRequest): ByteArray {
-        val definitionJson = graphToJson(request.graph, request.objective)
-        val defBytes = definitionJson.toString().toByteArray(Charsets.UTF_8)
+    fun encode(request: ExportRequest, signer: LoopSigner? = null): ByteArray {
+        val definition = graphToJson(request.graph, request.objective)
         val bpmnXml = BpmnArchive.write(request.graph)
-        val bpmnBytes = bpmnXml.toByteArray(Charsets.UTF_8)
+        val readme = request.readme?.takeIf { it.isNotBlank() }
+        val licenseText = request.licenseText?.takeIf { it.isNotBlank() }
+        val id = LoopPackageIdentity(request.loopId, request.semanticVersion)
+        val made = Instant.now()
 
-        val inventory = mutableListOf<PackageInventoryEntry>()
-        val defDigest = Digest.of(defBytes)
-        inventory += PackageInventoryEntry("definition.json", defDigest.byteLength, defDigest.digestHex, PackageFileClassification.semanticFile)
-        val bpmnDigest = Digest.of(bpmnBytes)
-        inventory += PackageInventoryEntry("definition.bpmn", bpmnDigest.byteLength, bpmnDigest.digestHex, PackageFileClassification.derivedFile)
-
-        var readmeBytes: ByteArray? = null
-        request.readme?.takeIf { it.isNotBlank() }?.let { readme ->
-            readmeBytes = readme.toByteArray(Charsets.UTF_8)
-            val d = Digest.of(readmeBytes!!)
-            inventory += PackageInventoryEntry("docs/README.md", d.byteLength, d.digestHex, PackageFileClassification.semanticFile)
-        }
-        var licenseBytes: ByteArray? = null
-        request.licenseText?.takeIf { it.isNotBlank() }?.let { text ->
-            licenseBytes = text.toByteArray(Charsets.UTF_8)
-            val d = Digest.of(licenseBytes!!)
-            inventory += PackageInventoryEntry("LICENSE", d.byteLength, d.digestHex, PackageFileClassification.semanticFile)
-        }
-
-        val contentDigest = computeContentDigest(inventory)
-
+        val compatibility = CompatibilityDeclaration(ENGINE_VERSION_RANGE)
+        val provenance = ManifestProvenance(producer = ProducerRef(name = "Fonebrew", version = request.appVersion), sourceDraftRevision = null, createdAtUtc = made)
+        // No fb.* capability system is wired to loop nodes yet, so none are asked for.
+        val capabilities = emptyList<CapabilityRequest>()
+        val semantic = semanticFiles(definition, readme, licenseText, compatibility, capabilities, provenance, request.licenseId, request.authorName)
+        val bpmn = Digest.of(bpmnXml.toByteArray(Charsets.UTF_8))
+        val content = computeContentDigest(semantic)
+        val signature = signer?.let { LoopSigning.sign(it, id, content, made.toString()) }
         val manifest = LoopPackageManifest(
-            schemaVersion = PACKAGE_SCHEMA_VERSION,
-            packageIdentity = LoopPackageIdentity(request.loopId, request.semanticVersion),
-            capabilityRequests = emptyList(), // honest: no fb.* capability system is wired to loop nodes yet
-            compatibilityDeclaration = CompatibilityDeclaration(ENGINE_VERSION_RANGE),
-            packageInventory = inventory,
-            packageContentDigest = contentDigest,
-            signatureRef = null, // honest: no publisher signing key infrastructure exists (LOOP_PACKAGE_SPEC.md §11 UNSIGNED path)
-            license = request.licenseId,
-            provenance = ManifestProvenance(
-                producer = ProducerRef(name = "Fonebrew", version = request.appVersion),
-                sourceDraftRevision = null,
-                createdAtUtc = Instant.now(),
-            ),
+            schemaVersion = PACKAGE_SCHEMA_VERSION, packageIdentity = id, capabilityRequests = capabilities, compatibilityDeclaration = compatibility,
+            license = request.licenseId, provenance = provenance,
+            packageInventory = semantic + PackageInventoryEntry("definition.bpmn", bpmn.byteLength, bpmn.digestHex, PackageFileClassification.derivedFile),
+            packageContentDigest = content,
+            signatureRef = signature?.let { dev.fonebrew.contracts.loops.ManifestSignatureRef(LoopSigning.PATH, Digest.of(LoopCanon.bytes(it)).digestHex) },
         )
 
         val doc = JSONObject()
         doc.put("packageFormat", "fonebrew-loop-package-document")
         doc.put("packageFormatVersion", "1.0.0")
         doc.put("manifest", manifestToJson(manifest, request.authorName))
-        doc.put("definition", definitionJson)
+        doc.put("definition", definition)
         doc.put("definitionBpmnXml", bpmnXml)
-        request.readme?.takeIf { it.isNotBlank() }?.let { doc.put("readme", it) }
-        request.licenseText?.takeIf { it.isNotBlank() }?.let { doc.put("licenseText", it) }
+        readme?.let { doc.put("readme", it) }
+        licenseText?.let { doc.put("licenseText", it) }
+        signature?.let { doc.put("signature", it) }
         return doc.toString(2).toByteArray(Charsets.UTF_8)
     }
 
-    /** packageContentDigest per LOOP_PACKAGE_SPEC.md §4: SHA-256 over the sorted (path, byteLength, sha256)
-     *  tuple list of semanticFile entries. Sorted by path as UTF-16 code units (String.compareTo), matching
-     *  floop-container-format.v1.json's entrySortOrder — an honest approximation of fb-loop-canon-1 for this
-     *  restricted (string/int only, no floats) tuple shape, not a certified JCS implementation. */
-    private fun computeContentDigest(inventory: List<PackageInventoryEntry>): IntegrityRef {
-        val semantic = inventory.filter { it.classification == PackageFileClassification.semanticFile }.sortedBy { it.path }
-        val arr = JSONArray()
-        for (e in semantic) {
-            arr.put(JSONObject().put("path", e.path).put("byteLength", e.byteLength).put("sha256", e.sha256))
-        }
-        return Digest.ofUtf8(arr.toString())
+    /** Everything a person or a model reads in the file, each part digested in its agreed form. */
+    private fun semanticFiles(
+        definition: JSONObject, readme: String?, licenseText: String?, compatibility: CompatibilityDeclaration, capabilities: List<CapabilityRequest>,
+        provenance: ManifestProvenance?, licenseId: String?, authorName: String?,
+    ): List<PackageInventoryEntry> {
+        fun entry(path: String, bytes: ByteArray) = Digest.of(bytes).let { PackageInventoryEntry(path, it.byteLength, it.digestHex, PackageFileClassification.semanticFile) }
+        return listOfNotNull(
+            entry("definition.json", LoopCanon.bytes(definition)),
+            readme?.let { entry("docs/README.md", it.toByteArray(Charsets.UTF_8)) },
+            licenseText?.let { entry("LICENSE", it.toByteArray(Charsets.UTF_8)) },
+            entry(
+                "compatibility.json",
+                LoopCanon.bytes(
+                    mapOf(
+                        "engineVersionRange" to compatibility.engineVersionRange,
+                        "capabilityRequests" to capabilities.map { mapOf("capabilityId" to it.capabilityId, "justification" to it.justification, "egressAllowlist" to it.egressAllowlist) },
+                    ),
+                ),
+            ),
+            entry(
+                // Not when it was made: the same loop at the same version keeps the same digest.
+                "provenance.json",
+                LoopCanon.bytes(
+                    mapOf(
+                        "authorName" to authorName, "license" to licenseId,
+                        "producer" to provenance?.producer?.let { mapOf("name" to it.name, "version" to it.version) },
+                    ),
+                ),
+            ),
+        )
     }
+
+    /** packageContentDigest (LOOP_PACKAGE_SPEC.md §4): SHA-256 over the (path, byteLength, sha256) of every semantic file, sorted by path. */
+    private fun computeContentDigest(inventory: List<PackageInventoryEntry>): IntegrityRef = Digest.of(
+        LoopCanon.bytes(
+            inventory.filter { it.classification == PackageFileClassification.semanticFile }.sortedBy { it.path }
+                .map { mapOf("path" to it.path, "byteLength" to it.byteLength, "sha256" to it.sha256) },
+        ),
+    )
 
     // =====================================================================================
     // Decode
@@ -216,7 +226,11 @@ object LoopPackageCodec {
             )
         }
 
-        return DecodedLoopPackage(manifest, graph, objective, readme, licenseText, authorName)
+        // Worked out from what is here, never from the digests the file gives for itself.
+        val content = try {
+            computeContentDigest(semanticFiles(definitionObj, readme, licenseText, manifest.compatibilityDeclaration, manifest.capabilityRequests, manifest.provenance, manifest.license, authorName))
+        } catch (_: IllegalArgumentException) { null }
+        return DecodedLoopPackage(manifest, graph, objective, readme, licenseText, authorName, doc.optJSONObject("signature"), content)
     }
 
     /** Non-throwing scan for the review screen: structural findings PLUS heuristic warnings
@@ -243,8 +257,9 @@ object LoopPackageCodec {
             nodesArr.put(
                 JSONObject()
                     .put("id", n.id).put("kind", n.kind.name).put("name", n.name)
-                    .put("x", n.bounds.x).put("y", n.bounds.y)
-                    .put("width", n.bounds.width).put("height", n.bounds.height)
+                    // Whole numbers: a fraction of a point shows nowhere and has no agreed form to sign.
+                    .put("x", n.bounds.x.roundToLong()).put("y", n.bounds.y.roundToLong())
+                    .put("width", n.bounds.width.roundToLong()).put("height", n.bounds.height.roundToLong())
                     .put("ext", ext),
             )
         }
