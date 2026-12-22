@@ -92,7 +92,14 @@ import dev.fonebrew.domain.loop.authoring.WireDragGesture
 import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.domain.thread.DelegationKind
 import dev.fonebrew.contracts.loops.SideEffectClass
+import dev.fonebrew.domain.docs.DocLoopKeys
+import dev.fonebrew.domain.docs.DocPlace
+import dev.fonebrew.domain.docs.DocRef
+import dev.fonebrew.domain.docs.DocSearch
+import dev.fonebrew.domain.docs.GroundedGenerator
+import dev.fonebrew.domain.docs.Grounding
 import dev.fonebrew.inference.EngineGenerator
+import dev.fonebrew.ui.docs.PlacesSheet
 import androidx.activity.compose.BackHandler
 import com.asystemofcells.hyle.cells.HyleGlyph
 import com.asystemofcells.hyle.cells.HyleGlyphButton
@@ -227,6 +234,16 @@ private val AUTOSAVE_RESERVED_EXT_KEYS = setOf(EXT_AUTOSAVE_OBJECTIVE, EXT_AUTOS
  *  gap is recorded, not faked (see [NodeConfigDialog]'s KDoc). */
 private val NODE_SHEET_EXT_KEYS = setOf("sideEffectClass", "timeoutSeconds", "maxRetries")
 
+/** The document maker, open on [docId] or on the choice of one. */
+private data class MakingFrom(val docId: String?)
+
+/** Saved positions carry no screen size, so a loop drawn elsewhere can land with its steps on top of
+ *  each other. Spreads them until none overlap and leaves a loop that already fits alone. */
+private fun spaced(nodes: List<LoopNode>, density: Float): List<LoopNode> {
+    val factor = LoopSpacing.factor(nodes.map { it.xPx to it.yPx }, 172f * density, 88f * density)
+    return if (factor == 1f) nodes else nodes.map { it.copy(xPx = it.xPx * factor, yPx = it.yPx * factor) }
+}
+
 /** Editor graph → BPMN (positions + per-node prompt/model travel in extension elements). */
 private val NAMED_EXT_KEYS = setOf("systemPrompt", "model", "role")
 
@@ -280,6 +297,11 @@ fun LoopRoom(
      *  (the tab-bar/spatial-nav path), which is why this whole feature is additive. */
     initialLoopId: String? = null,
     onInitialLoopConsumed: () -> Unit = {},
+    /** A document to make a loop from, by id: the maker opens on it straight away. */
+    initialDocId: String? = null,
+    onInitialDocConsumed: () -> Unit = {},
+    /** Starts a chat that answers from a document; null hides the way there. */
+    onAskDocument: ((DocRef) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val container = (context.applicationContext as FonebrewApp).container
@@ -346,6 +368,10 @@ fun LoopRoom(
     var showSave by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showDistill by remember { mutableStateOf(false) }
+    // The document maker: open, and on which document if one was already chosen.
+    var makingFrom by remember { mutableStateOf(if (initialDocId != null) MakingFrom(initialDocId) else null) }
+    LaunchedEffect(initialDocId) { if (initialDocId != null) { makingFrom = MakingFrom(initialDocId); onInitialDocConsumed() } }
+    var readingPlaces by remember { mutableStateOf<List<DocPlace>?>(null) }
     var syncNote by remember { mutableStateOf<String?>(null) }
     var showExportPackage by remember { mutableStateOf(false) }
     var showImportPackage by remember { mutableStateOf(false) }
@@ -414,7 +440,7 @@ fun LoopRoom(
     fun loadLoop(loop: Loop) {
         loop.bpmnXml?.let { xml ->
             runCatching { BpmnArchive.read(xml) }.getOrNull()?.let { g ->
-                nodes.clear(); nodes.addAll(fromBpmnNodes(g))
+                nodes.clear(); nodes.addAll(spaced(fromBpmnNodes(g), density))
                 edges.clear(); edges.addAll(fromBpmnEdges(g))
                 objective = g.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext?.get(EXT_OBJECTIVE).orEmpty()
                 loopId = loop.id; loopName = loop.name; savedNote = null
@@ -710,10 +736,18 @@ fun LoopRoom(
                 fun engineForSpec(spec: ModelSpec) = engineCache.getOrPut(spec.id) { container.engineProvider.engineFor(spec)!! }
                 val cache = HashMap<String, EngineGenerator>()
                 fun genFor(spec: ModelSpec) = cache.getOrPut(spec.id) {
-                    EngineGenerator(engineForSpec(spec), spec.modelPath)
+                    EngineGenerator(engineForSpec(spec), spec.modelPath, spec.contextWindow)
                 }
                 val fallback = runnable.first()
                 val graph = toBpmnGraph(loopId ?: "loop", loopName, nodes.toList(), edges.toList())
+                // Every document the steps work from, found before the first step: a run that would
+                // have to stop halfway for a missing one does not start.
+                val sources = HashMap<String, DocSearch>()
+                for (n in graph.nodes) {
+                    val docId = n.ext[DocLoopKeys.DOC_ID]?.takeIf { it !in sources } ?: continue
+                    sources[docId] = container.documentStore.search(docId)
+                        ?: error("This loop works from ${n.ext[DocLoopKeys.DOC_TITLE] ?: "a document"}, which isn't on this phone any more. Add it again and run it then.")
+                }
                 // THREAD_TOPOLOGY_PLAN.md WP8: capture every gateway auto-choice this run makes
                 // (owner decision 2's GATEWAY_AUTO surface) — see RecordingGatewayPolicy's KDoc
                 // for why persisting happens below, after the run, rather than mid-choose.
@@ -737,7 +771,11 @@ fun LoopRoom(
                         val spec = bn.ext["model"]?.let { mid -> runnable.firstOrNull { it.id == mid } } ?: fallback
                         currentStepEngine = engineForSpec(spec)
                         currentStepSpec = spec
-                        genFor(spec)
+                        // A step made from a document answers from the document: the passages it needs
+                        // are looked up again each time it runs.
+                        bn.ext[DocLoopKeys.DOC_ID]?.let(sources::get)?.let { doc ->
+                            GroundedGenerator(genFor(spec), doc, DocLoopKeys.sections(bn.ext), Grounding.budget(spec.contextWindow, used = 900), objective)
+                        } ?: genFor(spec)
                     },
                     // Tool nodes (docs/design/loop-tools.md): the only network edge is OkHttp behind
                     // LoopHttpTransport; search reads the on-device index. Nothing else is registered.
@@ -839,9 +877,23 @@ fun LoopRoom(
     }
 
     // Back leaves the editor for the list, then the list for Chat. The draft stays as it is either way.
-    BackHandler { if (inLibrary) onClose() else inLibrary = true }
+    BackHandler { if (makingFrom != null) makingFrom = null else if (inLibrary) onClose() else inLibrary = true }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (inLibrary) {
+        val making = makingFrom
+        if (making != null) {
+            DocumentLoopScreen(
+                runnable = runnable,
+                initialDocId = making.docId,
+                onBack = { makingFrom = null },
+                onMade = { made ->
+                    made.forEach(store::save)
+                    makingFrom = null
+                    if (made.size == 1) loadLoop(made.first()) else inLibrary = true
+                },
+                onAsk = onAskDocument?.let { ask -> { doc -> makingFrom = null; ask(doc) } },
+                onDescribe = { makingFrom = null; showDistill = true },
+            )
+        } else if (inLibrary) {
             LoopLibrary(
                 // §13's autosave slot is a reserved recovery carrier, not a loop the user picked.
                 loops = savedLoops.filterNot { it.id == AUTOSAVE_LOOP_ID }.sortedByDescending { it.updatedAt },
@@ -852,7 +904,7 @@ fun LoopRoom(
                 onDuplicate = { store.duplicate(it.id) },
                 onDelete = { store.delete(it.id) },
                 onContinueDraft = { pendingRecovery?.let(::restoreFromAutosave) },
-                onFromText = { showDistill = true },
+                onFromDocument = { makingFrom = MakingFrom(null) },
                 onBlank = { startBlank() },
                 onTemplate = { showTemplates = true },
                 onImport = { showImportPackage = true },
@@ -926,8 +978,8 @@ fun LoopRoom(
                     ?.takeIf { it.containsKey("distilledBy") }
                     ?.let { prov ->
                         Text(
-                            "Distilled from ${prov["source"] ?: "a source"} by ${prov["distilledBy"]} " +
-                                "on ${prov["distilledOn"]} — review before running.",
+                            "Made from ${prov["source"] ?: "a source"} by ${prov["distilledBy"]} " +
+                                "on ${prov["distilledOn"]}. Read the steps before you run it.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 12.dp),
@@ -1143,6 +1195,18 @@ fun LoopRoom(
                                 onConnectFrom = { id -> connectingFrom = id; view = LoopEditorView.GRAPH },
                                 onReorder = { id, dir -> reorderStage(id, dir) },
                                 onRequestDelete = { stageDeleteTargetId = it },
+                                placesOf = { id -> nodeById(id)?.provenanceExt?.get(DocLoopKeys.PLACES) },
+                                onOpenPlaces = { id ->
+                                    nodeById(id)?.let { n ->
+                                        val doc = n.provenanceExt[DocLoopKeys.DOC_ID] ?: return@let
+                                        scope.launch {
+                                            val labels = container.documentStore.search(doc)?.document?.sections.orEmpty()
+                                            readingPlaces = DocLoopKeys.sections(n.provenanceExt).sorted().map {
+                                                DocPlace(doc, n.provenanceExt[DocLoopKeys.DOC_TITLE].orEmpty(), it, labels.getOrNull(it)?.label.orEmpty())
+                                            }.ifEmpty { null }
+                                        }
+                                    }
+                                },
                             )
                         }
                     } else {
@@ -1417,6 +1481,8 @@ fun LoopRoom(
             SheetRow("Share as a file", HyleGlyph.UP, enabled = nodes.isNotEmpty(), onClick = { close(); showExportPackage = true })
         }
     }
+
+    readingPlaces?.let { PlacesSheet(container.documentStore, it) { readingPlaces = null } }
 
     if (showDistill) {
         DistillDialog(

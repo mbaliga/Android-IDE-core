@@ -23,9 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphButton
 import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.component.HyleContextMenu
@@ -58,12 +58,15 @@ fun StageView(
     onConnectFrom: (String) -> Unit,
     onReorder: (nodeId: String, direction: Int) -> Unit,
     onRequestDelete: (String) -> Unit,
+    /** Where a step reads in its document ("Pages 3 to 5"), or null when it has none. */
+    placesOf: (String) -> String? = { null },
+    onOpenPlaces: (String) -> Unit = {},
 ) {
     val colors = LocalHyleColors.current
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         if (!narrative.hasStartEvent) {
             Text(
-                "No start event yet. Add one from Graph view, or tap “+ Add stage” below to begin.",
+                "Nothing here yet. Add a step to begin.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 12.dp),
@@ -73,6 +76,8 @@ fun StageView(
             when (item) {
                 is StagePresenter.StageNarrativeItem.Card -> StageCardItem(
                     row = item.row,
+                    places = placesOf(item.row.nodeId),
+                    onOpenPlaces = { onOpenPlaces(item.row.nodeId) },
                     onTap = { onTapNode(item.row.nodeId) },
                     onInsertBefore = { onInsertBefore(item.row.nodeId) },
                     onInsertAfter = { onInsertAfter(item.row.nodeId) },
@@ -87,13 +92,13 @@ fun StageView(
         }
         if (narrative.disconnectedNodeIds.isNotEmpty()) {
             Text(
-                "${narrative.disconnectedNodeIds.size} stage(s) not reachable from Start — open Graph view to connect them.",
+                if (narrative.disconnectedNodeIds.size == 1) "One step isn't connected to the rest. Open Map to join it up." else "${narrative.disconnectedNodeIds.size} steps aren't connected to the rest. Open Map to join them up.",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.violet, // never red (colorblind rule) — a warning, not an error state
                 modifier = Modifier.padding(vertical = 6.dp),
             )
         }
-        HylePill("+ Add stage", onClick = onAddStage, modifier = Modifier.padding(top = 8.dp))
+        HylePill("Add a step", onClick = onAddStage, secondary = true, glyph = HyleGlyph.ADD, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -101,6 +106,8 @@ fun StageView(
 @Composable
 private fun StageCardItem(
     row: StagePresenter.StageCardRow,
+    places: String?,
+    onOpenPlaces: () -> Unit,
     onTap: () -> Unit,
     onInsertBefore: () -> Unit,
     onInsertAfter: () -> Unit,
@@ -114,34 +121,36 @@ private fun StageCardItem(
     var showActions by remember { mutableStateOf(false) }
     val kindLabel = when (row.kind) {
         StagePresenter.StageKind.START -> "Start"
-        StagePresenter.StageKind.END -> "End"
-        StagePresenter.StageKind.GATEWAY -> "Gateway"
-        StagePresenter.StageKind.TASK -> "Task"
+        StagePresenter.StageKind.END -> "Finish"
+        StagePresenter.StageKind.GATEWAY -> "Choice"
+        StagePresenter.StageKind.TASK -> "Step"
     }
     HylePanel(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), onClick = onTap) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(row.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(row.title, style = MaterialTheme.typography.titleMedium, color = colors.textHigh)
                     if (row.hasBoundedCycle) {
                         Text(" ↺ repeats", style = MaterialTheme.typography.labelSmall, color = colors.cyan, modifier = Modifier.padding(start = 4.dp))
                     }
                 }
-                Text(kindLabel + (row.modelChip?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(kindLabel + (row.modelChip?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (places != null) {
+                    Text(
+                        places, style = MaterialTheme.typography.bodyMedium, color = colors.violet,
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                        modifier = Modifier.clickable(onClickLabel = "Read these places", onClick = onOpenPlaces).padding(vertical = 8.dp),
+                    )
+                }
             }
             Box {
-                Text(
-                    "⋮",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.clickable { showActions = true }.padding(8.dp)
-                        .semantics { contentDescription = "Stage actions for ${row.title}" },
-                )
+                HyleGlyphButton(HyleGlyph.MORE, "More for ${row.title}", { showActions = true })
                 HyleContextMenu(
                     expanded = showActions,
                     onDismissRequest = { showActions = false },
                     items = listOf(
-                        HyleContextMenuItem(id = "insert_before", label = "Insert stage before"),
-                        HyleContextMenuItem(id = "insert_after", label = "Insert stage after"),
+                        HyleContextMenuItem(id = "insert_before", label = "Add a step before"),
+                        HyleContextMenuItem(id = "insert_after", label = "Add a step after"),
                         HyleContextMenuItem(id = "duplicate", label = "Duplicate"),
                         HyleContextMenuItem(id = "connect", label = "Connect from here"),
                         HyleContextMenuItem(id = "move_up", label = "Move earlier"),
@@ -201,7 +210,7 @@ private fun UnstructuredRegionCard(row: StagePresenter.UnstructuredRegionRow, on
             Text("• $title", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp, top = 2.dp))
         }
         Text(row.outboundDescription, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
-        TextButton(onClick = onJumpToGraph, modifier = Modifier.padding(top = 4.dp)) { Text("Open in Graph view") }
+        TextButton(onClick = onJumpToGraph, modifier = Modifier.padding(top = 4.dp)) { Text("Open in Map") }
     }
 }
 
@@ -227,7 +236,7 @@ fun StageDeleteImpactDialog(
                     for (t in impact.orphanedNodeTitles) Text("• $t", style = MaterialTheme.typography.bodySmall)
                 }
                 if (impact.removedEdgeDescriptions.isEmpty() && impact.orphanedNodeTitles.isEmpty()) {
-                    Text("This stage has no connections yet.", style = MaterialTheme.typography.bodySmall)
+                    Text("Nothing connects to this step yet.", style = MaterialTheme.typography.bodySmall)
                 }
                 Text("This can't be undone.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
             }

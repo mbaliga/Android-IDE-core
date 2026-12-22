@@ -263,6 +263,7 @@ fun SpatialRoot() {
     // ProductRoomFree's To-do tab scrolls to and highlights. Each is consumed (set back to null)
     // by the room that used it, exactly like ChatScreen consumes pendingFind.
     var pendingLoopId by remember { mutableStateOf<String?>(null) }
+    var pendingDocId by remember { mutableStateOf<String?>(null) }
     var pendingTaskId by remember { mutableStateOf<String?>(null) }
     // Global hardware-keyboard shortcut (§11.1, WP13's reachable subset): Ctrl+K opens/closes
     // search from anywhere. Deliberately the ONLY key this root intercepts — everything else is
@@ -521,6 +522,7 @@ fun SpatialRoot() {
                 atHome = controller.atHome,
                 composerRequest = composerRequest,
                 onComposerRequestConsumed = { composerRequest = false },
+                onLoopFromDocument = { id -> pendingDocId = id; controller.open(SpatialTarget.LOOPS) },
             )
             // While parked, the card is one big return affordance: tap or drag
             // it home; nothing inside it should react. A scrim quiets the
@@ -601,6 +603,9 @@ fun SpatialRoot() {
                     onClose = { controller.closeAll() },
                     initialLoopId = pendingLoopId,
                     onInitialLoopConsumed = { pendingLoopId = null },
+                    initialDocId = pendingDocId,
+                    onInitialDocConsumed = { pendingDocId = null },
+                    onAskDocument = { doc -> chatViewModel.askAbout(doc); controller.closeAll() },
                 )
             }
         }

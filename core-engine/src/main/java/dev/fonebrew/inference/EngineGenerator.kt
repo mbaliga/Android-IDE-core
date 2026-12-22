@@ -6,6 +6,7 @@ import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.loop.StreamingGenerator
 import kotlinx.coroutines.flow.collect
 import java.util.UUID
+import dev.fonebrew.domain.text.Thinking
 
 /**
  * Adapts an [InferenceEngine] (on-device llama.cpp or a watched cloud provider) to
@@ -19,10 +20,14 @@ import java.util.UUID
 class EngineGenerator(
     private val engine: InferenceEngine,
     private val modelPath: String?,
+    /** How much the model was set up to read at once; null keeps the engine's own default. */
+    private val contextWindow: Int? = null,
 ) : StreamingGenerator {
 
     override suspend fun stream(system: String, user: String, onDelta: suspend (String) -> Unit): String {
-        if (!engine.isLoaded) engine.loadModel(modelPath ?: "")
+        if (!engine.isLoaded) {
+            if (contextWindow != null) engine.loadModel(modelPath ?: "", contextWindow) else engine.loadModel(modelPath ?: "")
+        }
         val messages = buildList {
             if (system.isNotBlank()) add(node(Role.SYSTEM, system))
             add(node(Role.USER, user))
@@ -32,7 +37,8 @@ class EngineGenerator(
             sb.append(it.text)
             onDelta(it.text)
         }
-        return sb.toString().trim()
+        // A step hands its answer to the next one, and a gateway reads how it starts.
+        return Thinking.answer(sb.toString()).trim()
     }
 
     private fun node(role: Role, content: String) = MessageNode(
