@@ -63,7 +63,7 @@ class UiTourTest {
 
     private fun shot(name: String) {
         runCatching { compose.waitForIdle() }
-        Thread.sleep(700)
+        Thread.sleep(1_400) // a slow emulator can still be showing the screen before
         shell("screencap -p $DIR/$name.png")
         taken++
     }
@@ -149,9 +149,10 @@ class UiTourTest {
         stop("07-loops-document") { tap("From a document") }
         stop("07-loops-document-chosen") { tap("Site safety plan") }
         back()
-        back()
-        runCatching { tap("New loop") }
-        stop("07-loops-steps") { tap("Draw it yourself"); tap("Steps") }
+        stop("07-loops-steps") {
+            runCatching { tap("New loop") }.onFailure { room("Loops"); tap("New loop") }
+            tap("Draw it yourself"); tap("Steps")
+        }
         stop("07-loops-map") { tap("Map") }
         back()
         back()
