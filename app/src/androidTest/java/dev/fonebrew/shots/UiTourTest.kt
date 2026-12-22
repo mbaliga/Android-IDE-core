@@ -152,9 +152,10 @@ class UiTourTest {
         stop("07-loops-document") { tap("From a document") }
         stop("07-loops-document-chosen") { tap("Site safety plan") }
         back()
-        back()
-        runCatching { tap("New loop") }
-        stop("07-loops-steps") { tap("Draw it yourself"); tap("Steps") }
+        stop("07-loops-steps") {
+            runCatching { tap("New loop") }.onFailure { room("Loops"); tap("New loop") }
+            tap("Draw it yourself"); tap("Steps")
+        }
         stop("07-loops-map") { tap("Map") }
         back()
         back()

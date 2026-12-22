@@ -1019,9 +1019,9 @@ fun LoopRoom(
                         Text(
                             "Made from ${prov["source"] ?: "a source"} by ${prov["distilledBy"]} " +
                                 "on ${prov["distilledOn"]}. Read the steps before you run it.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMid,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
                         )
                     }
                 // §13: an unresolved autosave from before — explicit Restore/Discard, never a
