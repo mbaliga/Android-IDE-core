@@ -27,7 +27,8 @@ its own screen, so there is no store to keep it out of. Its open questions were 
 `domain/cost/ChatLimit`, `ui/chat/ChatLimitSheet`. Money, cloud tokens or both; none by default. Counted from the usage
 record over every branch, since a branch left behind was paid for. Warns at four fifths. The answer that crosses the
 line finishes, as with monthly limits. At the limit it asks: carry on with a model on this phone, or raise it. Turns from
-several voices, merges, rewrites and picks now count as well; before, only plain turns did. Money can't be counted for a
+several voices, merges, rewrites and picks now count as well; before, only plain turns did. An answer that was stopped or broke off counts by an estimate when the provider didn't say
+what it used, each voice of several is held to the limit before it is asked, and parts of a cent are added up. Money can't be counted for a
 model without a price, and the sheet says so. Questions from the watch are not held to it yet.
 
 ## Free allowances

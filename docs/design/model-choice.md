@@ -7,8 +7,10 @@ on a real phone.
 ## How it decides
 
 1. **Plain rules first.** A model that can't see a picture, search the web or read that much is passed over.
-   A message that holds what looks like a key or a password never goes to a cloud model. Neither does one
-   from a chat that has used up its limit. If one model is left, it answers and nothing is asked.
+   A message that holds what looks like a key or a password never goes to a cloud model, and neither does
+   anything after it in that chat, or with a document that holds one, because the whole chat is sent. If no
+   model on this phone is left to choose, the chat says so; a cloud model never steps in. Nothing
+   goes there from a chat that has used up its limit. If one model is left, it answers and nothing is asked.
 2. **Then a model on this phone.** It is shown the message and a numbered list of who may answer, each with the
    words the person wrote about it, and it can answer only with a number: the engine holds it to a grammar.
    The model that is loaded already is the one asked, or else the smallest, so choosing costs little.
