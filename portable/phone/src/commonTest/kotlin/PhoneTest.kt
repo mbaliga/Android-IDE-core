@@ -9,13 +9,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 
+private val MAIN = Dispatchers.Default.limitedParallelism(1)
+
 /** The app as the iPhone's screens see it, with the model that repeats what it is told. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PhoneTest {
     private fun app(): Fonebrew {
         Fonebrew.withStandInModel(true)
@@ -23,7 +28,11 @@ class PhoneTest {
         dev.fonebrew.phone.Phone.device = { dev.fonebrew.phone.DeviceFacts(8_000_000_000, 5_000_000_000, "arm64") }
         return Fonebrew(File(root, "files").also { it.mkdirs() }.absolutePath, File(root, "cache").also { it.mkdirs() }.absolutePath, ASSETS, "0.0-test").also { mine = it }
     }
-    private fun real(body: suspend () -> Unit): TestResult = runTest(timeout = 40.seconds) { withContext(Dispatchers.Main) { body() } }
+    /** On an iPhone the tests hold the main thread, so what the app does there gets one thread of its own instead. */
+    private fun real(body: suspend () -> Unit): TestResult {
+        Dispatchers.setMain(MAIN)
+        return runTest(timeout = 40.seconds) { withContext(Dispatchers.Main) { body() } }
+    }
     private suspend fun <S : Any> Feed<S>.until(what: String, ok: (S) -> Boolean): S { repeat(800) { if (ok(now)) return now; delay(10) }; error("never: $what; ${said()}") }
     private var mine: Fonebrew? = null
     private fun said() = mine?.notice?.now?.line
