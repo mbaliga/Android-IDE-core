@@ -49,7 +49,7 @@ class AgentReviewHolder(private val clock: () -> Long = System::currentTimeMilli
         _pending.value = Pending(proposal, onDevice, clock())
     }
 
-    /** The run ended without a proposal (it failed, or leaving the tab cancelled it). */
+    /** The run ended without a proposal (it failed, or was stopped). */
     fun finished() {
         _runningOnDevice.value = null
     }
