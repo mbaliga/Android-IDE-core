@@ -386,7 +386,7 @@ fun LoopRoom(
     var showSave by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showRuns by rememberSaveable { mutableStateOf(false) }
-    var showDistill by remember { mutableStateOf(false) }
+    var describing by rememberSaveable { mutableStateOf(false) }
     // The document maker: open, and on which document if one was already chosen.
     var makingFrom by remember { mutableStateOf(if (initialDocId != null) MakingFrom(initialDocId) else null) }
     LaunchedEffect(initialDocId) { if (initialDocId != null) { makingFrom = MakingFrom(initialDocId); onInitialDocConsumed() } }
@@ -756,7 +756,13 @@ fun LoopRoom(
                     if (made.size == 1) loadLoop(made.first()) else inLibrary = true
                 },
                 onAsk = onAskDocument?.let { ask -> { doc -> makingFrom = null; ask(doc) } },
-                onDescribe = { makingFrom = null; showDistill = true },
+                onDescribe = { makingFrom = null; describing = true },
+            )
+        } else if (describing) {
+            DescribeMethodScreen(
+                runnable = runnable,
+                onBack = { describing = false; makingFrom = MakingFrom(null) },
+                onMade = { store.save(it); describing = false; loadLoop(it) },
             )
         } else if (trying != null) {
             LoopTrialScreen(loopName, remember { currentGraph() }, objective, trying.orEmpty(), onBack = { trying = null })
@@ -1350,18 +1356,6 @@ fun LoopRoom(
     }
 
     readingPlaces?.let { PlacesSheet(container.documentStore, it) { readingPlaces = null } }
-
-    if (showDistill) {
-        DistillDialog(
-            runnable = runnable,
-            onDismiss = { showDistill = false },
-            onDistilled = { loop ->
-                store.save(loop)
-                loadLoop(loop)
-                showDistill = false
-            },
-        )
-    }
 
     if (showExportPackage) {
         val exportGraph = toBpmnGraph(loopId ?: "loop", loopName, nodes.toList(), edges.toList())
