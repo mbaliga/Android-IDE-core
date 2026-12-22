@@ -266,6 +266,17 @@ class AppContainer(context: Context) {
      *  copies saved to filesDir/attachments/, same shape as [imageStore]. */
     val attachmentStore: dev.fonebrew.data.AttachmentStore = dev.fonebrew.data.AttachmentStore(context)
 
+    /** The documents you have added, for chats to answer from and loops to work from. */
+    val documentStore: dev.fonebrew.data.docs.DocumentStore by lazy {
+        dev.fonebrew.data.docs.DocumentStore(
+            root = java.io.File(context.filesDir, "documents"),
+            cache = java.io.File(context.cacheDir, "documents"),
+            reader = dev.fonebrew.domain.docs.DocumentReader(
+                dev.fonebrew.data.docs.PdfBoxPages(context), dev.fonebrew.data.docs.PhotoPages(),
+            ),
+        )
+    }
+
     /** 3D object generation/import (docs/design/objects-3d.md): saved model files + watched
      *  3D-cloud-provider configs — same shape as the image pair above. */
     val object3dStore: dev.fonebrew.data.Object3dStore = dev.fonebrew.data.Object3dStore(context)

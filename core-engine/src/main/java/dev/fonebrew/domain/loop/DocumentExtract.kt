@@ -28,7 +28,10 @@ object DocumentExtract {
     private val BLANK_LINES_REGEX = Regex("\n{3,}")
     private val LINE_WHITESPACE_REGEX = Regex("[ \\t\\x0B\\f\\r]+")
 
-    fun extractText(html: String): String {
+    fun extractText(html: String): String = truncate(plainText(html))
+
+    /** The whole page as text, for readers that split it up themselves rather than cap it. */
+    fun plainText(html: String): String {
         var text = COMMENT_REGEX.replace(html, "")
         for (tag in STRIP_TAGS) {
             text = stripTagAndContent(text, tag)
@@ -37,8 +40,7 @@ object DocumentExtract {
         text = BLOCK_CLOSE_REGEX.replace(text) { "\n" }
         text = TAG_REGEX.replace(text, "")
         text = decodeEntities(text)
-        text = normalizeWhitespace(text)
-        return truncate(text)
+        return normalizeWhitespace(text)
     }
 
     private fun stripTagAndContent(html: String, tag: String): String {
@@ -49,12 +51,15 @@ object DocumentExtract {
     private fun decodeEntities(s: String): String {
         var out = s
             .replace("&nbsp;", " ")
-            .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
             .replace("&apos;", "'")
+            .replace("&rsquo;", "\u2019").replace("&lsquo;", "\u2018")
+            .replace("&rdquo;", "\u201D").replace("&ldquo;", "\u201C")
+            .replace("&ndash;", "\u2013").replace("&mdash;", "\u2014")
+            .replace("&hellip;", "\u2026")
         out = NUMERIC_ENTITY_REGEX.replace(out) { m ->
             val body = m.groupValues[1]
             val code = if (body.startsWith("x") || body.startsWith("X")) {
@@ -64,7 +69,8 @@ object DocumentExtract {
             }
             if (code != null && code in 0..0x10FFFF) String(Character.toChars(code)) else m.value
         }
-        return out
+        // Last, so an escaped "&amp;lt;" reads as "&lt;" and not as a bracket.
+        return out.replace("&amp;", "&")
     }
 
     private fun normalizeWhitespace(s: String): String {

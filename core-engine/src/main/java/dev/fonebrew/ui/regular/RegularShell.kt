@@ -101,6 +101,7 @@ fun RegularShell() {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var pendingFind by remember { mutableStateOf<String?>(null) }
     var pendingLoopId by remember { mutableStateOf<String?>(null) }
+    var pendingDocId by remember { mutableStateOf<String?>(null) }
     var pendingTaskId by remember { mutableStateOf<String?>(null) }
 
     // Home-screen widget taps (docs/widgets.md): the same destinations SpatialRoot handles, mapped
@@ -209,6 +210,7 @@ fun RegularShell() {
                         atHome = true,
                         composerRequest = composerRequest,
                         onComposerRequestConsumed = { composerRequest = false },
+                        onLoopFromDocument = { id -> pendingDocId = id; showLoops = true },
                     )
                     RegularDestination.CHATS -> ChatsRoom(
                         viewModel = chatViewModel,
@@ -269,6 +271,9 @@ fun RegularShell() {
                     onClose = { showLoops = false },
                     initialLoopId = pendingLoopId,
                     onInitialLoopConsumed = { pendingLoopId = null },
+                    initialDocId = pendingDocId,
+                    onInitialDocConsumed = { pendingDocId = null },
+                    onAskDocument = { doc -> chatViewModel.askAbout(doc); showLoops = false; destination = RegularDestination.CHAT },
                 )
             }
         }

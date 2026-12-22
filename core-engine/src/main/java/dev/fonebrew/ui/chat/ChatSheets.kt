@@ -122,6 +122,7 @@ fun AddSheet(
     state: ChatUiState,
     draft: String,
     rewriteHint: String?,
+    onDocument: () -> Unit,
     onPhoto: () -> Unit,
     onCamera: () -> Unit,
     onMakeImage: () -> Unit,
@@ -134,6 +135,10 @@ fun AddSheet(
     val single = !state.imageMode && !state.object3dMode && !state.councilEnabled
     val sees = state.activeSupportsVision
     val noSight = if (sees) null else "This model can't see pictures"
+    SheetRow(
+        "A document", HyleGlyph.DOCUMENT, "PDF, Word, slides, sheets, books. The chat answers from it",
+        enabled = !state.imageMode && !state.object3dMode, onClick = onDocument,
+    )
     SheetRow("Photo", HyleGlyph.IMAGE, noSight, enabled = sees, onClick = onPhoto)
     SheetRow("Camera", HyleGlyph.CAMERA, noSight, enabled = sees, onClick = onCamera)
     SheetRow(
@@ -158,7 +163,7 @@ fun AddSheet(
     SheetHeading("Make")
     SheetRow("An image", HyleGlyph.IMAGE, onClick = onMakeImage)
     SheetRow("A 3D object", HyleGlyph.SOLID, onClick = onMake3d)
-    SheetRow("Open a 3D file", HyleGlyph.DOCUMENT, onClick = onOpen3dFile)
+    SheetRow("Open a 3D file", HyleGlyph.FORWARD, onClick = onOpen3dFile)
 }
 
 /** Which model answers. This phone first, the cloud after it and marked, and how to get another. */
@@ -219,6 +224,8 @@ fun ConversationSheet(
     onNewChat: () -> Unit,
     onFind: () -> Unit,
     onTree: () -> Unit,
+    /** Null where there is no Loops room to take it to. */
+    onLoop: (() -> Unit)?,
     onVoices: () -> Unit,
     onCompact: () -> Unit,
     onInstruments: () -> Unit,
@@ -229,6 +236,7 @@ fun ConversationSheet(
     if (state.steps.isNotEmpty()) {
         SheetRow("Find in this chat", HyleGlyph.SEARCH, onClick = onFind)
         SheetRow("See its branches", HyleGlyph.TREE, onClick = onTree)
+        if (onLoop != null) SheetRow("Make a loop from this chat", HyleGlyph.LOOP, "Your model turns what you worked out here into steps", onClick = onLoop)
     }
     SheetRow(
         "Who answers", HyleGlyph.CELL,

@@ -71,7 +71,7 @@ internal fun LoopLibrary(
     onDuplicate: (Loop) -> Unit,
     onDelete: (Loop) -> Unit,
     onContinueDraft: () -> Unit,
-    onFromText: () -> Unit,
+    onFromDocument: () -> Unit,
     onBlank: () -> Unit,
     onTemplate: () -> Unit,
     onImport: () -> Unit,
@@ -124,9 +124,9 @@ internal fun LoopLibrary(
     if (starting) {
         ChatSheet({ starting = false }) {
             SheetRow(
-                "From something you have", HyleGlyph.DOCUMENT,
-                if (canDistill) "Your model reads it and drafts the steps" else "Needs a model first",
-                enabled = canDistill, onClick = { starting = false; onFromText() },
+                "From a document", HyleGlyph.DOCUMENT,
+                if (canDistill) "A file, a web page or pasted text. Your model reads it and suggests loops" else "Needs a model first",
+                enabled = canDistill, onClick = { starting = false; onFromDocument() },
             )
             SheetRow("From a template", HyleGlyph.COPY, onClick = { starting = false; onTemplate() })
             SheetRow("Draw it yourself", HyleGlyph.EDIT, onClick = { starting = false; onBlank() })

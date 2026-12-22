@@ -15,8 +15,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.asystemofcells.interactionmode.InteractionMode
 import dev.fonebrew.FonebrewApp
+import dev.fonebrew.data.docs.AddResult
+import dev.fonebrew.docs.SamplePdf
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
+import dev.fonebrew.domain.docs.DocMetadata
+import dev.fonebrew.domain.docs.DocPlace
+import dev.fonebrew.domain.docs.DocRef
+import dev.fonebrew.domain.docs.DocumentLoopPlanner
+import dev.fonebrew.domain.docs.ProposedLoop
 import dev.fonebrew.ui.MainActivity
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -54,7 +61,7 @@ class UiTourTest {
 
     private fun shot(name: String) {
         runCatching { compose.waitForIdle() }
-        Thread.sleep(700)
+        Thread.sleep(1_400) // a slow emulator can still be showing the screen before
         shell("screencap -p $DIR/$name.png")
         taken++
     }
@@ -112,6 +119,12 @@ class UiTourTest {
 
         seedChats()
         stop("02-chat-reply") { room("Chats"); tap("Plan a weekend in Hampi") }
+        seedDocument()
+        stop("02-chat-document") { room("Chats"); tap("How often is a scaffold inspected?") }
+        stop("02-chat-document-places") { tap("Read page 2 of Site safety plan") }
+        back()
+        stop("02-chat-documents") { tap("Add to this message"); tap("A document") }
+        back()
         stop("02-chats") { room("Chats") }
         stop("02-chats-projects") { tap("Projects") }
         back()
@@ -128,8 +141,16 @@ class UiTourTest {
         for (t in listOf("Family", "Commits", "Builds")) stop("06-tree-${t.lowercase()}") { tap(t) }
         back()
         stop("07-loops") { room("Loops") }
+        stop("07-loops-from-document") { tap("Weekly scaffold check"); tap("Steps") }
+        back()
         stop("07-loops-new") { tap("New loop") }
-        stop("07-loops-steps") { tap("Draw it yourself"); tap("Steps") }
+        stop("07-loops-document") { tap("From a document") }
+        stop("07-loops-document-chosen") { tap("Site safety plan") }
+        back()
+        stop("07-loops-steps") {
+            runCatching { tap("New loop") }.onFailure { room("Loops"); tap("New loop") }
+            tap("Draw it yourself"); tap("Steps")
+        }
         stop("07-loops-map") { tap("Map") }
         back()
         back()
@@ -153,6 +174,39 @@ class UiTourTest {
         add("tour-6", "tour-5", Role.ASSISTANT, "- Book the hall\n- Confirm the caterer\n- Print the badges", 89_000_000)
         container.sessionStore.setConversationProject("tour-5", "Launch day")
         container.sessionStore.toggleBookmark("tour-1")
+    }
+
+    /** A PDF, a chat that answers from it, and a loop made from it. */
+    private fun seedDocument() = kotlinx.coroutines.runBlocking {
+        val now = System.currentTimeMillis()
+        val added = container.documentStore.add(SamplePdf.bytes().inputStream(), "Site safety plan.pdf") as? AddResult.Added ?: return@runBlocking
+        val doc = added.record
+        val document = container.documentStore.search(doc.id)?.document ?: return@runBlocking
+        if (container.repository.tree().allNodes().none { it.id == "tour-doc-1" }) {
+            container.repository.insert(
+                MessageNode(
+                    id = "tour-doc-1", parentId = null, role = Role.USER, content = "How often is a scaffold inspected?", createdAt = now - 600_000,
+                    metadata = mapOf(DocMetadata.DOCS_KEY to DocMetadata.encodeRefs(listOf(DocRef(doc.id, doc.title)))),
+                ),
+            )
+            container.repository.insert(
+                MessageNode(
+                    id = "tour-doc-2", parentId = "tour-doc-1", role = Role.ASSISTANT, modelId = "local:qwen3-4b", createdAt = now - 590_000,
+                    content = "Every seven days, by a competent person, and again after high wind (Page 2). Each scaffold carries a dated tag.",
+                    metadata = mapOf(DocMetadata.PLACES_KEY to DocMetadata.encodePlaces(listOf(DocPlace(doc.id, doc.title, 1, "Page 2")))),
+                ),
+            )
+        }
+        val proposed = ProposedLoop(
+            "Weekly scaffold check", "A dated list of every scaffold and whether it passed.",
+            listOf(
+                ProposedLoop.Step("List scaffolds", "List every scaffold on site with its tag.", listOf(1)),
+                ProposedLoop.Step("Inspect", "Go through the seven day checks for each one.", listOf(1, 2)),
+                ProposedLoop.Step("Write the log", "Write the entry the site lead signs on Friday.", listOf(3)),
+            ),
+            "Every scaffold has a result and a date.",
+        )
+        container.loopStore.save(DocumentLoopPlanner.build(proposed, doc.id, document, "tour-loop", "Qwen3 4B", "2026-12-22", now))
     }
 
     private companion object {
