@@ -1,6 +1,6 @@
 # Amendments — the WP-1L loop / dual-surface corpus
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **What this is.** The single required amendments ledger for WP-1L (per the master build brief).
 It does three things, and only these three: (1) records supersessions/deltas the ten dual-surface

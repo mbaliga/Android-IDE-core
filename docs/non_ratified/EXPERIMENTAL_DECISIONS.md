@@ -1,6 +1,6 @@
 # Experimental Decisions Register
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `GPL-3.0-or-later` — see `LICENSING.md`.
 
 **What this is.** The stable-ID record of decisions the Fonebrew ratification register has
 adopted provisionally — the register is confident enough in the shape of the decision to build

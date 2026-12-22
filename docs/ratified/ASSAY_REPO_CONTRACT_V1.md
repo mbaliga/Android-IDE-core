@@ -1,6 +1,6 @@
 # Assay Repo Contract v1 — the Assay repo lane
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document). **Scope:** the Assay (on-device-first agentic security
 auditing app, separate repo, own build brief) repo lane — `.assay/` layout, `assay-index.v1.json`,

@@ -1,6 +1,6 @@
 # Phone-First Loop Authoring Specification
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document's own sections), with two named exceptions carried at their
 true status: `FB-RAT-PHN-010` is **EXPERIMENTAL** and `FB-RAT-PHN-011` is **PROPOSED, not yet

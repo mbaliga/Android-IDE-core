@@ -1,6 +1,6 @@
 # Next Sessions — remaining scope after WP-0 through WP-10
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `GPL-3.0-or-later` — see `LICENSING.md`.
 
 Written at WP-11 closeout (2026-08-07). This is the resume seam for whoever picks up the Fonebrew
 build-out next: what shipped is in `HANDOFF_STATE.md`; what's ratified but not yet implemented is

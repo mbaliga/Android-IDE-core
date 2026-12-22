@@ -21,9 +21,8 @@ license the report can read: an included-build project substitution has no
 Maven POM for the tool to read license metadata from, so they're allow-listed
 by module name instead of by license in `config/allowed-licenses.json`
 (`crash-recovery`/`interaction-mode` are Apache-2.0 by hand-verified inspection
-of `shared-libraries/LICENSE`, same as this repo's own `LICENSE`; hyle-design-
-system carries no repo-level LICENSE file at all — flagged, not this repo's to
-fix).
+of `shared-libraries/LICENSE`, and so is hyle-design-system, by its own
+`LICENSE`). This repo's own licences are listed in `LICENSING.md`.
 
 **AUDIT FIX (2026-09-15, lane LC-license):** `:core-engine`'s license-scan
 configurations were missing AGP's `BuildTypeAttr`, the same silent-drop shape

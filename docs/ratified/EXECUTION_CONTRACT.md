@@ -1,6 +1,6 @@
 # Execution Contract — the `execution` domain
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document); the Execution Contract + **Authority engine** half named in
 the WP-0 survey (`docs/WP0_SURVEY.md` §1(c)) is **out of scope here** — this document specifies

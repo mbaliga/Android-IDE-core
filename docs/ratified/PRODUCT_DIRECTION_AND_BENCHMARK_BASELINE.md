@@ -1,6 +1,6 @@
 # Product Direction and Benchmark Baseline
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document's own scope) with explicit DEFERRED/EXPERIMENTAL/REJECTED
 sub-items cross-referenced, not restated. Citation target for `FB-RAT-STR-001`…`FB-RAT-STR-010`
