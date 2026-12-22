@@ -70,6 +70,7 @@ import dev.fonebrew.domain.loop.RunPhase
 import dev.fonebrew.domain.loop.RunProgress
 import dev.fonebrew.domain.loop.RunView
 import dev.fonebrew.domain.loop.RunViewReducer
+import dev.fonebrew.domain.loop.EditHistory
 import dev.fonebrew.domain.loop.GraphStep
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.LoopBudget
@@ -209,6 +210,9 @@ private fun isEvent(kind: BpmnNodeKind) =
  *  tab (unchanged from today — [configNodeId]/[showRunSheet] already work that way). Stage is
  *  the default per §3.2 ("the primary phone editing view"). */
 private enum class LoopEditorView { INTENT, STAGE, GRAPH }
+
+/** Everything about a loop that editing can change. */
+private data class LoopDraft(val nodes: List<LoopNode>, val edges: List<LoopEdge>, val objective: String)
 
 /** Reserved [dev.fonebrew.data.LoopStore] id for the §13 autosave slot — deliberately distinct
  *  from any real (user-named) [Loop.id] so it never collides with, and is always filtered out of,
@@ -421,6 +425,17 @@ fun LoopRoom(
     var pendingRecovery by remember { mutableStateOf<Loop?>(null) }
     var autosaveArmed by remember { mutableStateOf(false) }
 
+    // Undo looks at the whole draft, so it covers every way of changing one: menus, dragging, typing.
+    val history = remember { EditHistory<LoopDraft>() }
+    var canUndo by remember { mutableStateOf(false) }
+    var canRedo by remember { mutableStateOf(false) }
+    fun draft() = LoopDraft(nodes.toList(), edges.toList(), objective)
+    fun newHistory() { history.startOver(); canUndo = false; canRedo = false }
+    fun show(d: LoopDraft?) {
+        if (d != null) { nodes.clear(); nodes.addAll(d.nodes); edges.clear(); edges.addAll(d.edges); objective = d.objective }
+        canUndo = history.canUndo; canRedo = history.canRedo
+    }
+
     val scope = rememberCoroutineScope()
     val colors = LocalHyleColors.current
 
@@ -429,6 +444,7 @@ fun LoopRoom(
     // one ImportLoopPackageDialog; this keeps what happens AFTER approval one path too, so the
     // two entry points can't silently drift apart.
     fun applyImportedPackage(graph: BpmnGraph, importedObjective: String, provenanceExt: Map<String, String>) {
+        newHistory()
         nodes.clear(); nodes.addAll(fromBpmnNodes(graph))
         edges.clear(); edges.addAll(fromBpmnEdges(graph))
         // Merge import provenance into the start event, same carrier distillation uses.
@@ -444,6 +460,7 @@ fun LoopRoom(
     fun loadLoop(loop: Loop) {
         loop.bpmnXml?.let { xml ->
             runCatching { BpmnArchive.read(xml) }.getOrNull()?.let { g ->
+                newHistory()
                 nodes.clear(); nodes.addAll(spaced(fromBpmnNodes(g), density))
                 edges.clear(); edges.addAll(fromBpmnEdges(g))
                 objective = g.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext?.get(EXT_OBJECTIVE).orEmpty()
@@ -455,6 +472,7 @@ fun LoopRoom(
     }
     /** A new loop: what goes in, one step, what comes out. */
     fun startBlank() {
+        newHistory()
         nodes.clear(); edges.clear()
         nodes.add(LoopNode("start", BpmnNodeKind.START_EVENT, "Start", xPx = 40f * density, yPx = 150f * density))
         nodes.add(LoopNode("step-1", BpmnNodeKind.TASK, "First step", "worker", 170f * density, 120f * density, "", runnable.firstOrNull()?.id))
@@ -661,6 +679,7 @@ fun LoopRoom(
         val xml = autosave.bpmnXml ?: return
         val g = runCatching { BpmnArchive.read(xml) }.getOrNull() ?: return
         val startExt = g.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext.orEmpty()
+        newHistory()
         nodes.clear(); nodes.addAll(fromBpmnNodes(g).map { it.copy(provenanceExt = it.provenanceExt - AUTOSAVE_RESERVED_EXT_KEYS) })
         edges.clear(); edges.addAll(fromBpmnEdges(g))
         objective = startExt[EXT_AUTOSAVE_OBJECTIVE] ?: objective
@@ -684,11 +703,14 @@ fun LoopRoom(
     // applied unconditionally (never gated on the machine's verdict) — see the state-var block
     // above for exactly why gating the write on it would be a regression, not a refinement.
     LaunchedEffect(nodes.toList(), edges.toList(), objective) {
-        if (!autosaveArmed) { autosaveArmed = true; return@LaunchedEffect }
+        if (!autosaveArmed) { autosaveArmed = true; history.settle(draft()); return@LaunchedEffect }
         if (pendingRecovery != null) return@LaunchedEffect
         draftLifecycle = (DraftLifecycleMachine.apply(draftLifecycle, DraftLifecycleMachine.Event.Edit) as? DraftLifecycleMachine.Result.Advanced)?.state ?: draftLifecycle
         draftJournal.append(idempotencyKey = contentIdempotencyKey("objective", objective), fieldPath = "objective", newValueJson = objective)
+        // The first look at a loop is where undo can go back to, so it is taken before anything changes.
+        if (!history.canUndo) { history.settle(draft()); canUndo = history.canUndo }
         delay(400)
+        history.settle(draft()); canUndo = history.canUndo; canRedo = history.canRedo
         writeAutosave()
         draftLifecycle = (DraftLifecycleMachine.apply(draftLifecycle, DraftLifecycleMachine.Event.AcceptEdit) as? DraftLifecycleMachine.Result.Advanced)?.state ?: draftLifecycle
     }
@@ -931,6 +953,8 @@ fun LoopRoom(
                     loopName,
                     onBack = { inLibrary = true },
                     actions = {
+                        if (canUndo || canRedo) HyleGlyphButton(HyleGlyph.UNDO, "Undo", { guardEdit(); show(history.undo(draft())) }, enabled = canUndo)
+                        if (canRedo) HyleGlyphButton(HyleGlyph.REDO, "Redo", { guardEdit(); show(history.redo(draft())) })
                         HyleGlyphButton(HyleGlyph.MORE, "More for this loop", { showMore = true })
                     },
                 )
