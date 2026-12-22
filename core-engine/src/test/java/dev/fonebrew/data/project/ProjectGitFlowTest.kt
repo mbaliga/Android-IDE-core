@@ -63,6 +63,7 @@ class ProjectGitFlowTest {
         val w = ws(dir)
         assertTrue(git.status(dir.path).isClean)
         assertEquals("main", git.status(dir.path).branch)
+        assertTrue("the clone brings its history", git.log(dir.path).isNotEmpty())
 
         // --- edit through the workspace, commit, push
         val before = w.read("f1.txt")

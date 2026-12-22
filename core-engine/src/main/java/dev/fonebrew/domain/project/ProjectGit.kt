@@ -164,6 +164,20 @@ class ProjectGit(
 
     // ------------------------------------------------------------------ branches
 
+    /** The checked-out branch's history, newest first; empty when nothing has been committed yet. */
+    suspend fun log(path: String, limit: Int = 100): List<CommitLine> = repo(path) { r ->
+        if (r.refs.resolve("HEAD") == null) return@repo emptyList()
+        r.log("HEAD", LogOptions(limit = limit)).map { e ->
+            CommitLine(
+                id = e.id.hex,
+                subject = e.commit.message.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "No message",
+                author = e.commit.author.name,
+                atMs = e.commit.author.epochSeconds * 1000,
+                isMerge = e.commit.parents.size > 1,
+            )
+        }
+    }
+
     suspend fun branches(path: String): BranchList = repo(path) { r ->
         val local = r.branches().keys.sorted()
         val remote = r.refs.list("refs/remotes/").keys.map { it.removePrefix("refs/remotes/") }.filter { !it.endsWith("/HEAD") }.sorted()
@@ -375,6 +389,9 @@ data class ProjectStatus(
 ) {
     val isClean: Boolean get() = files.none { it.staged != null || (it.unstaged != null && it.unstaged != Change.UNTRACKED) }
 }
+
+/** One commit as a list shows it. */
+data class CommitLine(val id: String, val subject: String, val author: String, val atMs: Long, val isMerge: Boolean)
 
 data class BranchList(val current: String?, val local: List<String>, val remote: List<String>)
 
