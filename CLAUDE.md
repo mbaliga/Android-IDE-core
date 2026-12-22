@@ -230,7 +230,7 @@ A family of cooperating apps, not a monolith.
 
 | Component | What | Source | Status |
 |---|---|---|---|
-| **Fonebrew** (this repo) | the computing environment | **open core** | shipping v0.13.0 |
+| **Fonebrew** (this repo) | the computing environment | **open core** (GPL-3.0-or-later, formats Apache-2.0: `LICENSING.md`) | v0.4.1 (32) on `apk-dist`; v0.13.0 is the old dev-line number |
 | **Hyle** | design system | **open** | **separate repo `mbaliga/Hyle-Design-System`** — consumed here via git submodule + includeBuild; the single source of `com.asystemofcells:hyle:0.2.0` (split done) |
 | **PM + authoring** | a companion project-management surface | not in this repo | code lives elsewhere |
 | **Sound & haptics** | companion authoring app | **open** | not started |

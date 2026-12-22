@@ -1,6 +1,6 @@
 # Loop Compatibility Contract
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document's own sections), with `FB-RAT-CMP-007` carried at its true
 status: **EXPERIMENTAL** (`docs/non_ratified/EXPERIMENTAL_DECISIONS.md`), cited here only as

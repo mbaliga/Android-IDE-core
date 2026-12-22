@@ -1,6 +1,6 @@
 # Deferred Decisions Register
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `GPL-3.0-or-later` — see `LICENSING.md`.
 
 **What this is.** The stable-ID record of decisions the Fonebrew ratification register has
 explicitly declined to make yet, each with the concrete condition that has to become true before
