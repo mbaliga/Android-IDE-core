@@ -151,7 +151,7 @@ class WorksOfflineTest {
             }
             assertTrue(
                 "the failing tests' own words didn't reach the model, which was asked ${heard.size} times: ${heard.map { it.length to it.takeLast(900) }}",
-                heard[1].contains("FAILED: 100 with 10% off should be 90"),
+                heard[1].contains("FAILED: 200 with 25% off should be 150"),
             )
             assertNull("still no network at the end", net.activeNetwork)
             tap("Look at the changes")
