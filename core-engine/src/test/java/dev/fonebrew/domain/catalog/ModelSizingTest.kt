@@ -66,7 +66,10 @@ class ModelSizingTest {
     /** The list the app really ships, on the phones people really have. */
     @Test
     fun theShippedCatalogOffersADownloadOnEveryPhoneFromSixGigabytes() {
-        val file = listOf("src/main/assets/model_catalog.json", "core-engine/src/main/assets/model_catalog.json").map(::File).first { it.exists() }
+        // Run from this module, from the repository, or from the desktop build that shares these tests.
+        val file = generateSequence(File("").absoluteFile) { it.parentFile }
+            .flatMap { sequenceOf(File(it, "src/main/assets/model_catalog.json"), File(it, "core-engine/src/main/assets/model_catalog.json")) }
+            .first { it.exists() }
         val shipped = ModelCatalogMapper.chatModels(RemoteCatalogCodec.decode(file.readText()), policySafeOnly = true)
         for (ram in listOf(6.2, 8.0, 12.0, 16.0, 24.0)) {
             val choices = ModelSizing.choices(shipped, phone(ram))
