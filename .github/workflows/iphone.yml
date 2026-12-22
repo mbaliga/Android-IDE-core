@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Fonebrew for iPhone, on GitHub's Macs. Nothing here is signed and no secret is used, except in `testflight`,
+# which only runs when somebody starts it by hand and the `apple-signing` environment lets it.
+name: iPhone
+
+on:
+  push:
+    branches: ["claude/fonebrew-iphone*"]
+    paths:
+      - "iphone/**"
+      - "portable/**"
+      - ".github/workflows/iphone.yml"
+  pull_request:
+    paths:
+      - "iphone/**"
+      - "portable/**"
+      - ".github/workflows/iphone.yml"
+      - "core-engine/src/main/java/**"
+      - "core-engine/src/main/cpp/llama_jni.cpp"
+      - "core-engine/src/main/assets/**"
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: "Sign this and send it to TestFlight"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LANG: en_US.UTF-8
+
+jobs:
+  tests:
+    name: The app's own tests, on a simulated iPhone
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with: { distribution: temurin, java-version: "17", cache: gradle, cache-dependency-path: "portable/**/*.gradle.kts" }
+      - name: What the screens stand on
+        working-directory: portable
+        run: ./gradlew --no-daemon :phone:iosSimulatorArm64Test
+      - name: Everything under it
+        if: always()
+        working-directory: portable
+        run: ./gradlew --no-daemon :core:iosSimulatorArm64Test
+      - name: Which ones failed
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as E
+          for f in sorted(glob.glob('portable/*/build/test-results/iosSimulatorArm64Test/*.xml')):
+              for c in E.parse(f).getroot().iter('testcase'):
+                  for x in c.findall('failure'): print(c.get('classname'), '|', c.get('name'), '|', (x.get('message') or '')[:300].replace('\n', ' '))
+          PY
+
+  app:
+    name: The app, on a simulated iPhone
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - run: git submodule update --init --depth 1 core-engine/src/main/cpp/llama.cpp
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with: { distribution: temurin, java-version: "17", cache: gradle, cache-dependency-path: "portable/**/*.gradle.kts" }
+      - run: xcodebuild -version && brew install xcodegen && cd iphone && xcodegen generate
+      - name: Build it
+        working-directory: iphone
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Fonebrew.xcodeproj -scheme Fonebrew -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/dd CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build.log 2>&1 || { grep -E "error:|BUILD FAILED|ld: |Undefined" build.log | sort -u | head -200; tail -30 build.log; exit 1; }
+          find ../portable/phone/build -name FonebrewCore.h | head -1 | xargs -I{} cp {} build/FonebrewCore.h
+      - name: Walk through it
+        working-directory: iphone
+        run: |
+          mkdir -p build/pictures; set -o pipefail
+          name=$(xcrun simctl list devices available | grep -oE "iPhone 1[67] Pro \(" | head -1 | sed 's/ ($//'); echo "$name"
+          xcrun simctl boot "$name" || true; xcrun simctl status_bar "$name" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
+          TEST_RUNNER_PICTURES="$PWD/build/pictures" xcodebuild test-without-building -project Fonebrew.xcodeproj -scheme Fonebrew -sdk iphonesimulator -destination "platform=iOS Simulator,name=$name" \
+            -derivedDataPath build/dd -resultBundlePath build/tour.xcresult > tour.log 2>&1 || { grep -E "error:|failed|passed" tour.log | head -80; exit 1; }
+          grep -E "passed|Executed" tour.log | tail -8
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: iphone-pictures
+          path: |
+            iphone/build/pictures
+            iphone/build/FonebrewCore.h
+            iphone/build.log
+            iphone/tour.log
+          retention-days: 7
+
+  phone:
+    name: The app for a real iPhone, unsigned
+    needs: [app]
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - run: git submodule update --init --depth 1 core-engine/src/main/cpp/llama.cpp
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with: { distribution: temurin, java-version: "17", cache: gradle, cache-dependency-path: "portable/**/*.gradle.kts" }
+      - name: A small model answers through the same bridge
+        run: |
+          src=core-engine/src/main/cpp/llama.cpp
+          cmake -S $src -B /tmp/l -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=OFF -DGGML_BLAS=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_COMMON=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF > /dev/null
+          cmake --build /tmp/l --target llama -j 4 > /dev/null
+          curl -sfL -o /tmp/m.gguf https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
+          clang -c iphone/Llama/try.c -o /tmp/try.o
+          clang++ -std=c++17 -Iiphone/Llama/shim -I$src/include -I$src/ggml/include iphone/Llama/fb_llama.cpp /tmp/try.o $(find /tmp/l -name '*.a') -framework Accelerate -framework Foundation -o /tmp/try && /tmp/try /tmp/m.gguf /tmp/m.kept
+      - run: brew install xcodegen && cd iphone && xcodegen generate
+      - name: Archive
+        working-directory: iphone
+        run: |
+          xcodebuild archive -project Fonebrew.xcodeproj -scheme Fonebrew -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/Fonebrew.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > archive.log 2>&1 || { grep -E "error:|ld: |Undefined" archive.log | sort -u | head -60; tail -20 archive.log; exit 1; }
+          du -sh build/Fonebrew.xcarchive/Products/Applications/Fonebrew.app; ls build/Fonebrew.xcarchive/Products/Applications/Fonebrew.app

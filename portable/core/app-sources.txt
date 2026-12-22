@@ -18,6 +18,7 @@ root | core-engine/src/main/java/dev/fonebrew/ui/develop/project/OpenFile.kt
 root | core-engine/src/main/java/dev/fonebrew/ui/state
 root | core-engine/src/main/java/dev/fonebrew/ui/search/Answerer.kt
 root | core-engine/src/main/java/dev/fonebrew/ui/search/SearchResultsPresenter.kt
+root | core-engine/src/main/java/dev/fonebrew/service/JobIds.kt
 
 skip | data/device/ | USB
 skip | data/kindle/ | the Kindle link is Android only
@@ -97,7 +98,7 @@ swap | data/loop/LoopsByThemselves.kt | import android.app.job.JobScheduler |
 swap | data/loop/LoopsByThemselves.kt | import android.content.ComponentName |
 swap | data/loop/LoopsByThemselves.kt | import dev.fonebrew.service.LoopJobService |
 swap | data/loop/LoopsByThemselves.kt | val android = app.getSystemService(JobScheduler::class.java) ?: return |
-swap | data/loop/LoopsByThemselves.kt | if (next == null) { android.cancel(JOB); return } | dev.fonebrew.phone.Phone.nextLoop(next); if (next == null) return
+swap | data/loop/LoopsByThemselves.kt | if (next == null) { android.cancel(JobIds.LOOPS); return } | dev.fonebrew.phone.Phone.nextLoop(next); if (next == null) return
 swap | data/loop/LoopsByThemselves.kt | android.schedule( | /*
 swap | data/loop/LoopsByThemselves.kt | .setMinimumLatency(wait).setOverrideDeadline(wait + SLACK_MS).build(), | */ (Unit
 js   | data/record/RunRecords.kt | clock, SecretRemover(secrets)) | clock, SecretRemover(secrets).let { r -> { s: String -> r.invoke(s) } })

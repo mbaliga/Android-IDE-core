@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# XcodeGen (https://github.com/yonaskolb/XcodeGen) writes Fonebrew.xcodeproj from this: `xcodegen generate`.
+name: Fonebrew
+options: { deploymentTarget: { iOS: "17.0" }, createIntermediateGroups: true }
+settings:
+  base:
+    PRODUCT_BUNDLE_IDENTIFIER: com.asoc.fonebrew
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    ARCHS: arm64
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    # Signed by nobody here. The TestFlight job in .github/workflows/iphone.yml signs, once the account exists.
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+targets:
+  Fonebrew:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Llama
+        excludes: ["build.sh", "shim/**"]
+      - path: ../core-engine/src/main/res/font/plus_jakarta_sans.ttf
+        buildPhase: resources
+      - path: ../core-engine/src/main/assets
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_MODULE_NAME: FonebrewPhoneApp
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: App/Bridge.h
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/Llama/include", "$(SRCROOT)/Llama/shim", "$(SRCROOT)/../core-engine/src/main/cpp/llama.cpp/include", "$(SRCROOT)/../core-engine/src/main/cpp/llama.cpp/ggml/include"]
+        LIBRARY_SEARCH_PATHS: ["$(SRCROOT)/build/llama/$(PLATFORM_NAME)"]
+        FRAMEWORK_SEARCH_PATHS: ["$(SRCROOT)/../portable/phone/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"]
+        OTHER_LDFLAGS: ["$(inherited)", "-framework", "FonebrewCore", "-lfonebrew_llama_cpp", "-lc++", "-lz", "-framework", "Accelerate", "-framework", "Foundation"]
+        "OTHER_LDFLAGS[sdk=iphoneos*]": ["$(inherited)", "-framework", "FonebrewCore", "-lfonebrew_llama_cpp", "-lc++", "-lz", "-framework", "Accelerate", "-framework", "Foundation", "-framework", "Metal", "-framework", "MetalKit"]
+        CODE_SIGN_ENTITLEMENTS: App/Fonebrew.entitlements
+    preBuildScripts:
+      - name: The app's Kotlin
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$FONEBREW_KOTLIN_READY" = "yes" ]; then exit 0; fi
+          cd "$SRCROOT/../portable" && ./gradlew :phone:embedAndSignAppleFrameworkForXcode
+      - name: llama.cpp
+        basedOnDependencyAnalysis: false
+        script: '"$SRCROOT/Llama/build.sh" "$PLATFORM_NAME"'
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Fonebrew
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.productivity
+        UILaunchScreen: {}
+        UIAppFonts: [plus_jakarta_sans.ttf]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [processing]
+        BGTaskSchedulerPermittedIdentifiers: [com.asoc.fonebrew.quiet, com.asoc.fonebrew.loops]
+        NSMicrophoneUsageDescription: "So you can speak to a chat instead of typing. It listens only while you ask it to, and your voice stays on this device."
+        NSSpeechRecognitionUsageDescription: "iOS turns what you say into text on this device. Fonebrew never sends your voice anywhere."
+        NSCameraUsageDescription: "So you can take a picture of something and ask about it."
+        NSLocalNetworkUsageDescription: "To reach a model or a Git host you run on your own network, at an address you typed."
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        # Only the encryption iOS itself offers, for https and for signing loops.
+        ITSAppUsesNonExemptEncryption: false
+        LSSupportsOpeningDocumentsInPlace: false
+        UIFileSharingEnabled: false
+        CFBundleDocumentTypes:
+          - { CFBundleTypeName: "Document", LSHandlerRank: Alternate, CFBundleTypeRole: Viewer, LSItemContentTypes: [com.adobe.pdf, public.plain-text, net.daringfireball.markdown, org.openxmlformats.wordprocessingml.document, public.html] }
+          - { CFBundleTypeName: "Fonebrew loop", LSHandlerRank: Alternate, CFBundleTypeRole: Viewer, LSItemContentTypes: [public.json] }
+  Tour:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tour]
+    dependencies: [{ target: Fonebrew }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES", PRODUCT_BUNDLE_IDENTIFIER: com.asoc.fonebrew.tour } }
+schemes:
+  Fonebrew:
+    build: { targets: { Fonebrew: all, Tour: [test] } }
+    test: { targets: [Tour] }
+    archive: { config: Release }

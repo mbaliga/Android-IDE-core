@@ -46,7 +46,7 @@ class PhoneTest {
         assertEquals("Today", list.groups[0].name)
         f.chats.rename(list.groups[0].chats[0].id, "Greetings"); f.chat.state.until("named") { it.title == "Greetings" }
         assertTrue(f.tree.state.until("tree") { it.rows.size == 3 }.rows.any { it.branches == 2 })
-        f.chat.newChat(); f.chat.state.until("empty") { it.turns.isEmpty() }
+        f.chat.startNewChat(); f.chat.state.until("empty") { it.turns.isEmpty() }
     }
 
     @Test fun aLoopFromATemplateRunsToItsEnd() = real {

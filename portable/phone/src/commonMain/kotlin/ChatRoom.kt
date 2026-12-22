@@ -188,7 +188,9 @@ class ChatRoom internal constructor(private val f: Fonebrew) {
 
     // Making a long chat shorter for the model
     fun compact() = vm.runCompaction()
-    fun newChat() = vm.newChat()
+    /** A line at the bottom of the screen, for what the screen itself found out. */
+    fun say(line: String) = f.say(line)
+    fun startNewChat() = vm.newChat()
     fun open(rootId: String) = vm.openConversation(rootId)
     fun openAt(rootId: String, messageId: String) = vm.openConversation(rootId, messageId)
 }

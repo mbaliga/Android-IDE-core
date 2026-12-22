@@ -90,8 +90,8 @@ class DevelopRoom internal constructor(private val f: Fonebrew) {
     // Files
     fun goTo(folder: String) = desk.showFolder(folder)
     fun up() = desk.showFolder(state.now.folder.substringBeforeLast('/', ""))
-    fun newFile(name: String) = desk.newFile(state.now.folder, name)
-    fun newFolder(name: String) = desk.newFolder(state.now.folder, name)
+    fun addFile(name: String) = desk.newFile(state.now.folder, name)
+    fun addFolder(name: String) = desk.newFolder(state.now.folder, name)
     fun rename(path: String, name: String) = desk.rename(path, name)
     fun trash(path: String) = desk.trash(path, tooBig = { f.say(it) }, done = { })
     fun undoTrash() { desk.justDeleted.value?.let { desk.putBack(it.second) } }
@@ -145,7 +145,7 @@ class DevelopRoom internal constructor(private val f: Fonebrew) {
     fun pull() = desk.pull()
     fun fetch() = desk.fetch()
     fun switchTo(branch: String) = desk.checkout(if (branch in desk.branches.value?.local.orEmpty()) branch else branch.substringAfter('/'))
-    fun newBranch(name: String) = desk.createBranch(name)
+    fun addBranch(name: String) = desk.createBranch(name)
     fun settle(path: String, mine: Boolean) = desk.resolveFile(path, if (mine) ResolveChoice.OURS else ResolveChoice.THEIRS)
     fun finishMerge() = desk.continueMerge(null)
     fun leaveMerge() = desk.abortMerge(false)
@@ -238,7 +238,7 @@ class DevelopRoom internal constructor(private val f: Fonebrew) {
     }.feed(f.scope, ChecksState(null, emptyList(), ""))
     fun mark(id: String, status: String) { val p = desk.selected.value?.id; c.auditBook.value = c.auditBook.value.mark(p, id, AuditStatus.valueOf(status), System.currentTimeMillis()) }
     /** Puts a check to the model, in a new chat. */
-    fun askCheck(id: String) { val p = desk.selected.value; val x = c.auditBook.value.checksFor(p?.id).firstOrNull { it.id == id } ?: return; mark(id, "RUNNING"); f.chat.newChat(); f.chat.send(if (p != null) AuditChecklist.promptFor(x, p.name) else AuditChecklist.promptFor(x)) }
+    fun askCheck(id: String) { val p = desk.selected.value; val x = c.auditBook.value.checksFor(p?.id).firstOrNull { it.id == id } ?: return; mark(id, "RUNNING"); f.chat.startNewChat(); f.chat.send(if (p != null) AuditChecklist.promptFor(x, p.name) else AuditChecklist.promptFor(x)) }
 }
 
 /** The example projects a new one can begin with, out of the app's own folder. */
