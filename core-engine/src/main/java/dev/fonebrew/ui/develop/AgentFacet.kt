@@ -98,11 +98,11 @@ fun AgentFacet() {
     Text("Model", style = MaterialTheme.typography.labelMedium)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         runnable.forEach { s ->
-            WireButton((if (s.isOnDevice) "⌂ " else "☁ ") + s.displayName, selected = s.id == modelId, enabled = !busy, onClick = { modelId = s.id })
+            WireButton((if (s.isOnDevice) "⌂ " else "☁ ") + s.displayName.removePrefix("☁").trim(), selected = s.id == modelId, enabled = !busy, onClick = { modelId = s.id })
         }
     }
     val spec = runnable.firstOrNull { it.id == modelId }
-    spec?.let { Hint(EngineBadge(it.displayName, cloud = !it.isOnDevice).let { b -> "${b.glyph} ${b.label}" }) }
+    spec?.let { Hint(EngineBadge(it.displayName.removePrefix("☁").trim(), cloud = !it.isOnDevice).let { b -> "${b.glyph} ${b.label}" }) }
     if (spec == null && dev.fonebrew.domain.agent.AgentModelDefault.needsExplicitCloudChoice(runnable)) {
         Hint("No on-device model is available. Choosing a ☁ model sends the files the agent reads to that provider - pick one to continue.")
     }
@@ -136,7 +136,7 @@ fun AgentFacet() {
     }
     if (busy) Hint("You can leave. It carries on, and the changes wait here for you.")
     status?.let { Spacer(Modifier.height(8.dp)); Hint(it) }
-    val badge = spec?.let { EngineBadge(it.displayName, cloud = !it.isOnDevice) }
+    val badge = spec?.let { EngineBadge(it.displayName.removePrefix("☁").trim(), cloud = !it.isOnDevice) }
     if (busy && badge != null) AgentRunLogView(badge, emptyList(), now.steps, now.totals, null, format)
     proposal?.let { p ->
         Spacer(Modifier.height(6.dp))
@@ -144,7 +144,7 @@ fun AgentFacet() {
             WireButton(if (showLog) "Hide the steps" else "Show the steps", onClick = { showLog = !showLog })
             if (showLog) AgentRunLogView(log, format)
         }
-        if (approved == null) WireButton("Review ${p.changeSet.effective.size} change(s)", enabled = !p.changeSet.isEmpty, onClick = { reviewing = true })
+        if (approved == null) WireButton("Look at the changes", enabled = !p.changeSet.isEmpty, onClick = { reviewing = true })
     }
 
     val ap = approved

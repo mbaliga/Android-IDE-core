@@ -110,7 +110,7 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         // Written work is what it can be let loose on; suggesting stays with a model picked by name.
         if (choices.works && container.chooser.ready()) WireButton("This phone chooses", selected = phoneChooses, onClick = { modelId = dev.fonebrew.data.Chooser.MODEL_ID })
-        runnable.forEach { s -> WireButton((if (s.isOnDevice) "⌂ " else "☁ ") + s.displayName, selected = s.id == modelId, onClick = { modelId = s.id }) }
+        runnable.forEach { s -> WireButton((if (s.isOnDevice) "⌂ " else "☁ ") + s.displayName.removePrefix("☁").trim(), selected = s.id == modelId, onClick = { modelId = s.id }) }
     }
     if (phoneChooses && cloud.isNotEmpty()) Hint("It may choose ☁ ${cloud.joinToString(" or ") { it.displayName.removePrefix("☁").trim() }}, which then gets the files the agent reads.")
     if (spec == null && !phoneChooses && AgentModelDefault.needsExplicitCloudChoice(runnable)) Hint("A ☁ model gets the files the agent reads. Pick one to go on.")
@@ -164,7 +164,7 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     if (needsName) { Spacer(Modifier.height(8.dp)); CommitName { needsName = false; go() } }
 }
 
-private fun badgeOf(s: dev.fonebrew.domain.model.ModelSpec) = EngineBadge(s.displayName, cloud = !s.isOnDevice)
+private fun badgeOf(s: dev.fonebrew.domain.model.ModelSpec) = EngineBadge(s.displayName.removePrefix("☁").trim(), cloud = !s.isOnDevice)
 
 @Composable
 private fun money(): (Long) -> String {
@@ -247,7 +247,8 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     val files = o.changes.effective.size
     Text(now.ask?.objective.orEmpty(), style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(4.dp))
-    Hint(now.status ?: o.words)
+    // What it says it did is the next line, so the way it ended needn't say it again.
+    Hint(if (o.stop == dev.fonebrew.domain.agent.StopReason.FINISHED && !o.undone && now.status == o.words) "✓ Finished" else now.status ?: o.words)
     now.chosen?.let { Hint(it) }
     o.summary?.takeIf { it.isNotBlank() }?.let { Spacer(Modifier.height(6.dp)); Text(it, style = MaterialTheme.typography.bodyMedium) }
     Spacer(Modifier.height(8.dp))

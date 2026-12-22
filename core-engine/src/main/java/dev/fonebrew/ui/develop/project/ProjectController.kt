@@ -164,7 +164,7 @@ class ProjectController(
                 PullResult.UpToDate -> "Already up to date."
                 is PullResult.FastForwarded -> "Fast-forwarded to ${r.head.take(10)}."
                 is PullResult.Merged -> "Merged cleanly as ${r.head.take(10)}. Push when you are ready."
-                is PullResult.Conflicts -> "Merge stopped: ${r.paths.size} file(s) conflict. Resolve them below - nothing is lost, and you can abort."
+                is PullResult.Conflicts -> "Merge stopped: ${if (r.paths.size == 1) "1 file clashes" else "${r.paths.size} files clash"}. Resolve them below - nothing is lost, and you can abort."
             }
         }
     }
