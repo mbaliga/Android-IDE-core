@@ -90,6 +90,7 @@ class AppContainer(context: Context) {
     val runJournal by lazy { dev.fonebrew.data.execution.FileRunJournal(File(files, "runs/journal")) }
     val localExecutionProvider by lazy {
         dev.fonebrew.domain.execution.LocalProcessExecutionProvider(
+            shell = dev.fonebrew.data.remote.Tools.shell,
             allowedRoots = listOf(File(files, "projects/trees"), File(files, "terminal/home")),
             journal = runJournal, spillDir = File(files, "runs/logs"),
         )
