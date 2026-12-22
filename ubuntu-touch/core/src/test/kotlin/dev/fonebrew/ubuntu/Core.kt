@@ -31,7 +31,9 @@ object Core {
     init {
         KeystoreSecret.file = File(home, "keep.key")
         val app = FonebrewApp(Context(File(home, "data"), File(home, "cache")))
-        runBlocking(Dispatchers.Main) { Rooms(app).into(wire) }
+        // Under a name of its own: another thread may not touch this object until it is made.
+        val to = wire
+        runBlocking(Dispatchers.Main) { Rooms(app).into(to) }
     }
 
     private fun heard(line: String) {

@@ -217,6 +217,7 @@ main core-engine/src/main/java/dev/fonebrew/domain/cost/ProviderUsage.kt
 main core-engine/src/main/java/dev/fonebrew/domain/cost/Till.kt
 main core-engine/src/main/java/dev/fonebrew/domain/cost/UsageAccumulator.kt
 main core-engine/src/main/java/dev/fonebrew/domain/council/Agent.kt
+main core-engine/src/main/java/dev/fonebrew/domain/council/AnswerCost.kt
 main core-engine/src/main/java/dev/fonebrew/domain/council/CouncilRouting.kt
 main core-engine/src/main/java/dev/fonebrew/domain/council/Escalation.kt
 main core-engine/src/main/java/dev/fonebrew/domain/council/PatternLibrary.kt
