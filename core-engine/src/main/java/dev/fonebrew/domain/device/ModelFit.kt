@@ -44,9 +44,9 @@ object ModelFit {
             else -> FitVerdict.WONT_FIT
         }
         val reason = when (verdict) {
-            FitVerdict.FITS -> "fits comfortably"
-            FitVerdict.TIGHT -> "tight — close other apps; may be slow"
-            FitVerdict.WONT_FIT -> "needs ~${gb(required)} GB, only ~${gb(usable)} GB usable"
+            FitVerdict.FITS -> "Fits comfortably"
+            FitVerdict.TIGHT -> "A tight fit, so replies may be slow"
+            FitVerdict.WONT_FIT -> "Needs about ${gb(required)} GB of memory. This phone can spare ${gb(usable)}."
         }
         return FitResult(verdict, required, usable, reason)
     }

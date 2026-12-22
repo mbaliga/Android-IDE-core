@@ -2,6 +2,7 @@ package dev.fonebrew.ui.develop
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HylePill
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.contracts.execution.CancelMode
 import dev.fonebrew.contracts.execution.ExecutionEvent
@@ -40,6 +43,8 @@ import dev.fonebrew.domain.execution.RunOutcomes
 import dev.fonebrew.domain.execution.RunTarget
 import dev.fonebrew.domain.execution.RunTargetCatalog
 import dev.fonebrew.ui.components.ProvenanceBadge
+import dev.fonebrew.ui.rooms.SettingsLink
+import dev.fonebrew.ui.rooms.SettingsSection
 import kotlinx.coroutines.launch
 
 /**
@@ -93,6 +98,7 @@ fun RunPanel() {
         container.gitBrowse.list(host, token, "").onSuccess { entries -> RunCommandPresets.detect(entries.map { it.name })?.let { command = it } }
     }
 
+    var allowing by remember { mutableStateOf(false) }
     var gate by remember { mutableStateOf<Preflight?>(null) }
     var busy by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf("") }
@@ -137,7 +143,7 @@ fun RunPanel() {
                 is ProjectLaunch.Started -> follow(r.started, t, r.writeBack)
                 is ProjectLaunch.Refused -> { gate = r.why; busy = false }
                 is ProjectLaunch.Unavailable -> {
-                    error = r.reason + (if (t is RunTarget.Ci) " - add a token for this host in Settings, Dev." else "")
+                    error = r.reason + (if (t is RunTarget.Ci) ". Add a token for this host in Settings, Dev." else "")
                     busy = false
                 }
             }
@@ -156,56 +162,56 @@ fun RunPanel() {
         }
     }
 
-    Text("Run command", style = MaterialTheme.typography.titleSmall)
-    Hint(
-        "Run your project's build/test command for real - not a chat prompt. Every run goes through this app's authority " +
-            "check at the moment it starts: a remote host or CI target always needs a fresh confirm; this phone and Termux run " +
-            "straight through once you've allowed them once. Runs on this phone or in Termux use the project's files.",
-    )
-    Spacer(Modifier.height(8.dp))
-    Text("Where", style = MaterialTheme.typography.labelMedium)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        targets.forEach { t -> WireButton(t.label, selected = t.targetId == selectedTargetId, enabled = !busy, onClick = { selectedTargetId = t.targetId }) }
-    }
-    if (!termuxInstalled) Hint("Termux is not installed, so only this phone's shell (toybox) is available locally. Install Termux for compilers and interpreters.")
-    target?.let { Spacer(Modifier.height(4.dp)); ProvenanceBadge(it.provenance) }
-    if (usesProject) {
-        Spacer(Modifier.height(4.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsSection(
+            "Run a command",
+            info = "Runs for real, not as a question to a model. Fonebrew asks before the first run on this phone or in Termux, and before " +
+                "every run on another machine or your Git host.",
+        ) {}
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            WireButton("Allow the agent here", onClick = { target?.let { driver.grant(it, LaunchSource.AGENT); status = "The agent may now ask to run commands on ${it.label} (it still asks you before each one)." } })
-            WireButton("Allow Loops here", onClick = { target?.let { driver.grant(it, LaunchSource.LOOP); status = "Loops with a Run command step may now run on ${it.label} once you confirm the run." } })
+            targets.forEach { t -> WireButton(t.label, selected = t.targetId == selectedTargetId, enabled = !busy, onClick = { selectedTargetId = t.targetId }) }
         }
-        Hint("The agent and Loops are separate from you: your own permission never covers them.")
-        Spacer(Modifier.height(6.dp))
-        Text("Project", style = MaterialTheme.typography.labelMedium)
-        if (projects.isEmpty()) Hint("No project yet - clone one under Develop → Project, then run commands in it.")
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            projects.forEach { p -> WireButton(p.name, selected = p.id == projectId, enabled = !busy, onClick = { projectId = p.id }) }
-        }
-        if (target is RunTarget.Termux) Hint("The project is copied into a private scratch folder in Termux for each run; on success, new and changed files come back - never over a file you edited meanwhile.")
-    }
-    Spacer(Modifier.height(8.dp))
-    com.asystemofcells.hyle.cells.HyleField(command, { command = it }, label = if (target is RunTarget.Ci) "Workflow file (e.g. ci.yml)" else "Command", modifier = Modifier.fillMaxWidth())
-    if (target is RunTarget.Ci) {
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            WireButton("CI: ci.yml", selected = command == RunCommandPresets.DEFAULT_CI_WORKFLOW, enabled = !busy, onClick = { command = RunCommandPresets.DEFAULT_CI_WORKFLOW })
-            WireButton("Self-build (phone + watch)", selected = command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW, enabled = !busy, onClick = { command = dev.fonebrew.domain.builds.SelfBuild.WORKFLOW })
-        }
-        if (command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW) Hint("Builds, tests and signs this app on the host's CI at the latest commit of ${(target as RunTarget.Ci).host.branch}. It never publishes. Results appear under Builds → Self-build once the run finishes.")
-    }
-    Spacer(Modifier.height(4.dp))
-    RecipesSection(termuxReady = target is RunTarget.Termux, onRunStep = { command = it }, onMessage = { status = it })
-    Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WireButton(if (busy) "Running…" else "Run", enabled = !busy && target != null && command.isNotBlank() && (!usesProject || project != null), onClick = { begin() })
-        if (busy && live != null) WireButton("■ Stop", onClick = {
-            val l = live ?: return@WireButton
-            scope.launch {
-                val c = l.provider.cancel(l.handle, CancelMode.COOPERATIVE)
-                status = (c.knownStoppedDescription ?: "stop requested") + " (" + c.resultingState.name.lowercase().replace('_', ' ') + ")"
+        target?.let { ProvenanceBadge(it.provenance) }
+        if (!termuxInstalled && target is RunTarget.Local) Hint("This phone has a basic shell. Install Termux for compilers and interpreters.")
+        if (target is RunTarget.Termux) Hint("Each run works on a copy. New and changed files come back when it succeeds, never over one you edited meanwhile.")
+        if (usesProject) {
+            if (projects.isEmpty()) Hint("Clone a project under Projects first.")
+            else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                projects.forEach { p -> WireButton(p.name, selected = p.id == projectId, enabled = !busy, onClick = { projectId = p.id }) }
             }
-        })
+        }
+        com.asystemofcells.hyle.cells.HyleField(command, { command = it }, label = if (target is RunTarget.Ci) "Workflow file" else "Command", placeholder = if (target is RunTarget.Ci) "ci.yml" else null, modifier = Modifier.fillMaxWidth())
+        if (target is RunTarget.Ci) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                WireButton("ci.yml", selected = command == RunCommandPresets.DEFAULT_CI_WORKFLOW, enabled = !busy, onClick = { command = RunCommandPresets.DEFAULT_CI_WORKFLOW })
+                WireButton("Build Fonebrew", selected = command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW, enabled = !busy, onClick = { command = dev.fonebrew.domain.builds.SelfBuild.WORKFLOW })
+            }
+            if (command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW) Hint("Builds, tests and signs this app at the latest commit of ${(target as RunTarget.Ci).host.branch}. It never publishes. Find it under Builds when it finishes.")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HylePill(
+                if (busy) "Running" else "Run", { begin() }, glyph = if (busy) null else HyleGlyph.PLAY,
+                enabled = !busy && target != null && command.isNotBlank() && (!usesProject || project != null),
+            )
+            if (busy && live != null) WireButton("Stop", onClick = {
+                val l = live ?: return@WireButton
+                scope.launch {
+                    val c = l.provider.cancel(l.handle, CancelMode.COOPERATIVE)
+                    status = (c.knownStoppedDescription ?: "Asked it to stop") + " (" + c.resultingState.name.lowercase().replace('_', ' ') + ")"
+                }
+            })
+        }
+        if (usesProject && target != null) {
+            SettingsLink("Who else may run here", { allowing = !allowing }, if (allowing) "Hide" else "Agent, Loops")
+            if (allowing) {
+                Hint("Your own permission never covers them.")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WireButton("Allow the agent", onClick = { driver.grant(target, LaunchSource.AGENT); status = "The agent may now ask to run commands on ${target.label}. It still asks you before each one." })
+                    WireButton("Allow Loops", onClick = { driver.grant(target, LaunchSource.LOOP); status = "Loops that run a command may now do it on ${target.label}, once you confirm the run." })
+                }
+            }
+        }
+        RecipesSection(termuxReady = target is RunTarget.Termux, onRunStep = { command = it }, onMessage = { status = it })
     }
     status?.let { Hint(it) }
 
@@ -215,7 +221,7 @@ fun RunPanel() {
             Spacer(Modifier.height(8.dp))
             WireBox {
                 Text("Allow ${target?.label} to run commands?", style = MaterialTheme.typography.bodyMedium)
-                Hint("No authority reaches this target yet (${g.reasonCode.lowercase().replace('_', ' ')}). Allowing scopes only this one target and this one capability - never a blanket grant.")
+                Hint("This covers running commands on ${target?.label} and nothing else.")
                 Spacer(Modifier.height(6.dp))
                 WireButton("Allow", onClick = {
                     val t = target ?: return@WireButton
@@ -228,10 +234,10 @@ fun RunPanel() {
         is Preflight.NeedsConfirmation -> {
             Spacer(Modifier.height(8.dp))
             WireBox {
-                Text("Confirm: run on ${target?.label}?", style = MaterialTheme.typography.bodyMedium)
-                Hint("This target is watched (${g.promptRef}) - confirm each run, on purpose, every time.")
+                Text("Run this on ${target?.label}?", style = MaterialTheme.typography.bodyMedium)
+                Hint("It runs outside this phone, so Fonebrew asks every time.")
                 Spacer(Modifier.height(6.dp))
-                WireButton("Confirm & run", onClick = { target?.let { launch(it, Confirmation(g.promptRef)) } })
+                WireButton("Run it", onClick = { target?.let { launch(it, Confirmation(g.promptRef)) } })
             }
         }
     }

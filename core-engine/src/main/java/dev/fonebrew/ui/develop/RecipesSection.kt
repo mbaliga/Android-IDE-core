@@ -55,7 +55,7 @@ fun RecipesSection(termuxReady: Boolean, onRunStep: (command: String) -> Unit, o
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Int?>(null) }
-    WireButton(if (open) "▾ Recipes" else "▸ Recipes (Python, TypeScript, C, Rust)", onClick = { open = !open })
+    dev.fonebrew.ui.rooms.SettingsLink("Recipes", { open = !open }, if (open) "Hide" else "Python, TypeScript, C, Rust")
     if (!open) return
     if (!termuxReady) Hint("Recipes run in Termux. Choose Termux above (install it first if it isn't there).")
     RecipeCatalog.all.forEach { r ->

@@ -1,10 +1,10 @@
 package dev.fonebrew.ui.develop
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
@@ -16,8 +16,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.theme.LocalHyleColors
+import dev.fonebrew.domain.audit.AuditCheck
 import dev.fonebrew.domain.audit.AuditChecklist
 import dev.fonebrew.domain.audit.AuditStatus
+import dev.fonebrew.ui.rooms.SettingsSection
 
 /**
  * Audit (free/core): a **to-do list of checks, not a scanner**. Fonebrew deliberately does not
@@ -33,65 +36,37 @@ import dev.fonebrew.domain.audit.AuditStatus
 fun AuditFacet(onRunPrompt: (String) -> Unit) {
     var checks by remember { mutableStateOf(AuditChecklist.default()) }
 
-    dev.fonebrew.ui.rooms.SettingsSection(
-        "Checks",
-        info = "A list of things worth checking, not a scanner. Run asks for the check in Chat, where the model can use the " +
-            "real tool. You record how it went.",
-    ) {}
-
-    // The one exception to "Run fires a chat prompt": this panel runs a real command on a real
-    // target (this phone / an SSH host / your CI), through the Execution Contract + Authority
-    // engine — see [RunPanel]'s own doc comment for why it lives here rather than a fifth tab.
+    // The one place here where Run means a real command on a real target; see [RunPanel].
     RunPanel()
-    Spacer(Modifier.height(16.dp))
 
     val counts = AuditChecklist.summary(checks)
-    Text(
-        "${counts.total} checks · ✓${counts.passed} ✗${counts.failed} " +
-            "· ${counts.running} running · ${counts.pending} pending · ${counts.skipped} skipped",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(8.dp))
+    val done = counts.passed + counts.failed + counts.skipped
+    SettingsSection(
+        "Checks",
+        info = "Things worth checking, not a scanner. Ask puts the check to your model in Chat, where it can use the real tool. You record how it went.",
+        trailing = {
+            Text(
+                if (done == 0) "${counts.total} to go" else "$done of ${counts.total}" + if (counts.failed > 0) ", ${counts.failed} failed" else "",
+                style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid,
+            )
+        },
+    ) { checks.forEach { check -> CheckRow(check, onAsk = {
+        onRunPrompt(AuditChecklist.promptFor(check))
+        checks = AuditChecklist.withStatus(checks, check.id, AuditStatus.RUNNING)
+    }) { checks = AuditChecklist.withStatus(checks, check.id, it) } } }
+}
 
-    for (check in checks) {
-        WireBox {
-            Text(check.title, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                // Pass/Fail/Skip already show their state via the highlighted button below —
-                // repeating the word here would double-encode the same fact as label + fill.
-                // Only PENDING/RUNNING have no matching button, so only they need the word.
-                if (check.status == AuditStatus.PENDING || check.status == AuditStatus.RUNNING) {
-                    "${check.category.name.lowercase()} · ${check.status.name.lowercase()}"
-                } else {
-                    check.category.name.lowercase()
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                check.description,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                WireButton("Run") {
-                    onRunPrompt(AuditChecklist.promptFor(check))
-                    checks = AuditChecklist.withStatus(checks, check.id, AuditStatus.RUNNING)
-                }
-                WireButton("Pass", selected = check.status == AuditStatus.PASSED) {
-                    checks = AuditChecklist.withStatus(checks, check.id, AuditStatus.PASSED)
-                }
-                WireButton("Fail", selected = check.status == AuditStatus.FAILED) {
-                    checks = AuditChecklist.withStatus(checks, check.id, AuditStatus.FAILED)
-                }
-                WireButton("Skip", selected = check.status == AuditStatus.SKIPPED) {
-                    checks = AuditChecklist.withStatus(checks, check.id, AuditStatus.SKIPPED)
-                }
+/** One check: what it is, asking for it, and how it went. The outcome is a word, never only a color. */
+@Composable
+private fun CheckRow(check: AuditCheck, onAsk: () -> Unit, onOutcome: (AuditStatus) -> Unit) {
+    val c = LocalHyleColors.current
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(check.title, style = MaterialTheme.typography.bodyLarge, color = c.textHigh)
+        Text(check.description, style = MaterialTheme.typography.bodySmall, color = c.textMid)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            WireButton(if (check.status == AuditStatus.RUNNING) "Asked" else "Ask", onClick = onAsk)
+            for ((status, word) in listOf(AuditStatus.PASSED to "Passed", AuditStatus.FAILED to "Failed", AuditStatus.SKIPPED to "Skip")) {
+                WireButton(word, selected = check.status == status, onClick = { onOutcome(status) })
             }
         }
     }

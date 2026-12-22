@@ -132,6 +132,9 @@ class UiTourTest {
         back()
 
         stop("03-settings") { room("Settings") }
+        stop("03-settings-cloud") { tap("Models"); tap("Cloud, your key") }
+        stop("03-settings-cloud-key") { tap("Groq") }
+        runCatching { tap("On this phone") }
         for (t in listOf("Models", "Dev", "About")) stop("03-settings-${t.lowercase()}") { tap(t) }
         back()
         stop("04-todo") { room("To-do") }

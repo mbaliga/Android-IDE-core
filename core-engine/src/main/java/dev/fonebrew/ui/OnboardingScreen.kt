@@ -163,10 +163,6 @@ private fun ModelPage(onUseKey: () -> Unit) {
         onUseKey = onUseKey,
         title = if (builtIn) "Or download a stronger one" else "Pick a model to talk to",
     )
-    Text(
-        "You can also add a cloud model with your own key later, in Settings.",
-        style = MaterialTheme.typography.bodyMedium, color = c.textMid,
-    )
 }
 
 @Composable

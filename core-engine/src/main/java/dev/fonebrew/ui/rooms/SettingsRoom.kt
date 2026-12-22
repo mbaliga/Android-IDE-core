@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -50,11 +51,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.theme.LocalHyleColors
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.asystemofcells.hyle.component.HyleOnOffToggle
 import com.asystemofcells.hyle.component.HyleContextMenu
 import com.asystemofcells.hyle.component.HyleTree
 import dev.fonebrew.data.GitBrowse
@@ -71,16 +73,18 @@ import dev.fonebrew.domain.council.Generator
 import dev.fonebrew.ui.codelens.CodeLensScreen
 import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.inference.EngineGenerator
+import dev.fonebrew.domain.cloud.KnownProvider
+import dev.fonebrew.domain.cloud.OfferedModel
 import dev.fonebrew.domain.cloud.ProviderKind
-import dev.fonebrew.domain.image.ImageProvider
 import dev.fonebrew.domain.image.ImageProviderKind
-import dev.fonebrew.data.Object3dProviderConfig
 import dev.fonebrew.domain.object3d.Object3dCloudProvider
 import dev.fonebrew.flavor.InvocationFeatures
 import dev.fonebrew.ui.SettingsViewModel
 import com.asystemofcells.hyle.cells.HyleField as DesktopHyleField
 import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphButton
 import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleDropdownField
 import dev.fonebrew.ui.theme.ThemePicker
@@ -517,11 +521,10 @@ private fun TextSettings(viewModel: SettingsViewModel) {
     var adding by rememberSaveable { mutableStateOf(false) }
     SettingsSection("Your providers", info = "A cloud model runs only when you choose it. Keys are encrypted on this phone and sent only to the provider you use.") {
         for (p in providers) {
-            ProviderRow(
-                provider = p,
-                hasKey = viewModel.hasKey(p.id),
+            ProviderLine(
+                p.displayName, p.model, viewModel.hasKey(p.id),
                 onEdit = { editing = p; adding = false },
-                onDelete = { if (editing?.id == p.id) editing = null; viewModel.remove(p.id) },
+                onRemove = { if (editing?.id == p.id) editing = null; viewModel.remove(p.id) },
             )
         }
         if (editing == null && !adding && providers.isNotEmpty()) {
@@ -742,16 +745,10 @@ private fun FallbackPricingEditor(
 @Composable
 private fun ImageSettings(viewModel: SettingsViewModel) {
     val imageProviders by viewModel.imageProviders.collectAsState()
-    Text(
-        "On-device generation is the default; cloud image providers are watched and " +
-            "opt-in, keys encrypted on this device.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    for (p in imageProviders) {
-        ImageProviderRow(p, viewModel.hasImageKey(p.id)) { viewModel.removeImage(p.id) }
+    SettingsSection("Your providers", info = "Pictures are made on this phone unless you choose one of these. Keys are encrypted on this phone and sent only to the provider you use.") {
+        for (p in imageProviders) ProviderLine(p.displayName, p.model, viewModel.hasImageKey(p.id), null) { viewModel.removeImage(p.id) }
+        ImageProviderForm(onSave = viewModel::saveImage)
     }
-    ImageProviderForm(onSave = viewModel::saveImage)
 }
 
 /** docs/design/objects-3d.md §1/§4: "On-device explains the procedural path (uses the active
@@ -760,15 +757,7 @@ private fun ImageSettings(viewModel: SettingsViewModel) {
  *  chat model is already active, so this tab is explanatory only, not another Models shelf. */
 @Composable
 private fun Object3dOnDeviceSettings() {
-    Text("On-device 3D generation", style = MaterialTheme.typography.titleSmall)
-    Text(
-        "Prompts your active chat model for a compact 3D scene (or, if it prefers, raw mesh " +
-            "text) — nothing extra to download. The result is checked before it's saved; an " +
-            "invalid reply gets one corrected retry, then an honest failure. Reach it from the " +
-            "composer's + menu → \"Generate 3D…\" → On-device.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    SettingsNote("Your chat model draws 3D objects, so there is nothing extra to download. Start one from the + in Chat.")
 }
 
 /** docs/design/objects-3d.md §1/§5: Meshy/Tripo provider configs, each a watched object
@@ -776,78 +765,22 @@ private fun Object3dOnDeviceSettings() {
 @Composable
 private fun Object3dCloudSettings(viewModel: SettingsViewModel) {
     val object3dProviders by viewModel.object3dProviders.collectAsState()
-    Text(
-        "On-device generation is the default; cloud 3D providers are watched and opt-in " +
-            "per use, keys encrypted on this device.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    for (p in object3dProviders) {
-        Object3dProviderRow(p, viewModel.hasObject3dKey(p.id)) { viewModel.removeObject3d(p.id) }
-    }
-    Object3dProviderForm(onSave = viewModel::saveObject3d)
-}
-
-@Composable
-private fun Object3dProviderRow(provider: Object3dProviderConfig, hasKey: Boolean, onDelete: () -> Unit) {
-    HylePanel {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("${provider.displayName} · watched", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "${provider.kind.label} · ${provider.baseUrl}" + if (hasKey) " · key set" else " · no key",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (hasKey) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-                )
-            }
-            TextButton(onClick = onDelete) { Text("Remove") }
-        }
+    SettingsSection("Your providers", info = "3D objects are made on this phone unless you choose one of these. Keys are encrypted on this phone and sent only to the provider you use.") {
+        for (p in object3dProviders) ProviderLine(p.displayName, p.kind.label, viewModel.hasObject3dKey(p.id), null) { viewModel.removeObject3d(p.id) }
+        Object3dProviderForm(onSave = viewModel::saveObject3d)
     }
 }
 
 @Composable
-private fun Object3dProviderForm(
-    onSave: (Object3dCloudProvider, String, String, String) -> Unit,
-) {
-    var kind by remember { mutableStateOf(Object3dCloudProvider.MESHY) }
-    var name by remember { mutableStateOf("") }
-    var baseUrl by remember { mutableStateOf(kind.apiBaseUrl) }
+private fun Object3dProviderForm(onSave: (Object3dCloudProvider, String, String, String) -> Unit) {
+    var kind by remember { mutableStateOf<Object3dCloudProvider?>(null) }
     var apiKey by remember { mutableStateOf("") }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HyleDropdownField(
-            value = kind.label,
-            options = Object3dCloudProvider.entries.map { it.label },
-            onSelect = { i ->
-                kind = Object3dCloudProvider.entries[i]
-                baseUrl = kind.apiBaseUrl
-            },
-            label = "Type",
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DesktopHyleField(name, { name = it }, label = "Display name", modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(
-            baseUrl, { baseUrl = it },
-            label = "Base URL",
-            mandatory = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DesktopHyleField(
-            apiKey, { apiKey = it },
-            label = "API key (encrypted on-device)",
-            mandatory = true,
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        HylePill(
-            "Save 3D provider",
-            onClick = { onSave(kind, name, baseUrl, apiKey); name = ""; apiKey = "" },
-            enabled = apiKey.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsChoice(null, Object3dCloudProvider.entries.map { it to it.label }, kind) { kind = it }
+        val who = kind ?: return@Column
+        KeyField(apiKey) { apiKey = it }
+        HylePill("Add", onClick = { onSave(who, who.label, who.apiBaseUrl, apiKey.trim()); apiKey = ""; kind = null }, enabled = apiKey.isNotBlank())
     }
 }
 
@@ -1584,88 +1517,71 @@ private fun GitConnectForm(
 }
 
 @Composable
-private fun ImageProviderRow(provider: ImageProvider, hasKey: Boolean, onDelete: () -> Unit) {
-    HylePanel {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(provider.displayName, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "${provider.kind.label} · ${provider.model}" + if (hasKey) " · key set" else " · no key",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (hasKey) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-                )
-            }
-            TextButton(onClick = onDelete) { Text("Remove") }
-        }
-    }
-}
-
-@Composable
-private fun ImageProviderForm(
-    onSave: (ImageProviderKind, String, String, String, String) -> Unit,
-) {
-    var kind by remember { mutableStateOf(ImageProviderKind.OPENAI_IMAGE) }
+private fun ImageProviderForm(onSave: (ImageProviderKind, String, String, String, String) -> Unit) {
+    var kind by remember { mutableStateOf<ImageProviderKind?>(null) }
     var name by remember { mutableStateOf("") }
-    var baseUrl by remember { mutableStateOf(kind.defaultBaseUrl) }
-    var model by remember { mutableStateOf(kind.defaultModel) }
+    var baseUrl by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HyleDropdownField(
-            value = kind.label,
-            options = ImageProviderKind.entries.map { it.label },
-            onSelect = { i ->
-                kind = ImageProviderKind.entries[i]
-                baseUrl = kind.defaultBaseUrl
-                model = kind.defaultModel
-            },
-            label = "Type",
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DesktopHyleField(name, { name = it }, label = "Display name", modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(baseUrl, { baseUrl = it }, label = "Base URL", mandatory = true, modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(model, { model = it }, label = "Model id", mandatory = true, modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(
-            apiKey, { apiKey = it },
-            label = "API key (encrypted on-device)",
-            mandatory = true,
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsChoice(null, ImageProviderKind.entries.map { it to it.label }, kind) { pick ->
+            kind = pick
+            if (pick != null) { baseUrl = pick.defaultBaseUrl; model = pick.defaultModel }
+        }
+        val who = kind ?: return@Column
+        KeyField(apiKey) { apiKey = it }
+        SettingsLink("Details", { details = !details }, if (details) "Hide" else "Name, model, address")
+        if (details) {
+            DesktopHyleField(name, { name = it }, label = "Name in the app", modifier = Modifier.fillMaxWidth())
+            DesktopHyleField(model, { model = it }, label = "Model", modifier = Modifier.fillMaxWidth())
+            DesktopHyleField(baseUrl, { baseUrl = it }, label = "Address", modifier = Modifier.fillMaxWidth())
+        }
         HylePill(
-            "Save image provider",
-            onClick = { onSave(kind, name, baseUrl, model, apiKey); name = ""; apiKey = "" },
-            enabled = apiKey.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
+            "Add",
+            onClick = { onSave(who, name, baseUrl, model, apiKey.trim()); name = ""; apiKey = ""; kind = null; details = false },
+            enabled = apiKey.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank(),
         )
     }
 }
 
 @Composable
-private fun ProviderRow(
-    provider: CloudProvider,
-    hasKey: Boolean,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    HylePanel(onClick = onEdit) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("${provider.displayName} · watched", style = MaterialTheme.typography.bodyMedium)
+private fun KeyField(value: String, onChange: (String) -> Unit) = DesktopHyleField(
+    value, onChange, label = "Your key", mandatory = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+)
+
+/** One connected provider: its name, that it is a cloud one, and the way to take it out again. */
+@Composable
+private fun ProviderLine(name: String, detail: String, hasKey: Boolean, onEdit: (() -> Unit)?, onRemove: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    val c = LocalHyleColors.current
+    Row(
+        Modifier.fillMaxWidth().then(if (onEdit != null) Modifier.clickable(role = Role.Button, onClickLabel = "Change", onClick = onEdit) else Modifier).heightIn(min = 64.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = c.textHigh)
+            Text(
+                "Cloud · $detail" + if (hasKey) "" else " · needs a key",
+                style = MaterialTheme.typography.bodySmall, color = if (hasKey) c.textMid else c.textHigh,
+            )
+        }
+        HyleGlyphButton(HyleGlyph.DELETE, "Remove $name", { asking = true }, tint = c.textMid, glyphSize = 20.dp)
+    }
+    if (asking) {
+        dev.fonebrew.ui.chat.ChatSheet({ asking = false }) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
                 Text(
-                    "${provider.kind.label} · ${provider.model}" +
-                        (if (hasKey) " · key set" else " · no key") + " · tap to edit",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (hasKey) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    "Remove $name and its key?", style = MaterialTheme.typography.headlineSmall, color = c.textHigh,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
+                HylePill("Remove", { asking = false; onRemove() }, tone = HylePillTone.DANGER, height = 56.dp)
+                HylePill("Take me back", { asking = false }, tone = HylePillTone.TEXT)
             }
-            TextButton(onClick = onDelete) { Text("Remove") }
         }
     }
 }
@@ -1677,73 +1593,99 @@ private fun ProviderForm(
     onCancelEdit: () -> Unit,
 ) {
     // Keyed on the provider being edited so tapping a card reloads the form.
+    var known by remember(editing) { mutableStateOf(editing?.let(KnownProvider::of)) }
     var kind by remember(editing) { mutableStateOf(editing?.kind ?: ProviderKind.OPENAI_COMPATIBLE) }
     var name by remember(editing) { mutableStateOf(editing?.displayName ?: "") }
-    var baseUrl by remember(editing) { mutableStateOf(editing?.baseUrl ?: kind.defaultBaseUrl) }
+    var baseUrl by remember(editing) { mutableStateOf(editing?.baseUrl ?: "") }
     var model by remember(editing) { mutableStateOf(editing?.model ?: "") }
     var contextWindow by remember(editing) { mutableStateOf((editing?.contextWindow ?: 8192).toString()) }
     var supportsVision by remember(editing) { mutableStateOf(editing?.supportsVision ?: true) }
     var apiKey by remember(editing) { mutableStateOf("") }
+    var details by remember(editing) { mutableStateOf(false) }
+    var offered by remember(editing) { mutableStateOf<List<OfferedModel>?>(null) }
+    var choosing by remember(editing) { mutableStateOf(false) }
+    var asking by remember(editing) { mutableStateOf(false) }
+    var trouble by remember(editing) { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val lister = remember { dev.fonebrew.data.ProviderModels() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HyleDropdownField(
-            value = kind.label,
-            options = ProviderKind.entries.map { it.label },
-            onSelect = { i ->
-                kind = ProviderKind.entries[i]
-                // Reset base URL to the new kind's default.
-                baseUrl = kind.defaultBaseUrl
-            },
-            label = "Type",
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DesktopHyleField(name, { name = it }, label = "Display name", modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(baseUrl, { baseUrl = it }, label = "Base URL", mandatory = true, modifier = Modifier.fillMaxWidth())
-        DesktopHyleField(
-            model, { model = it },
-            label = "Model id",
-            placeholder = "gpt-4o · claude-opus-4-8 · deepseek-chat",
-            mandatory = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        DesktopHyleField(
-            contextWindow, { contextWindow = it.filter(Char::isDigit) },
-            label = "Context window (tokens)",
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Model understands images", style = MaterialTheme.typography.bodyMedium)
-            HyleOnOffToggle(checked = supportsVision, onCheckedChange = { supportsVision = it })
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsChoice(null, KnownProvider.entries.map { it to it.label }, known) { pick ->
+            if (pick != known && pick != null) {
+                known = pick; kind = pick.kind; baseUrl = pick.baseUrl; offered = null; trouble = null; model = ""
+                if (name.isBlank() || KnownProvider.entries.any { it.label == name }) name = if (pick == KnownProvider.OTHER) "" else pick.label
+            }
+        }
+        val who = known ?: return@Column
+        // A stored key belongs to the address it was given for: a new address needs its own.
+        val keepsKey = editing != null && editing.baseUrl.trimEnd('/') == baseUrl.trim().trimEnd('/') && editing.kind == kind
+        if (who == KnownProvider.OTHER) {
+            DesktopHyleField(baseUrl, { baseUrl = it }, label = "Address", placeholder = "http://192.168.1.4:11434/v1", mandatory = true, modifier = Modifier.fillMaxWidth())
         }
         DesktopHyleField(
-            apiKey, { apiKey = it },
-            label = if (editing == null) "API key (encrypted on-device)" else "API key (blank = keep stored)",
-            mandatory = editing == null,
+            apiKey, { apiKey = it; trouble = null },
+            label = if (keepsKey) "Your key (empty keeps the one you have)" else "Your key",
+            mandatory = !keepsKey,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
+        DesktopHyleField(model, { model = it }, label = "Model", mandatory = true, modifier = Modifier.fillMaxWidth())
         HylePill(
-            if (editing == null) "Save provider" else "Save changes",
-            onClick = {
-                onSave(
-                    editing?.id, name, kind, baseUrl, model,
-                    contextWindow.toIntOrNull() ?: 8192, supportsVision, apiKey,
-                )
-                name = ""; model = ""; apiKey = ""; contextWindow = "8192"; supportsVision = true
+            if (asking) "Asking" else "See its models",
+            {
+                asking = true; trouble = null
+                scope.launch {
+                    lister.list(kind, baseUrl, apiKey.trim()).fold({ offered = it; choosing = it.isNotEmpty(); if (it.isEmpty()) trouble = "It listed no models. You can type the name." }, { trouble = it.message })
+                    asking = false
+                }
             },
-            // A new provider needs a key; an edit may keep the stored one.
-            enabled = model.isNotBlank() && (apiKey.isNotBlank() || editing != null),
-            modifier = Modifier.fillMaxWidth(),
+            enabled = !asking && apiKey.isNotBlank() && baseUrl.isNotBlank(), secondary = true,
         )
-        if (editing != null) {
-            TextButton(onClick = onCancelEdit, modifier = Modifier.fillMaxWidth()) {
-                Text("Cancel edit")
+        trouble?.let { SettingsNote(it) }
+        SettingsLink("Details", { details = !details }, if (details) "Hide" else "Name, memory, pictures")
+        if (details) {
+            DesktopHyleField(name, { name = it }, label = "Name in the app", modifier = Modifier.fillMaxWidth())
+            if (who == KnownProvider.OTHER) {
+                SettingsChoice("It speaks like", ProviderKind.entries.map { it to it.label }, kind) { kind = it }
+            } else {
+                DesktopHyleField(baseUrl, { baseUrl = it }, label = "Address", modifier = Modifier.fillMaxWidth())
             }
+            DesktopHyleField(
+                contextWindow, { contextWindow = it.filter(Char::isDigit) },
+                label = "How much it can hold at once, in tokens",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SettingsSwitch("It can see pictures", supportsVision, { supportsVision = it })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            HylePill(
+                if (editing == null) "Add" else "Save",
+                onClick = {
+                    onSave(
+                        editing?.id, name.ifBlank { model }, kind, baseUrl, model,
+                        contextWindow.toIntOrNull() ?: 8192, supportsVision, apiKey.trim(),
+                    )
+                    known = null; name = ""; model = ""; apiKey = ""; contextWindow = "8192"; supportsVision = true; offered = null
+                },
+                enabled = model.isNotBlank() && baseUrl.isNotBlank() && (apiKey.isNotBlank() || keepsKey),
+            )
+            if (editing != null) HylePill("Leave it", onCancelEdit, tone = HylePillTone.TEXT)
+        }
+    }
+    val list = offered
+    if (choosing && list != null) {
+        dev.fonebrew.ui.chat.ChatSheet({ choosing = false }) {
+            var find by remember { mutableStateOf("") }
+            if (list.size > 12) DesktopHyleField(find, { find = it }, label = "", placeholder = "Find a model", modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp))
+            val shown = list.filter { find.isBlank() || it.name.contains(find.trim(), true) || it.id.contains(find.trim(), true) }
+            // A few hundred names is normal for some providers; the rest are one more letter away.
+            shown.take(40).forEach { m ->
+                dev.fonebrew.ui.chat.SheetRow(m.name, null, m.id.takeIf { it != m.name }, onClick = {
+                    model = m.id; m.contextWindow?.let { contextWindow = it.toString() }; choosing = false
+                })
+            }
+            if (shown.size > 40) SettingsNote("${shown.size - 40} more. Type to narrow it down.", Modifier.padding(horizontal = 24.dp))
         }
     }
 }
