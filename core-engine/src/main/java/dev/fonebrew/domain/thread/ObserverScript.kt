@@ -42,7 +42,7 @@ object ObserverScript {
      *  here (this is a summary, not a timeline — [describeDelta] is the timeline-flavored one). */
     fun describe(graph: ThreadGraph): List<String> {
         if (graph.nodes.isEmpty() && graph.edges.isEmpty()) {
-            return listOf("No conversation activity captured yet.")
+            return listOf("No chats yet.")
         }
         val remarks = ArrayList<String>()
         val byKind = graph.nodes.groupingBy { it.kind }.eachCount()
@@ -52,57 +52,38 @@ object ObserverScript {
         val markerCount = byKind[ThreadNodeKind.MARKER] ?: 0
         val delegationCount = byKind[ThreadNodeKind.DELEGATION] ?: 0
 
-        remarks += "$messageCount message${plural(messageCount)} across the captured tree."
-        if (forkCount > 0) remarks += "$forkCount fork${plural(forkCount)} branched off into a new conversation."
-        if (spawnCount > 0) remarks += "$spawnCount conversation${plural(spawnCount)} spawned with a summary bridge."
-        if (markerCount > 0) remarks += "$markerCount marker${plural(markerCount)} placed (chapters, session starts, compaction runs, lineage)."
-        if (delegationCount > 0) remarks += "$delegationCount delegation${plural(delegationCount)} recorded (\"choose for me\")."
+        remarks += "${GraphWords.count(messageCount, "message")} in all your chats."
+        if (forkCount > 0) remarks += "${GraphWords.count(forkCount, "chat")} forked from another."
+        if (spawnCount > 0) remarks += "${GraphWords.count(spawnCount, "chat")} started from a message."
+        if (markerCount > 0) remarks += "${GraphWords.count(markerCount, "marker")} placed: chapters, fresh starts and shortened chats."
 
         // Graph-wave lane B: the new descriptive facts ThreadGraphAnalytics computes — counts and
         // structure only, same anti-"overseer" tone as every remark above (no judgment, no "why").
         val rollup = ThreadGraphAnalytics.decisionOutcomeRollup(graph)
-        if (rollup.decided > 0) {
-            remarks += "Of ${rollup.decided} recorded decision${plural(rollup.decided)}: " +
-                "${rollup.kept} kept, ${rollup.reverted} reverted, ${rollup.pending} pending."
-        }
+        if (rollup.decided > 0) remarks += GraphWords.leftToApp(rollup)
+        else if (delegationCount > 0) remarks += "${GraphWords.count(delegationCount, "choice")} left to the app."
         val hotPathCount = ThreadGraphAnalytics.hotPaths(graph).size
-        if (hotPathCount > 0) {
-            remarks += "$hotPathCount branch point${plural(hotPathCount)} recorded with 2 or more continuations."
-        }
+        if (hotPathCount > 0) remarks += GraphWords.waysOn(hotPathCount)
         val orphanedCount = ThreadGraphAnalytics.orphanedBranches(graph).size
-        if (orphanedCount > 0) {
-            // "branch"/"branches" is an irregular plural — plural() (a bare "s" suffix) would
-            // produce "branchs", so this spells both forms out rather than reusing that helper.
-            val branchWord = if (orphanedCount == 1) "branch" else "branches"
-            remarks += "$orphanedCount $branchWord ended with no further reply and no decision recorded."
-        }
+        if (orphanedCount > 0) remarks += GraphWords.ended(orphanedCount)
         return remarks
     }
 
     /** A between-two-snapshots description: only what actually changed, degree changes folded
      *  into one summary line rather than one line per node (a remark stays short). */
     fun describeDelta(delta: ThreadDeltas.Diff): List<String> {
-        if (delta.isEmpty) return listOf("No structural change since the last snapshot.")
+        if (delta.isEmpty) return listOf("Nothing has changed since last time.")
         val remarks = ArrayList<String>()
         if (delta.addedNodes.isNotEmpty()) {
-            remarks += "${delta.addedNodes.size} node${plural(delta.addedNodes.size)} added: " +
-                delta.addedNodes.groupingBy { it.kind }.eachCount().entries
-                    .joinToString(", ") { (kind, count) -> "$count $kind" }
+            remarks += "New: " + delta.addedNodes.groupingBy { it.kind }.eachCount().entries
+                .joinToString(", ") { (kind, count) -> "$count ${GraphWords.kind(kind).lowercase()}" } + "."
         }
-        if (delta.removedNodes.isNotEmpty()) {
-            remarks += "${delta.removedNodes.size} node${plural(delta.removedNodes.size)} no longer present."
-        }
-        if (delta.addedEdges.isNotEmpty()) {
-            remarks += "${delta.addedEdges.size} edge${plural(delta.addedEdges.size)} added."
-        }
-        if (delta.removedEdges.isNotEmpty()) {
-            remarks += "${delta.removedEdges.size} edge${plural(delta.removedEdges.size)} removed."
-        }
+        if (delta.removedNodes.isNotEmpty()) remarks += "${GraphWords.count(delta.removedNodes.size, "thing")} no longer here."
+        if (delta.addedEdges.isNotEmpty()) remarks += "${GraphWords.count(delta.addedEdges.size, "new link")}."
+        if (delta.removedEdges.isNotEmpty()) remarks += "${GraphWords.count(delta.removedEdges.size, "link")} gone."
         if (delta.nodeDegreeChanges.isNotEmpty()) {
-            remarks += "${delta.nodeDegreeChanges.size} node${plural(delta.nodeDegreeChanges.size)} changed connection count."
+            remarks += "${GraphWords.count(delta.nodeDegreeChanges.size, "thing")} linked differently than before."
         }
         return remarks
     }
-
-    private fun plural(count: Int): String = if (count == 1) "" else "s"
 }

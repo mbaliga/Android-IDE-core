@@ -150,27 +150,24 @@ class MoneyBudgetTest {
     @Test fun `the summary never shows an unknown or unmeasured spend as exact`() = runTest {
         val fmt = { m: Long -> "$m¢" }
         val exact = GraphRunResult(listOf(step(StepCost.Priced(30)), step(StepCost.Free)), "reached end", true)
-        assertTrue(RunSummaryPresenter.lines(exact, null, fmt).first().startsWith("Money: 30¢ from provider usage"))
+        assertTrue(RunSummaryPresenter.lines(exact, null, fmt).first() == "30¢, at the prices you set.")
         val partial = GraphRunResult(listOf(step(StepCost.Priced(30)), step(StepCost.Unknown("x"))), "x", false)
-        assertTrue(RunSummaryPresenter.lines(partial, null, fmt).first().startsWith("Money: at least 30¢"))
+        assertTrue(RunSummaryPresenter.lines(partial, null, fmt).first() == "At least 30¢. What 1 step cost isn't known.")
         val none = GraphRunResult(listOf(step(StepCost.NotMeasured)), "x", false)
-        assertTrue(RunSummaryPresenter.lines(none, null, fmt).first().startsWith("Money: not measured"))
+        assertTrue(RunSummaryPresenter.lines(none, null, fmt).first() == "What it cost isn't known.")
     }
 
     @Test fun `the summary lists hosts contacted`() {
         val http = step(StepCost.Free).copy(toolId = "http_request", hosts = listOf("a.example"), sideEffect = ToolSideEffect.NETWORK, argsSummary = "GET https://a.example/", resultChars = 12)
         val r = GraphRunResult(listOf(http, http.copy(index = 1, hosts = listOf("b.example", "a.example"))), "reached end", true)
-        val lines = RunSummaryPresenter.lines(r, null) { "$it" }
-        assertTrue(lines.any { it == "⇄ Network: contacted a.example, b.example" })
-        assertTrue(lines.any { it.startsWith("Tools: http_request×2") })
-        assertEquals("⇄ http_request · GET https://a.example/ · 12 chars · 0ms", RunSummaryPresenter.toolStepLine(http))
+        val lines = RunSummaryPresenter.lines(r, null, { "$it" })
+        assertTrue(lines.any { it == "⇄ Reached a.example and b.example." })
     }
 
-    @Test fun `stop labels are glyph-led`() {
-        assertEquals("⏸", RunSummaryPresenter.stopLabel("budget:spend")!!.first)
-        assertTrue(RunSummaryPresenter.stopLabel(StepPricing.UNKNOWN_STOP_REASON)!!.second.contains("cannot enforce the money budget"))
-        assertTrue(RunSummaryPresenter.stopLabel("unsupported in this version: node \"a\" uses tool \"b\"")!!.second.startsWith("Unsupported in this version"))
-        assertNull(RunSummaryPresenter.stopLabel("reached end"))
+    @Test fun `why a choice went the way it did is said without the runner's own words`() {
+        val r = GraphRunResult(emptyList(), "reached end", true, gatewayDecisions = listOf(RecordedGatewayDecision("gate-1", "e", "no condition matched - default branch")))
+        assertEquals("At Good enough?: nothing fitted the answer, so it took the way for that.", RunSummaryPresenter.lines(r, null, { "$it" }, { "Good enough?" }).last())
+        for (g in listOf("only one outgoing edge", "no outgoing edge", "branch label \"approve\" matched")) assertTrue("edge" !in RunSummaryPresenter.because(g) && "branch" !in RunSummaryPresenter.because(g))
     }
 
     private fun step(cost: StepCost) = GraphStep(0, "n", "r", null, "o", cost = cost)

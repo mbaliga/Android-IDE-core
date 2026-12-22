@@ -2,6 +2,7 @@ package dev.fonebrew.data
 
 import android.content.Context
 import dev.fonebrew.domain.loop.Loop
+import dev.fonebrew.domain.loop.LoopDraftShelf
 import dev.fonebrew.domain.loop.LoopLifecycle
 import dev.fonebrew.domain.loop.LoopState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +30,11 @@ class LoopStore(context: Context) {
     fun inState(state: LoopState): List<Loop> = LoopLifecycle.inState(_loops.value, state)
 
     /** Create or replace a loop (the builder edits Unused drafts; lifecycle guards apply upstream). */
-    fun save(loop: Loop) = mutate { list -> list.filterNot { it.id == loop.id } + loop }
+    fun save(loop: Loop) {
+        // An older copy or Git host can still hold the draft that once sat here. It isn't a loop anyone saved.
+        if (loop.id == LoopDraftShelf.OLD_SLOT) return
+        mutate { list -> list.filterNot { it.id == loop.id } + loop }
+    }
 
     fun trigger(id: String, now: Long = System.currentTimeMillis()) = transform(id) { LoopLifecycle.trigger(it, now) }
 

@@ -96,7 +96,7 @@ object HttpRequestPolicy {
  */
 class HttpRequestTool(private val transport: LoopHttpTransport) : LoopTool {
     override val id = ID
-    override val label = "HTTP request"
+    override val label = "Ask a web address"
     override val sideEffect = ToolSideEffect.NETWORK
     override val args = listOf(
         ToolArg("url", true, "https:// address to contact."),

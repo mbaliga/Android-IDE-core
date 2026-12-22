@@ -31,6 +31,7 @@ import dev.fonebrew.domain.bpmn.BpmnEdge
 import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.loop.LoopParams
+import dev.fonebrew.domain.loop.ToolWords
 import dev.fonebrew.domain.loop.authoring.RunViewAction
 import dev.fonebrew.domain.loop.authoring.RunViewActionGuard
 import dev.fonebrew.domain.loop.authoring.RunViewStateClass
@@ -168,9 +169,9 @@ object StagePresenter {
                             UnstructuredRegionRow(
                                 gatewayId = id, gatewayTitle = titleOf(id),
                                 nodeIdsInRegion = regionIds.toList(), nodeTitlesInRegion = regionIds.map(::titleOf),
-                                inboundDescription = "enters from “${titleOf(id)}”",
-                                outboundDescription = analysis.rejoinNodeId?.let { "rejoins at “${titleOf(it)}”" }
-                                    ?: "branches end independently — no shared rejoin",
+                                inboundDescription = "They start at ${titleOf(id)}.",
+                                outboundDescription = analysis.rejoinNodeId?.let { "They come together at ${titleOf(it)}." }
+                                    ?: "Each one ends on its own.",
                             ),
                         )
                     } else {
@@ -365,16 +366,16 @@ object StagePresenter {
         val findings = mutableListOf<ValidationFinding>()
         val hasStart = graph.nodes.any { it.kind == BpmnNodeKind.START_EVENT }
         if (!hasStart) {
-            findings += ValidationFinding("LOOP-GRAPH-NO-START", "No start event — GraphRunner refuses to run.", ValidationFinding.Severity.BLOCKER)
+            findings += ValidationFinding("LOOP-GRAPH-NO-START", "It has no start, so it can't run. Hold an empty place on the Map to add one.", ValidationFinding.Severity.BLOCKER)
         }
         if (graph.nodes.none { it.kind == BpmnNodeKind.END_EVENT }) {
-            findings += ValidationFinding("LOOP-GRAPH-NO-END", "No end event — a run can only stop via cancel, the step cap, or a budget.", ValidationFinding.Severity.WARNING)
+            findings += ValidationFinding("LOOP-GRAPH-NO-END", "It has no end. A run stops where the steps run out, at a limit, or when you stop it.", ValidationFinding.Severity.WARNING)
         }
         val missingParams = LoopParams.scan(graph, objective)
         if (missingParams.isNotEmpty()) {
             findings += ValidationFinding(
                 "LOOP-PARAMS-UNFILLED",
-                "\${...} placeholders referenced, filled in at run time: ${missingParams.joinToString()}",
+                "Run asks you for ${ToolWords.list(missingParams.map { it.replace('_', ' ') })}.",
                 ValidationFinding.Severity.INFO,
             )
         }
@@ -384,16 +385,16 @@ object StagePresenter {
                 if (item is StageNarrativeItem.Unstructured) {
                     findings += ValidationFinding(
                         "LOOP-STRUCT-NON-STRUCTURABLE",
-                        "Gateway “${item.row.gatewayTitle}” is not structurable — shown as an unstructured region, not flattened.",
+                        "The ways out of ${item.row.gatewayTitle} cross, so Steps shows them as one group. Map shows how they join.",
                         ValidationFinding.Severity.WARNING,
                     )
                 }
             }
             if (narrative.disconnectedNodeIds.isNotEmpty()) {
-                val titles = narrative.disconnectedNodeIds.joinToString { id -> graph.node(id)?.name?.ifBlank { id } ?: id }
+                val alone = narrative.disconnectedNodeIds.map { titleOf(graph, it) }
                 findings += ValidationFinding(
                     "LOOP-GRAPH-UNREACHABLE",
-                    "${narrative.disconnectedNodeIds.size} node(s) unreachable from Start: $titles",
+                    "Nothing leads to ${ToolWords.list(alone)}, so ${if (alone.size == 1) "it never runs" else "they never run"}.",
                     ValidationFinding.Severity.WARNING,
                 )
             }
@@ -448,15 +449,15 @@ object StagePresenter {
         val (firstId, secondId) = when (direction) {
             1 -> {
                 val next = graph.outgoing(nodeId).singleOrNull()?.targetId
-                    ?: return ReorderOutcome(null, "“${titleOf(graph, nodeId)}” has more than one outgoing edge — reorder needs a single, unambiguous next stage.")
+                    ?: return ReorderOutcome(null, if (graph.outgoing(nodeId).isEmpty()) "Nothing comes after ${titleOf(graph, nodeId)}." else "${titleOf(graph, nodeId)} leads to more than one step, so there is no one place to move it. Change it on the Map.")
                 nodeId to next
             }
             -1 -> {
                 val prev = graph.incoming(nodeId).singleOrNull()?.sourceId
-                    ?: return ReorderOutcome(null, "“${titleOf(graph, nodeId)}” has more than one incoming edge — reorder needs a single, unambiguous previous stage.")
+                    ?: return ReorderOutcome(null, if (graph.incoming(nodeId).isEmpty()) "Nothing comes before ${titleOf(graph, nodeId)}." else "More than one step leads to ${titleOf(graph, nodeId)}, so there is no one place to move it. Change it on the Map.")
                 prev to nodeId
             }
-            else -> return ReorderOutcome(null, "Unknown reorder direction: $direction.")
+            else -> return ReorderOutcome(null, "It can only move earlier or later.")
         }
         return swapAdjacent(graph, firstId, secondId)
     }
@@ -468,14 +469,14 @@ object StagePresenter {
         listOf(firstId, secondId).forEach { id ->
             val kind = graph.node(id)?.kind
             if (kind == BpmnNodeKind.START_EVENT || kind == BpmnNodeKind.END_EVENT) {
-                return ReorderOutcome(null, "“${titleOf(graph, id)}” is a Start/End marker and can't be reordered.")
+                return ReorderOutcome(null, "The start and the end stay where they are.")
             }
         }
         val bridging = graph.edges.singleOrNull { it.sourceId == firstId && it.targetId == secondId }
-            ?: return ReorderOutcome(null, "“${titleOf(graph, firstId)}” and “${titleOf(graph, secondId)}” aren't connected by a single, unambiguous edge.")
+            ?: return ReorderOutcome(null, "${titleOf(graph, firstId)} and ${titleOf(graph, secondId)} aren't joined one to one, so they can't change places. Change it on the Map.")
         val incomingToSecond = graph.edges.filter { it.targetId == secondId }
         if (incomingToSecond.size != 1) {
-            return ReorderOutcome(null, "“${titleOf(graph, secondId)}” has more than one incoming edge — swapping would leave another branch dangling.")
+            return ReorderOutcome(null, "Another way leads to ${titleOf(graph, secondId)} too, and moving it would cut that off. Change it on the Map.")
         }
         val newEdges = graph.edges.map { e ->
             when {
@@ -509,7 +510,7 @@ object StagePresenter {
             InsertPosition.AFTER -> {
                 val out = graph.outgoing(anchorNodeId)
                 if (out.size > 1) {
-                    return InsertOutcome(null, "“${titleOf(graph, anchorNodeId)}” has more than one outgoing edge — pick a branch to insert into from Graph view.")
+                    return InsertOutcome(null, "${titleOf(graph, anchorNodeId)} leads to more than one step. Add the new one on the Map, on the way you mean.")
                 }
                 val nextEdge = out.singleOrNull()
                 val newEdges = graph.edges.filter { it !== nextEdge }.toMutableList()
@@ -522,7 +523,7 @@ object StagePresenter {
             InsertPosition.BEFORE -> {
                 val inc = graph.incoming(anchorNodeId)
                 if (inc.size > 1) {
-                    return InsertOutcome(null, "“${titleOf(graph, anchorNodeId)}” has more than one incoming edge — pick a branch to insert into from Graph view.")
+                    return InsertOutcome(null, "More than one step leads to ${titleOf(graph, anchorNodeId)}. Add the new one on the Map, on the way you mean.")
                 }
                 val prevEdge = inc.singleOrNull()
                 val newEdges = graph.edges.filter { it !== prevEdge }.toMutableList()

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.ui.loops
 
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -19,10 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,23 +33,15 @@ import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleGlyph
 import com.asystemofcells.hyle.cells.HyleGlyphButton
 import com.asystemofcells.hyle.cells.HylePill
-import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.component.HyleContextMenu
 import com.asystemofcells.hyle.component.HyleContextMenuItem
 import com.asystemofcells.hyle.theme.LocalHyleColors
+import dev.fonebrew.ui.rooms.SettingsNote
+import dev.fonebrew.ui.rooms.SettingsSection
 
 /**
- * `LOOP_PHONE_AUTHORING_SPEC.md` §3.2 — Stage View, the primary phone editing surface
- * (`FB-RAT-PHN-002`). All layout logic here is presentational only; every decision about *what*
- * to render (structurability, rejoins, cycle detection) already happened in [StagePresenter],
- * over the already-tested [dev.fonebrew.domain.loop.authoring.StageLinearizer]. This file just
- * draws [StagePresenter.StageNarrative].
- *
- * Undo is intentionally not offered from any of these verbs — `FB-RAT-PHN-011` is **PROPOSED,
- * not yet ratified** (`LOOP_PHONE_AUTHORING_SPEC.md` §14); mounting
- * [dev.fonebrew.domain.loop.authoring.LoopDraftUndoStack] here would be building against an
- * owner gate that has not opened. Destructive verbs get an impact-preview confirm instead
- * (§3.2's own required mitigation), not undo.
+ * The Steps tab: every step in the order it is taken, down one line. What to show, and where the order
+ * breaks, is worked out in [StagePresenter]; this only draws it.
  */
 @Composable
 fun StageView(
@@ -100,8 +91,8 @@ fun StageView(
         if (narrative.disconnectedNodeIds.isNotEmpty()) {
             Text(
                 if (narrative.disconnectedNodeIds.size == 1) "One step isn't connected to the rest. Open Map to join it up." else "${narrative.disconnectedNodeIds.size} steps aren't connected to the rest. Open Map to join them up.",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.violet, // never red (colorblind rule) — a warning, not an error state
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMid,
                 modifier = Modifier.padding(vertical = 6.dp),
             )
         }
@@ -175,7 +166,7 @@ private fun StageCardItem(
                         HyleContextMenuItem(id = "connect", label = "Connect from here"),
                         HyleContextMenuItem(id = "move_up", label = "Move earlier"),
                         HyleContextMenuItem(id = "move_down", label = "Move later"),
-                        HyleContextMenuItem(id = "delete", label = "Delete…", destructive = true),
+                        HyleContextMenuItem(id = "delete", label = "Delete", destructive = true),
                     ),
                     onItemClick = { id ->
                         showActions = false
@@ -196,7 +187,7 @@ private fun StageCardItem(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 4.dp)) {
                 for (b in row.gatewayBranches) {
                     Text(
-                        if (b.isRepeat) "${b.label}: back to ${b.targetTitle}" else "${b.label}: ${b.targetTitle}",
+                        "${LoopWords.wayName(b.label)}: ${if (b.isRepeat) "back to " else ""}${b.targetTitle}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMid,
                     )
@@ -210,59 +201,17 @@ private fun StageCardItem(
     }
 }
 
-/** §3.2 point 3: the explicit, non-flattened unstructured-region card, with the jump-to-Graph
- *  affordance point 3 also requires. */
+/** Branches that cross can't be put in one order, so they are listed together and Map shows how they join. */
 @Composable
 private fun UnstructuredRegionCard(row: StagePresenter.UnstructuredRegionRow, onJumpToGraph: () -> Unit) {
-    val colors = LocalHyleColors.current
-    HylePanel(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("⚠", color = colors.violet, modifier = Modifier.padding(end = 6.dp)) // glyph first, colorblind rule
-            Text("Branches that cross, at ${row.gatewayTitle}", style = MaterialTheme.typography.titleSmall, color = colors.violet)
+    Column(Modifier.fillMaxWidth().padding(start = 24.dp)) {
+        SettingsSection(
+            "Ways that cross, from ${row.gatewayTitle}",
+            info = "One way joins another partway, so these steps have no single order. All of them are listed here, and Map shows how they connect.",
+        ) {
+            SettingsNote("${row.inboundDescription} ${row.outboundDescription}")
+            row.nodeTitlesInRegion.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, color = LocalHyleColors.current.textHigh, modifier = Modifier.padding(vertical = 4.dp)) }
+            HylePill("Open the Map", onJumpToGraph, secondary = true)
         }
-        Text(
-            "One branch joins another partway, so these can't be shown in a single order. Every step is listed here, and Map shows how they connect.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Text(row.inboundDescription, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
-        for (title in row.nodeTitlesInRegion) {
-            Text("• $title", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp, top = 2.dp))
-        }
-        Text(row.outboundDescription, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
-        TextButton(onClick = onJumpToGraph, modifier = Modifier.padding(top = 4.dp)) { Text("Open in Map") }
     }
-}
-
-/** Delete-with-impact-preview confirm (§3.2's required delete mitigation). Owns none of the
- *  draft's own state — [onConfirm] is the caller's real `deleteNode`. */
-@Composable
-fun StageDeleteImpactDialog(
-    impact: StagePresenter.DeleteImpactPreview,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Delete “${impact.nodeTitle}”?") },
-        text = {
-            Column {
-                if (impact.removedEdgeDescriptions.isNotEmpty()) {
-                    Text("Connections removed:", style = MaterialTheme.typography.labelMedium)
-                    for (d in impact.removedEdgeDescriptions) Text("• $d", style = MaterialTheme.typography.bodySmall)
-                }
-                if (impact.orphanedNodeTitles.isNotEmpty()) {
-                    Text("No longer reachable from Start:", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
-                    for (t in impact.orphanedNodeTitles) Text("• $t", style = MaterialTheme.typography.bodySmall)
-                }
-                if (impact.removedEdgeDescriptions.isEmpty() && impact.orphanedNodeTitles.isEmpty()) {
-                    Text("Nothing connects to this step yet.", style = MaterialTheme.typography.bodySmall)
-                }
-                Text("This can't be undone.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
-            }
-        },
-        confirmButton = { HylePill("Delete", onClick = onConfirm) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }

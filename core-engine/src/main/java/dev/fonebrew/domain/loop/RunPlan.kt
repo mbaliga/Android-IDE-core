@@ -25,6 +25,8 @@ data class RunPlan(
     val unsupported: List<Pair<String, String>>,
     /** `(nodeId, message)` for tool nodes whose arguments are invalid. */
     val invalid: List<Pair<String, String>>,
+    /** What the steps are called, by id. */
+    val names: Map<String, String> = emptyMap(),
 ) {
     val toolIds: Set<String> get() = toolUses.map { it.toolId }.toCollection(LinkedHashSet())
     val hosts: Set<String> get() = toolUses.flatMap { it.hosts }.toCollection(LinkedHashSet())
@@ -57,7 +59,7 @@ data class RunPlan(
                 if (err != null) { invalid += n.id to err; continue }
                 uses += ToolUse(n.id, n.name.ifBlank { n.id }, id, tool.sideEffect, tool.hosts(args), tool.summarize(args), tool.detail(args))
             }
-            return RunPlan(uses, unsupported, invalid)
+            return RunPlan(uses, unsupported, invalid, graph.nodes.associate { it.id to it.name.ifBlank { it.id } })
         }
     }
 }
@@ -97,29 +99,27 @@ object RunConfirmationPresenter {
         if (plan.isEmpty) return RunConfirmationSheet(false, "", emptyList(), emptyList(), emptyList(), blocked = false)
 
         val toolLines = plan.toolUses.groupBy { it.toolId }.map { (id, uses) ->
-            val g = uses.first().sideEffect
-            "${g.glyph} $id (${g.label}) - ${uses.size} node${if (uses.size == 1) "" else "s"}"
+            "${uses.first().sideEffect.glyph} ${ToolWords.label(id)}, in ${ToolWords.list(uses.map { it.nodeName }.distinct())}"
         }
         val hostLines = plan.hosts.map { h ->
-            val isNew = lastConfirmedHosts != null && h !in lastConfirmedHosts
-            val first = lastConfirmedHosts == null
-            "${ToolSideEffect.NETWORK.glyph} network: $h" + when {
-                isNew && !first -> "  (NEW since you last confirmed)"
-                first -> "  (first time confirming this loop)"
+            "${ToolSideEffect.NETWORK.glyph} $h" + when {
+                lastConfirmedHosts == null -> ", for the first time"
+                h !in lastConfirmedHosts -> ", new since last time"
                 else -> ""
             }
         }
         val warnings = ArrayList<String>()
-        if (imported && plan.usesNetwork) warnings += "⚠ This loop came from an import and contacts the network. Check each host below before you run it."
-        if (imported && plan.details.isNotEmpty()) warnings += "⚠ This loop came from an import and runs commands. Read each one above before you run it."
-        if (plan.toolUses.isNotEmpty() && hasCloudSteps) {
-            warnings += "⚠ Tool and network results flow into later model steps, including cloud models (watched objects)."
-        }
-        plan.unsupported.forEach { (n, t) -> warnings += "⛔ Unsupported in this version: node $n uses tool \"$t\". The run cannot start." }
-        plan.invalid.forEach { (n, m) -> warnings += "⛔ Node $n: $m. The run cannot start." }
-        val net = plan.usesNetwork
-        val headline = if (net) "This run contacts ${plan.hosts.size} host${if (plan.hosts.size == 1) "" else "s"} and uses ${plan.toolIds.size} tool${if (plan.toolIds.size == 1) "" else "s"}."
-        else "This run uses ${plan.toolIds.size} tool${if (plan.toolIds.size == 1) "" else "s"} (no network)."
+        if (imported && plan.usesNetwork) warnings += "⚠ This loop came from a file and reaches the web. Look at each address before you run it."
+        if (imported && plan.details.isNotEmpty()) warnings += "⚠ This loop came from a file and runs commands. Read each one before you run it."
+        if (plan.toolUses.isNotEmpty() && hasCloudSteps) warnings += "⚠ What these steps find goes on to the steps after them, and so to the cloud model."
+        plan.unsupported.forEach { (n, t) -> warnings += "⚠ ${plan.names[n] ?: n} needs “$t”, which this version doesn't have. The loop can't run." }
+        plan.invalid.forEach { (n, m) -> warnings += "⚠ ${plan.names[n] ?: n} isn't filled in right. ${ToolWords.problem(m)}" }
+        val does = listOfNotNull(
+            plan.hosts.size.takeIf { it > 0 }?.let { if (it == 1) "reaches 1 address" else "reaches $it addresses" },
+            plan.details.size.takeIf { it > 0 }?.let { if (it == 1) "runs 1 command" else "runs $it commands" },
+            "looks through what is on this phone".takeIf { plan.toolUses.any { u -> u.sideEffect == ToolSideEffect.READ_LOCAL } },
+        )
+        val headline = if (does.isEmpty()) "" else "This run ${ToolWords.list(does)}."
         return RunConfirmationSheet(
             needed = true, headline = headline, toolLines = toolLines, hostLines = hostLines,
             warnings = warnings, commands = plan.details.toList(), blocked = plan.unsupported.isNotEmpty() || plan.invalid.isNotEmpty(),
@@ -132,8 +132,8 @@ data class EgressNotice(val hosts: List<String>, val toolIds: List<String>) {
     val present: Boolean get() = toolIds.isNotEmpty()
     fun lines(): List<String> = buildList {
         if (!present) return@buildList
-        if (hosts.isNotEmpty()) add("${ToolSideEffect.NETWORK.glyph} Network: this loop contacts ${hosts.joinToString(", ")}. It will not run until you confirm those hosts.")
-        add("Tools used: ${toolIds.joinToString(", ")}.")
+        if (hosts.isNotEmpty()) add("${ToolSideEffect.NETWORK.glyph} Reaches ${ToolWords.list(hosts)}. It won't run until you say yes to that.")
+        add("Its steps can: ${toolIds.joinToString(", ") { ToolWords.label(it).replaceFirstChar(Char::lowercase) }}.")
     }
 
     companion object {
@@ -150,12 +150,12 @@ data class EgressNotice(val hosts: List<String>, val toolIds: List<String>) {
                 val t = registry.find(ToolNodes.toolId(n)!!)
                 val raw = ToolNodes.rawArgs(n)
                 if (t == null) {
-                    if (raw.containsKey("url")) hosts += "(unrecognised tool with a url)"
+                    if (raw.containsKey("url")) hosts += "an address in a step this version doesn't know"
                     continue
                 }
                 val h = t.hosts(raw)
                 if (h.isNotEmpty()) hosts += h
-                else if (t.sideEffect == ToolSideEffect.NETWORK) hosts += "(host set by a parameter)"
+                else if (t.sideEffect == ToolSideEffect.NETWORK) hosts += "an address you fill in"
             }
             return EgressNotice(hosts.toList(), ids)
         }

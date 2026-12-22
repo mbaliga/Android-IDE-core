@@ -115,7 +115,7 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
                     limit, { limit = it }, label = "Most each run may spend ($currency)", modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
-                if (!priced) SettingsNote("This model has no price yet, so a limit can't be kept and the run would stop. Set one in Settings, Usage.")
+                if (!priced) SettingsNote("This model has no price yet, so a limit can't be kept and the run would stop. Set one in Settings, Models.")
             }
             if (asks.isNotEmpty()) SettingsNote("It stops at ${asks.map { it.nodeName }.distinct().joinToString(", ")} and waits for your yes. A notification says so.")
 

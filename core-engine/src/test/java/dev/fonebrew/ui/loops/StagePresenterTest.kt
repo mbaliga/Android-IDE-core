@@ -332,4 +332,22 @@ class StagePresenterTest {
         assertEquals(1, envelope.sideEffectCounts["DESTRUCTIVE"])
         assertEquals(1, envelope.undeclaredSideEffectTaskCount)
     }
+
+    @Test fun `everything the loop pages say about a loop is in plain words`() {
+        val graph = BpmnGraph(
+            id = "g", nodes = listOf(
+                node("s", BpmnNodeKind.START_EVENT, "Start"), node("A", BpmnNodeKind.EXCLUSIVE_GATEWAY, "Good enough?"),
+                node("B", BpmnNodeKind.TASK, "Draft"), node("C", BpmnNodeKind.TASK, "Check"), node("D", BpmnNodeKind.TASK, "Send"), node("lost", BpmnNodeKind.TASK, "Lost"),
+            ),
+            edges = listOf(edge("s", "A"), edge("A", "B", "b"), edge("A", "C", "c"), edge("B", "D"), edge("C", "D"), edge("B", "C")),
+        )
+        val said = StagePresenter.validationSummary(graph, "Write about \${topic}").findings.map { it.message } +
+            StagePresenter.validationSummary(BpmnGraph("e", nodes = listOf(node("x", BpmnNodeKind.TASK, "X"))), "").findings.map { it.message } +
+            StagePresenter.linearize(graph).items.filterIsInstance<StagePresenter.StageNarrativeItem.Unstructured>().flatMap { listOf(it.row.inboundDescription, it.row.outboundDescription) } +
+            listOf("s", "A", "B", "C", "D", "lost").flatMap { id -> listOf(1, -1).map { StagePresenter.reorderAdjacent(graph, id, it).blockedReason } + StagePresenter.InsertPosition.entries.map { StagePresenter.insertAdjacent(graph, id, it, "new").blockedReason } }.filterNotNull()
+        assertTrue(said.size > 10)
+        assertTrue("Run asks you for topic." in said)
+        assertTrue("Nothing leads to Lost, so it never runs." in said)
+        for (s in said) for (word in listOf("GraphRunner", "node", "edge", "gateway", "stage", "structur", "param", "\u2014", "unambiguous", "\${")) assertFalse("$word in: $s", s.contains(word, ignoreCase = true))
+    }
 }

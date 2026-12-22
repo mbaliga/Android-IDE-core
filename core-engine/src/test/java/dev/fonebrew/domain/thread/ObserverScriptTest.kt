@@ -17,7 +17,7 @@ class ObserverScriptTest {
 
     @Test fun `an empty graph produces the honest 'no activity yet' remark, not an empty list`() {
         val remarks = ObserverScript.describe(ThreadGraph(generatedAtUtc = at))
-        assertEquals(listOf("No conversation activity captured yet."), remarks)
+        assertEquals(listOf("No chats yet."), remarks)
     }
 
     @Test fun `describe reports correct counts per node kind`() {
@@ -33,27 +33,27 @@ class ObserverScriptTest {
         )
         val remarks = ObserverScript.describe(graph)
         assertTrue(remarks.any { it.contains("3 messages") })
-        assertTrue(remarks.any { it.contains("1 fork branched") })
-        assertTrue(remarks.any { it.contains("2 conversations spawned") })
+        assertTrue(remarks.any { it.contains("1 chat forked") })
+        assertTrue(remarks.any { it.contains("2 chats started from a message") })
         assertTrue(remarks.any { it.contains("1 marker placed") })
-        assertTrue(remarks.any { it.contains("1 delegation recorded") })
+        assertTrue(remarks.any { it.contains("1 choice left to the app") })
     }
 
     @Test fun `describe omits a remark line entirely for a zero count rather than saying '0 forks'`() {
         val graph = ThreadGraph(generatedAtUtc = at, nodes = listOf(n("m1", ThreadNodeKind.MESSAGE)))
         val remarks = ObserverScript.describe(graph)
         assertTrue(remarks.none { it.contains("fork") })
-        assertTrue(remarks.none { it.contains("spawn") })
+        assertTrue(remarks.none { it.contains("started from") })
         assertTrue(remarks.none { it.contains("marker") })
-        assertTrue(remarks.none { it.contains("delegation") })
+        assertTrue(remarks.none { it.contains("left to the app") })
     }
 
     @Test fun `singular vs plural wording matches the count`() {
         val one = ThreadGraph(generatedAtUtc = at, nodes = listOf(n("m1", ThreadNodeKind.MESSAGE)))
-        assertTrue(ObserverScript.describe(one).any { it == "1 message across the captured tree." })
+        assertTrue(ObserverScript.describe(one).any { it == "1 message in all your chats." })
 
         val two = ThreadGraph(generatedAtUtc = at, nodes = listOf(n("m1", ThreadNodeKind.MESSAGE), n("m2", ThreadNodeKind.MESSAGE)))
-        assertTrue(ObserverScript.describe(two).any { it == "2 messages across the captured tree." })
+        assertTrue(ObserverScript.describe(two).any { it == "2 messages in all your chats." })
     }
 
     // ---- describe: graph-wave lane B additions (ThreadGraphAnalytics facts) --------------------
@@ -68,7 +68,7 @@ class ObserverScriptTest {
             ),
         )
         val remarks = ObserverScript.describe(graph)
-        assertTrue(remarks.any { it == "Of 3 recorded decisions: 1 kept, 1 reverted, 1 pending." })
+        assertTrue(remarks.any { it == "3 choices left to the app: 1 kept, 1 undone, 1 not settled." })
     }
 
     @Test fun `describe reports a recorded branch point when one exists`() {
@@ -82,7 +82,7 @@ class ObserverScriptTest {
             edges = listOf(ThreadGraphEdge("root", "a", ThreadEdgeKind.REPLY), ThreadGraphEdge("root", "b", ThreadEdgeKind.REPLY)),
         )
         val remarks = ObserverScript.describe(graph)
-        assertTrue(remarks.any { it == "1 branch point recorded with 2 or more continuations." })
+        assertTrue(remarks.any { it == "1 message went on in more than one way." })
     }
 
     @Test fun `describe reports an orphaned branch when a leaf has no bookmark`() {
@@ -92,7 +92,7 @@ class ObserverScriptTest {
             edges = listOf(ThreadGraphEdge("root", "leaf", ThreadEdgeKind.REPLY)),
         )
         val remarks = ObserverScript.describe(graph)
-        assertTrue(remarks.any { it == "1 branch ended with no further reply and no decision recorded." })
+        assertTrue(remarks.any { it == "1 branch ended with no answer and no decision marked." })
     }
 
     @Test fun `describe omits the new lane-B remarks entirely when the underlying counts are zero`() {
@@ -100,16 +100,16 @@ class ObserverScriptTest {
         val remarks = ObserverScript.describe(graph)
         // A single, childless MESSAGE has no recorded decisions and is itself orphaned (a leaf, no
         // bookmark) — so this exercises "decisions omitted" while "orphaned" legitimately fires;
-        // the point is "recorded decisions"/"branch point" never appear from a zero count.
-        assertTrue(remarks.none { it.contains("recorded decision") })
-        assertTrue(remarks.none { it.contains("branch point") })
+        // the point is the other two lines never appear from a zero count.
+        assertTrue(remarks.none { it.contains("left to the app") })
+        assertTrue(remarks.none { it.contains("more than one way") })
     }
 
     // ---- describeDelta --------------------------------------------------------------------------
 
     @Test fun `an empty Diff produces the honest 'no change' remark`() {
         val diff = ThreadDeltas.diff(ThreadGraph(generatedAtUtc = at), ThreadGraph(generatedAtUtc = at))
-        assertEquals(listOf("No structural change since the last snapshot."), ObserverScript.describeDelta(diff))
+        assertEquals(listOf("Nothing has changed since last time."), ObserverScript.describeDelta(diff))
     }
 
     @Test fun `describeDelta reports added and removed counts`() {
@@ -120,8 +120,8 @@ class ObserverScriptTest {
             edges = listOf(ThreadGraphEdge("a", "b", ThreadEdgeKind.REPLY)),
         )
         val remarks = ObserverScript.describeDelta(ThreadDeltas.diff(before, after))
-        assertTrue(remarks.any { it.contains("1 node added") })
-        assertTrue(remarks.any { it.contains("1 edge added") })
+        assertTrue(remarks.any { it.contains("New: 1 message") })
+        assertTrue(remarks.any { it.contains("1 new link") })
     }
 
     // ---- tone: the "anti-overseer" guard, checked mechanically, not by eye --------------------
