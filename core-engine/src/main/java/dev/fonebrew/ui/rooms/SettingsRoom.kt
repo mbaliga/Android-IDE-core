@@ -203,7 +203,7 @@ private fun ColumnScope.ModelsSettings(
             if (scope == ProviderScope.CLOUD) Object3dCloudSettings(viewModel) else Object3dOnDeviceSettings()
     }
     if (scope == ProviderScope.CLOUD) {
-        SettingsLink("Free tiers", { openOverlay { FreeTiersScreen(onClose = closeOverlay) } }, "What each provider gives free")
+        SettingsLink("Free tiers", { openOverlay { FreeTiersScreen(onClose = closeOverlay) } }, "What is free today")
     }
     dev.fonebrew.ui.semantic.SemanticSettingsSection()
 }

@@ -120,7 +120,7 @@ fun ChatOnDeviceShelf(
                 LocalRow(
                     local.name,
                     local.sizeBytes,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(vertical = 4.dp),
                 ) { modelsViewModel.delete(local) }
             }
             dev.fonebrew.ui.benchmark.BenchmarkEntry(downloaded)
@@ -182,7 +182,7 @@ fun ImageOnDeviceShelf(
                 LocalRow(
                     local.name,
                     local.sizeBytes,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(vertical = 4.dp),
                 ) { imagesViewModel.deleteSdModel(local) }
             }
         }
@@ -237,7 +237,6 @@ private fun DeviceFitLine() {
         "This phone has $ramGb GB of memory" + if (device.arm64) "" else " (${device.abis.joinToString()})",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 20.dp),
     )
 }
 
@@ -268,7 +267,7 @@ private fun BringYourOwnCard(
 ) {
     val c = LocalHyleColors.current
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = c.inset),
         border = BorderStroke(1.dp, c.outline),
         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
