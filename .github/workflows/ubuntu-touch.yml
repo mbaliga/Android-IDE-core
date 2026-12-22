@@ -42,8 +42,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
       - name: The list of shared files is current
         run: python3 -I ubuntu-touch/core/scripts/core_files.py --check
-      - name: Compile and test the core
-        run: ./gradlew -p ubuntu-touch/core jars test --continue --console=plain
+      - name: Compile the core
+        run: ./gradlew -p ubuntu-touch/core jars testClasses --continue --console=plain
+      # A failed test fails the run at its end, so the package is still made and looked at.
+      - name: Test the core
+        id: tests
+        continue-on-error: true
+        run: ./gradlew -p ubuntu-touch/core test --console=plain
       - name: The runtime, the jars and the tools
         run: ubuntu-touch/package/parts.sh
       - name: Clickable
@@ -61,6 +66,22 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/stories260K.gguf" https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
           read -r app profile < <(sudo ubuntu-touch/tools/confined.sh ubuntu-touch/build/click/*/*.click "$RUNNER_TEMP/easyprof" 2404.1 | tail -1)
           python3 -I ubuntu-touch/tools/package_check.py "$app" --profile "$profile" --model "$RUNNER_TEMP/stories260K.gguf"
+      - name: Pictures of the window with the real core behind it
+        run: |
+          sudo apt-get install -y --no-install-recommends cmake g++ qtdeclarative5-dev qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtquick-layouts libgl1-mesa-dri xvfb xauth fonts-dejavu-core >/dev/null
+          cmake -S ubuntu-touch/app -B "$RUNNER_TEMP/window" -DFONEBREW_LOOK=ON -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/shown"
+          cmake --build "$RUNNER_TEMP/window" -j4 && cmake --install "$RUNNER_TEMP/window"
+          app=$(echo /opt/click.ubuntu.com/fonebrew.asystemofcells/*); d=fonebrew.asystemofcells
+          export FONEBREW_TOOLS=$app/core/tools
+          CORE="$app/core/jre/bin/java -Xlog:disable -XX:+DisplayVMOutputToStderr -Djava.library.path=$app/core/model/plain -cp $app/core/jars/fonebrew-core.jar dev.fonebrew.ubuntu.MainKt $HOME/.local/share/$d $HOME/.cache/$d" \
+            LOOKS=ubuntu-touch/tools/looks-real.json ubuntu-touch/tools/look.sh "$RUNNER_TEMP/shown/fonebrew" "$RUNNER_TEMP/pictures"
+          ls "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: fonebrew-ubuntu-touch-pictures, path: "${{ runner.temp }}/pictures", if-no-files-found: ignore }
       - name: What the confinement refused
         if: always()
         run: sudo dmesg | grep -a 'apparmor="DENIED"' | grep -a fonebrew | sed 's/.*apparmor/apparmor/' | sort | uniq -c | sort -rn | head -40
+      - name: The tests passed
+        if: always() && steps.tests.outcome != 'skipped'
+        run: '[ "${{ steps.tests.outcome }}" = success ]'

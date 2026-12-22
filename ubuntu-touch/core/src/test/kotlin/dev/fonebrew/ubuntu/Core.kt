@@ -103,5 +103,6 @@ object Model {
         val id = Core.until(key, "the stand-in") { m -> m.rows().any { "stand-in" in it.getString("name") } }.rows().first { "stand-in" in it.getString("name") }.getString("id")
         Core.leave(key)
         Core.done("models.use", "id" to id)
+        Unit
     }
 }
