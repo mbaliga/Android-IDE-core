@@ -14,7 +14,8 @@ mkdir -p "$to/jni" "$to/tools" "$to/licences"
 cp -r "$here/core/build/jars" "$to/jars"
 
 # What the jars ask for, as jdeps sees it, and what they only ask for by name while running.
-modules=$("$JAVA_HOME/bin/jdeps" --multi-release 21 --ignore-missing-deps --print-module-deps --class-path "$to/jars/*" "$to"/jars/*.jar)
+modules=$("$JAVA_HOME/bin/jdeps" --multi-release 21 --ignore-missing-deps --print-module-deps "$to"/jars/*.jar | grep -E '^java\.[a-z.,_]+$' | tail -1)
+[ -n "$modules" ] || { echo "jdeps named no modules."; exit 1; }
 modules=$modules,jdk.crypto.ec,jdk.unsupported
 echo "modules: $modules"
 "$JAVA_HOME/bin/jlink" --add-modules "$modules" --output "$to/jre" --strip-java-debug-attributes --no-header-files --no-man-pages --compress=zip-6 --generate-cds-archive
