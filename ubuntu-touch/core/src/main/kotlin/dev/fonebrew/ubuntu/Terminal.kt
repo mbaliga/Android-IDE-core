@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -71,8 +72,10 @@ class Terminal(private val c: AppContainer, private val scope: CoroutineScope, p
 
     private fun open(): Process {
         home.mkdirs()
-        val p = Tools.into(ProcessBuilder(Tools.shell)).directory(home).redirectErrorStream(true).also { it.environment()["HOME"] = home.path }.start()
+        val p = Tools.group(Tools.shell).directory(home).redirectErrorStream(true).also { it.environment()["HOME"] = home.path }.start()
         shell = p
+        // Stopping what runs reaches the shell too. It lets that pass, and what it starts does not.
+        p.outputStream.apply { write("trap : TERM\n".toByteArray()); flush() }
         scope.launch(Dispatchers.IO) {
             val r = p.inputStream.reader()
             val buf = CharArray(4_096)
@@ -137,11 +140,18 @@ class Terminal(private val c: AppContainer, private val scope: CoroutineScope, p
     /** Stops what runs, and keeps the shell. */
     fun stop() {
         job?.cancel()
-        shell?.descendants()?.forEach { it.destroy() }
+        val p = shell?.takeIf { state.value.running } ?: return
+        val turn = state.value.turn
+        scope.launch(Dispatchers.IO) {
+            Tools.signal(p, "TERM")
+            delay(2_000)
+            // Something that won't stop goes with its shell. The next line starts a new one.
+            if (shell === p && state.value.running && state.value.turn == turn) { Tools.signal(p, "KILL"); p.destroyForcibly() }
+        }
     }
     fun clear() { synchronized(text) { text.clear() }; state.value = state.value.copy(turn = state.value.turn + 1) }
     private fun close() {
-        shell?.let { p -> p.descendants().forEach { it.destroyForcibly() }; p.destroyForcibly() }; shell = null
+        shell?.let { p -> scope.launch(Dispatchers.IO) { Tools.signal(p, "KILL"); p.destroyForcibly() } }; shell = null
         there?.let { t -> scope.launch(Dispatchers.IO) { runCatching { t.close() } } }; there = null; thereCwd = null
     }
 

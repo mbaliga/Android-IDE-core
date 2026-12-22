@@ -32,7 +32,7 @@ start = [str(core / "jre/bin/java"), "-XX:+UseSerialGC", "-XX:MaxRAMPercentage=2
 if o.profile:
     start = ["aa-exec", "-p", o.profile, "--"] + start
 began = time.time()
-p = subprocess.Popen(start, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, "FONEBREW_TOOLS": str(core / "tools")})
+p = subprocess.Popen(start, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, "FONEBREW_TOOLS": str(core / "tools"), "PATH": f"{core}/tools:{os.environ['PATH']}"})
 heard, states, pieces, n = queue.Queue(), {}, {}, 0
 
 
@@ -95,11 +95,16 @@ if o.profile:
 watch("todo"); ask("todo.add", title="Try it on a phone")
 until("the task", lambda: "Try it on a phone" in json.dumps(states["todo"]))
 ok("a task is kept")
-watch("terminal"); ask("terminal.run", line="echo one two | wc -w; which grep; echo end-of-it")
-until("the terminal", lambda: "end-of-it" in pieces.get("terminal", "") + states["terminal"].get("text", ""))
+watch("terminal"); ask("terminal.run", line="echo one two | wc -w; which grep; echo the-end-$((40+2))")
+until("the terminal", lambda: "the-end-42" in pieces.get("terminal", "") + states["terminal"].get("text", ""))
 said = pieces.get("terminal", "") + states["terminal"].get("text", "")
 if o.profile and "/core/tools/grep" not in said: sys.exit(f"FAILED: the terminal used other tools: {said}")
 ok("the terminal runs the package's own tools")
+ask("terminal.run", line="sh -c 'sleep 60; echo late'")
+until("it at work", lambda: states["terminal"].get("running"))
+ask("terminal.stop")
+until("the stop", lambda: not states["terminal"].get("running"), 10)
+ok("what runs in the terminal can be stopped")
 ask("git.who", name="A Person", email="person@example.org")
 project = ask("projects.new", name="first")["id"]
 ask("project.make", id=project, path="notes.txt")
