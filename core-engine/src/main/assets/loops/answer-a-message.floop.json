@@ -1,0 +1,186 @@
+{
+  "packageFormat": "fonebrew-loop-package-document",
+  "packageFormatVersion": "1.0.0",
+  "manifest": {
+    "schemaVersion": "1.0.0",
+    "packageIdentity": {
+      "loopId": "fonebrew.oss.answer-a-message",
+      "semanticVersion": "1.0.0"
+    },
+    "capabilityRequests": [],
+    "compatibilityDeclaration": {
+      "engineVersionRange": ">=1.0.0 <2.0.0"
+    },
+    "packageInventory": [
+      {
+        "path": "definition.json",
+        "byteLength": 1940,
+        "sha256": "11e245dc954e06df668227b2bf86ff8cc2fe468595ad96a8be4fb291f3f50594",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "docs/README.md",
+        "byteLength": 266,
+        "sha256": "2e3b83af72f2653437183cb07b4e689bb5722a03e92c15d897675af6a096f843",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "compatibility.json",
+        "byteLength": 63,
+        "sha256": "d886f5f28e3f3a6a7dd0e547f146b2ab3178414670181d58326b5417072f1bb8",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "provenance.json",
+        "byteLength": 97,
+        "sha256": "3b11dfed785db3e4cb33990c7dba3d51fc84776363971aeef27d30c8a7657078",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "definition.bpmn",
+        "byteLength": 4497,
+        "sha256": "fbbfa6ea9dcea7a68e9fbf074456a7ba60578e942d8eef4a112155e596ca2a8f",
+        "classification": "derivedFile"
+      }
+    ],
+    "packageContentDigest": {
+      "algorithm": "SHA-256",
+      "digestHex": "ad277eb637f6e81f2e3dc7355e562e796c9adb1ac3c242c593c0b050a8555ab6",
+      "byteLength": 482
+    },
+    "signatureRef": null,
+    "license": "Apache-2.0",
+    "provenance": {
+      "producer": {
+        "name": "Fonebrew",
+        "version": "0.2.7",
+        "instanceId": null
+      },
+      "sourceDraftRevision": null,
+      "createdAtUtc": "2026-12-22T14:16:09.115924160Z",
+      "authorName": "Fonebrew"
+    }
+  },
+  "definition": {
+    "id": "answer-a-message",
+    "name": "Answer a message",
+    "objective": "Answer this message:\n${message}\n\nWhat I want to say: ${say}",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "START_EVENT",
+        "name": "Start",
+        "x": 40,
+        "y": 154,
+        "width": 36,
+        "height": 36,
+        "ext": {}
+      },
+      {
+        "id": "read",
+        "kind": "TASK",
+        "name": "What they ask",
+        "x": 126,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "role": "listener",
+          "systemPrompt": "Read the message. List every question and request in it, any date or amount it names, and in a few words how the writer seems to feel. Quote, do not guess."
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "TASK",
+        "name": "Draft",
+        "x": 306,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "role": "writer",
+          "systemPrompt": "Write an answer that says what the person wants to say and deals with every point on the list. Match the length and tone of the message. Promise nothing the person did not say."
+        }
+      },
+      {
+        "id": "check",
+        "kind": "TASK",
+        "name": "Check",
+        "x": 486,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "role": "checker",
+          "systemPrompt": "Check the latest draft against the list and against what the person wants to say. Nothing may be left out, promised or made up. If it does, start your reply with APPROVE and then give the finished text in full. If it does not, start with REFINE and list exactly what to put right."
+        }
+      },
+      {
+        "id": "holds",
+        "kind": "EXCLUSIVE_GATEWAY",
+        "name": "Does it hold up?",
+        "x": 666,
+        "y": 147,
+        "width": 50,
+        "height": 50,
+        "ext": {}
+      },
+      {
+        "id": "end",
+        "kind": "END_EVENT",
+        "name": "Done",
+        "x": 766,
+        "y": 154,
+        "width": 36,
+        "height": 36,
+        "ext": {}
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "sourceId": "start",
+        "targetId": "read",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e1",
+        "sourceId": "read",
+        "targetId": "draft",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e2",
+        "sourceId": "draft",
+        "targetId": "check",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e3",
+        "sourceId": "check",
+        "targetId": "holds",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "yes",
+        "sourceId": "holds",
+        "targetId": "end",
+        "name": "yes",
+        "condition": "approved"
+      },
+      {
+        "id": "no",
+        "sourceId": "holds",
+        "targetId": "draft",
+        "name": "no",
+        "condition": "!approved"
+      }
+    ]
+  },
+  "definitionBpmnXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:bpmndi=\"http://www.omg.org/spec/BPMN/20100524/DI\" xmlns:dc=\"http://www.omg.org/spec/DD/20100524/DC\" xmlns:di=\"http://www.omg.org/spec/DD/20100524/DI\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:fonebrew=\"https://fonebrew.dev/bpmn\" id=\"defs_answer-a-message\" targetNamespace=\"https://fonebrew.dev/loops\">\n  <bpmn:process id=\"answer-a-message\" name=\"Answer a message\" isExecutable=\"false\">\n    <bpmn:startEvent id=\"start\" name=\"Start\">\n      <bpmn:outgoing>e0</bpmn:outgoing>\n    </bpmn:startEvent>\n    <bpmn:task id=\"read\" name=\"What they ask\">\n      <bpmn:extensionElements><fonebrew:meta role=\"listener\" systemPrompt=\"Read the message. List every question and request in it, any date or amount it names, and in a few words how the writer seems to feel. Quote, do not guess.\"/></bpmn:extensionElements>\n      <bpmn:incoming>e0</bpmn:incoming>\n      <bpmn:outgoing>e1</bpmn:outgoing>\n    </bpmn:task>\n    <bpmn:task id=\"draft\" name=\"Draft\">\n      <bpmn:extensionElements><fonebrew:meta role=\"writer\" systemPrompt=\"Write an answer that says what the person wants to say and deals with every point on the list. Match the length and tone of the message. Promise nothing the person did not say.\"/></bpmn:extensionElements>\n      <bpmn:incoming>e1</bpmn:incoming>\n      <bpmn:incoming>no</bpmn:incoming>\n      <bpmn:outgoing>e2</bpmn:outgoing>\n    </bpmn:task>\n    <bpmn:task id=\"check\" name=\"Check\">\n      <bpmn:extensionElements><fonebrew:meta role=\"checker\" systemPrompt=\"Check the latest draft against the list and against what the person wants to say. Nothing may be left out, promised or made up. If it does, start your reply with APPROVE and then give the finished text in full. If it does not, start with REFINE and list exactly what to put right.\"/></bpmn:extensionElements>\n      <bpmn:incoming>e2</bpmn:incoming>\n      <bpmn:outgoing>e3</bpmn:outgoing>\n    </bpmn:task>\n    <bpmn:exclusiveGateway id=\"holds\" name=\"Does it hold up?\">\n      <bpmn:incoming>e3</bpmn:incoming>\n      <bpmn:outgoing>yes</bpmn:outgoing>\n      <bpmn:outgoing>no</bpmn:outgoing>\n    </bpmn:exclusiveGateway>\n    <bpmn:endEvent id=\"end\" name=\"Done\">\n      <bpmn:incoming>yes</bpmn:incoming>\n    </bpmn:endEvent>\n    <bpmn:sequenceFlow id=\"e0\" sourceRef=\"start\" targetRef=\"read\"/>\n    <bpmn:sequenceFlow id=\"e1\" sourceRef=\"read\" targetRef=\"draft\"/>\n    <bpmn:sequenceFlow id=\"e2\" sourceRef=\"draft\" targetRef=\"check\"/>\n    <bpmn:sequenceFlow id=\"e3\" sourceRef=\"check\" targetRef=\"holds\"/>\n    <bpmn:sequenceFlow id=\"yes\" sourceRef=\"holds\" targetRef=\"end\" name=\"yes\">\n      <bpmn:conditionExpression xsi:type=\"bpmn:tFormalExpression\">approved</bpmn:conditionExpression>\n    </bpmn:sequenceFlow>\n    <bpmn:sequenceFlow id=\"no\" sourceRef=\"holds\" targetRef=\"draft\" name=\"no\">\n      <bpmn:conditionExpression xsi:type=\"bpmn:tFormalExpression\">!approved</bpmn:conditionExpression>\n    </bpmn:sequenceFlow>\n  </bpmn:process>\n  <bpmndi:BPMNDiagram id=\"diagram_answer-a-message\">\n    <bpmndi:BPMNPlane id=\"plane_answer-a-message\" bpmnElement=\"answer-a-message\">\n      <bpmndi:BPMNShape id=\"shape_start\" bpmnElement=\"start\">\n        <dc:Bounds x=\"40.0\" y=\"154.0\" width=\"36.0\" height=\"36.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_read\" bpmnElement=\"read\">\n        <dc:Bounds x=\"126.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_draft\" bpmnElement=\"draft\">\n        <dc:Bounds x=\"306.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_check\" bpmnElement=\"check\">\n        <dc:Bounds x=\"486.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_holds\" bpmnElement=\"holds\">\n        <dc:Bounds x=\"666.0\" y=\"147.0\" width=\"50.0\" height=\"50.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_end\" bpmnElement=\"end\">\n        <dc:Bounds x=\"766.0\" y=\"154.0\" width=\"36.0\" height=\"36.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNEdge id=\"edge_e0\" bpmnElement=\"e0\"/>\n      <bpmndi:BPMNEdge id=\"edge_e1\" bpmnElement=\"e1\"/>\n      <bpmndi:BPMNEdge id=\"edge_e2\" bpmnElement=\"e2\"/>\n      <bpmndi:BPMNEdge id=\"edge_e3\" bpmnElement=\"e3\"/>\n      <bpmndi:BPMNEdge id=\"edge_yes\" bpmnElement=\"yes\"/>\n      <bpmndi:BPMNEdge id=\"edge_no\" bpmnElement=\"no\"/>\n    </bpmndi:BPMNPlane>\n  </bpmndi:BPMNDiagram>\n</bpmn:definitions>\n",
+  "readme": "Answer a message\n\nFinds everything a message asks for, drafts an answer and checks that nothing was missed or promised. It only writes the draft; sending it is up to you.\n\nYou fill in:\n- message: what you received\n- say: what you want to say, in your own rough words"
+}

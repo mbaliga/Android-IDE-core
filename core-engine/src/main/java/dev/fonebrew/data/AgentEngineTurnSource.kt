@@ -6,6 +6,7 @@ import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.agent.AgentMessage
 import dev.fonebrew.domain.agent.AgentTurnSource
 import dev.fonebrew.domain.agent.CancelToken
+import dev.fonebrew.domain.agent.ToolCallParser
 import dev.fonebrew.domain.agent.TurnLimits
 import dev.fonebrew.domain.agent.TurnReply
 import dev.fonebrew.domain.agent.TurnUsage
@@ -44,10 +45,13 @@ class AgentEngineTurnSource(
         }
         val sb = StringBuilder()
         var tokens = 0
-        engine.generate(nodes, SamplingParams()).transformWhile<GeneratedToken, Unit> {
+        var opened = -1
+        engine.generate(nodes, sampling(limits)).transformWhile<GeneratedToken, Unit> {
             sb.append(it.text)
             tokens++
-            !(cancel.isCancelled || tokens >= limits.maxOutputTokens || sb.length >= limits.maxOutputBytes)
+            if (limits.oneCall && opened < 0) opened = sb.indexOf(ToolCallParser.OPEN)
+            val said = opened >= 0 && sb.indexOf(ToolCallParser.END, maxOf(opened, sb.length - it.text.length - ToolCallParser.END.length)) >= 0
+            !(said || cancel.isCancelled || tokens >= limits.maxOutputTokens || sb.length >= limits.maxOutputBytes)
         }.collect { }
         val raw = sb.toString()
         var captured: LedgerEntry? = null
@@ -77,4 +81,12 @@ class AgentEngineTurnSource(
         }
         return TurnReply(raw, usage)
     }
+
+    /** Code wants the likeliest word and has every reason to repeat itself, so a phone's model is asked for just that. */
+    private fun sampling(limits: TurnLimits): SamplingParams =
+        if (!spec.isOnDevice) SamplingParams()
+        else SamplingParams(
+            temperature = if (limits.shakeUp) 0.8f else 0.2f, topP = 0.95f, topK = 40, repeatPenalty = 1f,
+            maxTokens = limits.maxOutputTokens, grammar = limits.grammar,
+        )
 }

@@ -80,6 +80,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(bars, bars)
     }
 
+    /** Leaving for good (Back out, or swiped away in Recents) ends an incognito chat. Being turned round doesn't. */
+    override fun onDestroy() {
+        if (isFinishing) (application as FonebrewApp).containerOrNull?.incognito?.close()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntake(intent)

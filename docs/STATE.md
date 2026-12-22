@@ -610,3 +610,10 @@ Status: **implemented_unverified** (JVM tests and CI; no phone, external display
   on it. `NothingLeavesTest` reads Android's own byte count on the emulator.
 - **Reproducible builds**: settings, script and the two-machine CI comparison are in `docs/reproducible-builds.md`.
 - Onboarding no longer asks Android about Gemini Nano by itself (that can start a download); it waits for a tap.
+
+## 20. Chats, completed (2026-12-22)
+
+Suggested names, tags and groups; incognito chats; a most-it-may-spend for one chat; free cloud allowances in the
+owner's order; versions side by side with a note on what a branch came to; picking up after Android closes the app; and
+how sure a cloud model was, where it says. What each does and the defaults taken: `docs/design/chats-completion.md`.
+Checked on the JVM and the CI emulator with a stand-in model; a real phone, a real local model and real providers are owner-verified.

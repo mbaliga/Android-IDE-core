@@ -55,7 +55,16 @@ class GenerationService : Service() {
             android.util.Log.w("Fonebrew", "foreground promotion refused; running without priority boost")
             stopSelf()
         }
+        // The work was over before Android got here: a quick loop, an answer that failed at once.
+        val over = synchronized(holders) { waiting = (waiting - 1).coerceAtLeast(0); holders.isEmpty() && waiting == 0 }
+        if (over) stopSelf()
         return START_NOT_STICKY
+    }
+
+    /** Swiped away in Recents while an answer was being written: an incognito chat ends with the task. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        (application as? dev.fonebrew.FonebrewApp)?.containerOrNull?.incognito?.close()
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun ensureChannel() {
@@ -74,8 +83,12 @@ class GenerationService : Service() {
         // Chat, a loop and the agent can overlap; the service stays until the last of them lets go.
         private val holders = mutableSetOf<String>()
 
+        // Starts Android has been asked for and hasn't delivered. Stopping the service before it has said
+        // it is working makes Android close the whole app, so until then the service stops itself.
+        private var waiting = 0
+
         fun start(context: Context, who: String = "chat") {
-            synchronized(holders) { holders += who }
+            synchronized(holders) { holders += who; waiting++ }
             val intent = Intent(context, GenerationService::class.java)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -85,12 +98,13 @@ class GenerationService : Service() {
                 }
             } catch (t: Throwable) {
                 // Background-start restriction: proceed without the priority boost.
+                synchronized(holders) { waiting = (waiting - 1).coerceAtLeast(0) }
                 android.util.Log.w("Fonebrew", "could not start generation FGS: $t")
             }
         }
 
         fun stop(context: Context, who: String = "chat") {
-            synchronized(holders) { holders -= who; if (holders.isNotEmpty()) return }
+            synchronized(holders) { holders -= who; if (holders.isNotEmpty() || waiting > 0) return }
             context.stopService(Intent(context, GenerationService::class.java))
         }
     }

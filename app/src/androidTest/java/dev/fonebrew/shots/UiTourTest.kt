@@ -9,10 +9,12 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,6 +29,8 @@ import dev.fonebrew.data.docs.AddResult
 import dev.fonebrew.docs.SamplePdf
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
+import dev.fonebrew.domain.cloud.CloudProvider
+import dev.fonebrew.domain.cloud.ProviderKind
 import dev.fonebrew.domain.docs.DocMetadata
 import dev.fonebrew.domain.docs.DocPlace
 import dev.fonebrew.domain.docs.DocRef
@@ -112,6 +116,11 @@ class UiTourTest {
         runCatching { compose.waitForIdle() }
     }
 
+    private fun hold(label: String) {
+        byLabel(label).performTouchInput { longClick() }
+        runCatching { compose.waitForIdle() }
+    }
+
     private fun back() {
         shell("input keyevent 4")
         // Under test the screen only redraws when asked to settle. Without this a second back
@@ -152,6 +161,10 @@ class UiTourTest {
 
         seedChats()
         stop("02-chat-reply") { room("Chats"); tap("Plan a weekend in Hampi") }
+        stop("02-chat-versions") { tap("Versions"); tap("What did it come to?") }
+        back()
+        stop("02-chat-limit") { tap("This conversation"); tap("What this chat may spend") }
+        back()
         seedDocument()
         seedRuns()
         stop("02-chat-document") { room("Chats"); tap("How often is a scaffold inspected?") }
@@ -169,6 +182,8 @@ class UiTourTest {
         back()
         stop("02-chats") { room("Chats") }
         stop("02-chats-projects") { tap("Projects") }
+        stop("02-chats-tidy") { tap("Tidy up") }
+        back()
         back()
 
         stop("02-search") {
@@ -194,9 +209,16 @@ class UiTourTest {
         stop("03-settings-model-list") { tap("Models"); byLabel("Get the newest").performScrollTo() }
         stop("03-settings-me") { tap("General"); tap("Me · Myself · I") }
         back()
+        val groq = CloudProvider("tour-groq", "Groq", ProviderKind.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", 131_072)
+        container.providerStore.upsert(groq, "not-a-real-key")
+        container.freeAllowanceStore.setOn(true)
+        container.freeAllowanceStore.toggle(groq.id)
         stop("03-settings-free") { tap("Models"); tap("Cloud, your key"); tap("Free tiers") }
         back()
         back()
+        container.freeAllowanceStore.toggle(groq.id)
+        container.freeAllowanceStore.setOn(false)
+        container.providerStore.remove(groq.id)
         stop("04-todo") { room("To-do") }
         back()
         stop("05-develop") { room("Develop") }
@@ -207,6 +229,16 @@ class UiTourTest {
         back()
         stop("07-loops") { room("Loops") }
         stop("07-loops-from-document") { tap("Weekly scaffold check"); tap("Steps") }
+        stop("07-loops-share") { tap("More for this loop"); tap("Share as a file") }
+        back()
+        back()
+        stop("07-loops-try") { hold("Weekly scaffold check"); tap("Try it out"); tap("What it is told") }
+        back()
+        back()
+        stop("07-loops-by-itself") { hold("Weekly scaffold check"); tap("Run by itself") }
+        back()
+        stop("07-loops-templates") { tap("New loop"); tap("From a template") }
+        stop("07-loops-review") { tap("Weigh up a choice") }
         back()
         stop("07-runs") { tap("More for loops"); tap("Past runs") }
         stop("07-runs-one") { tap("Take the extra one out of the word count") }
@@ -279,6 +311,7 @@ class UiTourTest {
         add("tour-2", "tour-1", Role.ASSISTANT, "Two days is enough for the main ruins.\n\n**Saturday:** Virupaksha temple at sunrise, then the bazaar.\n\n**Sunday:** Vittala temple early, before the heat.", 5_300_000)
         add("tour-3", "tour-2", Role.USER, "Which day is quieter?", 5_200_000)
         add("tour-4", "tour-3", Role.ASSISTANT, "Sunday morning, if you're at Vittala by seven.", 5_100_000)
+        add("tour-4b", "tour-3", Role.ASSISTANT, "Both are busy in winter. Go on a weekday if you can.", 5_150_000)
         add("tour-5", null, Role.USER, "Turn these notes into a checklist", 90_000_000)
         add("tour-6", "tour-5", Role.ASSISTANT, "- Book the hall\n- Confirm the caterer\n- Print the badges", 89_000_000)
         suspend fun used(node: String, model: String, provenance: Provenance, tokensIn: Long, tokensOut: Long, cost: Long) = container.ledgerStore.append(
@@ -348,6 +381,6 @@ class UiTourTest {
 
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 47
+        const val MIN_SHOTS = 57
     }
 }

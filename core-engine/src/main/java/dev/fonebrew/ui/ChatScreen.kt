@@ -164,6 +164,7 @@ import dev.fonebrew.ui.chat.TurnActionsSheet
 import dev.fonebrew.ui.chat.appendSpoken
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.modelLine
+import dev.fonebrew.ui.chat.modelName
 import dev.fonebrew.ui.chat.rememberDictation
 import dev.fonebrew.ui.chat.runningLine
 
@@ -231,13 +232,18 @@ fun ChatScreen(
     // (not a bare remember{} here — same class of bug as the composer-draft-text bug this
     // codebase already fixed once).
     val pendingAttachments by viewModel.pendingAttachments.collectAsState()
-    var input by rememberSaveable { mutableStateOf("") }
+    // Kept as it is typed, and for each chat by itself, so nothing half-written is lost with the app.
+    val draftKey by viewModel.draftKey.collectAsState()
+    var input by remember(draftKey) { mutableStateOf(viewModel.draft()) }
+    LaunchedEffect(draftKey, input) { viewModel.keepDraft(draftKey, input) }
+    val unanswered by viewModel.unanswered.collectAsState()
     var showModelSheet by remember { mutableStateOf(false) }
     var showPlus by remember { mutableStateOf(false) }
     val appContext = LocalContext.current.applicationContext
     val documentStore = remember { (appContext as dev.fonebrew.FonebrewApp).container.documentStore }
     val documents by documentStore.documents.collectAsState()
-    var talking by rememberSaveable { mutableStateOf(false) }
+    // Not picked up again after the app was closed: a microphone should never open by itself.
+    var talking by remember { mutableStateOf(false) }
     var showDocuments by remember { mutableStateOf(false) }
     var readingPlaces by remember { mutableStateOf<List<DocPlace>?>(null) }
     val documentAdder = rememberDocumentAdder(documentStore) { viewModel.addDocument(it.ref()) }
@@ -384,6 +390,13 @@ fun ChatScreen(
     val costCurrencyCode by container0.pricingStore.currencyCode.collectAsState()
     val costLocale = java.util.Locale.getDefault()
 
+    val spend by viewModel.chatSpend.collectAsState()
+    var showLimit by remember { mutableStateOf(false) }
+    val money: (Long) -> String = { dev.fonebrew.domain.format.LocaleFormat.currencyMinor(it, costCurrencyCode, costLocale) }
+    // Only a cloud answer can be held back by it; a model on this phone always goes ahead.
+    val spendNotice = if (state.activeIsCloud) dev.fonebrew.domain.cost.ChatLimits.notice(spend.use, spend.limit, money) else null
+    val spendReached = spendNotice != null && spend.state == dev.fonebrew.domain.cost.ChatLimits.State.REACHED
+
     val activeDownloads by container0.downloadCenter.active.collectAsState()
     val backgroundJobs by container0.backgroundJobs.jobs.collectAsState()
     LaunchedEffect(Unit) {
@@ -503,12 +516,20 @@ fun ChatScreen(
     }
     // Asked for with the next measure and not as a scroll now: the list hasn't measured what was just
     // added, so a scroll would find nothing below and leave the new words out of sight.
+    var returnTo by remember { mutableStateOf(viewModel.placeToReturnTo()) }
     LaunchedEffect(state.steps.size, state.steps.firstOrNull()?.node?.id) {
+        val place = returnTo?.takeIf { state.steps.isNotEmpty() }?.also { returnTo = null }
+        val at = place?.let { p -> state.steps.indexOfFirst { it.node.id == p.nodeId } } ?: -1
+        if (at >= 0) { following = false; listState.requestScrollToItem(at, place!!.offset); return@LaunchedEffect }
         following = true
         if (state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
     }
     LaunchedEffect(state.streamingTokens.size, state.genPhase, state.councilCards.size) {
         if (following && state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { if (following || listState.isScrollInProgress) null else listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { at -> if (!listState.isScrollInProgress && returnTo == null) viewModel.keepPlace(at?.let { viewModel.uiState.value.steps.getOrNull(it.first)?.node?.id }, at?.second ?: 0) }
     }
     // The keyboard opening takes half the list away; the newest words stay in the half that is left.
     LaunchedEffect(listState) {
@@ -843,8 +864,13 @@ fun ChatScreen(
             when {
                 state.offersModel && !state.standInChosen && state.steps.isNotEmpty() ->
                     ComposerNotice("There is no model on this phone to answer.", "Get one") { showModelSheet = true }
+                unanswered != null && unanswered == state.steps.lastOrNull()?.node?.id && state.genPhase == GenPhase.IDLE ->
+                    ComposerNotice("The app was closed before this was answered.", "Ask again") { viewModel.answerNow() }
+                state.steps.lastOrNull()?.node?.metadata?.get(Conversations.INTERRUPTED_KEY) == "true" && state.genPhase == GenPhase.IDLE && state.engineAvailable ->
+                    ComposerNotice("The app was closed while this was being written.", "Go on") { viewModel.goOn() }
                 state.unavailableReason != null ->
                     ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { showModelSheet = true }
+                spendNotice != null -> ComposerNotice(spendNotice, if (spendReached) "Choose" else "Change") { showLimit = true }
                 state.context?.fits == false ->
                     ComposerNotice("This chat is longer than the model can read at once.", "Shorten it") { viewModel.openCompactionPreview() }
             }
@@ -855,9 +881,13 @@ fun ChatScreen(
                 dictation = dictation,
                 onAdd = { showPlus = true },
                 onSend = {
-                    viewModel.send(input)
-                    // Kept when the message waits for a video to be read.
-                    if (pendingVideo?.note != null || pendingVideo == null) input = ""
+                    // The words stay in the box until there is an answer to where they may go.
+                    if (spendReached) showLimit = true
+                    else {
+                        viewModel.send(input)
+                        // Kept too when the message waits for a video to be read.
+                        if (pendingVideo?.note != null || pendingVideo == null) input = ""
+                    }
                 },
                 onStop = { viewModel.stopGeneration() },
                 onTalk = { readAloud.stop(); speakingStepId = null; talking = true },
@@ -949,6 +979,7 @@ fun ChatScreen(
             state = state,
             colourWords = entropyColoring,
             onNewChat = { close(); viewModel.newChat() },
+            onIncognito = { close(); container0.openIncognito() },
             onFind = { close(); findOpen = true },
             onTree = { close(); onOpenTree() },
             onLoop = onLoopFromDocument?.let { make ->
@@ -966,8 +997,23 @@ fun ChatScreen(
             onVoices = { close(); showParticipants = true },
             onCompact = { close(); viewModel.openCompactionPreview() },
             onInstruments = { close(); showInstruments = true },
+            spend = dev.fonebrew.domain.cost.ChatLimits.used(spend.use, spend.limit, money).let { if (spend.limit == null) "Used $it. No limit" else "Used $it" },
+            onSpend = { close(); showLimit = true },
             onColourWords = viewModel::setEntropyColoring,
             onDismiss = close,
+        )
+    }
+
+    if (showLimit) {
+        val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }
+        val spec = container0.modelRegistry.byId(state.activeModelId)
+        dev.fonebrew.ui.chat.ChatLimitSheet(
+            spend = spend, notice = spendNotice, reached = spendReached, currency = costCurrencyCode,
+            unpriced = spec?.takeIf { !state.onFree && !container0.isPriced(it) }?.let { modelName(it.displayName) },
+            here = here?.let { modelName(it.displayName) },
+            onHere = { here?.let { viewModel.switchModel(it.id) }; showLimit = false },
+            onSave = { limit, every -> viewModel.setChatLimit(limit, every); showLimit = false },
+            onDismiss = { showLimit = false },
         )
     }
 
@@ -1074,6 +1120,8 @@ fun ChatScreen(
             readingAloud = speakingStepId == step.node.id,
             // Still null while the engine starts; only a certain "no" turns the row off.
             readAloudAvailable = ttsAvailable != false,
+            onVersions = state.steps.getOrNull(state.steps.indexOfFirst { it.node.id == step.node.id } - 1)
+                ?.takeIf { it.isBranchPoint }?.let { from -> { actionStep = null; viewModel.openCompare(from.node.id) } },
             onReadAloud = { readAloud(step) },
             onStopReadAloud = {
                 readAloud.stop()
@@ -1129,12 +1177,15 @@ fun ChatScreen(
         }
     }
 
-    // THREAD_TOPOLOGY_PLAN.md WP2: "Compare alternatives" — stacked cards for every sibling at a
-    // branch point, reached from the pager row's new TextButton.
+    // Every version of one turn, reached from the row that steps through them and from a turn's own menu.
     val compareSheet by viewModel.compareSheet.collectAsState()
     compareSheet?.let { compare ->
-        CompareSheet(
+        val notes by viewModel.branchNotes.collectAsState()
+        val writing by viewModel.summingUp.collectAsState()
+        dev.fonebrew.ui.chat.VersionsSheet(
             compare = compare,
+            nameOf = { id -> modelName(state.models.find { it.id == id }?.displayName ?: id.substringAfter(':')) },
+            notes = notes, writing = writing, onSumUp = viewModel::sumUpBranch,
             onContinue = { leafId -> viewModel.branchFrom(leafId); viewModel.closeCompare() },
             onDismiss = { viewModel.closeCompare() },
         )
@@ -1193,6 +1244,12 @@ fun ChatScreen(
             assembled = state.instrumentsAssembly,
             tokenScores = tokenScores,
             tokenAvailability = tokenAvailability,
+            tokenNote = state.steps.lastOrNull { it.node.role == Role.ASSISTANT && it.node.modelId != null }.let { last ->
+                val spec = state.models.find { it.id == last?.node?.modelId }?.let { container0.modelRegistry.byId(it.id) }
+                dev.fonebrew.domain.inspect.ConfidenceWords.note(
+                    tokenAvailability, spec?.runtime, spec?.providerId?.let { container0.providerStore.byId(it)?.kind }, spec?.displayName,
+                )
+            },
             ledgerTotals = ledgerTotals,
             delegationCounts = state.delegationCounts,
             locale = java.util.Locale.getDefault(),
@@ -1486,7 +1543,7 @@ private fun CompactionSheet(
  *  - [InputOutputCard] over [ledgerTotals] — the on-device usage ledger (Doc 07 "Myself"),
  *    folded down to this one conversation instead of the whole-account view.
  *  - [TokenHeatmap] over the last completed turn's per-token entropy, honest about
- *    [tokenAvailability] when the active engine reports no logprobs (every cloud turn today).
+ *    [tokenAvailability] when the figures are an estimate or the model gave none.
  *
  * "Change scope" has nowhere to go yet: chat has no project-scope *picker* UI at all — this
  * WP wires the ledger reader, not a new scope-selection surface — so it is a documented
@@ -1497,6 +1554,7 @@ private fun InstrumentsPanel(
     assembled: dev.fonebrew.domain.scope.ContextAssembly.Assembled?,
     tokenScores: List<dev.fonebrew.domain.inspect.TokenScore>,
     tokenAvailability: dev.fonebrew.domain.inspect.Availability,
+    tokenNote: String?,
     ledgerTotals: dev.fonebrew.domain.ledger.LedgerAggregations.Totals,
     /** THREAD_TOPOLOGY_PLAN.md WP8's descriptive "delegated N · kept N · reverted N" card. */
     delegationCounts: dev.fonebrew.domain.thread.DelegationCounts.Counts,
@@ -1543,12 +1601,13 @@ private fun InstrumentsPanel(
                 dev.fonebrew.ui.components.InputOutputCard(ledgerTotals, locale, currencyCode, showCost = true)
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
-                Text("Per-token confidence — last turn", style = MaterialTheme.typography.titleSmall)
+                Text("How sure the last answer was, word by word", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(6.dp))
                 dev.fonebrew.ui.components.TokenHeatmap(
                     cells = dev.fonebrew.domain.inspect.TokenInspector.heatmap(tokenScores),
                     availability = tokenAvailability,
                     summary = dev.fonebrew.domain.inspect.TokenInspector.summary(tokenScores, tokenAvailability),
+                    note = tokenNote,
                 )
 
                 // THREAD_TOPOLOGY_PLAN.md WP8: "delegated N · kept N · reverted N" — purely
@@ -1634,11 +1693,11 @@ private fun ThoughtFold(thought: String) {
 
 /** Shown on every reply that left the phone; a reply made here needs no mark. */
 @Composable
-private fun CloudLine(webSearch: Boolean) {
+private fun CloudLine(webSearch: Boolean, free: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ModelMark(cloud = true)
         Text(
-            if (webSearch) "From the cloud, could search the web" else "From the cloud",
+            (if (webSearch) "From the cloud, could search the web" else "From the cloud") + (free?.let { ". $it" } ?: ""),
             style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid,
         )
     }
@@ -1737,6 +1796,7 @@ private fun MessageTurn(
                     if (path != null && format != null) onOpenObject3d(path, format)
                 },
                 stopped = step.node.metadata["stopped"] == "true",
+                interrupted = step.node.metadata[Conversations.INTERRUPTED_KEY] == "true",
                 // costMinor is only ever recorded for a watched-cloud turn that reported usage
                 // (LedgerComponents.kt) — reuse it as the provenance signal rather than adding a
                 // second source of truth for the same fact.
@@ -1765,6 +1825,7 @@ private fun MessageTurn(
                 // this turn (the watched-object fact) independent of whether any source came back;
                 // "sources" is only ever non-empty when the provider's tool actually returned one.
                 webSearch = step.node.metadata[Conversations.WEB_SEARCH_KEY] == "true",
+                free = step.node.metadata[Conversations.FREE_KEY],
                 searchPaused = step.node.metadata[Conversations.SEARCH_PAUSED_KEY] == "true",
                 sources = Sources.decode(step.node.metadata[Conversations.SOURCES_KEY]),
                 places = DocMetadata.decodePlaces(step.node.metadata[DocMetadata.PLACES_KEY]),
@@ -1800,7 +1861,7 @@ private fun MessageTurn(
                 HyleGlyphButton(HyleGlyph.BACK, "Previous version", { onSwitch(-1) }, enabled = enabled, size = 44.dp, glyphSize = 18.dp)
                 Text("${step.activeAlternative} of ${step.alternativeCount}", style = MaterialTheme.typography.bodyMedium, color = LocalHyleColors.current.textMid)
                 HyleGlyphButton(HyleGlyph.FORWARD, "Next version", { onSwitch(+1) }, enabled = enabled, size = 44.dp, glyphSize = 18.dp)
-                HylePill("Compare", onCompare, enabled = enabled, tone = HylePillTone.TEXT, height = 44.dp)
+                HylePill("Versions", onCompare, enabled = enabled, tone = HylePillTone.TEXT, height = 44.dp)
                 HylePill("Choose for me", onChooseForMe, enabled = chooseForMeEnabled, tone = HylePillTone.TEXT, height = 44.dp)
             }
         }
@@ -1859,6 +1920,7 @@ private fun MessageBubble(
      *  generated-image branch ([imagePath]); the two are never both present on one node. */
     attachments: List<Attachments.Attachment> = emptyList(),
     stopped: Boolean,
+    interrupted: Boolean = false,
     /** costMinor is only ever recorded for a watched-cloud turn that reported usage — reused as
      *  the provenance signal for the "☁"/"⌂" header glyph and Hyle's Radiant/Reflective pulse. */
     watched: Boolean = false,
@@ -1880,6 +1942,8 @@ private fun MessageBubble(
     // results the provider's tool actually surfaced, if any; searchPaused = the server-side
     // search loop hit its round cap mid-turn.
     webSearch: Boolean = false,
+    /** Set on an answer that used a free allowance: who was asked and why. */
+    free: String? = null,
     searchPaused: Boolean = false,
     sources: List<Source> = emptyList(),
     /** Where in the chat's documents this reply was given to read. */
@@ -2033,7 +2097,7 @@ private fun MessageBubble(
                 ) {
                     Column(if (highlighted && !fromUser) Modifier.padding(10.dp) else Modifier) {
                         if (watched) {
-                            CloudLine(webSearch)
+                            CloudLine(webSearch, free)
                             Spacer(Modifier.height(8.dp))
                         }
                         // W1: user-node photo attachments render as a thumbnail row above the
@@ -2091,7 +2155,7 @@ private fun MessageBubble(
                                 )
                             }
                             if (stopped) {
-                                Text("You stopped it here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
+                                Text(if (interrupted) "It stopped here" else "You stopped it here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
                             }
                             // W2: sources footer — each row opens the link via ACTION_VIEW;
                             // runCatching covers the no-app-can-handle-this case (e.g. a device

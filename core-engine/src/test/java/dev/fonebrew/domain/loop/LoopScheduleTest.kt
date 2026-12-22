@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.fonebrew.domain.loop
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class LoopScheduleTest {
+    private val zone = ZoneId.of("Asia/Kolkata")
+    private fun at(text: String, z: ZoneId = zone) = LocalDateTime.parse(text).atZone(z).toInstant().toEpochMilli()
+    /** 22 December 2026 is a Tuesday. */
+    private fun timing(every: LoopEvery, from: String = "2026-12-22") = LoopTiming("l", "Morning", every, 8, 30, LocalDate.parse(from).toEpochDay(), handled = at("2026-12-22T07:00"))
+
+    @Test fun `each kind of repeat finds its next time`() {
+        val after = at("2026-12-25T09:00") // a Friday, after the time
+        assertEquals(at("2026-12-26T08:30"), LoopSchedule.next(timing(LoopEvery.DAY), after, zone))
+        assertEquals(at("2026-12-28T08:30"), LoopSchedule.next(timing(LoopEvery.WORKDAY), after, zone))
+        assertEquals(at("2026-12-29T08:30"), LoopSchedule.next(timing(LoopEvery.WEEK), after, zone))
+        assertNull(LoopSchedule.next(timing(LoopEvery.ONCE), after, zone))
+        assertEquals(at("2026-12-22T08:30"), LoopSchedule.next(timing(LoopEvery.ONCE), at("2026-12-22T08:00"), zone))
+        assertNull(LoopSchedule.next(timing(LoopEvery.DAY).copy(on = false), after, zone))
+    }
+
+    @Test fun `it keeps to the clock on the wall when the clocks change`() {
+        val london = ZoneId.of("Europe/London") // summer time began on 28 March 2027
+        val t = timing(LoopEvery.DAY)
+        assertEquals(at("2027-03-28T08:30", london), LoopSchedule.next(t, at("2027-03-27T08:30", london), london))
+    }
+
+    @Test fun `it is due once, and the latest turn stands for the ones that were missed`() {
+        val t = timing(LoopEvery.DAY)
+        assertNull(LoopSchedule.due(t, at("2026-12-22T08:29"), zone))
+        val late = at("2026-12-24T09:10")
+        val due = LoopSchedule.due(t, late, zone)!!
+        assertEquals(at("2026-12-24T08:30"), due)
+        assertFalse(LoopSchedule.tooLate(due, late))
+        assertNull(LoopSchedule.due(LoopSchedule.started(t, due, late), late, zone))
+        assertTrue(LoopSchedule.tooLate(due, at("2026-12-24T14:31")))
+    }
+
+    @Test fun `once means once`() {
+        val t = timing(LoopEvery.ONCE)
+        val due = LoopSchedule.due(t, at("2026-12-22T08:40"), zone)!!
+        val done = LoopSchedule.ended(LoopSchedule.started(t, due, due), due, "Finished.", true)
+        assertFalse(done.on)
+        assertEquals("Off. Finished. Last run on 22 Dec at 08:30.", LoopSchedule.state(done, due, zone))
+        assertFalse(LoopSchedule.missed(t, due, zone).on)
+    }
+
+    @Test fun `it says when it runs and how it went`() {
+        assertEquals("Every Tuesday at 08:30", LoopSchedule.line(timing(LoopEvery.WEEK)))
+        assertEquals("Once, 22 Dec at 08:30", LoopSchedule.line(timing(LoopEvery.ONCE)))
+        assertEquals("Weekdays at 08:30", LoopSchedule.line(timing(LoopEvery.WORKDAY)))
+        val now = at("2026-12-23T10:00")
+        val cut = LoopSchedule.cutOff(timing(LoopEvery.DAY).copy(startedAt = at("2026-12-23T08:41")), zone)
+        assertEquals(0, cut.startedAt)
+        assertEquals("Next on 24 Dec at 08:30. The run on 23 Dec at 08:41 was cut off when Android closed Fonebrew.", LoopSchedule.state(cut, now, zone))
+        assertEquals("Stopped at its spending limit." to false, LoopSchedule.outcome(GraphRunResult(emptyList(), "budget:spend", false)))
+        assertEquals("Finished." to true, LoopSchedule.outcome(GraphRunResult(emptyList(), "reached end", true)))
+    }
+
+    @Test fun `times are read the ways people write them`() {
+        assertEquals(7 to 30, LoopSchedule.time("7:30")); assertEquals(7 to 5, LoopSchedule.time(" 07.05"))
+        assertEquals(19 to 30, LoopSchedule.time("1930")); assertEquals(7 to 0, LoopSchedule.time("7"))
+        listOf("", "25:00", "7:60", "7:5", "noon").forEach { assertNull(it, LoopSchedule.time(it)) }
+    }
+}

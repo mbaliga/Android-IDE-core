@@ -8,7 +8,7 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### A cloud model answers
 
-- When: You send a message, or start a loop or the agent, with a cloud model picked.
+- When: You send a message, or start a loop or the agent, with a cloud model picked. A loop you gave a time and a spending limit starts by itself.
 - To: The provider you added, at its address in Settings, Models.
 - What: Your message, the earlier messages and files the answer needs, and your key for that provider.
 
@@ -74,7 +74,7 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### A loop with a web step
 
-- When: You start a loop that has one. Its sites are listed before it starts, and it can reach no others.
+- When: You start a loop that has one. Its sites are listed before it starts, and it can reach no others. One that runs by itself stops and asks you first.
 - To: The sites on that list.
 - What: What that step says it sends. Never a key or a cookie.
 

@@ -22,6 +22,7 @@ honest about the no-device build environment).
 | [reach-completion.md](reach-completion.md) | GitLab, Bitbucket and any Git address; themes from a file; video | **built, tested against local servers; real accounts need their keys** |
 | [carry-on.md](carry-on.md) | Loops and agent runs that outlive their room, and being told when they end | **built, JVM tested** |
 | [documents.md](documents.md) | Reading any document on the phone; chats that answer from it and loops made from it | **built, JVM and emulator tested** |
+| [loops-completion.md](loops-completion.md) | Loops: spending limit, course watching, signatures, trial runs, runs by themselves, and the choices taken | **built, JVM and emulator tested; no real phone yet** |
 | [`voice-input.md`](voice-input.md) | Speaking instead of typing: hold to dictate, and voice mode, a spoken conversation with the chat's model. The phone's own recognizer only | **built; hearing and speaking need a phone to confirm** |
 | [`material-language.md`](material-language.md) | **The material language** (*Hyle*): honest material physics — dark/light metal, sand (hourglass loaders), water-on-sandstone (transient controls that leave a fading stain) — as a *legible* interface vocabulary, not a skin. Supersedes the fixed `Aeon` palette; absorbs the appearance/theme engine. | vision capture |
 

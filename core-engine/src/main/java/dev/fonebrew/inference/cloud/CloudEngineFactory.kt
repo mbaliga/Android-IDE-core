@@ -21,9 +21,10 @@ object CloudEngineFactory {
         apiKey: String,
         webSearchEnabled: Boolean = false,
         meter: UseMeter? = null,
+        wantsLogprobs: () -> Boolean = { false },
     ): InferenceEngine = when (provider.kind) {
         ProviderKind.OPENAI_COMPATIBLE -> OpenAiCompatEngine(provider, apiKey)
         ProviderKind.ANTHROPIC -> AnthropicEngine(provider, apiKey, webSearchEnabled)
         ProviderKind.GEMINI -> GeminiEngine(provider, apiKey, webSearchEnabled)
-    }.also { it.meter = meter }
+    }.also { it.meter = meter; it.wantsLogprobs = wantsLogprobs }
 }

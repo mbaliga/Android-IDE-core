@@ -41,7 +41,10 @@ object WorkNotices {
         return after.filter { it.waiting && it.id !in was }
     }
 
-    val QUESTION = WorkNotice("The agent is asking you", "It waits for your yes or no.", "Something needs you", WorkNotice.Opens.PROJECTS)
+    /** A job that can't go on without the person. */
+    fun question(job: BackgroundJobs.Job): WorkNotice =
+        if (job.kind == "loop") WorkNotice(job.label, "It waits for your yes or no.", "Something needs you", WorkNotice.Opens.LOOPS)
+        else WorkNotice("The agent is asking you", "It waits for your yes or no.", "Something needs you", WorkNotice.Opens.PROJECTS)
 
     /** Only when it starts going wrong: a copy that keeps failing says so once, not every few hours. */
     fun copyFailed(before: String?, after: String?): WorkNotice? =

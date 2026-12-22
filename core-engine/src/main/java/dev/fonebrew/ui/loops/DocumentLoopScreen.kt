@@ -1,5 +1,9 @@
 package dev.fonebrew.ui.loops
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import dev.fonebrew.domain.docs.Procedure
+import dev.fonebrew.domain.docs.DocumentProcedures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -196,6 +200,23 @@ private fun ColumnScope.PlanFromDocument(
     // The model the chat uses, then anything on this phone: a cloud model only when it was picked.
     val spec = runnable.firstOrNull { it.id == modelId } ?: runnable.firstOrNull { it.id == active } ?: runnable.firstOrNull { it.isOnDevice } ?: runnable.firstOrNull()
 
+    // The document's own numbered procedures, found without a model.
+    var procedures by remember(doc.id) { mutableStateOf(emptyList<Procedure>()) }
+    var picked by remember(doc.id) { mutableStateOf(emptySet<Int>()) }
+    LaunchedEffect(doc.id) {
+        val document = container.documentStore.search(doc.id)?.document ?: return@LaunchedEffect
+        procedures = withContext(Dispatchers.Default) { DocumentProcedures.find(document) }
+        labels = document.sections.map { it.label }
+    }
+    fun make(loops: List<ProposedLoop>, by: String) {
+        scope.launch {
+            val document = container.documentStore.search(doc.id)?.document ?: return@launch
+            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val at = System.currentTimeMillis()
+            onMade(loops.map { DocumentLoopPlanner.build(it, doc.id, document, UUID.randomUUID().toString(), by, today, at) })
+        }
+    }
+
     fun suggest() {
         val with = spec ?: return
         job = scope.launch {
@@ -234,6 +255,22 @@ private fun ColumnScope.PlanFromDocument(
         }
         when (val p = planning) {
             Planning.Idle, is Planning.Failed -> {
+                if (procedures.isNotEmpty()) {
+                    Column {
+                        Text(
+                            if (procedures.size == 1) "It sets out one procedure" else "It sets out ${procedures.size} procedures",
+                            style = MaterialTheme.typography.titleMedium, color = c.textHigh, modifier = Modifier.semantics { heading() },
+                        )
+                        Text("Each one you pick becomes a loop with the document's own steps.", style = MaterialTheme.typography.bodySmall, color = c.textMid, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+                        procedures.forEachIndexed { i, proc ->
+                            Proposal(
+                                proc.name, null, "${proc.steps.size} steps" + Grounding.placesText(proc.sections.mapNotNull(labels::getOrNull)).let { if (it.isEmpty() || it == proc.name) "" else ", from ${lowerFirst(it)}" },
+                                i in picked,
+                            ) { on -> picked = if (on) picked + i else picked - i }
+                        }
+                    }
+                    Text("Or have a model read it", style = MaterialTheme.typography.titleMedium, color = c.textHigh, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+                }
                 HyleField(
                     wish, { wish = it }, "What should it do?", singleLine = false, modifier = Modifier.fillMaxWidth(),
                     supportingText = "Leave it empty and it will suggest a few",
@@ -248,7 +285,7 @@ private fun ColumnScope.PlanFromDocument(
             }
             is Planning.Done -> {
                 p.result.loops.forEachIndexed { i, loop ->
-                    Proposal(loop, proposalDetail(loop, labels), i in kept) { on -> kept = if (on) kept + i else kept - i }
+                    Proposal(loop.name, loop.goal, proposalDetail(loop, labels), i in kept) { on -> kept = if (on) kept + i else kept - i }
                 }
                 if (p.result.sectionsRead < p.result.sectionsTotal) {
                     Text(
@@ -267,22 +304,17 @@ private fun ColumnScope.PlanFromDocument(
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             HylePill(
                 makeLabel(maxOf(kept.size, 1)),
-                {
-                    scope.launch {
-                        val document = container.documentStore.search(doc.id)?.document ?: return@launch
-                        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                        val at = System.currentTimeMillis()
-                        onMade(
-                            kept.sorted().map {
-                                DocumentLoopPlanner.build(done.result.loops[it], doc.id, document, UUID.randomUUID().toString(), spec?.displayName.orEmpty(), today, at)
-                            },
-                        )
-                    }
-                },
+                { make(kept.sorted().map(done.result.loops::get), spec?.displayName.orEmpty()) },
                 enabled = kept.isNotEmpty(), height = 56.dp,
             )
             HylePill("Start over", { planning = Planning.Idle }, tone = HylePillTone.TEXT)
         }
+    }
+    if (done == null && planning !is Planning.Working && picked.isNotEmpty()) {
+        HylePill(
+            makeLabel(picked.size), { make(picked.sorted().map { DocumentProcedures.loop(procedures[it]) }, "Fonebrew") },
+            height = 56.dp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+        )
     }
     if (choosingModel) {
         ChatSheet({ choosingModel = false }) {
@@ -313,7 +345,7 @@ private fun ModelLine(spec: ModelSpec, onChange: () -> Unit) {
 }
 
 @Composable
-private fun Proposal(loop: ProposedLoop, detail: String, kept: Boolean, onKeep: (Boolean) -> Unit) {
+private fun Proposal(name: String, goal: String?, detail: String, kept: Boolean, onKeep: (Boolean) -> Unit) {
     val c = LocalHyleColors.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).toggleable(kept, role = Role.Checkbox, onValueChange = onKeep).heightIn(min = 72.dp).padding(vertical = 8.dp),
@@ -322,8 +354,8 @@ private fun Proposal(loop: ProposedLoop, detail: String, kept: Boolean, onKeep: 
         // Kept or not is a tick or an empty place, never a colour alone.
         HyleGlyphIcon(if (kept) HyleGlyph.CHECK else HyleGlyph.ADD, if (kept) c.violet else c.textMid, modifier = Modifier.padding(top = 4.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(loop.name, style = MaterialTheme.typography.titleLarge, color = if (kept) c.textHigh else c.textMid)
-            Text(loop.goal, style = MaterialTheme.typography.bodyMedium, color = if (kept) c.textHigh else c.textMid)
+            Text(name, style = MaterialTheme.typography.titleLarge, color = if (kept) c.textHigh else c.textMid)
+            if (goal != null) Text(goal, style = MaterialTheme.typography.bodyMedium, color = if (kept) c.textHigh else c.textMid)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = c.textMid)
         }
     }

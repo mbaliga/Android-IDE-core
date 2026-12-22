@@ -3,6 +3,7 @@ package dev.fonebrew.inference.cloud
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.cloud.CloudProvider
+import dev.fonebrew.domain.inspect.ProviderLogprobs
 import dev.fonebrew.domain.tree.Attachments
 import dev.fonebrew.domain.tree.Conversations
 import okhttp3.MediaType.Companion.toMediaType
@@ -21,13 +22,18 @@ import java.util.Base64
 class OpenAiCompatEngine(provider: CloudProvider, apiKey: String) :
     CloudEngine(provider, apiKey) {
 
-    override fun buildRequest(messages: List<MessageNode>, params: SamplingParams): Request {
+    override val asksForLogprobs = true
+
+    override fun tokensOf(data: String, text: String) = ProviderLogprobs.fromOpenAi(data, text)
+
+    override fun buildRequest(messages: List<MessageNode>, params: SamplingParams, askLogprobs: Boolean): Request {
         val body = buildOpenAiCompatRequestBody(
             messages,
             params,
             model = provider.model,
             supportsSampling = provider.kind.supportsSampling,
             supportsVision = provider.supportsVision,
+            askLogprobs = askLogprobs,
         )
         return Request.Builder()
             .url(provider.baseUrl.trimEnd('/') + "/chat/completions")
@@ -85,6 +91,7 @@ internal fun buildOpenAiCompatRequestBody(
     model: String,
     supportsSampling: Boolean,
     supportsVision: Boolean = false,
+    askLogprobs: Boolean = false,
 ): JSONObject {
     val msgs = JSONArray()
     for (m in messages) {
@@ -102,6 +109,7 @@ internal fun buildOpenAiCompatRequestBody(
         body.put("temperature", params.temperature.toDouble())
         body.put("top_p", params.topP.toDouble())
     }
+    if (askLogprobs) ProviderLogprobs.askOpenAi(body)
     return body
 }
 

@@ -26,6 +26,11 @@ interface AgentObserver {
     fun onEvent(event: RunEvent) {}
 }
 
+/** What the app looks up before the model's first turn: the names of the files, and calls it makes itself. */
+data class Opening(val files: String = "", val calls: List<RawCall> = emptyList()) {
+    companion object { val NONE = Opening() }
+}
+
 /**
  * The multi-step loop. Pure over [AgentTurnSource], a [ToolRegistry] and the workspace behind it,
  * so a scripted fake engine drives every path in a JVM test.
@@ -34,6 +39,7 @@ interface AgentObserver {
  *  - tool calls are parsed ONLY from the model's own reply, never from tool-result text;
  *  - a malformed/unknown call is fed back as an error, counted, and never run or guessed;
  *  - every tool runs through the per-class [ConsentPolicy]; PER_CALL asks [gate] for that call;
+ *  - what the app looks up before the first turn goes through the same consent, and only what needs no question;
  *  - the step cap, token, byte and malformed budgets stop the run with a stated [StopReason];
  *  - cancel is honoured between steps, between calls, and a cancelled reply is never executed.
  */
@@ -49,15 +55,19 @@ class AgentSession(
     /** Watches whether the run keeps to its course; null leaves only the limits. */
     private val course: CourseWatch? = null,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** One block an answer, held to the shape of one: for a model on this phone. */
+    private val oneCall: Boolean = false,
 ) {
     private fun bytes(s: String) = s.toByteArray(Charsets.UTF_8).size
 
     /** [workspace] only supplies the final change set / summary / files read; the tools in [registry] close over it. */
-    suspend fun run(objective: String, seed: Map<String, String>, workspace: AgentWorkspace): SessionOutcome {
+    suspend fun run(objective: String, seed: Map<String, String>, workspace: AgentWorkspace, opening: Opening = Opening.NONE): SessionOutcome {
         val messages = mutableListOf(
-            AgentMessage(Role.SYSTEM, AgentPrompt.system(registry, budgets, mode)),
-            AgentMessage(Role.USER, AgentPrompt.user(objective, seed)),
+            AgentMessage(Role.SYSTEM, if (oneCall) AgentPrompt.oneCallAtATime(registry, budgets, mode) else AgentPrompt.system(registry, budgets, mode)),
+            AgentMessage(Role.USER, AgentPrompt.user(objective, seed, look(opening))),
         )
+        val grammar = if (oneCall) ToolGrammar.of(registry) else null
+        var shakeUp = false
         var contextBytes = messages.sumOf { bytes(it.text) }
         val steps = mutableListOf<AgentStep>()
         var totals = RunTotals()
@@ -88,7 +98,7 @@ class AgentSession(
             observer.onStepStart(n)
 
             val reply = try {
-                turns.next(fitted.messages.toList(), TurnLimits(budgets.maxStepOutputBytes, budgets.maxStepOutputTokens))
+                turns.next(fitted.messages.toList(), TurnLimits(budgets.maxStepOutputBytes, budgets.maxStepOutputTokens, oneCall, grammar, shakeUp))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -115,7 +125,7 @@ class AgentSession(
                 break
             }
 
-            var text = reply.text
+            var text = if (oneCall) firstBlock(reply.text) else reply.text
             var note: String? = null
             if (bytes(text) > budgets.maxStepOutputBytes) {
                 text = text.toByteArray(Charsets.UTF_8).copyOf(budgets.maxStepOutputBytes).toString(Charsets.UTF_8)
@@ -128,6 +138,7 @@ class AgentSession(
             val feedback = StringBuilder()
             val signs = mutableListOf<DriftSign>()
             var byteLimitHit = false
+            val malformedBefore = malformed
 
             fun feed(tool: String, subject: String, ok: Boolean, data: String) {
                 var d = data
@@ -156,7 +167,7 @@ class AgentSession(
             if (parsed.isEmpty) {
                 malformed++
                 calls += StepCall("(none)", "", CallStatus.ERROR, "no tool block in the reply")
-                feed("agent", "no tool call", false, "Your reply contained no tool block. Reply with a <<<TOOL name>>> ... <<<END>>> block.")
+                feed("agent", "no tool call", false, "Your reply contained no tool block. Reply with a tool block, written exactly as shown at the start.")
             }
             for (e in parsed.errors) {
                 malformed++
@@ -165,7 +176,8 @@ class AgentSession(
             }
             var executed = 0
             var finished = false
-            for (raw in parsed.calls) {
+            for (written in parsed.calls) {
+                val raw = registry.settle(written)
                 val argsSummary = summarizeArgs(raw)
                 if (finished) {
                     calls += StepCall(raw.name, argsSummary, CallStatus.REFUSED, "not run: the agent already finished")
@@ -213,6 +225,7 @@ class AgentSession(
                             }
                             calls += StepCall(raw.name, argsSummary, if (r.ok) CallStatus.OK else CallStatus.ERROR, r.summary)
                             feed(raw.name, r.summary, r.ok, r.data.ifEmpty { r.summary })
+                            r.next?.let { feedback.append("From the app: ").append(it).append('\n') }
                             r.wrote?.let { w -> observer.onEvent(RunEvent.FileTouch(w.path, w.act(), w.before?.let(Sha::hex), w.after?.let(Sha::hex), Words.of(FileChange(w.path, w.before.orEmpty(), w.after.orEmpty()).unifiedDiff()), step = n)) }
                             r.committed?.let { observer.onEvent(RunEvent.CommitMade(it, message = raw.body?.let(Words::of))) }
                             course?.watcher?.see(
@@ -223,6 +236,8 @@ class AgentSession(
                     }
                 }
             }
+            if (executed > 0 && malformed == malformedBefore) malformed = 0
+            shakeUp = false
             contextBytes += bytes(feedback.toString())
             val step = AgentStep(n, calls, reply.usage, note)
             steps += step
@@ -230,6 +245,7 @@ class AgentSession(
             if (!finished && !cancel.isCancelled && course != null) {
                 course.watcher.endOfStep(n)?.let(signs::add)
                 if (n % course.judgeEvery == 0) offTask(course, objective, steps, n)?.let(signs::add)
+                shakeUp = signs.isNotEmpty()
                 for (sign in signs) {
                     val ask = course.needsPerson(sign)
                     val goOn = !ask || course.gate.mayGoOn(sign)
@@ -240,7 +256,7 @@ class AgentSession(
             }
             if (finished) end(StopReason.FINISHED, workspace.finishSummary?.takeIf { it.isNotBlank() } ?: "finished")
             else if (cancel.isCancelled) end(StopReason.CANCELLED, "stopped during step $n")
-            else if (malformed > budgets.maxMalformed) end(StopReason.MALFORMED_LIMIT, "$malformed malformed calls, allowed ${budgets.maxMalformed}")
+            else if (malformed > budgets.maxMalformed) end(StopReason.MALFORMED_LIMIT, "$malformed malformed calls in a row, allowed ${budgets.maxMalformed}")
             else if (byteLimitHit) end(StopReason.BYTE_LIMIT, "$contextBytes bytes of context, budget ${budgets.maxContextBytes}")
             else messages += AgentMessage(Role.USER, feedback.toString())
         }
@@ -249,6 +265,37 @@ class AgentSession(
             changeSet = workspace.changeSet(), summary = workspace.finishSummary,
             filesRead = workspace.filesRead, totals = totals,
         )
+    }
+
+    /** Runs what [opening] names, if it may run without a question, and gives back what the model is told of it. */
+    private suspend fun look(opening: Opening): String = buildString {
+        if (opening.files.isNotEmpty()) append(ToolResultFormat.wrap("files", "in the project", true, opening.files)).append('\n')
+        for (raw in opening.calls) {
+            val v = registry.validate(raw) as? ToolRegistry.Validated.Ok ?: continue
+            val standing = v.spec.name in policy.allowedForRun
+            if (!standing && policy.forEffect(v.spec.effect) != Consent.AUTO) continue
+            val args = summarizeArgs(raw)
+            if (standing) observer.onEvent(RunEvent.Approval(v.spec.name, v.spec.effect.name.lowercase(), args, ApprovalDecision.ALLOWED_FOR_RUN, step = 0))
+            val r = try { v.spec.execute(v.args) } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
+            val all = r.data.ifEmpty { r.summary }
+            val short = bytes(all) > budgets.maxResultBytes
+            val d = if (!short) all else all.toByteArray(Charsets.UTF_8).copyOf(budgets.maxResultBytes).toString(Charsets.UTF_8) + "\n[truncated at ${budgets.maxResultBytes} bytes]"
+            observer.onEvent(
+                RunEvent.ContextPart(
+                    step = 0, part = "tool_result", name = raw.name, fate = if (short) Fate.SHORTENED else Fate.INCLUDED,
+                    bytesBefore = bytes(all).toLong(), bytesAfter = bytes(d).toLong(), text = Words.of(all),
+                ),
+            )
+            append(ToolResultFormat.wrap(raw.name, r.summary, r.ok, d)).append('\n')
+            r.next?.let { append("From the app: ").append(it).append('\n') }
+        }
+    }
+
+    /** Whatever a model writes after its first finished block is made up, because nothing has run yet. */
+    private fun firstBlock(text: String): String {
+        val open = text.indexOf(ToolCallParser.OPEN)
+        val end = if (open < 0) -1 else text.indexOf(ToolCallParser.END, open)
+        return if (end < 0) text else text.substring(0, end + ToolCallParser.END.length)
     }
 
     private suspend fun offTask(course: CourseWatch, objective: String, steps: List<AgentStep>, n: Int): DriftSign? {

@@ -2,6 +2,8 @@ package dev.fonebrew.domain.record
 
 import dev.fonebrew.domain.loop.GraphRunResult
 import dev.fonebrew.domain.loop.GraphStep
+import dev.fonebrew.domain.loop.GraphRunner
+import dev.fonebrew.domain.loop.ToolUse
 import dev.fonebrew.domain.loop.RunConfirmation
 import dev.fonebrew.domain.loop.StepCost
 
@@ -20,6 +22,13 @@ class LoopRunRecording(
         val c = confirmation ?: return
         for (tool in c.toolIds) recorder.record(RunEvent.Approval(tool, argsSummary = c.hosts.sorted().joinToString(", ").ifEmpty { null }, decision = ApprovalDecision.ALLOWED_FOR_RUN))
     }
+
+    /** What was asked in the middle of the run, and the answer. */
+    fun asked(use: ToolUse, yes: Boolean) = recorder.record(
+        RunEvent.Approval(use.toolId, use.sideEffect.name.lowercase(), use.argsSummary, if (yes) ApprovalDecision.ALLOWED_ONCE else ApprovalDecision.REFUSED),
+    )
+
+    fun note(event: RunEvent) { recorder.record(event) }
 
     fun step(s: GraphStep) {
         written++
@@ -69,7 +78,8 @@ class LoopRunRecording(
         end(
             when {
                 result.reachedEnd -> "finished"
-                why == "cancelled" -> "stopped"
+                why == "cancelled" || why.startsWith(GraphRunner.REFUSED) -> "stopped"
+                why.startsWith(GraphRunner.OFF_COURSE) -> "limit"
                 why.startsWith("error") || why.startsWith("tool error") -> "error"
                 LIMIT.containsMatchIn(why) -> "limit"
                 else -> "error"

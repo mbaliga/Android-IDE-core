@@ -26,6 +26,8 @@ import dev.fonebrew.inference.EngineProvider
 import dev.fonebrew.inference.InferenceEngine
 import dev.fonebrew.inference.ModelRegistry
 import dev.fonebrew.inference.echoDevSpecs
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Manual, constructor-based dependency wiring — deliberately no annotation-
@@ -602,11 +604,25 @@ class AppContainer(context: Context) {
         devSpecs = if (BuildConfig.DEBUG) echoDevSpecs() else emptyList(),
         // A copy brought over from another build may say yes; only a build that has it lists it.
         aiCoreEnabled = { dev.fonebrew.flavor.GeminiNano.IN_THIS_BUILD && sessionStore.aiCoreEnabled.value },
+        freeAllowance = { freeAllowanceStore.pick()?.let { ModelRegistry.FreeSeat(it.use?.let { u -> providerStore.byId(u.providerId) }) } },
     )
+
+    /** The free cloud allowances the owner lets chats use, in their order. */
+    val freeAllowanceStore: dev.fonebrew.data.FreeAllowanceStore by lazy {
+        dev.fonebrew.data.FreeAllowanceStore(context, providerStore, freeTierUsageStore, freeTierStore::catalog)
+    }
+
+    /** What was in hand when the app was last closed. */
+    val pickUpStore: dev.fonebrew.data.PickUpStore by lazy { dev.fonebrew.data.PickUpStore(context) }
+
+    /** The most each chat may take from the cloud. */
+    val chatLimitStore: dev.fonebrew.data.ChatLimitStore by lazy { dev.fonebrew.data.ChatLimitStore(context) }
 
     /** What each cloud provider has used this month, and where the owner said to stop. */
     val cloudUse: dev.fonebrew.data.CloudUseStore = dev.fonebrew.data.CloudUseStore(context)
-    val engineProvider: EngineProvider = EngineProvider(echoEngine, providerStore, context.applicationContext, cloudUse::meterFor)
+    val engineProvider: EngineProvider = EngineProvider(
+        echoEngine, providerStore, context.applicationContext, cloudUse::meterFor, wantsLogprobs = { sessionStore.entropyColoring.value },
+    )
 
     /** On-device benchmark (docs/design/on-device-benchmark.md): explicit-tap only, local models
      *  only, results kept in a local bounded JSON file. Process-wide so a run survives leaving
@@ -693,6 +709,11 @@ class AppContainer(context: Context) {
     val workScope: kotlinx.coroutines.CoroutineScope =
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     val loopRun: dev.fonebrew.ui.loops.LoopRunState = dev.fonebrew.ui.loops.LoopRunState()
+    val loopRunner: dev.fonebrew.ui.loops.LoopRunner by lazy { dev.fonebrew.ui.loops.LoopRunner(this, context) }
+    /** The key loops are signed with, and the names given to other people's. */
+    val loopKeys: dev.fonebrew.data.loop.LoopKeys by lazy { dev.fonebrew.data.loop.LoopKeys(context) }
+    /** Loops that start at a time the owner set. None until they set one. */
+    val loopsByThemselves: dev.fonebrew.data.loop.LoopsByThemselves by lazy { dev.fonebrew.data.loop.LoopsByThemselves(context, loopStore, backgroundJobs) { loopRunner } }
     val agentWork: dev.fonebrew.data.AgentWork = dev.fonebrew.data.AgentWork(
         scope = workScope,
         run = { ask, cancel, observer -> agentRepoRunner.runAgent(ask.objective, ask.picks, ask.modelId, budgets = ask.budgets, cancel = cancel, observer = observer) },
@@ -730,11 +751,62 @@ class AppContainer(context: Context) {
     }
 
     /** The model that is doing the work if it runs here, or else the first one on this phone; null with none. */
-    private suspend fun judgeFor(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine): dev.fonebrew.domain.drift.OnTaskJudge? {
+    internal suspend fun judgeFor(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine): dev.fonebrew.domain.drift.OnTaskJudge? {
         if (spec.isOnDevice) return dev.fonebrew.data.OnPhoneJudge(spec.displayName, engine)
         val here = modelRegistry.allSpecs().firstOrNull { it.isOnDevice && engineProvider.isRunnable(it) && it.modelPath != null } ?: return null
         val local = engineProvider.engineFor(here) ?: return null
         return try { local.loadModel(here.modelPath!!, here.contextWindow); dev.fonebrew.data.OnPhoneJudge(here.displayName, local) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+    }
+
+    /** Files a cloud model's use that belongs to no turn of a chat: amounts only, under [under]. */
+    private suspend fun countCloud(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine, under: String) {
+        val u = (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 } ?: return
+        spec.providerId?.let { freeTierUsageStore.record(it, u.inputTokens.toLong(), u.outputTokens.toLong()) }
+        ledgerStore.append(
+            dev.fonebrew.domain.ledger.LedgerCapture.singleTurn(
+                System.currentTimeMillis(), under, java.util.UUID.randomUUID().toString(), null, spec.id, spec.providerId ?: "cloud",
+                dev.fonebrew.domain.ledger.Tier.CLOUD, u.inputTokens.toLong(), u.outputTokens.toLong(),
+                u.toAdviceCost(pricingStore.book.value.priceFor(engine.tokenizerId)).moneyMinor, 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
+            ),
+        )
+    }
+
+    private val chatBusy: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = generationStatus.state.map { it.phase != dev.fonebrew.data.GenerationStatus.Phase.IDLE }.distinctUntilChanged()
+
+    /** Small jobs of writing for the app itself, by a model on this phone. */
+    val onPhoneWriter: dev.fonebrew.data.OnPhoneWriter by lazy {
+        dev.fonebrew.data.OnPhoneWriter(
+            modelRegistry::allSpecs, { sessionStore.activeModelId.value }, { engineProvider.engineFor(it) }, chatBusy,
+        ) { spec, engine -> countCloud(spec, engine, "tidying") }
+    }
+
+    /** Suggests names, tags and groups for chats, beside the tree and never in it. */
+    val organiser: dev.fonebrew.data.organise.Organiser by lazy {
+        dev.fonebrew.data.organise.Organiser(workScope, repository, sessionStore, dev.fonebrew.data.organise.OrganiseStore(context), onPhoneWriter)
+    }
+    fun startOrganiser() = organiser.watch(chatBusy) { sessionStore.activeLeafId.value }
+
+    val branchNoteStore: dev.fonebrew.data.BranchNoteStore by lazy { dev.fonebrew.data.BranchNoteStore(context) }
+
+    /** The chat that is never kept. Everything it is handed is here to see: models, and a count of cloud amounts. */
+    val incognito: dev.fonebrew.data.incognito.IncognitoChat by lazy {
+        dev.fonebrew.data.incognito.IncognitoChat(
+            workScope, modelRegistry::byId, { engineProvider.engineFor(it) },
+            busy = { if (generationStatus.state.value.phase == dev.fonebrew.data.GenerationStatus.Phase.IDLE) null else "Another chat is still being answered. Try again when it is done." },
+            keepAlive = { on ->
+                if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "incognito")
+                else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "incognito")
+            },
+            count = { spec, engine -> countCloud(spec, engine, dev.fonebrew.data.incognito.IncognitoChat.USAGE_ID) },
+        )
+    }
+
+    /** Opens it on the chat's own model when that one runs here, or else the first one that does: never on a cloud model by itself. */
+    fun openIncognito() {
+        val here = listOfNotNull(sessionStore.activeModelId.value?.let(modelRegistry::byId)) + modelRegistry.allSpecs()
+        incognito.open(here.firstOrNull { it.isOnDevice && it.runtime != dev.fonebrew.domain.model.Runtime.ECHO_DEV && engineProvider.isRunnable(it) }?.id
+            ?: sessionStore.activeModelId.value?.let(modelRegistry::byId)?.takeIf { it.isOnDevice }?.id)
     }
 
     /** One file with everything in it, out and back in. */

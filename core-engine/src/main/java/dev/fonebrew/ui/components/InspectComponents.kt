@@ -92,18 +92,20 @@ fun TokenHeatmap(
     availability: Availability,
     summary: String,
     modifier: Modifier = Modifier,
+    /** Where the figures come from, or why there are none, in the owner's words. */
+    note: String? = null,
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { contentDescription = summary },
+            .semantics { contentDescription = listOfNotNull(note, summary.takeIf { cells.isNotEmpty() || note == null }).joinToString(" ") },
     ) {
         // The honest availability note, shown above the heat whenever detail is partial/absent so
         // the tint is never read as fully-grounded. FULL needs no caveat.
-        val availabilityNote = when (availability) {
+        val availabilityNote = note ?: when (availability) {
             Availability.FULL -> null
-            Availability.TOPK_ONLY -> "logprobs limited: top-k only from this provider"
-            Availability.UNAVAILABLE -> "logprobs unavailable: this provider returns none"
+            Availability.TOPK_ONLY -> "Estimated from the likeliest few choices"
+            Availability.UNAVAILABLE -> "This model didn't say how sure it was"
         }
         availabilityNote?.let {
             Text(
@@ -115,7 +117,7 @@ fun TokenHeatmap(
         }
 
         if (cells.isEmpty()) {
-            Text(
+            if (availabilityNote == null) Text(
                 "No tokens to inspect.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -7,7 +7,7 @@ package dev.fonebrew.domain.agent
  */
 data class AgentBudgets(
     val maxSteps: Int = DEFAULT_STEPS,
-    /** Malformed/unknown/refused-by-validation calls tolerated across the whole run. */
+    /** Malformed or unknown calls tolerated one after another; a call that works starts the count again. */
     val maxMalformed: Int = 3,
     val maxStepOutputBytes: Int = 24_000,
     val maxStepOutputTokens: Int = 4_000,
@@ -75,7 +75,16 @@ class CancelToken {
 
 data class AgentMessage(val role: dev.fonebrew.domain.Role, val text: String)
 
-data class TurnLimits(val maxOutputBytes: Int, val maxOutputTokens: Int)
+data class TurnLimits(
+    val maxOutputBytes: Int,
+    val maxOutputTokens: Int,
+    /** The answer ends with the first finished block. */
+    val oneCall: Boolean = false,
+    /** What the answer has to fit, for an engine that can hold a model to it; see [ToolGrammar]. */
+    val grammar: String? = null,
+    /** The model just did the same thing again, so the next answer should be allowed to differ more. */
+    val shakeUp: Boolean = false,
+)
 
 /** Token figures for one model call. [estimated] true = tokenizer counts, not provider-reported.
  *  [costMinor] null = unknown (never shown as zero); 0 = on-device. */

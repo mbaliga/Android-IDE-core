@@ -1,0 +1,162 @@
+{
+  "packageFormat": "fonebrew-loop-package-document",
+  "packageFormatVersion": "1.0.0",
+  "manifest": {
+    "schemaVersion": "1.0.0",
+    "packageIdentity": {
+      "loopId": "fonebrew.oss.weigh-options",
+      "semanticVersion": "1.0.0"
+    },
+    "capabilityRequests": [],
+    "compatibilityDeclaration": {
+      "engineVersionRange": ">=1.0.0 <2.0.0"
+    },
+    "packageInventory": [
+      {
+        "path": "definition.json",
+        "byteLength": 1605,
+        "sha256": "6eac52b10b5d674d3da532cdb8052b0ce3b05d4643123b94b16b3fc0f40d8866",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "docs/README.md",
+        "byteLength": 225,
+        "sha256": "1905eca0a48fe93d3e4acf7cdb0c98cbcc15109b861a32ab618a3f842a0a2281",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "compatibility.json",
+        "byteLength": 63,
+        "sha256": "d886f5f28e3f3a6a7dd0e547f146b2ab3178414670181d58326b5417072f1bb8",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "provenance.json",
+        "byteLength": 97,
+        "sha256": "3b11dfed785db3e4cb33990c7dba3d51fc84776363971aeef27d30c8a7657078",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "definition.bpmn",
+        "byteLength": 3523,
+        "sha256": "5a85ce0d1cc460b1365cfc80b20f6b5d7237bb872db06c7bd09b38e9474aa077",
+        "classification": "derivedFile"
+      }
+    ],
+    "packageContentDigest": {
+      "algorithm": "SHA-256",
+      "digestHex": "d087b0e838b2a0c3f610322286e87ad36ac4d85077c96f0683cbf211a783b4b1",
+      "byteLength": 482
+    },
+    "signatureRef": null,
+    "license": "Apache-2.0",
+    "provenance": {
+      "producer": {
+        "name": "Fonebrew",
+        "version": "0.2.7",
+        "instanceId": null
+      },
+      "sourceDraftRevision": null,
+      "createdAtUtc": "2026-12-22T14:16:09.062642631Z",
+      "authorName": "Fonebrew"
+    }
+  },
+  "definition": {
+    "id": "weigh-options",
+    "name": "Weigh up a choice",
+    "objective": "Help decide: ${question}\nThe options: ${options}",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "START_EVENT",
+        "name": "Start",
+        "x": 40,
+        "y": 154,
+        "width": 36,
+        "height": 36,
+        "ext": {}
+      },
+      {
+        "id": "criteria",
+        "kind": "TASK",
+        "name": "What matters",
+        "x": 126,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "role": "organiser",
+          "systemPrompt": "Read the question and the options. List the three to five things that matter most for this choice, and say in a few words why each one matters here. Do not favour an option yet."
+        }
+      },
+      {
+        "id": "cases",
+        "kind": "TASK",
+        "name": "A case for each",
+        "x": 306,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "role": "advocate",
+          "systemPrompt": "For each option in turn, make the strongest honest case for it against the list of what matters. Then name its one biggest risk. Give every option the same room."
+        }
+      },
+      {
+        "id": "pick",
+        "kind": "TASK",
+        "name": "The pick",
+        "x": 486,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "role": "judge",
+          "systemPrompt": "Compare the options on what matters and pick one. Say what would have to be true for the runner-up to win instead, and what to find out before deciding if anything important is unknown. Never invent a fact to fill a gap."
+        }
+      },
+      {
+        "id": "end",
+        "kind": "END_EVENT",
+        "name": "Done",
+        "x": 666,
+        "y": 154,
+        "width": 36,
+        "height": 36,
+        "ext": {}
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "sourceId": "start",
+        "targetId": "criteria",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e1",
+        "sourceId": "criteria",
+        "targetId": "cases",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e2",
+        "sourceId": "cases",
+        "targetId": "pick",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e3",
+        "sourceId": "pick",
+        "targetId": "end",
+        "name": null,
+        "condition": null
+      }
+    ]
+  },
+  "definitionBpmnXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:bpmndi=\"http://www.omg.org/spec/BPMN/20100524/DI\" xmlns:dc=\"http://www.omg.org/spec/DD/20100524/DC\" xmlns:di=\"http://www.omg.org/spec/DD/20100524/DI\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:fonebrew=\"https://fonebrew.dev/bpmn\" id=\"defs_weigh-options\" targetNamespace=\"https://fonebrew.dev/loops\">\n  <bpmn:process id=\"weigh-options\" name=\"Weigh up a choice\" isExecutable=\"false\">\n    <bpmn:startEvent id=\"start\" name=\"Start\">\n      <bpmn:outgoing>e0</bpmn:outgoing>\n    </bpmn:startEvent>\n    <bpmn:task id=\"criteria\" name=\"What matters\">\n      <bpmn:extensionElements><fonebrew:meta role=\"organiser\" systemPrompt=\"Read the question and the options. List the three to five things that matter most for this choice, and say in a few words why each one matters here. Do not favour an option yet.\"/></bpmn:extensionElements>\n      <bpmn:incoming>e0</bpmn:incoming>\n      <bpmn:outgoing>e1</bpmn:outgoing>\n    </bpmn:task>\n    <bpmn:task id=\"cases\" name=\"A case for each\">\n      <bpmn:extensionElements><fonebrew:meta role=\"advocate\" systemPrompt=\"For each option in turn, make the strongest honest case for it against the list of what matters. Then name its one biggest risk. Give every option the same room.\"/></bpmn:extensionElements>\n      <bpmn:incoming>e1</bpmn:incoming>\n      <bpmn:outgoing>e2</bpmn:outgoing>\n    </bpmn:task>\n    <bpmn:task id=\"pick\" name=\"The pick\">\n      <bpmn:extensionElements><fonebrew:meta role=\"judge\" systemPrompt=\"Compare the options on what matters and pick one. Say what would have to be true for the runner-up to win instead, and what to find out before deciding if anything important is unknown. Never invent a fact to fill a gap.\"/></bpmn:extensionElements>\n      <bpmn:incoming>e2</bpmn:incoming>\n      <bpmn:outgoing>e3</bpmn:outgoing>\n    </bpmn:task>\n    <bpmn:endEvent id=\"end\" name=\"Done\">\n      <bpmn:incoming>e3</bpmn:incoming>\n    </bpmn:endEvent>\n    <bpmn:sequenceFlow id=\"e0\" sourceRef=\"start\" targetRef=\"criteria\"/>\n    <bpmn:sequenceFlow id=\"e1\" sourceRef=\"criteria\" targetRef=\"cases\"/>\n    <bpmn:sequenceFlow id=\"e2\" sourceRef=\"cases\" targetRef=\"pick\"/>\n    <bpmn:sequenceFlow id=\"e3\" sourceRef=\"pick\" targetRef=\"end\"/>\n  </bpmn:process>\n  <bpmndi:BPMNDiagram id=\"diagram_weigh-options\">\n    <bpmndi:BPMNPlane id=\"plane_weigh-options\" bpmnElement=\"weigh-options\">\n      <bpmndi:BPMNShape id=\"shape_start\" bpmnElement=\"start\">\n        <dc:Bounds x=\"40.0\" y=\"154.0\" width=\"36.0\" height=\"36.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_criteria\" bpmnElement=\"criteria\">\n        <dc:Bounds x=\"126.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_cases\" bpmnElement=\"cases\">\n        <dc:Bounds x=\"306.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_pick\" bpmnElement=\"pick\">\n        <dc:Bounds x=\"486.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_end\" bpmnElement=\"end\">\n        <dc:Bounds x=\"666.0\" y=\"154.0\" width=\"36.0\" height=\"36.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNEdge id=\"edge_e0\" bpmnElement=\"e0\"/>\n      <bpmndi:BPMNEdge id=\"edge_e1\" bpmnElement=\"e1\"/>\n      <bpmndi:BPMNEdge id=\"edge_e2\" bpmnElement=\"e2\"/>\n      <bpmndi:BPMNEdge id=\"edge_e3\" bpmnElement=\"e3\"/>\n    </bpmndi:BPMNPlane>\n  </bpmndi:BPMNDiagram>\n</bpmn:definitions>\n",
+  "readme": "Weigh up a choice\n\nNames what matters, makes an honest case for every option and then picks one, saying what would change the answer.\n\nYou fill in:\n- question: what you are deciding\n- options: the choices, separated by commas"
+}

@@ -1,24 +1,10 @@
 package dev.fonebrew.ui.loops
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HylePill
-import com.asystemofcells.hyle.cells.HylePanel
-import com.asystemofcells.hyle.cells.HyleFocusLens
-import com.asystemofcells.hyle.cells.HyleLensActions
-import com.asystemofcells.hyle.cells.HyleLensHeading
-import com.asystemofcells.hyle.theme.LocalHyleColors
-import dev.fonebrew.domain.loop.LoopTemplateCatalog
+import com.asystemofcells.hyle.cells.HyleGlyph
 import dev.fonebrew.domain.loop.LoopTemplateInfo
+import dev.fonebrew.ui.chat.ChatSheet
+import dev.fonebrew.ui.chat.SheetRow
 
 /**
  * "Templates" (LoopRoom toolbar): browses [LoopTemplateCatalog]'s bundled loop **packages**
@@ -35,36 +21,7 @@ fun LoopTemplatesDialog(
     onDismiss: () -> Unit,
     onPick: (LoopTemplateInfo) -> Unit,
 ) {
-    val c = LocalHyleColors.current
-    HyleFocusLens(visible = true, onDismiss = onDismiss) {
-        HyleLensHeading(
-            "Templates",
-            "Bundled starting points, reviewed the same way as any imported package before anything runs.",
-        )
-        if (templates.isEmpty()) {
-            Text(
-                "No bundled templates in this build.",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textMid,
-            )
-        } else {
-            Column(
-                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (t in templates) {
-                    HylePanel(modifier = Modifier.fillMaxWidth()) {
-                        Text(t.displayName, style = MaterialTheme.typography.titleSmall)
-                        Text(t.description, style = MaterialTheme.typography.bodySmall, color = c.textMid)
-                        HylePill(
-                            "Use this template",
-                            onClick = { onPick(t) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        }
-        HyleLensActions { HylePill("Cancel", secondary = true, onClick = onDismiss) }
+    ChatSheet(onDismiss) {
+        templates.forEach { t -> SheetRow(t.displayName, HyleGlyph.LOOP, t.description, onClick = { onPick(t) }) }
     }
 }

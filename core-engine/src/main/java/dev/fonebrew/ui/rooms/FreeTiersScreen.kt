@@ -24,11 +24,15 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphButton
 import com.asystemofcells.hyle.cells.HyleGlyphIcon
 import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.component.HyleOnOffToggle
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.ProviderUsage
+import dev.fonebrew.domain.cost.FreeAllowance
+import dev.fonebrew.domain.cost.FreeCandidate
 import dev.fonebrew.domain.cost.FreeTierMatch
 import dev.fonebrew.domain.cost.FreeTierProvider
 import dev.fonebrew.domain.cost.FreeTierWords
@@ -70,7 +74,28 @@ fun FreeTiersScreen(onClose: () -> Unit) {
 
     fun open(p: FreeTierProvider) { if (p.sourceUrl.isNotBlank()) runCatching { opener.openUri(p.sourceUrl) } }
 
+    val free = container.freeAllowanceStore
+    val chosen by free.choices.collectAsState()
     OverRoomPage("Free tiers", onClose) {
+        if (mine.isNotEmpty()) SettingsSection(
+            "In chats",
+            info = "Pick \"Whoever has a free allowance left\" as a chat's model and each question goes to the first one below that has room, named before you send. " +
+                "It never moves on to something paid by itself. If you turned on billing with a provider, that provider may still charge for what it counts differently.",
+        ) {
+            SettingsSwitch("Offer free allowances in chats", chosen.on, free::setOn)
+            if (chosen.on) {
+                mine.sortedBy { p -> chosen.order.indexOf(p.id).let { if (it < 0) Int.MAX_VALUE else it } }.forEach { p ->
+                    AllowanceRow(
+                        free.candidate(p), chosen.order.indexOf(p.id).takeIf { it >= 0 },
+                        onToggle = { free.toggle(p.id) }, onSooner = { free.sooner(p.id) },
+                    )
+                }
+                SettingsNote(
+                    free.pick()?.use?.let { "The next question would go to ${it.name}." }
+                        ?: if (chosen.order.isEmpty()) "Turn on the ones that may take part." else FreeAllowance.NOBODY,
+                )
+            }
+        }
         if (mine.isNotEmpty()) SettingsSection("Yours") {
             mine.forEach { p ->
                 val u = usage[p.id] ?: ProviderUsage()
@@ -99,6 +124,25 @@ fun FreeTiersScreen(onClose: () -> Unit) {
             onGo = { asking = null; if (a == Asking.ALWAYS) session.setFreeTierAutoUpdate(true); update() },
             onBack = { asking = null },
         )
+    }
+}
+
+/** One provider that may take part: its place in line, what it has left, and why it can't when it can't. */
+@Composable
+private fun AllowanceRow(who: FreeCandidate, place: Int?, onToggle: () -> Unit, onSooner: () -> Unit) {
+    val c = LocalHyleColors.current
+    val never = FreeAllowance.notFree(who)
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(if (place == null) who.name else "${place + 1}. ${who.name}", style = MaterialTheme.typography.bodyLarge, color = if (never == null) c.textHigh else c.textDisabled)
+            Text(
+                (FreeAllowance.whyNot(who) ?: FreeAllowance.left(who) ?: "It publishes no number, so it is asked until it says no")
+                    .replaceFirstChar { it.uppercase() },
+                style = MaterialTheme.typography.bodySmall, color = c.textMid,
+            )
+        }
+        if (place != null && place > 0) HyleGlyphButton(HyleGlyph.UP, "Ask ${who.name} sooner", onClick = onSooner)
+        if (never == null) HyleOnOffToggle(place != null, { onToggle() }, description = "Let ${who.name} take part")
     }
 }
 

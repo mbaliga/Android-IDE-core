@@ -86,7 +86,7 @@ class LlamaCppEngine : InferenceEngine {
             // for the sink callbacks, and the Flow collector stays responsive.
             val worker = Thread {
                 runCatching {
-                    nativeGenerate(handle, roles, contents, params.toNativeArgs(), sink, sessionLoadPath, sessionSavePath)
+                    nativeGenerate(handle, roles, contents, params.toNativeArgs(), sink, sessionLoadPath, sessionSavePath, params.grammar)
                 }.onFailure { close(it) }
             }.apply { isDaemon = true; start() }
 
@@ -124,6 +124,7 @@ class LlamaCppEngine : InferenceEngine {
         sink: TokenSink,
         sessionLoadPath: String?,
         sessionSavePath: String?,
+        grammar: String?,
     )
     private external fun nativeRequestStop(handle: Long)
 
