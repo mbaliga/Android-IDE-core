@@ -329,6 +329,8 @@ class ChatViewModel(
     private val photoStore: ((ByteArray) -> String?)? = null,
     /** Finds the documents a chat was given; null in callers that don't wire one. */
     private val documents: DocumentLookup? = null,
+    /** Makes videos with a provider the person added; null in callers that don't wire one. */
+    private val videos: dev.fonebrew.data.video.VideoJobs? = null,
 ) : ViewModel() {
 
     /** Content routed in from share / text-selection / assist (§7). */
@@ -905,11 +907,83 @@ class ChatViewModel(
     fun removePendingAttachment(id: String) {
         val target = _pendingAttachments.value.firstOrNull { it.id == id } ?: return
         _pendingAttachments.value = _pendingAttachments.value.filterNot { it.id == id }
+        if (_pendingAttachments.value.isEmpty()) _pendingVideo.value = null
         attachmentStore.delete(target.path)
     }
 
     private fun clearPendingAttachments() {
         _pendingAttachments.value = emptyList()
+        _pendingVideo.value = null
+    }
+
+    /** A video being attached: what goes with its pictures, or that it is still being read. */
+    data class PendingVideo(val note: String?, val line: String)
+    private val _pendingVideo = MutableStateFlow<PendingVideo?>(null)
+    val pendingVideo: StateFlow<PendingVideo?> = _pendingVideo.asStateFlow()
+
+    /** Takes the pictures out of a video on this phone, and what is said in it where the phone can write that out. */
+    fun attachVideo(uri: Uri) {
+        if (_pendingVideo.value != null) return
+        _pendingVideo.value = PendingVideo(null, "Taking pictures out of the video")
+        viewModelScope.launch {
+            try {
+                val read = dev.fonebrew.data.video.VideoReader(appContext).read(uri)
+                read.pictures.forEach { addPendingAttachmentFromBytes(it) }
+                val ears = dev.fonebrew.service.SpeechInFile(appContext)
+                val cant = if (read.hasSound) ears.whyNot() else null
+                var said: String? = null
+                if (read.hasSound && cant == null) {
+                    _pendingVideo.value = PendingVideo(null, "Writing out what is said")
+                    said = ears.words(uri)
+                }
+                if (_pendingAttachments.value.isEmpty()) { _pendingVideo.value = null; return@launch }
+                _pendingVideo.value = PendingVideo(
+                    dev.fonebrew.domain.video.VideoFrames.note(read.durationMs, read.times, said),
+                    "Video, ${dev.fonebrew.domain.video.VideoFrames.clock(read.durationMs)}. The model sees these pictures" +
+                        (if (said != null) " and what is said." else ". ${cant ?: if (read.hasSound) "No words were made out." else "It has no sound."}"),
+                )
+            } catch (e: java.io.IOException) {
+                _pendingVideo.value = null
+                transient.value = transient.value.copy(error = e.message)
+            }
+        }
+    }
+
+    /** What is being made and what is here, by job. */
+    val videoJobs: StateFlow<Map<String, dev.fonebrew.domain.video.VideoJob>> = videos?.jobs ?: MutableStateFlow(emptyMap())
+    fun videoFile(job: String): File? = videos?.file(job)
+    fun stopVideo(job: String) { videos?.stop(job) }
+    fun lookAgainForVideo(job: String) { videos?.lookAgain(job) }
+
+    /**
+     * Starts one video after the person has seen what it costs and said yes. What was asked and the video's
+     * place in the chat are two ordinary messages, so the chat can go on while it is being made.
+     */
+    fun makeVideo(provider: dev.fonebrew.data.video.VideoProviderConfig, ask: dev.fonebrew.domain.video.VideoAsk) {
+        val makes = videos ?: return
+        if (transient.value.genPhase != GenPhase.IDLE) return
+        val picture = _pendingAttachments.value.firstOrNull()?.takeIf { ask.picture != null }
+        viewModelScope.launch {
+            try {
+                val parent = activeLeafId.value?.let { repository.node(it) }
+                val asked = Nodes.child(
+                    parent, Role.USER, ask.prompt, System.currentTimeMillis(),
+                    metadata = picture?.let { mapOf(Conversations.ATTACHMENTS_KEY to Attachments.encode(listOf(Attachments.Attachment(it.path, it.mime)))) }.orEmpty(),
+                )
+                repository.insert(asked)
+                embeddingLogger.onMessageInserted(asked)
+                val job = makes.start(provider, ask)
+                val made = Nodes.child(
+                    asked, Role.ASSISTANT, "A ${ask.seconds} second video from ${provider.name}.", System.currentTimeMillis(), modelId = "cloud:video:${provider.kind.name.lowercase()}",
+                    metadata = dev.fonebrew.data.video.VideoJobs.metadata(job, provider.kind, ask.seconds),
+                )
+                repository.insert(made)
+                moveLeaf(made.id)
+                clearPendingAttachments()
+            } catch (t: Throwable) {
+                transient.value = transient.value.copy(error = t.message ?: "The video wasn't started.")
+            }
+        }
     }
 
     /** The names someone gave their chats, by root. */
@@ -977,7 +1051,9 @@ class ChatViewModel(
         if (dev.fonebrew.ui.components.isShellEscape(trimmed)) { sendShellEscape(trimmed); return }
         if (transient.value.imageMode) { sendImage(trimmed); return }
         if (transient.value.object3dMode) { sendObject3d(trimmed, transient.value.object3dScope); return }
-        if (transient.value.councilMode) { sendCouncil(trimmed); return }
+        if (_pendingVideo.value?.let { it.note == null } == true) { transient.value = transient.value.copy(error = "The video is still being read. Send it in a moment."); return }
+        val content = _pendingVideo.value?.note?.let { "$trimmed\n\n$it" } ?: trimmed
+        if (transient.value.councilMode) { sendCouncil(content); return }
         val spec = activeModelId.value?.let { registry.byId(it) } ?: return
         // W2: the globe toggle only ever takes effect on a model that actually supports search
         // (defense in depth — the composer chip is already disabled otherwise).
@@ -1011,7 +1087,7 @@ class ChatViewModel(
                 val userNode = Nodes.child(
                     parent = parent,
                     role = Role.USER,
-                    content = trimmed,
+                    content = content,
                     now = System.currentTimeMillis(),
                     metadata = metadata,
                 )
@@ -2671,6 +2747,7 @@ class ChatViewModel(
                     app.applicationContext,
                     generationStatus = c.generationStatus,
                     documents = c.documentStore,
+                    videos = c.videoJobs,
                 )
             }
         }

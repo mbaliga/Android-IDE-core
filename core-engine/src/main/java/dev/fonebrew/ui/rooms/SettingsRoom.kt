@@ -195,10 +195,9 @@ private fun ColumnScope.ModelsSettings(
         ModelModality.IMAGE ->
             if (scope == ProviderScope.CLOUD) ImageSettings(viewModel)
             else LocalModels("image")
-        ModelModality.VIDEO -> SettingsNote(
-            if (scope == ProviderScope.LOCAL) "No video model runs on the phone in this build."
-            else "No video provider is connected in this build.",
-        )
+        ModelModality.VIDEO ->
+            if (scope == ProviderScope.CLOUD) VideoSettings()
+            else SettingsNote("Models that make video need more memory than a phone gives an app, so none is offered here. A cloud provider with your own key can make one.")
         ModelModality.OBJECT3D ->
             if (scope == ProviderScope.CLOUD) Object3dCloudSettings(viewModel) else Object3dOnDeviceSettings()
     }
@@ -789,6 +788,25 @@ private fun Object3dProviderForm(onSave: (Object3dCloudProvider, String, String,
         val who = kind ?: return@Column
         KeyField(apiKey) { apiKey = it }
         HylePill("Add", onClick = { onSave(who, who.label, who.apiBaseUrl, apiKey.trim()); apiKey = ""; kind = null }, enabled = apiKey.isNotBlank())
+    }
+}
+
+/** Who can make a video, with the person's own key. Each is a watched object, asked for one video at a time. */
+@Composable
+private fun VideoSettings() {
+    val store = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.videoProviderStore
+    val providers by store.providers.collectAsState()
+    var kind by remember { mutableStateOf<dev.fonebrew.domain.video.VideoProviderKind?>(null) }
+    var key by remember { mutableStateOf("") }
+    SettingsSection("Your providers", info = "Making a video always uses one of these, and you see what it costs before you start. Keys are encrypted on this phone and sent only to the provider you use.") {
+        for (p in providers) ProviderLine(p.name, "from " + dev.fonebrew.domain.video.VideoPrice.of(p.kind, p.kind.seconds.first()).removePrefix("about ") + " a video", store.hasKey(p.id), null) { store.remove(p.id) }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SettingsChoice(null, dev.fonebrew.domain.video.VideoProviderKind.entries.map { it to it.label }, kind) { kind = it }
+            val who = kind ?: return@Column
+            SettingsNote("You get a key at ${who.keyPage}.")
+            KeyField(key) { key = it }
+            HylePill("Add", onClick = { store.add(who, key.trim()); key = ""; kind = null }, enabled = key.isNotBlank())
+        }
     }
 }
 

@@ -247,6 +247,12 @@ fun ChatScreen(
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         uri?.let { viewModel.addPendingAttachmentFromUri(it) }
     }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        uri?.let { viewModel.attachVideo(it) }
+    }
+    var makingVideo by rememberSaveable { mutableStateOf(false) }
+    val pendingVideo by viewModel.pendingVideo.collectAsState()
+    val videoJobs by viewModel.videoJobs.collectAsState()
     // The contract only returns success/failure, not the Uri — ChatViewModel remembers which
     // path it handed out (survives rotation; the ViewModel outlives this composition).
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
@@ -396,6 +402,7 @@ fun ChatScreen(
             SlashCommand("/models", "Change the model") { showModelSheet = true },
             SlashCommand("/voices", "Choose who answers") { showParticipants = true },
             SlashCommand("/image", "Make an image") { viewModel.setComposerMode(ComposerMode.IMAGE) },
+            SlashCommand("/video", "Make a video") { makingVideo = true },
             SlashCommand("/running", "See what is running") { showRunning = true },
             SlashCommand("/tree", "See this chat's branches") { onOpenTree() },
             SlashCommand("/chats", "Go to Chats") { onOpenChats() },
@@ -637,6 +644,11 @@ fun ChatScreen(
                             onReadAloud = { readAloud(step) },
                             onOpenPlaces = { readingPlaces = it },
                             onTryAgain = { viewModel.tryAgain(step.node.id) },
+                            videoCard = { id ->
+                                val job = videoJobs[id]
+                                val file = remember(id, job?.state) { viewModel.videoFile(id) }
+                                dev.fonebrew.ui.video.VideoTurnCard(job, file, { viewModel.stopVideo(id) }, { viewModel.lookAgainForVideo(id) })
+                            },
                             onCompare = { viewModel.openCompare(step.node.id) },
                             onChooseForMe = { viewModel.chooseForMe(step.node.id) },
                             chooseForMeEnabled = state.genPhase == GenPhase.IDLE,
@@ -821,6 +833,13 @@ fun ChatScreen(
                 )
             }
 
+            pendingVideo?.let {
+                Text(
+                    it.line, style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                )
+            }
+
             when {
                 state.offersModel && !state.standInChosen && state.steps.isNotEmpty() ->
                     ComposerNotice("There is no model on this phone to answer.", "Get one") { showModelSheet = true }
@@ -837,7 +856,8 @@ fun ChatScreen(
                 onAdd = { showPlus = true },
                 onSend = {
                     viewModel.send(input)
-                    input = ""
+                    // Kept when the message waits for a video to be read.
+                    if (pendingVideo?.note != null || pendingVideo == null) input = ""
                 },
                 onStop = { viewModel.stopGeneration() },
                 onTalk = { readAloud.stop(); speakingStepId = null; talking = true },
@@ -898,11 +918,28 @@ fun ChatScreen(
                 showPlus = false
             },
             onMakeImage = { viewModel.setComposerMode(ComposerMode.IMAGE); showPlus = false },
+            onVideo = {
+                videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                showPlus = false
+            },
+            onMakeVideo = { showPlus = false; makingVideo = true },
             onMake3d = { showPlus = false; showObject3dChooser = true },
             onOpen3dFile = { showPlus = false; object3dPickerLauncher.launch(arrayOf("*/*")) },
             onWebSearch = { viewModel.toggleWebSearch() },
             onRewrite = { showPlus = false; viewModel.refinePrompt(input) },
             onDismiss = { showPlus = false },
+        )
+    }
+
+    if (makingVideo) {
+        val providers by container0.videoProviderStore.providers.collectAsState()
+        dev.fonebrew.ui.video.VideoMakeSheet(
+            providers = providers.filter { container0.videoProviderStore.hasKey(it.id) },
+            draft = input,
+            picture = pendingAttachments.firstOrNull()?.let { it.path to it.mime },
+            onMake = { who, ask -> makingVideo = false; input = ""; viewModel.makeVideo(who, ask) },
+            onAddProvider = { makingVideo = false; onOpenSettings() },
+            onDismiss = { makingVideo = false },
         )
     }
 
@@ -1624,6 +1661,8 @@ private fun MessageTurn(
     onReadAloud: () -> Unit = {},
     onOpenPlaces: (List<DocPlace>) -> Unit = {},
     onTryAgain: () -> Unit = {},
+    /** Draws the video a turn stands for, by its job. */
+    videoCard: @Composable (String) -> Unit = {},
     /** Lane G / owner ruling 2026-09-06 (open-ux-decisions.md item G, G1-MODIFIED) — the three
      *  inputs [CostLinePresenter.resolve] needs to decide this turn's inline cost line. Defaults
      *  match the toggle's own default-off shape, so this composable stays backward compatible. */
@@ -1676,7 +1715,8 @@ private fun MessageTurn(
     // costMinor is only ever recorded for a watched-cloud turn that reported usage — the single
     // provenance signal, reused below for both the header glyph and CostLinePresenter's decision
     // rather than adding a second source of truth for the same fact.
-    val watchedTurn = step.node.metadata["costMinor"] != null
+    val videoId = step.node.metadata[dev.fonebrew.data.video.VideoJobs.KEY_JOB]
+    val watchedTurn = step.node.metadata["costMinor"] != null || videoId != null
     Column(modifier = Modifier.fillMaxWidth()) {
         if (bridge != null) {
             SummaryNodeCard(bridge = bridge, onViewFullPrior = onViewFullPrior)
@@ -1689,6 +1729,7 @@ private fun MessageTurn(
                 // the assistant-generated-image branch above (they're never both present on one node).
                 attachments = Attachments.decode(step.node.metadata[Conversations.ATTACHMENTS_KEY]),
                 object3dPath = step.node.metadata[dev.fonebrew.data.Object3dNodeMeta.KEY_FILE],
+                video = videoId?.let { { videoCard(it) } },
                 object3dFormat = step.node.metadata[dev.fonebrew.data.Object3dNodeMeta.KEY_FORMAT],
                 onOpenObject3d = {
                     val path = step.node.metadata[dev.fonebrew.data.Object3dNodeMeta.KEY_FILE]
@@ -1853,6 +1894,8 @@ private fun MessageBubble(
      *  [onOpenObject3d] opens the viewer; a no-op default keeps every other call site compiling. */
     object3dPath: String? = null,
     object3dFormat: String? = null,
+    /** A video's place in the chat, in place of the text. */
+    video: (@Composable () -> Unit)? = null,
     onOpenObject3d: () -> Unit = {},
     /** Curation Instrument additions (STUDIO_UX_SPEC.md §4.2/§4.3) — all optional/no-op by
      *  default so every other [MessageBubble] call site (StreamingBubble etc. don't call this
@@ -2016,6 +2059,7 @@ private fun MessageBubble(
                             // A 3D-object turn (docs/design/objects-3d.md §1/§8): no inline
                             // render (WebGL needs the locked-down ObjectViewerRoom, §3) — a
                             // tappable card opens it.
+                            video != null -> video()
                             object3dPath != null -> Object3dTurnCard(format = object3dFormat, onOpen = onOpenObject3d)
                             role == Role.SYSTEM -> Text(content, style = MaterialTheme.typography.bodyMedium, color = c.textMid)
                             fromUser -> Text(content, style = MaterialTheme.typography.bodyLarge)
@@ -2142,7 +2186,7 @@ private fun MessageBubble(
             HorizontalDragHint(direction = horizontalHint, modifier = Modifier.padding(top = 4.dp))
             if (role == Role.ASSISTANT) {
                 ReplyActions(
-                    text = object3dPath == null && imagePath == null, canRetry = isLast, enabled = enabled,
+                    text = object3dPath == null && imagePath == null && video == null, canRetry = isLast && video == null, enabled = enabled,
                     readingAloud = readingAloud, bookmarked = bookmarked, grade = verdict?.grade,
                     onCopy = onCopy, onReadAloud = onReadAloud, onTryAgain = onTryAgain,
                     onToggleBookmark = onToggleBookmark, onMore = onLongPress,

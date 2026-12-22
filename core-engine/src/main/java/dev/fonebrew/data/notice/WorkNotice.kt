@@ -27,6 +27,9 @@ object WorkNotices {
         "agent-project" ->
             if (job.failed) WorkNotice("The agent stopped", "It ended before the work was done. What it changed is there to look at.", "Work has stopped", WorkNotice.Opens.PROJECTS)
             else WorkNotice("The agent has finished", "Its changes are ready to look at.", "Work has finished", WorkNotice.Opens.PROJECTS)
+        "video" ->
+            if (job.failed) WorkNotice("Your video wasn't made", "The chat says why.", "Work has stopped", WorkNotice.Opens.CHAT)
+            else WorkNotice("Your video is ready", "It is in the chat you asked in.", "Work has finished", WorkNotice.Opens.CHAT)
         else ->
             if (job.failed) WorkNotice(job.label, "It stopped before the end.", "Work has stopped", WorkNotice.Opens.LOOPS)
             else WorkNotice(job.label, "Finished.", "Work has finished", WorkNotice.Opens.LOOPS)

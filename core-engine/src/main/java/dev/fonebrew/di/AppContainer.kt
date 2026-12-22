@@ -281,6 +281,15 @@ class AppContainer(context: Context) {
      *  3D-cloud-provider configs — same shape as the image pair above. */
     val object3dStore: dev.fonebrew.data.Object3dStore = dev.fonebrew.data.Object3dStore(context)
     val object3dProviderStore: dev.fonebrew.data.Object3dProviderStore = dev.fonebrew.data.Object3dProviderStore(context)
+    val videoProviderStore: dev.fonebrew.data.video.VideoProviderStore by lazy { dev.fonebrew.data.video.VideoProviderStore(context) }
+    /** Videos being made by a provider the person added, and the ones that are here. */
+    val videoJobs: dev.fonebrew.data.video.VideoJobs by lazy {
+        val app = context.applicationContext
+        dev.fonebrew.data.video.VideoJobs(
+            java.io.File(app.filesDir, "videos"), syncScope, { videoProviderStore.key(it) }, { dev.fonebrew.inference.video.OkHttpVideoNet(it) }, backgroundJobs,
+            { on -> if (on) dev.fonebrew.service.GenerationService.start(app, "video") else dev.fonebrew.service.GenerationService.stop(app, "video") },
+        )
+    }
 
     /** Content routed in from share / process-text / assist (§7). */
     val sharedIntake: SharedIntake = SharedIntake()
