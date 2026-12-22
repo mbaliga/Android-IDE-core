@@ -20,8 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleField
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.AgentRepoRunner
@@ -71,7 +71,7 @@ fun ProjectAgentPanel(c: ProjectController, project: ProjectRecord, ws: ProjectW
 
     Text("Agent on ${project.name}", style = MaterialTheme.typography.titleSmall)
     Hint("It reads this project, proposes changes you review hunk by hunk, and can use Git - each Git action asks you first.")
-    if (runnable.isEmpty()) { Hint("No runnable model. Download one (Models) or add a cloud provider (Settings → Text)."); return }
+    if (runnable.isEmpty()) { Hint("No model to run yet. Download one or add a cloud provider in Settings, Models."); return }
     Spacer(Modifier.height(6.dp))
     HyleField(objective, { objective = it }, label = "Objective", singleLine = false, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
@@ -116,12 +116,12 @@ fun ProjectAgentPanel(c: ProjectController, project: ProjectRecord, ws: ProjectW
 
     consent?.let { (req, answer) ->
         Spacer(Modifier.height(6.dp))
-        HyleCard(Modifier.fillMaxWidth()) {
+        HylePanel(Modifier.fillMaxWidth()) {
             Text("The agent wants to run ${req.tool}", style = MaterialTheme.typography.titleSmall)
             Hint("Effect: ${req.effect.name.lowercase().replace('_', ' ')}  ·  ${req.argsSummary}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HyleButton("Allow this once", onClick = { answer.complete(true) })
-                HyleButton("Refuse", secondary = true, onClick = { answer.complete(false) })
+                HylePill("Allow this once", onClick = { answer.complete(true) })
+                HylePill("Refuse", secondary = true, onClick = { answer.complete(false) })
             }
         }
     }

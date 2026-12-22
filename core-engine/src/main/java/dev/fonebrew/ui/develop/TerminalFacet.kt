@@ -1,18 +1,18 @@
 package dev.fonebrew.ui.develop
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,8 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -161,28 +159,15 @@ fun TerminalFacet() {
         if (exactSlash != null) exactSlash.run() else term.sendLine(line)
     }
 
-    // Roughly half the screen, floored at the old 320dp bound — a FIXED height, deliberately;
-    // see the class doc for the shrink-loop a wrap-content box would set up now that the grid
-    // measures itself.
-    val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val gridHeight = remember(screenHeightDp) { (screenHeightDp * 0.55f).dp.coerceAtLeast(320.dp) }
-
     // Full-bleed dark terminal panel behind the ENTIRE tab — mode toggle, hints, grid, input,
     // buttons — not just the grid itself, so Terminal reads as one cohesive dark surface instead
     // of a small dark strip embedded in the room's normal light/Settings-style background.
     Column(
         Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .background(TerminalBg)
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Text(
-            "Terminal",
-            style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace),
-            color = TerminalFg,
-        )
-        Spacer(Modifier.height(8.dp))
-
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TerminalActionButton(
                 "This phone",
@@ -214,7 +199,7 @@ fun TerminalFacet() {
 
         when {
             mode == REMOTE && hosts.isEmpty() -> {
-                TerminalHint("No saved machines yet. Add one in Settings → Global → your machines — then it shows up here.")
+                TerminalHint("No saved machines yet. Add one in Settings, Dev, and it shows up here.")
             }
             mode == REMOTE && remoteAlias == null -> {
                 TerminalHint("Pick a machine: type " + hosts.joinToString(" or ") { "/connect ${it.alias}" })
@@ -238,9 +223,9 @@ fun TerminalFacet() {
                         onPaste = term::paste,
                         onMouse = term::sendMouse,
                         modes = term.pty.modes,
-                        modifier = Modifier.fillMaxWidth().height(gridHeight),
+                        // Whatever the room has left: a bounded box, so the grid never sizes the box back.
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                     )
-                    TerminalHint("Tap the grid, then a hardware keyboard types straight into the program (arrows, F-keys, Ctrl-chords). Ctrl+Shift+V pastes.")
                     Spacer(Modifier.height(8.dp))
                     // ↑/↓ sit next to the field rather than in the action row below because
                     // that's where a thumb already is, and because history recall has to work
@@ -254,7 +239,7 @@ fun TerminalFacet() {
                             onValueChange = term::setInput,
                             colors = termColors,
                             modifier = Modifier.weight(1f),
-                            placeholder = "input — Enter to send, / for commands",
+                            placeholder = "Command, or / for shortcuts",
                             fg = TerminalFg,
                             onSubmit = { submit() },
                         )
@@ -336,7 +321,7 @@ private fun TerminalHint(text: String) {
 
 /**
  * A terminal-chrome button — filled violet when [selected] (the mode toggle's active side, or a
- * primary action like Send/Reconnect), otherwise a transparent fill with a hairline edge, light
+ * primary action like Send/Reconnect), otherwise the quiet ground every field sits on, light
  * monospace label throughout. A local reskin scoped to this one tab only: it does NOT touch
  * [dev.fonebrew.ui.wire.WireButton]/`HyleChip`, which stay exactly as they are for every other
  * Develop facet (Hardware/Files/Audit) and for Remote's own screen. [colors] is always the dark
@@ -356,20 +341,21 @@ private fun TerminalActionButton(
     compact: Boolean = false,
 ) {
     val haptics = rememberHyleHaptics()
-    val shape = RoundedCornerShape(6.dp)
-    val fill = if (enabled && selected) colors.violet else Color.Transparent
+    val shape = CircleShape
+    val fill = when {
+        enabled && selected -> colors.violet
+        else -> colors.raised
+    }
     val textColor = when {
         !enabled -> colors.textDisabled
         selected -> colors.onViolet
         else -> TerminalFg
     }
-    val borderColor = if (enabled) colors.hairline else colors.textDisabled.copy(alpha = 0.4f)
     Box(
         modifier
             .heightIn(min = 40.dp)
             .clip(shape)
             .background(fill, shape)
-            .border(1.dp, borderColor, shape)
             .clickable(enabled = enabled, onClick = { haptics.tap(); onClick() })
             .padding(horizontal = if (compact) 10.dp else 16.dp),
         contentAlignment = Alignment.Center,

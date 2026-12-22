@@ -79,17 +79,17 @@ fun AgentFacet() {
     }
 
     if (hosts.isEmpty()) {
-        Hint("Connect a Git host (Settings → Global → Git & coding) - the agent reads your repo and proposes changes for you to review.")
+        Hint("Connect a Git host in Settings, Dev. The agent then reads your repository and proposes changes for you to review.")
         return
     }
-    Text("Agent", style = MaterialTheme.typography.titleSmall)
-    Hint(
-        "A multi-step agent: it lists, reads and searches your repo, then proposes changes. It never writes " +
-            "on its own: you review per-hunk, then choose where the change goes. A cloud engine is a watched object.",
-    )
+    dev.fonebrew.ui.rooms.SettingsSection(
+        "Ask for a change",
+        info = "The agent reads and searches your repository, then proposes changes. It never writes by itself: you go through " +
+            "each change, then choose where it goes.",
+    ) {}
     if (runnable.isEmpty()) {
         Spacer(Modifier.height(6.dp))
-        Hint("No runnable model. Download one (Models) or add a cloud provider (Settings → Text).")
+        Hint("No model to run yet. Download one or add a cloud provider in Settings, Models.")
         return
     }
     Spacer(Modifier.height(8.dp))
@@ -98,7 +98,7 @@ fun AgentFacet() {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             hosts.forEach { h ->
                 WireButton(
-                    (if (h.id == resolvedHost?.id) "● " else "○ ") + dev.fonebrew.domain.git.AgentTarget.label(h),
+                    dev.fonebrew.domain.git.AgentTarget.label(h),
                     selected = h.id == resolvedHost?.id, enabled = !busy,
                     onClick = { chosenId = h.id; runner.chosenHostId = h.id; proposal = null; approved = null; status = null; picks.clear(); container.agentReview.clear() },
                 )
@@ -106,9 +106,9 @@ fun AgentFacet() {
         }
         Spacer(Modifier.height(4.dp))
     }
-    Hint(targetLabel?.let { "Will read from: $it" } ?: "Several Git hosts are connected - choose which one the agent targets before Run.")
+    Hint(targetLabel?.let { "Reads from $it" } ?: "Several Git hosts are connected. Choose which one the agent should read.")
     Spacer(Modifier.height(6.dp))
-    com.asystemofcells.hyle.cells.HyleField(objective, { objective = it }, label = "Objective", singleLine = false, modifier = Modifier.fillMaxWidth())
+    com.asystemofcells.hyle.cells.HyleField(objective, { objective = it }, label = "What should change?", singleLine = false, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
     Text("Model", style = MaterialTheme.typography.labelMedium)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -173,7 +173,7 @@ fun AgentFacet() {
                 }
             },
         )
-        if (busy) WireButton("■ Stop", onClick = { cancel?.cancel(); status = "stopping after the current step…" })
+        if (busy) WireButton("Stop", onClick = { cancel?.cancel(); status = "stopping after the current step…" })
     }
     status?.let { Spacer(Modifier.height(8.dp)); Hint(it) }
     val badge = spec?.let { EngineBadge(it.displayName, cloud = !it.isOnDevice) }
@@ -181,10 +181,10 @@ fun AgentFacet() {
     proposal?.let { p ->
         Spacer(Modifier.height(6.dp))
         p.log?.let { log ->
-            WireButton(if (showLog) "▾ How the agent got here" else "▸ How the agent got here", onClick = { showLog = !showLog })
+            WireButton(if (showLog) "Hide the steps" else "Show the steps", onClick = { showLog = !showLog })
             if (showLog) AgentRunLogView(log, format)
         }
-        if (approved == null) WireButton("Review ${p.changeSet.effective.size} change(s) ▸", enabled = !p.changeSet.isEmpty, onClick = { reviewing = true })
+        if (approved == null) WireButton("Review ${p.changeSet.effective.size} change(s)", enabled = !p.changeSet.isEmpty, onClick = { reviewing = true })
     }
 
     val ap = approved

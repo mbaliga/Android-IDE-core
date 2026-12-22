@@ -137,7 +137,7 @@ fun RunPanel() {
                 is ProjectLaunch.Started -> follow(r.started, t, r.writeBack)
                 is ProjectLaunch.Refused -> { gate = r.why; busy = false }
                 is ProjectLaunch.Unavailable -> {
-                    error = r.reason + (if (t is RunTarget.Ci) " - add a token for this host in Settings → Global → Git & coding." else "")
+                    error = r.reason + (if (t is RunTarget.Ci) " - add a token for this host in Settings, Dev." else "")
                     busy = false
                 }
             }

@@ -1,17 +1,13 @@
 package dev.fonebrew.ui.develop
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
@@ -26,234 +22,105 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphButton
 import dev.fonebrew.FonebrewApp
+import dev.fonebrew.ui.rooms.RoomWithTabs
 import kotlinx.coroutines.launch
 
-/** The Agent tab's index in [DevelopRoom]'s tab row (Hardware / Agent / Terminal / Audit). */
-/** Develop's tab order. Project leads: it is the daily loop (clone, edit, commit, pull, push). */
+/** Develop's tabs by id. The order they show in is [developTabs]. */
 const val DEVELOP_TAB_PROJECT: Int = 0
 const val DEVELOP_TAB_HARDWARE: Int = 1
 const val DEVELOP_TAB_AGENT: Int = 2
 const val DEVELOP_TAB_TERMINAL: Int = 3
 const val DEVELOP_TAB_AUDIT: Int = 4
 const val DEVELOP_TAB_WORKBENCH: Int = 5
-const val DEVELOP_TAB_STATUS: Int = 6
-private const val DEVELOP_CORE_TABS: Int = 7
+
+private const val DEVELOP_CORE_TABS: Int = 6
 
 /**
- * The "develop on your repo" room — reskinned to Hyle. The header/tabs call
- * [com.asystemofcells.hyle.cells.HyleButton]/[com.asystemofcells.hyle.cells.HyleChip] directly; every facet below still
- * calls the same-named [WireBox]/[WireButton]/[Hint] atoms it always has, but those now delegate
- * to [com.asystemofcells.hyle.cells.HyleCard]/[com.asystemofcells.hyle.cells.HyleChip] so the whole room picks up the
- * design system without a per-call-site rewrite. Per brief §7 the free-core facets are exactly:
+ * Develop, the room below Chat: your repositories, the agent that proposes changes to them, the
+ * boards you flash, the terminal and the checks. This is the only place the terminal lives.
  *
- *  - **Hardware** → supported boards + detect/troubleshoot + the four control paths
- *                   (Pi/Arduino/ESP/on-phone USB flash)
- *  - **Agent**    → review changes to your repo per-hunk and commit (the agentic-coding
- *                   review path — this tab was labelled "Files" through 2026-09-15; renamed
- *                   per the asoc-reachability audit's item 3, since it's the Agent review flow,
- *                   not a file browser. Content lives in [AgentFacet].)
- *  - **Terminal** → run a shell command over SSH on your homelab runner
- *  - **Audit**    → a to-do list of checks; "Run" fires a prompt that runs the test
- *
- * Builds moved to the Tree (§6.1) and Cost to Loops (§6.2), so neither is a tab here. Loops
- * itself isn't a tab either — it's a full spatial room (z-axis pinch-out), reached from here via
- * [onOpenLoops] (asoc-reachability audit item 1c) rather than swapped into the tab content the
- * way Hardware/Agent/Terminal/Audit are.
- *
- * The paid Studio layer contributes **Launch** (store-publish) through the [DevelopTabs]
- * seam (S2; see StudioDevelopFacets), so core never references that code directly.
- * Presented full-screen from Settings (like the Loop room). [onClose] returns.
+ * Loops is a room of its own, reached from here with [onOpenLoops]. The docked workbench needs the
+ * width of a tablet or a monitor, so it shows only there; on a phone its panes are these same tabs.
+ * What this build can do sits under Settings, About. The paid Studio layer contributes tabs through
+ * [DevelopTabs] (S2), so core never references that code.
  */
 @Composable
 fun DevelopRoom(
     onClose: () -> Unit,
     onOpenLoops: () -> Unit = {},
-    /** A tab to switch to once (a home-screen widget tap opening Develop → Agent); consumed via
+    /** A tab to switch to once (a home-screen widget tap opening Develop on Agent); consumed via
      *  [onTabRequestConsumed], the same one-shot shape as ChatScreen's findRequest. */
     tabRequest: Int? = null,
     onTabRequestConsumed: () -> Unit = {},
 ) {
     BackHandler(onBack = onClose)
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
-    // Brief §7: Develop's tabs are exactly Hardware / Agent / Terminal / Audit (the brief itself
-    // still names the third one "Files" — the tab was relabelled "Agent" 2026-09-15, content
-    // unchanged; see the class KDoc above).
-    //  - Cost moved to Loops (a per-loop budget boundary, §6.2) — no Cost tab here.
-    //  - Builds moved to the Tree (§6.1) — the Tree's Builds tab owns build history.
-    //  - There's no tab separate from Agent for agentic changes — reviewing them IS this tab.
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(DEVELOP_TAB_PROJECT) }
     LaunchedEffect(tabRequest) {
         if (tabRequest != null) {
             tab = tabRequest
             onTabRequestConsumed()
         }
     }
-    // The paid Studio tab (Launch / store-publish) is contributed via DevelopTabs (S2 seam),
-    // so core never references it directly.
     val studioTabs = remember { DevelopTabs.provider() }
-    // Core four tabs get purpose-drawn glyphs (chip/board, folder-tab, prompt mark, check-in-circle);
-    // any Studio-contributed tab past those four gets a neutral diamond so this room never needs to
-    // know Studio's icon set.
-    val tabSpecs = listOf(
-        com.asystemofcells.hyle.cells.HyleTabSpec("Project") { tint -> filesTabGlyph(tint) },
-        com.asystemofcells.hyle.cells.HyleTabSpec("Hardware") { tint -> hardwareTabGlyph(tint) },
-        // Shipping-copy fix (asoc-reachability audit item 3, 2026-09-15): this tab shows the
-        // agentic repo-review flow — labelling it "Files" read as a plain file browser. Content
-        // unchanged; see [AgentFacet].
-        com.asystemofcells.hyle.cells.HyleTabSpec("Agent") { tint -> filesTabGlyph(tint) },
-        com.asystemofcells.hyle.cells.HyleTabSpec("Terminal") { tint -> terminalTabGlyph(tint) },
-        com.asystemofcells.hyle.cells.HyleTabSpec("Audit") { tint -> auditTabGlyph(tint) },
-        com.asystemofcells.hyle.cells.HyleTabSpec("Workbench") { tint -> genericTabGlyph(tint) },
-        com.asystemofcells.hyle.cells.HyleTabSpec("Status") { tint -> genericTabGlyph(tint) },
-    ) + studioTabs.map { st -> com.asystemofcells.hyle.cells.HyleTabSpec(st.label) { tint -> genericTabGlyph(tint) } }
+    val wide = dev.fonebrew.ui.layout.LocalScreenClass.current != dev.fonebrew.domain.layout.ScreenClass.PHONE
+    // Tabs are named by id, not by place, so a request for the terminal lands on it whatever shows.
+    val tabs = developTabs(wide) + studioTabs.mapIndexed { i, st -> (DEVELOP_CORE_TABS + i) to st.label }
+    // Folding the phone shut takes the workbench away: land on the project it was showing.
+    if (tabs.none { it.first == tab }) tab = DEVELOP_TAB_PROJECT
+    val pages = rememberSaveableStateHolder()
 
-    val universalTabBarPosition by container.sessionStore.tabBarPosition.collectAsState()
-    val roomTabBarOverrides by container.sessionStore.roomTabBarPosition.collectAsState()
-    val tabBarPosition = roomTabBarOverrides["develop"] ?: universalTabBarPosition
-    val tabBarBlock: @Composable () -> Unit = {
-        com.asystemofcells.hyle.cells.HyleTabBar(tabs = tabSpecs, selected = tab, onSelect = { tab = it }, position = tabBarPosition)
-    }
-    val contentBlock: @Composable () -> Unit = {
-        when {
-            tab == DEVELOP_TAB_PROJECT -> dev.fonebrew.ui.develop.project.ProjectFacet()
-            tab == DEVELOP_TAB_HARDWARE -> HardwareFacet(onOpenTerminal = { tab = DEVELOP_TAB_TERMINAL })
-            tab == DEVELOP_TAB_AGENT -> AgentFacet()
-            tab == DEVELOP_TAB_TERMINAL -> TerminalFacet()
-            tab == DEVELOP_TAB_AUDIT -> AuditFacet(onRunPrompt = { prompt ->
-                // Audit is a to-do list: "Run" fires the check as a prompt in Chat (§7.4).
-                container.sharedIntake.offer(dev.fonebrew.data.Intake(text = prompt, source = "audit"))
-                onClose()
-            })
-            tab == DEVELOP_TAB_WORKBENCH -> WorkbenchFacet()
-            tab == DEVELOP_TAB_STATUS -> CapabilitiesFacet()
-            else -> studioTabs[tab - DEVELOP_CORE_TABS].content()
-        }
-    }
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            // The workbench docks its own panes (each scrolls itself), so the room must not scroll around it.
-            .then(if (tab == DEVELOP_TAB_WORKBENCH) Modifier else Modifier.verticalScroll(rememberScrollState()))
-            .padding(16.dp),
+    RoomWithTabs(
+        title = "Develop",
+        tabs = tabs.map { it.second },
+        selected = tabs.indexOfFirst { it.first == tab },
+        onSelect = { tab = tabs[it].first },
+        actions = { HyleGlyphButton(HyleGlyph.LOOP, "Open Loops", onOpenLoops) },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            com.asystemofcells.hyle.cells.HyleButton("‹ Close", onClick = onClose, secondary = true)
-            Spacer(Modifier.width(12.dp))
-            Text("Develop", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            // asoc-reachability audit (2026-09-15) item 1c: Loops' one predictable entry point —
-            // it's a full spatial room (z-axis), not something that fits this room's own
-            // content-swapping tab row (see the class KDoc above).
-            com.asystemofcells.hyle.cells.HyleButton("Loops ▸", onClick = onOpenLoops, secondary = true)
+        pages.SaveableStateProvider(tab) {
+            when (tab) {
+                // Both own their whole height: a terminal is measured by the box it is given.
+                DEVELOP_TAB_TERMINAL -> TerminalFacet()
+                DEVELOP_TAB_WORKBENCH -> WorkbenchFacet()
+                else -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 48.dp),
+                ) {
+                    when (tab) {
+                        DEVELOP_TAB_PROJECT -> dev.fonebrew.ui.develop.project.ProjectFacet()
+                        DEVELOP_TAB_HARDWARE -> HardwareFacet(onOpenTerminal = { tab = DEVELOP_TAB_TERMINAL })
+                        DEVELOP_TAB_AGENT -> AgentFacet()
+                        DEVELOP_TAB_AUDIT -> AuditFacet(onRunPrompt = { prompt ->
+                            // Audit is a to-do list: "Run" fires the check as a prompt in Chat (§7.4).
+                            container.sharedIntake.offer(dev.fonebrew.data.Intake(text = prompt, source = "audit"))
+                            onClose()
+                        })
+                        else -> studioTabs[tab - DEVELOP_CORE_TABS].content()
+                    }
+                }
+            }
         }
-        Spacer(Modifier.height(12.dp))
-
-        val docked = tab == DEVELOP_TAB_WORKBENCH
-        if (tabBarPosition == "BOTTOM") {
-            if (docked) Box(Modifier.weight(1f)) { contentBlock() } else contentBlock()
-            Spacer(Modifier.height(16.dp))
-            tabBarBlock()
-        } else {
-            tabBarBlock()
-            Spacer(Modifier.height(16.dp))
-            if (docked) Box(Modifier.weight(1f)) { contentBlock() } else contentBlock()
-        }
     }
 }
 
-/* ------------------------------------------------------------- Tab glyphs */
-
-/** Hardware: a chip/board outline with pins — simple line-drawn shapes, [SettingsRoom]'s TabGlyph style. */
-private fun DrawScope.hardwareTabGlyph(tint: Color) {
-    val w = size.width; val h = size.height
-    val sw = w * 0.09f
-    drawRoundRect(
-        tint,
-        topLeft = Offset(w * 0.24f, h * 0.24f),
-        size = Size(w * 0.52f, h * 0.52f),
-        cornerRadius = CornerRadius(w * 0.06f),
-        style = Stroke(width = sw),
-    )
-    listOf(h * 0.38f, h * 0.62f).forEach { y ->
-        drawLine(tint, Offset(w * 0.06f, y), Offset(w * 0.24f, y), strokeWidth = sw)
-        drawLine(tint, Offset(w * 0.76f, y), Offset(w * 0.94f, y), strokeWidth = sw)
-    }
-    listOf(w * 0.38f, w * 0.62f).forEach { x ->
-        drawLine(tint, Offset(x, h * 0.06f), Offset(x, h * 0.24f), strokeWidth = sw)
-        drawLine(tint, Offset(x, h * 0.76f), Offset(x, h * 0.94f), strokeWidth = sw)
-    }
-}
-
-/** Files: a folder-tab shape. */
-private fun DrawScope.filesTabGlyph(tint: Color) {
-    val w = size.width; val h = size.height
-    val sw = w * 0.09f
-    val path = Path().apply {
-        moveTo(w * 0.10f, h * 0.30f)
-        lineTo(w * 0.10f, h * 0.80f)
-        lineTo(w * 0.90f, h * 0.80f)
-        lineTo(w * 0.90f, h * 0.38f)
-        lineTo(w * 0.46f, h * 0.38f)
-        lineTo(w * 0.36f, h * 0.22f)
-        lineTo(w * 0.10f, h * 0.22f)
-        close()
-    }
-    drawPath(path, tint, style = Stroke(width = sw))
-}
-
-/** Terminal: a `>` prompt mark plus a line, like a shell cursor. */
-private fun DrawScope.terminalTabGlyph(tint: Color) {
-    val w = size.width; val h = size.height
-    val sw = w * 0.09f
-    val chevron = Path().apply {
-        moveTo(w * 0.16f, h * 0.26f)
-        lineTo(w * 0.42f, h * 0.50f)
-        lineTo(w * 0.16f, h * 0.74f)
-    }
-    drawPath(chevron, tint, style = Stroke(width = sw))
-    drawLine(tint, Offset(w * 0.50f, h * 0.74f), Offset(w * 0.86f, h * 0.74f), strokeWidth = sw)
-}
-
-/** Audit: a checkmark inside a circle. */
-private fun DrawScope.auditTabGlyph(tint: Color) {
-    val w = size.width; val h = size.height
-    val sw = w * 0.09f
-    drawCircle(tint, radius = w * 0.42f, style = Stroke(width = sw))
-    val check = Path().apply {
-        moveTo(w * 0.30f, h * 0.52f)
-        lineTo(w * 0.44f, h * 0.66f)
-        lineTo(w * 0.72f, h * 0.34f)
-    }
-    drawPath(check, tint, style = Stroke(width = sw))
-}
-
-/** Neutral placeholder glyph for any Studio-contributed tab (this room doesn't know its icon). */
-private fun DrawScope.genericTabGlyph(tint: Color) {
-    val w = size.width; val h = size.height
-    val sw = w * 0.09f
-    val diamond = Path().apply {
-        moveTo(w * 0.5f, h * 0.10f)
-        lineTo(w * 0.90f, h * 0.5f)
-        lineTo(w * 0.5f, h * 0.90f)
-        lineTo(w * 0.10f, h * 0.5f)
-        close()
-    }
-    drawPath(diamond, tint, style = Stroke(width = sw))
+/** The core tabs in the order they show, as id to name. */
+internal fun developTabs(wide: Boolean): List<Pair<Int, String>> = buildList {
+    add(DEVELOP_TAB_PROJECT to "Projects")
+    add(DEVELOP_TAB_AGENT to "Agent")
+    add(DEVELOP_TAB_TERMINAL to "Terminal")
+    add(DEVELOP_TAB_HARDWARE to "Hardware")
+    add(DEVELOP_TAB_AUDIT to "Audit")
+    if (wide) add(DEVELOP_TAB_WORKBENCH to "Workbench")
 }
 
 /* ----------------------------------------------------------------- Builds */
@@ -269,7 +136,7 @@ internal fun BuildsFacet() {
     val hosts by container.gitHostStore.hosts.collectAsState()
     val host = hosts.firstOrNull()
     if (host == null) {
-        Hint("No Git host connected. Add one in Settings → Global → Git & coding to see your builds.")
+        Hint("No Git host connected. Add one in Settings, Dev, to see your builds.")
         return
     }
     val scope = rememberCoroutineScope()
@@ -331,7 +198,7 @@ internal fun BuildsFacet() {
 }
 
 /**
- * A grouped-content box — delegates to [com.asystemofcells.hyle.cells.HyleCard].
+ * A grouped-content box: [com.asystemofcells.hyle.cells.HylePanel].
  *
  * Public (not internal): a future dependent module's `StudioDevelopFacets` needs this
  * unqualified, the same as [WireButton]/[Hint] below. No behaviour change.
@@ -341,18 +208,22 @@ fun WireBox(
     modifier: Modifier = Modifier,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    com.asystemofcells.hyle.cells.HyleCard(modifier.padding(vertical = 4.dp), content = content)
+    com.asystemofcells.hyle.cells.HylePanel(modifier.padding(vertical = 4.dp), content = content)
 }
 
-/** A tappable label; [selected] marks tab/segment/toggle state — delegates to [com.asystemofcells.hyle.cells.HyleChip]. */
+/** A button that does something, or, when [selected] is given, one choice of several. */
 @Composable
 fun WireButton(
     label: String,
-    selected: Boolean = false,
+    selected: Boolean? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    com.asystemofcells.hyle.cells.HyleChip(selected = selected, onClick = onClick, label = label, enabled = enabled)
+    if (selected == null) {
+        com.asystemofcells.hyle.cells.HylePill(label, onClick, enabled = enabled, secondary = true, height = 44.dp)
+    } else {
+        com.asystemofcells.hyle.cells.HyleChoicePill(selected = selected, onClick = onClick, label = label, enabled = enabled)
+    }
 }
 
 @Composable
@@ -386,16 +257,13 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
     // Supported boards + quick troubleshooting — the Arduino-IDE-grade framing (§7.1). All local
     // and sovereign; the four control paths below are Pi-over-SSH, Arduino-via-Pi, ESP-OTA, and
     // on-phone USB flash (CDC/Stk500/IntelHex). Device interaction is owner-verified on hardware.
-    Text("Hardware", style = MaterialTheme.typography.titleSmall)
-    Hint(
-        "Supported: Raspberry Pi (SSH) · Arduino AVR — through a Pi running arduino-cli" +
-            (if (usbAvailable) ", or straight off this phone's USB port for a genuine Uno R3" else "") +
-            " · ESP32/8266 (OTA). Troubleshooting: no " +
-            "port → check the cable/OTG + driver (CH340/CP210x clones need a vendor driver this app " +
-            "doesn't ship); permission denied → re-trust the Pi in Settings; flash fails mid-way → " +
-            "it's flagged, re-run before power-cycling.",
-    )
-    Spacer(Modifier.height(8.dp))
+    dev.fonebrew.ui.rooms.SettingsSection(
+        "Boards",
+        info = "A Raspberry Pi over SSH, an Arduino through a Pi running arduino-cli" +
+            (if (usbAvailable) " or straight from this phone's USB port (a genuine Uno R3)" else "") +
+            ", and an ESP32 or 8266 over the network. If no port shows, check the cable and the board's driver: CH340 and " +
+            "CP210x clones need one this app doesn't carry. If a flash stops partway, run it again before you unplug the board.",
+    ) {}
 
     // Audit (cluster F #1): this used to `return` right here whenever no SSH host was saved —
     // after printing a hint that promised "on-phone USB flash works without a host". UsbFlashPanel
@@ -437,7 +305,7 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
         scope.launch {
             repo.exec(host, identityFor(host), store.knownHosts.value, recipe, { outputBuf.append(it); output = outputBuf.toString() }).fold(
                 { code -> summary = parse?.invoke(outputBuf.toString(), code) ?: "exit $code" },
-                { summary = "failed: ${it.message} — is the host trusted? connect once in Settings → Remote." },
+                { summary = "failed: ${it.message} — is the host trusted? connect once in Settings, Dev." },
             )
             running = false
         }
@@ -451,13 +319,6 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
         )
     }.getOrElse { summary = "invalid FQBN/port: ${it.message}"; null }
 
-    Text("Devices", style = MaterialTheme.typography.titleSmall)
-    Hint(
-        "Run on a Pi/Dell over SSH, flash an Arduino plugged into that host" +
-            (if (usbAvailable) ", or flash one plugged straight into this phone" else "") +
-            ". Output is shown verbatim.",
-    )
-    Spacer(Modifier.height(8.dp))
     if (hasHosts) {
         Text("Host", style = MaterialTheme.typography.labelMedium)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -479,27 +340,21 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
     Spacer(Modifier.height(6.dp))
     Hint(
         if (mode == HardwareMode.USB) {
-            "⌂ on-device — flashes a board plugged into this phone. No network, no pairing."
+            "On this phone. Flashes a board plugged into it, with no network."
         } else {
-            "☁ watched — controls a paired host over SSH; credentials stay in the Keystore."
+            "Over SSH, on the machine you picked. Your sign-in stays encrypted on this phone."
         },
     )
     Spacer(Modifier.height(8.dp))
     if (mode != HardwareMode.USB && !hasHosts) {
         Hint(
-            "That path runs over SSH and there's no host saved yet. Add one in Settings → Global → " +
-                "your machines and connect once to trust it — then a Pi (or an Arduino plugged into " +
-                "it) shows up here." +
+            "This runs over SSH and no machine is saved yet. Add one in Settings, Dev, and connect once to trust it. " +
+                "Then a Pi, or an Arduino plugged into it, shows up here." +
                 if (usbAvailable) " \"This phone (USB)\" is the one that needs no host at all." else "",
         )
     } else when (mode) {
         HardwareMode.PI -> {
-            Hint(
-                "Running one-off shell commands on a paired host now lives in the Terminal tab, so " +
-                    "every command shares one running transcript instead of clearing per run.",
-            )
-            Spacer(Modifier.height(6.dp))
-            WireButton("Open Terminal ▸", onClick = onOpenTerminal)
+            WireButton("Open the terminal", onClick = onOpenTerminal)
         }
         HardwareMode.ARDUINO -> {
             com.asystemofcells.hyle.cells.HyleField(fqbn, { fqbn = it }, label = "FQBN (packager:arch:board)", modifier = Modifier.fillMaxWidth())

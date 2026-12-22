@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -17,25 +16,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import dev.fonebrew.ui.rooms.RoomHeader
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HyleFocusLens
 import com.asystemofcells.hyle.cells.HyleLensActions
 import com.asystemofcells.hyle.cells.HyleLensHeading
-import com.asystemofcells.hyle.component.HyleTerminalField
-import com.asystemofcells.hyle.theme.DefaultAccent
-import com.asystemofcells.hyle.theme.darkHyleColors
-import com.asystemofcells.hyle.theme.parseHexColor
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.remote.TerminalSessionHolder
 import dev.fonebrew.domain.remote.ExecRequest
@@ -71,7 +65,7 @@ import kotlinx.coroutines.launch
  * captured whole — and folding it into the interactive session would conflate them.
  */
 @Composable
-fun RemoteScreen(onClose: () -> Unit) {
+fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
     BackHandler(onBack = onClose)
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val store = container.remoteHostStore
@@ -89,33 +83,9 @@ fun RemoteScreen(onClose: () -> Unit) {
     var pendingTrust by remember { mutableStateOf<Trust?>(null) }
     var trustGate by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
 
-    // THE terminal session — shared with Chat and Develop, owned by the app container.
+    // The one terminal lives in Develop: this screen only points it at a machine and goes there,
+    // where its own trust question is asked and answered.
     val term = container.terminalSession
-    val termMode by term.mode.collectAsState()
-    val termAlias by term.remoteAlias.collectAsState()
-    val termShell by term.shell.collectAsState()
-    val termVersion by term.screenVersion.collectAsState()
-    val termConnecting by term.connecting.collectAsState()
-    val termError by term.connectError.collectAsState()
-    val termClosed by term.closedByUser.collectAsState()
-    val termTrust by term.pendingTrust.collectAsState()
-    val termInput by term.input.collectAsState()
-    val termHistory by term.history.collectAsState()
-    val accentHex by container.sessionStore.accentColor.collectAsState()
-    // The terminal panel is pinned dark whatever the app's theme is (same rule as the Terminal
-    // facet), so its chrome comes off the dark ramp seeded with the user's own accent.
-    val termColors = remember(accentHex) { darkHyleColors(parseHexColor(accentHex) ?: DefaultAccent) }
-    // Fixed, not wrap-content: TerminalView derives the pty's row count from the box it is
-    // handed, so a box that sized itself to its content would shrink the grid on every pass.
-    val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val gridHeight = remember(screenHeightDp) { (screenHeightDp * 0.5f).dp.coerceAtLeast(280.dp) }
-
-    fun sendTerminalLine() {
-        val line = termInput
-        if (line.isEmpty()) return
-        term.setInput("")
-        term.sendLine(line)
-    }
 
     fun connect(host: RemoteHost, identity: Identity) {
         error = null; output = ""
@@ -156,18 +126,10 @@ fun RemoteScreen(onClose: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            WireButton("‹ Close", onClick = onClose)
-            Spacer(Modifier.width(12.dp))
-            Text("Remote", style = MaterialTheme.typography.headlineSmall)
-        }
-        Spacer(Modifier.height(4.dp))
-        // State as material-ish line (wireframe placeholder; restyle to material later).
-        Text("session: ${phaseLabel(phase)}", color = MaterialTheme.colorScheme.outline)
+        RoomHeader("Your machines", subtitle = phaseLabel(phase), onBack = onClose)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 48.dp)) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(12.dp))
 
@@ -196,11 +158,11 @@ fun RemoteScreen(onClose: () -> Unit) {
                         }
                         connect(host, identity)
                     })
-                    // Points THE shared session at this host — it does its own connect (and its
-                    // own trust gate, answered below), independent of the exec driver above.
-                    WireButton("Terminal", onClick = {
+                    // Points the shared session at this host, with its own connection.
+                    WireButton("Open in terminal", onClick = {
                         term.switchTo(TerminalSessionHolder.REMOTE, host.alias)
                         term.ensureOpen()
+                        onOpenTerminal()
                     })
                     WireButton("Forget", onClick = { store.remove(host.alias) })
                 }
@@ -226,76 +188,6 @@ fun RemoteScreen(onClose: () -> Unit) {
                 Text(output, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
             }
         }
-
-        // The terminal — THE one session, not a second copy of one. Always shown (it isn't gated
-        // on the exec driver's phase, because it doesn't use the exec driver), so this screen can
-        // say honestly which machine the app's shell is currently sitting on.
-        Spacer(Modifier.height(12.dp))
-        Text("Terminal", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "The same terminal as Chat and Develop — one session, one scrollback. " +
-                (
-                    if (termMode == TerminalSessionHolder.PHONE) {
-                        "Currently on this phone."
-                    } else if (termMode == TerminalSessionHolder.FLIPPER) {
-                        "Currently on the USB-attached Flipper."
-                    } else {
-                        "Currently on ${termAlias ?: "a remote host"}."
-                    }
-                    ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.outline,
-        )
-        Spacer(Modifier.height(8.dp))
-        when {
-            termShell != null -> {
-                // Scrollback, both scroll axes and the real grid size all come from TerminalView
-                // itself, so Remote gets them by construction rather than by duplication.
-                TerminalView(
-                    screen = term.pty.screen,
-                    version = termVersion,
-                    onGridMeasured = term::resize,
-                    modifier = Modifier.fillMaxWidth().height(gridHeight),
-                )
-                Spacer(Modifier.height(8.dp))
-                // Was a WireField labelled "input (sent with Enter)" that had no IME action at
-                // all, so Enter did nothing — the same defect as the Terminal tab's field, in a
-                // second place. HyleTerminalField's onSubmit is what makes the label true.
-                HyleTerminalField(
-                    value = termInput,
-                    onValueChange = term::setInput,
-                    colors = termColors,
-                    placeholder = "input — Enter to send",
-                    fg = TerminalFg,
-                    onSubmit = { sendTerminalLine() },
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WireButton("Send", onClick = { sendTerminalLine() }, enabled = termInput.isNotEmpty())
-                    WireButton("↑", onClick = { term.historyBack() }, enabled = termHistory.isNotEmpty())
-                    WireButton("↓", onClick = { term.historyForward() }, enabled = termHistory.isNotEmpty())
-                    WireButton("Ctrl-C", onClick = { term.sendRaw(3.toChar().toString()) })
-                    WireButton("Close shell", onClick = { term.userCloseShell() })
-                }
-            }
-            termConnecting -> Text(
-                when (termMode) { TerminalSessionHolder.PHONE -> "opening…"; TerminalSessionHolder.FLIPPER -> "opening the Flipper console…"; else -> "connecting to ${termAlias ?: "host"}…" },
-                color = MaterialTheme.colorScheme.outline,
-            )
-            termClosed -> {
-                Text("Session closed.", color = MaterialTheme.colorScheme.outline)
-                Spacer(Modifier.height(8.dp))
-                WireButton("Reconnect", onClick = { term.reconnect() })
-            }
-            termError != null -> {
-                Text("Couldn't connect: $termError", color = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.height(8.dp))
-                WireButton("Retry", onClick = { term.reconnect() })
-            }
-            else -> WireButton("Open terminal on this phone", onClick = {
-                term.switchTo(TerminalSessionHolder.PHONE)
-                term.ensureOpen()
-            })
         }
     }
 
@@ -305,16 +197,6 @@ fun RemoteScreen(onClose: () -> Unit) {
             verdict = verdict,
             onAccept = { trustGate?.complete(true) },
             onReject = { trustGate?.complete(false) },
-        )
-    }
-    // The shared session runs its own connect, so it has its own trust gate — and it has to be
-    // answerable from here, or tapping "Terminal" on a host that isn't vetted yet would suspend
-    // forever with the prompt on a screen the user isn't looking at.
-    termTrust?.let { verdict ->
-        TrustDialog(
-            verdict = verdict,
-            onAccept = { term.resolveTrust(true) },
-            onReject = { term.resolveTrust(false) },
         )
     }
 }
