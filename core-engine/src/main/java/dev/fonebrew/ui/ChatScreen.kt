@@ -1143,7 +1143,7 @@ fun ChatScreen(
     // this conversation's on-device usage totals (folded from the ledger the "Myself" screen
     // already reads, scoped to this chat's root id — same on-device-only source, no telemetry).
     if (showInstruments) {
-        val ledgerEntries by container0.ledgerStore.entries().collectAsState(initial = emptyList())
+        val ledgerEntries by remember { container0.ledgerStore.entries() }.collectAsState(initial = emptyList())
         val chatId = state.steps.firstOrNull()?.node?.id
         val ledgerTotals = remember(ledgerEntries, chatId) {
             dev.fonebrew.domain.instrument.InstrumentsAssembly.totalsForChat(ledgerEntries, chatId ?: "")
@@ -1241,7 +1241,7 @@ private fun headerStatus(state: ChatUiState): String? {
     val first = state.steps.firstOrNull()?.node ?: return null
     return when (mode) {
         "SOVEREIGNTY" -> {
-            val entries by container.ledgerStore.entries().collectAsState(initial = emptyList())
+            val entries by remember { container.ledgerStore.entries() }.collectAsState(initial = emptyList())
             val split = remember(entries, first.id) {
                 dev.fonebrew.domain.ledger.LedgerAggregations.provenanceSplit(entries.filter { it.chatId == first.id })
             }
