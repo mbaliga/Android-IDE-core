@@ -1755,6 +1755,7 @@ private fun MessageTurn(
                     if (path != null && format != null) onOpenObject3d(path, format)
                 },
                 stopped = step.node.metadata["stopped"] == "true",
+                interrupted = step.node.metadata[Conversations.INTERRUPTED_KEY] == "true",
                 // costMinor is only ever recorded for a watched-cloud turn that reported usage
                 // (LedgerComponents.kt) — reuse it as the provenance signal rather than adding a
                 // second source of truth for the same fact.
@@ -1878,6 +1879,7 @@ private fun MessageBubble(
      *  generated-image branch ([imagePath]); the two are never both present on one node. */
     attachments: List<Attachments.Attachment> = emptyList(),
     stopped: Boolean,
+    interrupted: Boolean = false,
     /** costMinor is only ever recorded for a watched-cloud turn that reported usage — reused as
      *  the provenance signal for the "☁"/"⌂" header glyph and Hyle's Radiant/Reflective pulse. */
     watched: Boolean = false,
@@ -2109,7 +2111,7 @@ private fun MessageBubble(
                                 )
                             }
                             if (stopped) {
-                                Text("You stopped it here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
+                                Text(if (interrupted) "It stopped here" else "You stopped it here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
                             }
                             // W2: sources footer — each row opens the link via ACTION_VIEW;
                             // runCatching covers the no-app-can-handle-this case (e.g. a device

@@ -1,4 +1,4 @@
-package dev.fonebrew.chats
+package dev.fonebrew.smoke
 
 import android.content.Context
 import android.os.ParcelFileDescriptor
@@ -35,7 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** What only Android can show: a chat that leaves nothing behind, and a chat that comes back after Android closed the app. */
+/** What only Android can show: a chat that leaves nothing behind, and a chat that comes back after Android closed the app. It sits in this package so that it runs after the picture tour, which needs an app nobody has opened yet. */
 @RunWith(AndroidJUnit4::class)
 class ChatsOnAndroidTest {
     @get:Rule

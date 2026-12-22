@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -173,7 +174,7 @@ private fun Answer(text: String, stopped: Boolean, done: Boolean = true) {
             // Marked as private, so the clipboard shows no preview of it.
             val clip = ClipData.newPlainText("", answer).apply { description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) } }
             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
-        }, tint = c.textMid, glyphSize = 18.dp)
+        }, Modifier.offset(x = (-15).dp), tint = c.textMid, glyphSize = 18.dp)
     }
 }
 
