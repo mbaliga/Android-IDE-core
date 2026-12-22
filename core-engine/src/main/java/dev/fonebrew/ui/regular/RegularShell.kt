@@ -41,6 +41,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.asystemofcells.hyle.cells.HyleRoomBar
 import com.asystemofcells.hyle.cells.HyleTabSpec
 import dev.fonebrew.FonebrewApp
+import dev.fonebrew.domain.docs.Grounding
+import dev.fonebrew.ui.docs.PlacesSheet
 import dev.fonebrew.ui.ChatScreen
 import dev.fonebrew.ui.ChatViewModel
 import dev.fonebrew.ui.develop.DEVELOP_TAB_AGENT
@@ -290,6 +292,14 @@ fun RegularShell() {
                     (RegularShellPresenter.landingFor(RegularShellPresenter.SearchLanding.CONVERSATION)
                         as? RegularShellPresenter.RegularLanding.Tab)?.let { destination = it.destination }
                 },
+                onOpenMessage = { rootId, messageId ->
+                    chatViewModel.openConversation(rootId, messageId)
+                    searchOpen = false
+                    showTree = false
+                    showLoops = false
+                    destination = RegularDestination.CHAT
+                },
+                onOpenPlace = { source, close -> PlacesSheet(container.documentStore, Grounding.places(listOf(source.passage)), close) },
                 onOpenLoop = { loopId ->
                     pendingLoopId = loopId
                     searchOpen = false

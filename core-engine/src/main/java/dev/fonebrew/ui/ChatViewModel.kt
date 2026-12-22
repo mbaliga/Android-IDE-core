@@ -943,7 +943,7 @@ class ChatViewModel(
         )
 
     /** Open a conversation from the map: land on the tip of its newest branch. */
-    fun openConversation(rootId: String) {
+    fun openConversation(rootId: String, at: String = rootId) {
         if (transient.value.genPhase != GenPhase.IDLE) return
         // Honest "most used" signal for the Conversations room: count the open here, where the
         // user actually opens a chat (on-device only; nothing leaves the device).
@@ -951,7 +951,7 @@ class ChatViewModel(
         transient.value = transient.value.copy(documents = null)
         viewModelScope.launch {
             val tree = repository.tree()
-            moveLeaf(tree.descendToLeaf(rootId) ?: return@launch)
+            moveLeaf(tree.descendToLeaf(at) ?: return@launch)
             recomputeStatusAsync()
         }
     }

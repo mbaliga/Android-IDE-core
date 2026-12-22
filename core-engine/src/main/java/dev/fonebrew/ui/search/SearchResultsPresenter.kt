@@ -1,6 +1,7 @@
 package dev.fonebrew.ui.search
 
 import dev.fonebrew.domain.format.LocaleFormat
+import dev.fonebrew.domain.search.SnippetText
 import dev.fonebrew.domain.search.LexicalSearch
 import dev.fonebrew.domain.search.MatchExplanation
 import dev.fonebrew.domain.search.MatchedIn
@@ -84,7 +85,7 @@ object SearchResultsPresenter {
     ): List<ResultRow> {
         val terms = LexicalSearch.tokenizeQuery(queryText)
         return hits.map { hit ->
-            val snippet = hit.doc.snippet.ifBlank { hit.doc.body.take(SNIPPET_FALLBACK_CHARS) }
+            val snippet = SnippetText.clean(hit.doc.snippet.ifBlank { hit.doc.body.take(SNIPPET_FALLBACK_CHARS) })
             ResultRow(
                 convId = hit.doc.id,
                 title = hit.doc.title,

@@ -60,6 +60,8 @@ import dev.fonebrew.domain.a11y.SpatialLinearization
 import dev.fonebrew.domain.a11y.SpatialPosition
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.fonebrew.FonebrewApp
+import dev.fonebrew.domain.docs.Grounding
+import dev.fonebrew.ui.docs.PlacesSheet
 import dev.fonebrew.ui.ChatScreen
 import dev.fonebrew.ui.ChatViewModel
 import dev.fonebrew.ui.rooms.ChatsRoom
@@ -646,6 +648,12 @@ fun SpatialRoot() {
                     searchOpen = false
                     controller.closeAll()
                 },
+                onOpenMessage = { rootId, messageId ->
+                    chatViewModel.openConversation(rootId, messageId)
+                    searchOpen = false
+                    controller.closeAll()
+                },
+                onOpenPlace = { source, close -> PlacesSheet(container.documentStore, Grounding.places(listOf(source.passage)), close) },
                 onOpenLoop = { loopId ->
                     pendingLoopId = loopId
                     searchOpen = false

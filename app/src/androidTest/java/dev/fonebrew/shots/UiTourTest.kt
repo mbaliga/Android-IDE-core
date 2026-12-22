@@ -5,10 +5,14 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -85,7 +89,10 @@ class UiTourTest {
     }
 
     private fun tap(label: String) {
-        byLabel(label).performClick()
+        val node = byLabel(label)
+        // A page stays where it was scrolled to, and a tap on something out of sight lands nowhere.
+        runCatching { node.performScrollTo() }
+        node.performClick()
         runCatching { compose.waitForIdle() }
     }
 
@@ -141,6 +148,17 @@ class UiTourTest {
         back()
         stop("02-chats") { room("Chats") }
         stop("02-chats-projects") { tap("Projects") }
+        back()
+
+        stop("02-search") {
+            room("Chats"); tap("Search everything")
+            // Search takes the typing by itself; the chat behind it has a box too.
+            val box = hasSetTextAction() and isFocused()
+            compose.waitUntil(8_000) { compose.onAllNodes(box).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(box).performTextInput("which day is quieter")
+        }
+        // Its own way back: the key would put the keyboard away first.
+        runCatching { tap("Back") }
         back()
 
         stop("03-settings") { room("Settings") }
@@ -247,6 +265,6 @@ class UiTourTest {
 
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 20
+        const val MIN_SHOTS = 40
     }
 }
