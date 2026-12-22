@@ -71,6 +71,9 @@ Item {
         id: step
         property var of: ({})
         parent: view.shell || view; title: view.kinds_[of.kind] || ""
+        // The phone may close an app that was left, so an open step is saved first.
+        readonly property bool here: Qt.application.state === Qt.ApplicationActive
+        onHereChanged: if (!here && open && (sn.text !== of.name || st.text !== of.text)) view.edit({"act": "words", "node": of.id, "name": sn.text, "text": st.text})
         function put(n) { if (!n) return; of = n; sn.text = n.name; st.text = n.text; show() }
         Field { id: sn; label: qsTr("Name") }
         Field { id: st; visible: step.of.kind === "step" || step.of.kind === "tool"; label: qsTr("What to do"); many: true }

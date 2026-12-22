@@ -33,7 +33,7 @@ class DownloadService {
 
 class LoopJobService
 
-class QuietJobService { companion object { const val GIT = 4108; const val TIDY = 4109 } }
+class QuietJobService
 
 /** Nothing here writes out what is said in a file yet. */
 class SpeechInFile(private val context: Context) {

@@ -33,6 +33,7 @@ Item {
             width: parent.width; spacing: Hyle.dp(4)
             Pill { visible: (view.p.changes || []).length > 0; text: qsTr("Commit"); onClicked: { commit.show(); words.input.forceActiveFocus() } }
             Pill { visible: (view.p.ahead || 0) > 0 && !!view.p.remote; text: qsTr("Push"); accent: Hyle.alien; onClicked: view.shell.ask(qsTr("Push %1?").arg(view.p.branch), view.p.remote, qsTr("Push"), function () { Core.call("project.push", {"id": view.p.id}, function (r) { view.shell.tell(r.line) }) }) }
+            Pill { visible: !view.p.remote && (view.p.log || []).length > 0; text: qsTr("Send it to a Git site"); tone: "secondary"; onClicked: { site.show(); url.input.forceActiveFocus() } }
             Pill { visible: !!view.p.remote; text: qsTr("Pull"); tone: "secondary"; onClicked: Core.call("project.pull", {"id": view.p.id}, function (r) { view.shell.tell(r.line) }) }
             Pill { text: view.p.branch || ""; glyph: "tree"; tone: "secondary"; onClicked: branches.show() }
         }
@@ -63,6 +64,13 @@ Item {
         id: branches; parent: view.shell; title: qsTr("Branch")
         Repeater { model: view.p.branches || []; MenuRow { text: modelData; chosen: modelData === view.p.branch; onClicked: { branches.hide(); Core.call("project.branch", {"id": view.p.id, "name": modelData}) } } }
         Field { id: nb; hint: qsTr("A new branch"); hints: Qt.ImhNoAutoUppercase; onAccepted: if (text.trim()) { branches.hide(); Core.call("project.branch", {"id": view.p.id, "name": text.trim(), "make": true}); text = "" } }
+    }
+    Sheet {
+        id: site; parent: view.shell; title: qsTr("Send it to a Git site")
+        Say { width: parent.width; text: qsTr("Make an empty repository there first, then put its address here. Everything committed goes there."); kind: "note"; color: Hyle.mid }
+        Field { id: url; must: true; hint: "https://"; hints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase; onAccepted: go.clicked(); onEdited: wrong = "" }
+        Item { width: 1; height: Hyle.dp(8) }
+        Pill { id: go; text: qsTr("Push"); accent: Hyle.alien; enabled: url.text.trim() !== ""; onClicked: Core.call("project.sendTo", {"id": view.p.id, "url": url.text.trim()}, function (r) { site.hide(); url.text = ""; view.shell.tell(r.line) }, function (s) { url.wrong = s }) }
     }
     Sheet {
         id: named; parent: view.shell; title: qsTr("New file")

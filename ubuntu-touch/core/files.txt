@@ -549,6 +549,7 @@ main core-engine/src/main/java/dev/fonebrew/inference/image/SdNativeLoader.kt
 main core-engine/src/main/java/dev/fonebrew/inference/object3d/CloudObject3dEngines.kt
 main core-engine/src/main/java/dev/fonebrew/inference/object3d/ProceduralObjectEngine.kt
 main core-engine/src/main/java/dev/fonebrew/inference/video/OkHttpVideoNet.kt
+main core-engine/src/main/java/dev/fonebrew/service/JobIds.kt
 main core-engine/src/main/java/dev/fonebrew/ui/ChatViewModel.kt
 main core-engine/src/main/java/dev/fonebrew/ui/loops/LoopEditing.kt
 main core-engine/src/main/java/dev/fonebrew/ui/loops/LoopRunState.kt

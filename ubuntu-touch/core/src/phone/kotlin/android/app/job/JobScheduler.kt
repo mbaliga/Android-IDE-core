@@ -2,7 +2,7 @@
 package android.app.job
 
 import android.content.ComponentName
-import dev.fonebrew.service.QuietJobService
+import dev.fonebrew.service.JobIds
 import java.util.Timer
 import java.util.TimerTask
 
@@ -29,7 +29,7 @@ object JobScheduler {
     private var next: TimerTask? = null
     private var nextId = 0
     /** Small jobs Android does by itself while a phone charges at night. A paused app can't, so they wait to be asked for. */
-    private val quiet = setOf(QuietJobService.GIT, QuietJobService.TIDY)
+    private val quiet = setOf(JobIds.GIT, JobIds.TIDY)
 
     @Synchronized fun schedule(job: JobInfo) {
         if (job.id in quiet) return

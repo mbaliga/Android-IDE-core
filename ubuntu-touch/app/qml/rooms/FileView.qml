@@ -15,9 +15,15 @@ Page {
     property string note
     readonly property bool changed: body_.text !== saved
     title: path.slice(path.lastIndexOf("/") + 1); line: note !== "" ? note : changed ? qsTr("Not saved") : path; back: true; map: false
-    onWentBack: changed ? shell.ask(qsTr("Leave without saving?"), "", qsTr("Leave"), function () { page.shell.closeOver() }, true) : shell.closeOver()
-    function read() { Core.call("project.open", {"id": project, "path": path}, function (r) { page.saved = r.text; page.revision = r.revision; page.readOnly = r.readOnly; page.note = r.note || ""; body_.text = r.text }, function (s) { page.note = s; page.readOnly = true }) }
+    onWentBack: changed ? shell.ask(qsTr("Leave without saving?"), "", qsTr("Leave"), function () { body_.text = page.saved; page.keep(); page.shell.closeOver() }, true) : shell.closeOver()
+    function read() { Core.call("project.open", {"id": project, "path": path}, function (r) { page.saved = r.text; page.revision = r.revision; page.readOnly = r.readOnly; page.note = r.note || ""; body_.text = r.text
+        if (r.kept) { body_.selectAll(); body_.insert(0, r.kept.text); body_.remove(body_.selectionStart, body_.selectionEnd); body_.cursorPosition = 0; page.revision = r.kept.revision; page.shell.tell(qsTr("What you hadn't saved is here again")) } }, function (s) { page.note = s; page.readOnly = true }) }
     function save(over) { Core.call("project.save", {"id": project, "path": path, "text": body_.text, "revision": page.revision, "over": over === true}, function (r) { if (r.conflict) page.shell.ask(qsTr("This file changed since you opened it"), qsTr("Saving puts your words in place of what is there now."), qsTr("Save mine"), function () { page.save(true) }, true); else { page.saved = body_.text; page.revision = r.revision } }) }
+    // The phone may close an app that was left, so what isn't saved yet is kept as it is typed.
+    function keep() { later.stop(); if (!readOnly) Core.call("project.keep", {"id": project, "path": path, "revision": revision, "unsaved": changed, "text": changed ? body_.text : ""}) }
+    readonly property bool here: Qt.application.state === Qt.ApplicationActive
+    onHereChanged: if (!here && later.running) keep()
+    Timer { id: later; interval: 800; onTriggered: page.keep() }
     Component.onCompleted: read()
     actions: [
         GlyphButton { visible: !page.readOnly; enabled: body_.canUndo; glyph: "undo"; says: qsTr("Undo"); onClicked: body_.undo() },
@@ -41,6 +47,7 @@ Page {
             font { family: Hyle.mono; pixelSize: Hyle.dp(14) }
             inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
             tabStopDistance: Hyle.dp(28)
+            onTextChanged: if (page.changed || later.running) later.restart()
             onCursorRectangleChanged: if (activeFocus) flick.follow(cursorRectangle)
             Keys.onPressed: if (event.key === Qt.Key_S && event.modifiers & Qt.ControlModifier) { event.accepted = true; page.save() } else if (event.key === Qt.Key_Tab) { event.accepted = true; insert(cursorPosition, "    ") }
             cursorDelegate: Rectangle { width: Hyle.dp(2); color: Hyle.violet; visible: body_.cursorVisible }
