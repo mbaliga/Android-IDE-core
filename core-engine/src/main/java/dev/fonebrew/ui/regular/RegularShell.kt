@@ -1,5 +1,11 @@
 package dev.fonebrew.ui.regular
 
+import dev.fonebrew.ui.rooms.SettingsTab
+import dev.fonebrew.ui.develop.DEVELOP_TAB_TERMINAL
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,17 +87,18 @@ fun RegularShell() {
     val chatViewModel: ChatViewModel = viewModel(factory = ChatViewModel.Factory)
     val searchViewModel: SearchViewModel = viewModel(factory = SearchViewModel.Factory)
 
-    var destination by remember { mutableStateOf(RegularDestination.CHAT) }
+    var destination by rememberSaveable { mutableStateOf(RegularDestination.CHAT) }
     // Tree/Loops: full-screen overlays above the tab content, not destinations of their own —
     // see this file's own KDoc above for why.
-    var showTree by remember { mutableStateOf(false) }
-    var showLoops by remember { mutableStateOf(false) }
+    var showTree by rememberSaveable { mutableStateOf(false) }
+    var showLoops by rememberSaveable { mutableStateOf(false) }
 
     // Search: the same SearchOverlay SpatialRoot mounts, reachable here from the Chats tab's
     // search pill, ChatScreen's in-chat find ("search all chats"), and Ctrl+K on a hardware
     // keyboard. Each hit kind hands its target to the destination that consumes it, then is
     // cleared by that destination — identical continuity to SpatialRoot's pending* state.
-    var searchOpen by remember { mutableStateOf(false) }
+    val rooms = rememberSaveableStateHolder()
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     var pendingFind by remember { mutableStateOf<String?>(null) }
     var pendingLoopId by remember { mutableStateOf<String?>(null) }
     var pendingTaskId by remember { mutableStateOf<String?>(null) }
@@ -100,6 +107,7 @@ fun RegularShell() {
     // onto this shell's tabs and overlays. Consumed once.
     var composerRequest by remember { mutableStateOf(false) }
     var developTabRequest by remember { mutableStateOf<Int?>(null) }
+    var settingsTabRequest by remember { mutableStateOf<SettingsTab?>(null) }
     var highlightTaskId by remember { mutableStateOf<String?>(null) }
     val widgetRoute by container.widgetRoutes.pending.collectAsState()
     LaunchedEffect(widgetRoute) {
@@ -126,7 +134,10 @@ fun RegularShell() {
                 destination = RegularDestination.DEVELOP
             }
             WidgetDestination.LOOPS -> showLoops = true
-            WidgetDestination.MODELS -> destination = RegularDestination.SETTINGS
+            WidgetDestination.MODELS -> {
+                settingsTabRequest = SettingsTab.MODELS
+                destination = RegularDestination.SETTINGS
+            }
         }
     }
 
@@ -154,6 +165,8 @@ fun RegularShell() {
     Box(
         Modifier
             .fillMaxSize()
+            .background(com.asystemofcells.hyle.theme.LocalHyleColors.current.ink)
+            .systemBarsPadding()
             .onFocusChanged { rootIsFocused = it.isFocused; rootHasFocus = it.hasFocus }
             .focusRequester(rootFocus)
             .focusTarget()
@@ -171,13 +184,22 @@ fun RegularShell() {
     ) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                when (destination) {
+                // Each destination keeps its tab and scroll while another one is showing.
+                rooms.SaveableStateProvider(destination.name) { when (destination) {
                     RegularDestination.CHAT -> ChatScreen(
                         viewModel = chatViewModel,
-                        onOpenModels = { destination = RegularDestination.SETTINGS },
+                        onOpenModels = { settingsTabRequest = SettingsTab.MODELS; destination = RegularDestination.SETTINGS },
                         onOpenChats = { destination = RegularDestination.CHATS },
                         onOpenSettings = { destination = RegularDestination.SETTINGS },
                         onOpenTree = { showTree = true },
+                        onOpenProjects = { taskId ->
+                            pendingTaskId = taskId
+                            destination = RegularDestination.PROJECTS
+                        },
+                        onOpenTerminal = {
+                            developTabRequest = DEVELOP_TAB_TERMINAL
+                            destination = RegularDestination.DEVELOP
+                        },
                         findRequest = pendingFind,
                         onFindRequestConsumed = { pendingFind = null },
                         onSearchAllChats = { query ->
@@ -218,8 +240,14 @@ fun RegularShell() {
                     )
                     RegularDestination.SETTINGS -> SettingsRoom(
                         onShowSpatialMap = { container.sessionStore.setSpatialMapSeen(false) },
+                        tabRequest = settingsTabRequest,
+                        onTabRequestConsumed = { settingsTabRequest = null },
+                        onOpenTerminal = {
+                            developTabRequest = DEVELOP_TAB_TERMINAL
+                            destination = RegularDestination.DEVELOP
+                        },
                     )
-                }
+                } }
             }
             HyleBottomTabBar(
                 tabs = RegularTabSpecs,
@@ -231,7 +259,7 @@ fun RegularShell() {
         }
 
         if (showTree) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(com.asystemofcells.hyle.theme.LocalHyleColors.current.ink)) {
                 TreeRoom(viewModel = chatViewModel, onNodeChosen = { showTree = false })
             }
         }
