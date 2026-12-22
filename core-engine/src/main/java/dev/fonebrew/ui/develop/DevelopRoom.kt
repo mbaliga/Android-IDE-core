@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -87,7 +88,7 @@ fun DevelopRoom(
         onSelect = { tab = tabs[it].first },
         actions = { HyleGlyphButton(HyleGlyph.LOOP, "Open Loops", onOpenLoops) },
     ) {
-        pages.SaveableStateProvider(tab) {
+        pages.SaveableStateProvider(tab) { key(tab) { // key: a page is built anew, never drawn over the one before
             when (tab) {
                 // Both own their whole height: a terminal is measured by the box it is given.
                 DEVELOP_TAB_TERMINAL -> TerminalFacet()
@@ -109,7 +110,7 @@ fun DevelopRoom(
                     }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -496,22 +497,14 @@ private fun UsbFlashPanel() {
         }
     }
 
-    Text(
-        "Experimental · on-device. Flashes a board plugged into this phone over USB-OTG. Works today: " +
-            "a genuine Uno R3, or another optiboot ATmega328/168 board that enumerates as USB-CDC. " +
-            "Doesn't, and why: Micro / Leonardo / Pro Micro / LilyPad USB are ATmega32U4 and speak " +
-            "AVR109 after a 1200-baud touch, not STK500v1; the Mega 2560 speaks STK500v2; Pro Mini, " +
-            "the classic Nano and the FTDI-header LilyPads have no CDC USB of their own and need a " +
-            "CH340/CP210x/FTDI driver this app doesn't ship. The .hex comes from a host or CI build — " +
-            "nothing is compiled on the phone.",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(8.dp))
-    WireButton("Rescan USB", onClick = { boards = flasher.attached() })
-    Spacer(Modifier.height(6.dp))
+    dev.fonebrew.ui.rooms.SettingsSection(
+        "Over the cable", trailing = { WireButton("Look again", onClick = { boards = flasher.attached() }) },
+        info = "Writes a finished .hex file to a board plugged into this phone. It works with a genuine Uno R3 and other ATmega328 or 168 boards that run Optiboot and appear as USB-CDC. " +
+            "It can't write to a Micro, Leonardo, Pro Micro or LilyPad USB (they speak AVR109), a Mega 2560 (STK500v2), or boards with a CH340, CP210x or FTDI chip, which need a driver Fonebrew doesn't have. " +
+            "The phone doesn't compile; the file comes from a computer or a build. Nothing is written until the board has said what it is. This is experimental.",
+    ) {
     if (boards.isEmpty()) {
-        Hint("No USB device detected. Connect the board via an OTG cable, then Rescan.")
+        Hint("No board yet. Plug one in with a USB cable.")
     } else {
         boards.forEach { b ->
             WireButton(
@@ -521,11 +514,12 @@ private fun UsbFlashPanel() {
             )
         }
         Spacer(Modifier.height(4.dp))
-        Hint("✓ = exposes a USB-CDC interface this app can open. That's the cable, not the protocol — the board still has to be identified before anything is written.")
+        Hint("A tick means the phone can open it. What kind of board it is gets checked before anything is written.")
+    }
     }
 
     Spacer(Modifier.height(10.dp))
-    Text("Which board is this .hex built for?", style = MaterialTheme.typography.labelMedium)
+    Text("What is the file built for?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         dev.fonebrew.domain.device.usb.AvrParts.BOARDS.forEach { b ->
             WireButton(
@@ -534,28 +528,26 @@ private fun UsbFlashPanel() {
                 onClick = { expected = b; mismatch = null },
             )
         }
-        WireButton("Not sure — skip the board check", selected = expected == null, onClick = { expected = null; mismatch = null })
+        WireButton("Not sure", selected = expected == null, onClick = { expected = null; mismatch = null })
     }
     Spacer(Modifier.height(4.dp))
     val chosen = expected
     if (chosen == null) {
         Hint(
-            "Without a target board the flasher still reads the device signature and refuses anything " +
-                "it can't identify or can't speak to — it just can't tell you you're holding the wrong " +
-                "one of two boards it does support.",
+            "The board is still asked what it is, and anything that can't be written to is refused. What it can't catch is the wrong one of two boards that both work.",
         )
     } else {
         Hint(chosen.why)
         if (chosen.verdict != dev.fonebrew.domain.device.usb.UsbFlashVerdict.SUPPORTED) {
-            Hint("Flashing this will stop at the identify step and write nothing. Left enabled in case the label is wrong and the board isn't what it says on the silkscreen.")
+            Hint("This will stop when the board says what it is, and write nothing. You can still try, in case the label on the board is wrong.")
         }
     }
 
     Spacer(Modifier.height(10.dp))
-    Text(".hex to flash", style = MaterialTheme.typography.labelMedium)
+    Text("The file", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        WireButton(if (hexUri == null) "Choose .hex" else "Choose a different .hex", enabled = !busy, onClick = { picker.launch(arrayOf("*/*")) })
-        WireButton(if (showPathField) "Hide path entry" else "Type a path instead", selected = showPathField, onClick = { showPathField = !showPathField })
+        WireButton(if (hexUri == null) "Choose the .hex file" else "Choose another file", enabled = !busy, onClick = { picker.launch(arrayOf("*/*")) })
+        WireButton(if (showPathField) "Hide the path" else "Type a path", selected = showPathField, onClick = { showPathField = !showPathField })
     }
     hexName?.let { Spacer(Modifier.height(4.dp)); Hint("Picked: $it") }
     if (showPathField) {
@@ -563,16 +555,16 @@ private fun UsbFlashPanel() {
         com.asystemofcells.hyle.cells.HyleField(
             hexPath,
             { hexPath = it; if (it.isNotBlank()) { hexUri = null; hexName = null } },
-            label = "Absolute path (this app's storage only)",
+            label = "Path inside Fonebrew's storage",
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(4.dp))
-        Hint("Advanced fallback. This app holds no storage permission by design, so a path can only reach files inside its own storage — anything else needs the picker.")
+        Hint("A path only reaches files inside Fonebrew's own storage. For anything else, choose the file.")
     }
 
     Spacer(Modifier.height(8.dp))
     WireButton(
-        if (busy) "Flashing…" else "Flash over USB",
+        if (busy) "Writing…" else "Write to the board",
         enabled = !busy && selected != null && (hexUri != null || hexPath.isNotBlank()),
         onClick = { runFlash(overrideBoardCheck = false) },
     )
