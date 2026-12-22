@@ -13,7 +13,7 @@ final class Llama: NSObject, LlamaHost {
         let gpu = false
         #else
         // A model loaded while the app isn't in front runs on the processor, which iOS lets work there.
-        let gpu = DispatchQueue.main.sync { UIApplication.shared.applicationState != .background }
+        let gpu = DispatchQueue.main.sync { MainActor.assumeIsolated { UIApplication.shared.applicationState != .background } }
         #endif
         return fb_load(path, context, gpu)
     }

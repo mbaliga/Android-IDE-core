@@ -9,12 +9,13 @@ enum Room: String, CaseIterable { case chat, chats, settings, todo, develop, tre
     var from: Edge { switch self { case .chats: .leading; case .settings: .trailing; case .todo: .top; case .develop: .bottom; default: .bottom } }
 }
 
-@Observable final class Way {
+@MainActor @Observable final class Way {
     var room: Room = .chat
     var map = false
     var sheet: Over?
     var tour = false
-    var settingsTab = "Models", developTab = "Files"
+    var settingsTab = "Models"
+    var developTab = "Files"
     enum Over: String, Identifiable { case documents, voices, talk, incognito, me, runs, limit, modes; var id: String { rawValue } }
 
     func go(_ to: Room) {
@@ -23,7 +24,7 @@ enum Room: String, CaseIterable { case chat, chats, settings, todo, develop, tre
         withAnimation(UIAccessibility.isReduceMotionEnabled ? .easeInOut(duration: 0.15) : .spring(duration: 0.38, bounce: 0.12)) { map = false; room = to }
     }
     /// A file opened with Fonebrew from elsewhere.
-    @MainActor func take(_ url: URL, _ s: Shown) {
+    func take(_ url: URL, _ s: Shown) {
         guard url.isFileURL, let file = taken(url) else { return }
         if file.lastPathComponent.hasSuffix(".floop.json") || file.pathExtension == "floop" { incoming = file; go(.loops) }
         else { sheet = .documents; s.app.documents.add(path: file.path, name: file.lastPathComponent) { s.app.documents.open(id: $0) } }
