@@ -20,7 +20,7 @@ class LoopSyncRepo(
     private val loopStore: LoopStore,
 ) {
     private fun hostAndToken(): Pair<GitHost, String> {
-        val host = gitHostStore.hosts.value.firstOrNull() ?: error("connect a Git host first (Settings → Git & coding)")
+        val host = gitHostStore.hosts.value.firstOrNull() ?: error("connect a Git host first (Settings, Dev)")
         val token = gitHostStore.token(host.id) ?: error("no token for ${host.displayName}")
         return host to token
     }

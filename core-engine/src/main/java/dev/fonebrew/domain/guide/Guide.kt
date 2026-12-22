@@ -9,7 +9,7 @@ package dev.fonebrew.domain.guide
 data class GuideStep(
     val title: String,
     val body: String,
-    /** An optional concrete pointer, e.g. "Settings → Git & coding". */
+    /** An optional concrete pointer, e.g. "Settings, Dev". */
     val hint: String? = null,
 )
 
@@ -20,7 +20,7 @@ object Guides {
     val CONNECT_GIT = Guide(
         "connect_git", "Connect your Git host",
         listOf(
-            GuideStep("Open the form", "Everything below lives in one place.", "Settings → Git & coding"),
+            GuideStep("Open the form", "Everything below lives in one place.", "Settings, Dev"),
             GuideStep("Pick a host", "Choose GitHub or a Gitea server. For Gitea, enter its base URL."),
             GuideStep("Make a token", "On your host, create a personal access token with repo scope. It is encrypted on-device and only ever sent to this host."),
             GuideStep("Fill owner / repo / branch", "This is the repository your loops, backups, and issues sync with."),
@@ -32,7 +32,7 @@ object Guides {
         "add_cloud", "Add a cloud model (watched)",
         listOf(
             GuideStep("On-device is the default", "You don't need cloud at all — local models run free and private. Add cloud only if you want it."),
-            GuideStep("Open Text providers", "Cloud chat providers are listed here, each marked a watched object.", "Settings → Text"),
+            GuideStep("Open Text providers", "Cloud chat providers are listed here, each marked a watched object.", "Settings, Models, Cloud"),
             GuideStep("Choose a provider kind", "Anthropic, OpenAI-compatible, or Gemini. OpenAI-compatible covers most vendors (DeepSeek, Together, Groq, …)."),
             GuideStep("Paste your API key", "Stored encrypted via the Android Keystore; sent only to that provider, never logged, never to us."),
             GuideStep("Save", "It now appears in the model switcher with a watched badge."),
@@ -42,7 +42,7 @@ object Guides {
     val CONNECT_SSH = Guide(
         "connect_ssh", "Connect to a machine over SSH",
         listOf(
-            GuideStep("Open Remote", "Your machines live here — a Pi, a server, a desktop.", "Settings → Remote"),
+            GuideStep("Open Remote", "Your machines live here — a Pi, a server, a desktop.", "Settings, Dev"),
             GuideStep("Add a host", "Enter an alias, hostname/IP, port (22), and username."),
             GuideStep("Choose auth", "Paste a private key (PEM) or a password. It's encrypted on-device."),
             GuideStep("Connect & verify trust", "On first connect the server's fingerprint is shown — check it matches your machine, then Accept. No secret is sent before you do."),

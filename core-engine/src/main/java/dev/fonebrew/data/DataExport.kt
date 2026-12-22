@@ -40,6 +40,7 @@ object DataExport {
                 .put("disclosureTier", s.disclosureTier.value),
         )
         root.put("bookmarks", JSONArray(s.bookmarkedRoots.value.toList()))
+        root.put("conversationTitles", JSONObject(s.conversationTitles.value as Map<*, *>))
         root.put("conversationProjects", JSONObject(s.conversationProjects.value as Map<*, *>))
 
         root.put(
