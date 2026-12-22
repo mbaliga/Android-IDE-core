@@ -2,6 +2,8 @@ package dev.fonebrew.data
 
 import android.content.Context
 import dev.fonebrew.domain.council.Council
+import dev.fonebrew.domain.docs.DocMetadata
+import dev.fonebrew.domain.docs.DocRef
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,10 +14,8 @@ import java.util.UUID
 /**
  * One council member, defined individually like a person in a group chat (IA §B4): a name, its
  * own instructions, **its own model** (on-device or a watched cloud provider — null = the chat's
- * active model), and **long-term memory** that's injected into its context every turn.
- *
- * (Per-member *files* are a tracked follow-up — real file→context needs multimodal/document
- * plumbing the engines don't have yet, so we don't fake it; rule 6.)
+ * active model), **long-term memory** that's injected into its context every turn, and
+ * **documents** only this member reads from, on top of the ones the chat has.
  */
 data class Participant(
     val id: String,
@@ -23,6 +23,9 @@ data class Participant(
     val instructions: String,
     val modelId: String? = null,
     val memory: String = "",
+    val documents: List<DocRef> = emptyList(),
+    /** Answers when the chat has several voices. Off keeps the member without asking it. */
+    val on: Boolean = true,
 )
 
 /**
@@ -44,11 +47,23 @@ class CouncilStore(context: Context) {
         val arr = JSONArray()
         for (p in clean) arr.put(
             JSONObject().put("id", p.id).put("name", p.name).put("instructions", p.instructions)
-                .put("modelId", p.modelId ?: JSONObject.NULL).put("memory", p.memory),
+                .put("modelId", p.modelId ?: JSONObject.NULL).put("memory", p.memory)
+                .put("documents", DocMetadata.encodeRefs(p.documents)).put("on", p.on),
         )
         prefs.edit().putString(KEY, arr.toString()).apply()
         _participants.value = clean
     }
+
+    /** Keeps one member's changes, adding it when it is new. */
+    fun put(p: Participant) {
+        val now = _participants.value
+        setAll(if (now.any { it.id == p.id }) now.map { if (it.id == p.id) p else it } else now + p)
+    }
+
+    fun remove(id: String) = setAll(_participants.value.filterNot { it.id == id })
+
+    /** The members asked when a chat has several voices. */
+    fun turnOn(ids: Set<String>) = setAll(_participants.value.map { it.copy(on = it.id in ids) })
 
     private fun defaults(): List<Participant> =
         Council.defaultAgents.map { Participant(UUID.randomUUID().toString(), it.name, it.systemPrompt) }
@@ -65,6 +80,8 @@ class CouncilStore(context: Context) {
                     instructions = o.optString("instructions"),
                     modelId = o.optString("modelId").ifBlank { null }.takeIf { it != "null" },
                     memory = o.optString("memory"),
+                    documents = DocMetadata.decodeRefs(o.optString("documents")),
+                    on = o.optBoolean("on", true),
                 )
             }.getOrNull()
         }

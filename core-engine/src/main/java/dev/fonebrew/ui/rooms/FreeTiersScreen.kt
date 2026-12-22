@@ -1,23 +1,14 @@
 package dev.fonebrew.ui.rooms
 
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -26,202 +17,120 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.component.HyleOnOffToggle
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphIcon
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
+import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
+import dev.fonebrew.data.ProviderUsage
+import dev.fonebrew.domain.cost.FreeTierMatch
 import dev.fonebrew.domain.cost.FreeTierProvider
-import dev.fonebrew.ui.wire.WireBox
-import dev.fonebrew.ui.wire.WireButton
+import dev.fonebrew.domain.cost.FreeTierWords
+import dev.fonebrew.ui.chat.ChatSheet
+import kotlinx.coroutines.launch
 
 /**
- * The free-tier guide (owner ask): which cloud sources are free and how much. Grouped into
- * ongoing-free vs trial-credit. Every figure links to its source and the whole list shows when
- * it was last refreshed — these drift, so we show provenance, not assertion (binding rule 8).
+ * Which cloud providers give something free, and how much (owner ask). The numbers belong to the
+ * providers and change, so every row opens the page it came from and the date it was checked is
+ * always shown. Fetching a newer list goes online, so it asks first, each kind of time.
  */
 @Composable
 fun FreeTiersScreen(onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
-    val context = LocalContext.current
-    val container = (context.applicationContext as FonebrewApp).container
+    val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val session = container.sessionStore
     val scope = rememberCoroutineScope()
-
+    val opener = LocalUriHandler.current
     var catalog by remember { mutableStateOf(container.freeTierStore.catalog()) }
-    val providers by container.providerStore.providers.collectAsState()
+    val mine by container.providerStore.providers.collectAsState()
     val usage by container.freeTierUsageStore.usage.collectAsState()
-    val autoUpdate by session.freeTierAutoUpdate.collectAsState()
-    val sourceUrl by session.freeTierSourceUrl.collectAsState()
-
+    val auto by session.freeTierAutoUpdate.collectAsState()
+    val source by session.freeTierSourceUrl.collectAsState()
     var updating by remember { mutableStateOf(false) }
-    var updateNote by remember { mutableStateOf<String?>(null) }
-    var pendingConsent by remember { mutableStateOf<FtConsent?>(null) }
+    var said by remember { mutableStateOf<String?>(null) }
+    var asking by remember { mutableStateOf<Asking?>(null) }
 
-    fun runUpdate() {
+    fun update() {
         scope.launch {
             updating = true
-            updateNote = "contacting the source online…" // the reminder that a fetch is happening
-            container.freeTierUpdater.update(sourceUrl).fold(
-                { lu -> catalog = container.freeTierStore.catalog(); updateNote = "updated (list dated $lu)" },
-                { e -> updateNote = "update failed: ${e.message}" },
+            said = null
+            container.freeTierUpdater.update(source).fold(
+                { catalog = container.freeTierStore.catalog(); said = "This is the newest list." },
+                { said = "Couldn't get a newer list: ${it.message}" },
             )
             updating = false
         }
     }
+    // Only for someone who turned it on, and was told then that it goes online.
+    LaunchedEffect(Unit) { if (auto) update() }
 
-    // Auto-update only runs because the user opted in (with consent); the note makes it visible.
-    LaunchedEffect(Unit) { if (autoUpdate) runUpdate() }
+    fun open(p: FreeTierProvider) { if (p.sourceUrl.isNotBlank()) runCatching { opener.openUri(p.sourceUrl) } }
 
-    Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState()).padding(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            WireButton("‹ Back", onClick = onClose)
-            Spacer(Modifier.width(12.dp))
-            Text("Free tiers", style = MaterialTheme.typography.headlineSmall)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "Cloud sources with a free tier. These numbers drift — each links to its source; " +
-                "always confirm before relying on it. Last refreshed: ${catalog.lastUpdated.ifBlank { "—" }}.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(12.dp))
-
-        // Updating the list — an explicit, consented online fetch (on-device stays the default).
-        WireBox {
-            Text("Updating the list", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Updating fetches the latest list ONLINE from the source below — the only time " +
-                    "Fonebrew reaches out for this, and never without your say-so.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text("source: $sourceUrl", style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.height(8.dp))
-            WireButton(if (updating) "Updating…" else "Update now", enabled = !updating, onClick = { pendingConsent = FtConsent.MANUAL })
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Auto-update on open", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                HyleOnOffToggle(
-                    checked = autoUpdate,
-                    onCheckedChange = { want ->
-                        if (want) pendingConsent = FtConsent.ENABLE_AUTO else session.setFreeTierAutoUpdate(false)
-                    },
-                )
+    OverRoomPage("Free tiers", onClose) {
+        if (mine.isNotEmpty()) SettingsSection("Yours") {
+            mine.forEach { p ->
+                val u = usage[p.id] ?: ProviderUsage()
+                val tier = FreeTierMatch.match(p, catalog)
+                TierRow(p.displayName, FreeTierWords.used(u.requestsToday, u.tokensToday, u.tokensThisMonth, tier), tier?.let { { open(it) } })
             }
-            if (autoUpdate) Text(
-                "On — Fonebrew will fetch this list online each time you open this screen, until you turn it off.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            updateNote?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
         }
-        Spacer(Modifier.height(16.dp))
-
-        // Your usage — what you've spent against each configured provider's free tier today.
-        if (providers.isNotEmpty()) {
-            Text("Your usage", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            for (p in providers) {
-                val u = usage[p.id] ?: dev.fonebrew.data.ProviderUsage()
-                val tier = dev.fonebrew.domain.cost.FreeTierMatch.match(p, catalog)
-                WireBox {
-                    Text(p.displayName, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "today: ${u.requestsToday} req · ${u.tokensToday / 1000}K tok   ·   month: ${u.tokensThisMonth / 1000}K tok",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    tier?.let { t ->
-                        val limitText = when {
-                            t.requestsPerDay != null -> "of ~${t.requestsPerDay} req/day (${t.name})"
-                            t.tokensPerDay != null -> "of ~${t.tokensPerDay / 1000}K tok/day (${t.name})"
-                            t.tokensPerMonth != null -> "of ~${t.tokensPerMonth / 1_000_000}M tok/month (${t.name})"
-                            else -> "free tier: ${t.name}"
-                        }
-                        Text(limitText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-
         if (catalog.ongoing.isNotEmpty()) {
-            Text("Ongoing free", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            for (p in catalog.ongoing) { ProviderCard(p) { open(context, p.sourceUrl) }; Spacer(Modifier.height(8.dp)) }
-            Spacer(Modifier.height(8.dp))
+            SettingsSection("Free every day", info = "What each provider says it gives. These change often, so check its page before you count on one.") {
+                catalog.ongoing.forEach { p -> TierRow(p.name, FreeTierWords.line(p)) { open(p) } }
+            }
         }
-        if (catalog.trial.isNotEmpty()) {
-            Text("Trial credit", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            for (p in catalog.trial) { ProviderCard(p) { open(context, p.sourceUrl) }; Spacer(Modifier.height(8.dp)) }
+        if (catalog.trial.isNotEmpty()) SettingsSection("Free to start") {
+            catalog.trial.forEach { p -> TierRow(p.name, FreeTierWords.line(p)) { open(p) } }
+        }
+        SettingsSection("This list") {
+            SettingsNote(said ?: catalog.lastUpdated.ifBlank { null }?.let { "Checked on $it." } ?: "It hasn't been checked yet.")
+            HylePill(if (updating) "Getting it" else "Get the newest", { asking = Asking.ONCE }, enabled = !updating, secondary = true)
+            SettingsSwitch("Do this whenever I open the page", auto, { if (it) asking = Asking.ALWAYS else session.setFreeTierAutoUpdate(false) })
         }
     }
 
-    // Explicit consent before any network reach — and a reminder of what auto-update will do.
-    pendingConsent?.let { consent ->
-        AlertDialog(
-            onDismissRequest = { pendingConsent = null },
-            title = { Text("Go online to update?") },
-            text = {
+    asking?.let { a ->
+        val c = LocalHyleColors.current
+        ChatSheet({ asking = null }) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
                 Text(
-                    "This connects to the internet and fetches the latest free-tier list from:\n\n" +
-                        "$sourceUrl\n\n" +
-                        "Fonebrew is on-device by default; this is the only time it reaches out for this list." +
-                        if (consent == FtConsent.ENABLE_AUTO)
-                            " Auto-update will then do this each time you open this screen, until you turn it off."
-                        else "",
+                    if (a == Asking.ALWAYS) "Go online each time you open this page?" else "Go online for the newest list?",
+                    style = MaterialTheme.typography.headlineSmall, color = c.textHigh, textAlign = TextAlign.Center,
                 )
-            },
-            confirmButton = {
-                WireButton("Allow", onClick = {
-                    pendingConsent = null
-                    if (consent == FtConsent.ENABLE_AUTO) session.setFreeTierAutoUpdate(true)
-                    runUpdate()
-                })
-            },
-            dismissButton = { WireButton("Cancel", onClick = { pendingConsent = null }) },
-        )
+                Text(
+                    "Fonebrew asks ${source.substringAfter("://").substringBefore('/')} for it, and sends nothing about you.",
+                    style = MaterialTheme.typography.bodyMedium, color = c.textMid, textAlign = TextAlign.Center,
+                )
+                HylePill("Go online", { asking = null; if (a == Asking.ALWAYS) session.setFreeTierAutoUpdate(true); update() }, height = 56.dp)
+                HylePill("Take me back", { asking = null }, tone = HylePillTone.TEXT)
+            }
+        }
     }
 }
 
-/** What a pending consent is for: a one-off manual update, or enabling auto-update. */
-private enum class FtConsent { MANUAL, ENABLE_AUTO }
+private enum class Asking { ONCE, ALWAYS }
 
 @Composable
-private fun ProviderCard(p: FreeTierProvider, onSource: () -> Unit) {
-    WireBox {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(p.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            if (!p.requiresCard) Text("no card", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+private fun TierRow(name: String, detail: String, onOpen: (() -> Unit)?) {
+    val c = LocalHyleColors.current
+    Row(
+        Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open its page", onClick = onOpen) else Modifier).heightIn(min = 60.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = c.textHigh)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = c.textMid)
         }
-        Spacer(Modifier.height(4.dp))
-        Text(p.summary, style = MaterialTheme.typography.bodySmall)
-        val caps = buildList {
-            p.requestsPerDay?.let { add("$it req/day") }
-            p.tokensPerDay?.let { add("${it / 1000}K tok/day") }
-            p.tokensPerMonth?.let { add("${it / 1_000_000}M tok/mo") }
-            p.trialCredit?.let { add(it) }
-        }
-        if (caps.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            Text(caps.joinToString("  ·  "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(Modifier.height(6.dp))
-        WireButton("View source", onClick = onSource)
+        if (onOpen != null) HyleGlyphIcon(HyleGlyph.GLOBE, c.textMid, size = 18.dp)
     }
-}
-
-private fun open(context: android.content.Context, url: String) {
-    if (url.isBlank()) return
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }

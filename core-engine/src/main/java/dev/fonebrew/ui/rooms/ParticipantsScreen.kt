@@ -1,77 +1,69 @@
 package dev.fonebrew.ui.rooms
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.FileImage
-import com.asystemofcells.hyle.cells.HylePill
-import com.asystemofcells.hyle.cells.HyleDropdownField
 import com.asystemofcells.hyle.cells.HyleField
-import com.asystemofcells.hyle.cells.HyleSegmentedToggle
-import com.asystemofcells.hyle.cells.HyleTitle
-import com.asystemofcells.hyle.cells.HyleField as DesktopHyleField
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphButton
+import com.asystemofcells.hyle.cells.HyleGlyphIcon
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
+import com.asystemofcells.hyle.component.HyleOnOffToggle
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.Participant
 import dev.fonebrew.domain.MessageNode
+import dev.fonebrew.domain.council.WhoAnswers
+import dev.fonebrew.domain.docs.DocMetadata
+import dev.fonebrew.domain.docs.DocRef
+import dev.fonebrew.domain.model.ModelSpec
+import dev.fonebrew.domain.model.Runtime
 import dev.fonebrew.domain.tree.Conversations
 import dev.fonebrew.domain.tree.MessageTree
 import dev.fonebrew.ui.ComposerMode
-import dev.fonebrew.ui.wire.WireBox
+import dev.fonebrew.ui.chat.ChatSheet
+import dev.fonebrew.ui.chat.SheetHeading
+import dev.fonebrew.ui.chat.SheetRow
+import dev.fonebrew.ui.docs.AddingLine
+import dev.fonebrew.ui.docs.ref
+import dev.fonebrew.ui.docs.rememberDocumentAdder
+import dev.fonebrew.ui.theme.ModelMark
 import java.util.UUID
 
 /**
- * Manage the council's participants like a group chat (IA §B4): add / remove members, and define
- * each one individually — name, instructions, **its own model** (on-device or watched cloud),
- * and **long-term memory**. Saved to [dev.fonebrew.data.CouncilStore]; the personas council fans
- * out over this roster. Per-member **files** are an honest "soon" (rule 6 — not wired yet).
- *
- * Behaves like a WhatsApp group-info screen (owner spec, 2026-07-27): search-and-add a
- * model/persona instead of a plain "new member" only; "Empty group" instead of "Exit group" (you
- * can't leave a council you own, but you can empty it out); and an Artifacts section — Media /
- * Links / Docs — scoped to [conversationId], plus an AI-relevant "Manage context" row standing in
- * for WhatsApp's "Manage storage."
- *
- * **This is now the one place the interaction model changes** (owner ask, 2026-07-27 follow-up):
- * there is no more separate Single/Council·personas/Council·models row sitting outside the chat —
- * the same way WhatsApp has no separate "is this a group?" selector, the mode falls out of who's
- * in the roster. 0–1 participants reads as Single; 2+ reads as a council, flavoured Personas vs
- * Models by [diversityMode] below. [onModeChange] carries that back to
- * [dev.fonebrew.ui.ChatViewModel.requestComposerMode] on Save, which still enforces the real
- * architecture rule this screen doesn't own: **immutable once a chat starts — a genuine change
- * branches with a summary** (unchanged; only the UI entry point moved).
- *
- * Per-member Name/Instructions/Long-term memory fields use the desktop-class kit's
- * [DesktopHyleField] (dev-line kit adoption, kept per reunification policy) rather than the
- * plain [HyleField] cell; the search-and-add field above the roster is new with this screen's
- * redesign and stays on the plain cell.
+ * Who answers in this chat, read like a group's info page: the voices you have, which of them are
+ * in, and what has been shared here. There is no separate mode to pick (owner ask, 2026-07-27): two
+ * voices turned on make it a council, one or none leaves the chat's own model answering alone.
+ * [onModeChange] is told on the way out, and a chat that has already started then carries on in a
+ * new branch ([dev.fonebrew.ui.ChatViewModel.requestComposerMode]).
  */
 @Composable
 fun ParticipantsScreen(
@@ -80,308 +72,224 @@ fun ParticipantsScreen(
     currentMode: ComposerMode = ComposerMode.SINGLE,
     onModeChange: (ComposerMode) -> Unit = {},
 ) {
-    BackHandler(onBack = onClose)
-    val c = LocalHyleColors.current
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val store = container.councilStore
-    val saved by store.participants.collectAsState()
-    var diversityMode by remember { mutableStateOf(currentMode == ComposerMode.MODELS) }
+    val voices by store.participants.collectAsState()
+    val specs = remember { container.modelRegistry.allSpecs().filter { it.runtime != Runtime.ECHO_DEV && container.engineProvider.isRunnable(it) } }
+    val activeId by container.sessionStore.activeModelId.collectAsState()
+    val active = remember(activeId) { activeId?.let { container.modelRegistry.byId(it) } }
 
-    // Runnable models = downloaded on-device + configured cloud providers (same source the model
-    // picker uses). Listed so any member can run a different one.
-    val specs = remember { container.modelRegistry.allSpecs().filter { container.engineProvider.isRunnable(it) } }
-    val modelOptions = listOf("Active model (default)") + specs.map { (if (it.isOnDevice) "⌂ " else "☁ ") + it.displayName }
-    fun labelFor(modelId: String?): String =
-        modelId?.let { id -> specs.firstOrNull { it.id == id }?.let { (if (it.isOnDevice) "⌂ " else "☁ ") + it.displayName } }
-            ?: "Active model (default)"
+    // Kept across redraws: a tree is never equal to the last one, so watching a new flow each time
+    // would redraw this page without end.
+    val tree by remember { container.repository.observeTree() }.collectAsState(MessageTree(emptyList()))
 
-    val rows = remember { mutableStateListOf<Participant>().apply { addAll(saved) } }
+    // The voices are shared by every chat; which are in is this chat's, so one that has a single
+    // model shows them all as out, whoever was asked elsewhere.
+    var inHere by remember { mutableStateOf(if (currentMode == ComposerMode.PERSONAS) voices.filter { it.on }.map { it.id }.toSet() else emptySet()) }
+    var everyModel by remember { mutableStateOf(currentMode == ComposerMode.MODELS) }
+    var editing by remember { mutableStateOf<Participant?>(null) }
 
-    // Search-and-add (WhatsApp "add member" is search-driven, not just a blank slot): typing
-    // filters the same runnable-model list the per-member dropdown uses; tapping a match appends
-    // it as a new member straight away.
-    var search by remember { mutableStateOf("") }
-    val searchMatches = if (search.isBlank()) {
-        emptyList()
-    } else {
-        modelOptions.withIndex().filter { (_, label) -> label.contains(search, ignoreCase = true) }
+    val on = voices.filter { it.id in inHere }
+    val way = WhoAnswers.from(on.size, everyModel, specs.size)
+    val before = remember { way }
+    fun leave() {
+        if (way == WhoAnswers.VOICES) store.turnOn(on.map { it.id }.toSet())
+        if (way != before) {
+            onModeChange(
+                when (way) {
+                    WhoAnswers.ONE -> ComposerMode.SINGLE
+                    WhoAnswers.VOICES -> ComposerMode.PERSONAS
+                    WhoAnswers.MODELS -> ComposerMode.MODELS
+                },
+            )
+        }
+        onClose()
     }
 
-    var confirmingEmpty by remember { mutableStateOf(false) }
-    var artifactsExpanded by remember { mutableStateOf(false) }
-
-    // Artifacts (Media/Links/Docs) are scoped to this conversation's subtree of the one append-only
-    // tree (handoff §2) — the same "a conversation is a subtree under one root" model
-    // Conversations.summarize uses, walked locally here since that helper is private to its file.
-    val tree: MessageTree by container.repository.observeTree().collectAsState(initial = MessageTree(emptyList()))
-    val conversationNodes: List<MessageNode> = if (conversationId == null) {
-        emptyList()
-    } else {
-        val out = mutableListOf<MessageNode>()
-        fun walk(node: MessageNode) {
-            out += node
-            tree.childrenOf(node.id).forEach(::walk)
-        }
-        tree.node(conversationId)?.let(::walk)
-        out
+    editing?.let { voice ->
+        VoicePage(
+            voice = voice, isNew = voices.none { it.id == voice.id }, specs = specs, active = active,
+            onDone = { edited ->
+                if (edited.name.isNotBlank()) {
+                    // A voice made here is meant for here.
+                    if (voices.none { it.id == edited.id }) inHere = inHere + edited.id
+                    store.put(edited)
+                }
+                editing = null
+            },
+            onRemove = { store.remove(voice.id); inHere = inHere - voice.id; editing = null },
+        )
+        return
     }
-    val mediaNodes = conversationNodes.filter { it.metadata.containsKey(Conversations.IMAGE_KEY) }
-    val linkUrls = Regex("https?://\\S+")
-        .findAll(conversationNodes.joinToString("\n") { it.content })
-        .map { it.value }
-        .distinct()
-        .toList()
 
-    Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, top = 8.dp)) {
-            HylePill("‹ Back", onClick = onClose)
+    OverRoomPage("Who answers", ::leave) {
+        Text(
+            WhoAnswers.line(on.map { it.name }, everyModel, specs.size, active?.displayName),
+            style = MaterialTheme.typography.bodyLarge, color = LocalHyleColors.current.textMid,
+            modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        SettingsSection(
+            "Voices",
+            info = "Each voice answers every message in its own way, with its own model if you give it one. Start a message with @ and a name to ask just that one.",
+        ) {
+            voices.forEach { v ->
+                VoiceRow(
+                    v, spec = specs.firstOrNull { it.id == v.modelId } ?: active.takeIf { v.modelId == null }, on = v.id in inHere, enabled = !everyModel || specs.size < 2,
+                    onOpen = { editing = v }, onTurn = { inHere = if (it) inHere + v.id else inHere - v.id },
+                )
+            }
+            HylePill("Add a voice", { editing = Participant(UUID.randomUUID().toString(), "", "") }, secondary = true, glyph = HyleGlyph.ADD, modifier = Modifier.padding(top = 8.dp))
         }
-        HyleTitle("Participants")
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                "Your council members — like a group chat. Each has a name, its own instructions, " +
-                    "its own model, and long-term memory. The personas council sends every message " +
-                    "to all of them in parallel.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (specs.isEmpty()) {
+        SettingsSection("Models") {
+            if (specs.size >= 2) {
+                SettingsSwitch(
+                    "Every model answers", everyModel, { everyModel = it },
+                    info = "The same message goes to each of these, with no voice of its own, so you can compare them: " + specs.joinToString(", ") { it.displayName } + ".",
+                )
+            } else {
+                SettingsNote("With two models or more, they can all answer the same message.")
+            }
+        }
+        if (conversationId != null) SharedHere(tree, conversationId)
+    }
+}
+
+@Composable
+private fun VoiceRow(voice: Participant, spec: ModelSpec?, on: Boolean, enabled: Boolean, onOpen: () -> Unit, onTurn: (Boolean) -> Unit) {
+    val c = LocalHyleColors.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Change", onClick = onOpen).padding(vertical = 8.dp)) {
+            Text(voice.name, style = MaterialTheme.typography.bodyLarge, color = c.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (spec != null) ModelMark(cloud = !spec.isOnDevice)
                 Text(
-                    "No model to run yet. Download one or add a cloud provider in Settings, Models, and each member can use its own.",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    listOfNotNull(
+                        when {
+                            voice.modelId == null -> "The chat's model"
+                            spec == null -> "Its model is gone"
+                            else -> spec.displayName
+                        },
+                        when (voice.documents.size) { 0 -> null; 1 -> "1 file"; else -> "${voice.documents.size} files" },
+                    ).joinToString("  ·  "),
+                    style = MaterialTheme.typography.bodySmall, color = c.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        HyleOnOffToggle(checked = on, onCheckedChange = onTurn, enabled = enabled, description = "${voice.name} answers")
+    }
+}
 
-            // Only matters once there are 2+ members (below that this is just Single) — but kept
-            // visible rather than conditionally hidden, so choosing it ahead of adding a second
-            // member is possible.
-            Text("With 2+ members", style = MaterialTheme.typography.labelSmall, color = c.textMid)
-            HyleSegmentedToggle(
-                options = listOf("Personas — named experts", "Models — one prompt, diversity"),
-                selected = if (diversityMode) 1 else 0,
-                onSelect = { diversityMode = it == 1 },
-                modifier = Modifier.fillMaxWidth(),
-            )
+/** One voice: what it is called, how it answers, which model speaks for it, and what it knows. */
+@Composable
+private fun VoicePage(
+    voice: Participant,
+    isNew: Boolean,
+    specs: List<ModelSpec>,
+    active: ModelSpec?,
+    onDone: (Participant) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val c = LocalHyleColors.current
+    val container = (LocalContext.current.applicationContext as FonebrewApp).container
+    var draft by remember(voice.id) { mutableStateOf(voice) }
+    var choosingModel by remember { mutableStateOf(false) }
+    var choosingFile by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    val adder = rememberDocumentAdder(container.documentStore) { d -> draft = draft.copy(documents = draft.documents.filterNot { it.id == d.id } + d.ref()) }
+    val spec = specs.firstOrNull { it.id == draft.modelId } ?: active.takeIf { draft.modelId == null }
 
-            HyleField(
-                value = search, onValueChange = { search = it },
-                label = "Search models or personas to add", singleLine = true, modifier = Modifier.fillMaxWidth(),
-            )
-            if (search.isNotBlank()) {
-                if (searchMatches.isEmpty()) {
-                    Text(
-                        "No matching models. Use \"Add member\" below for a blank/custom persona.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        searchMatches.forEach { (idx, label) ->
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.fillMaxWidth()
-                                    .clickable {
-                                        val modelId = if (idx == 0) null else specs[idx - 1].id
-                                        rows.add(
-                                            Participant(
-                                                UUID.randomUUID().toString(), name = label,
-                                                instructions = "", modelId = modelId, memory = "",
-                                            ),
-                                        )
-                                        search = ""
-                                    }
-                                    .padding(vertical = 8.dp),
-                            )
-                        }
-                    }
+    OverRoomPage(if (isNew) "New voice" else voice.name, { onDone(draft) }) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
+            HyleField(draft.name, { draft = draft.copy(name = it) }, label = "Name", singleLine = true, modifier = Modifier.fillMaxWidth())
+            HyleField(draft.instructions, { draft = draft.copy(instructions = it) }, label = "How it answers", singleLine = false, modifier = Modifier.fillMaxWidth())
+            HyleField(draft.memory, { draft = draft.copy(memory = it) }, label = "What it always remembers", singleLine = false, modifier = Modifier.fillMaxWidth())
+        }
+        SettingsLink("Model", { choosingModel = true }, if (draft.modelId == null) "The chat's model" else spec?.displayName ?: "Choose one")
+        SettingsSection("Files", info = "Only this voice reads these, on top of the documents the chat has. It is given the parts that bear on each message.") {
+            draft.documents.forEach { doc ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HyleGlyphIcon(HyleGlyph.DOCUMENT, c.textMid, size = 18.dp)
+                    Text(doc.title, style = MaterialTheme.typography.bodyMedium, color = c.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    HyleGlyphButton(HyleGlyph.CLOSE, "Take ${doc.title} away", { draft = draft.copy(documents = draft.documents - doc) }, size = 40.dp, glyphSize = 16.dp, tint = c.textMid)
                 }
             }
+            if (draft.documents.isNotEmpty() && spec?.isOnDevice == false) SettingsNote("The parts it needs go to ${spec.displayName}, in the cloud.")
+            AddingLine(adder)
+            HylePill("Add a file", { choosingFile = true }, enabled = !adder.reading, secondary = true, glyph = HyleGlyph.ADD, modifier = Modifier.padding(top = 4.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HylePill(if (isNew) "Add it" else "Done", { onDone(draft) }, enabled = draft.name.isNotBlank())
+            if (!isNew) HylePill("Remove", { removing = true }, tone = HylePillTone.TEXT)
+        }
+    }
 
-            rows.forEachIndexed { i, p ->
-                WireBox {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Member ${i + 1}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                        HylePill("Remove", onClick = { rows.removeAt(i) })
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    DesktopHyleField(
-                        value = p.name, onValueChange = { rows[i] = p.copy(name = it) },
-                        label = "Name", singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    DesktopHyleField(
-                        value = p.instructions, onValueChange = { rows[i] = p.copy(instructions = it) },
-                        label = "Instructions", singleLine = false, modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    HyleDropdownField(
-                        value = labelFor(p.modelId),
-                        options = modelOptions,
-                        onSelect = { idx -> rows[i] = p.copy(modelId = if (idx == 0) null else specs[idx - 1].id) },
-                        label = "Model",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    DesktopHyleField(
-                        value = p.memory, onValueChange = { rows[i] = p.copy(memory = it) },
-                        label = "Long-term memory", singleLine = false, modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        "Files: soon — attaching documents to a member needs file→context plumbing the engines don't have yet.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HylePill("Add member", onClick = {
-                    rows.add(Participant(UUID.randomUUID().toString(), "New member", ""))
-                })
-                HylePill(
-                    "Save",
-                    onClick = {
-                        store.setAll(rows.toList())
-                        val mode = when {
-                            rows.size <= 1 -> ComposerMode.SINGLE
-                            diversityMode -> ComposerMode.MODELS
-                            else -> ComposerMode.PERSONAS
-                        }
-                        onModeChange(mode)
-                        onClose()
-                    },
-                )
-            }
-
-            // Artifacts — WhatsApp's "Media, links, and docs," scoped to this conversation.
-            WireBox {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clickable { artifactsExpanded = !artifactsExpanded },
-                ) {
-                    Text("Media, links, and docs", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                    Text(if (artifactsExpanded) "▲" else "▼", style = MaterialTheme.typography.labelSmall, color = c.textMid)
-                }
-                if (artifactsExpanded) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("Media", style = MaterialTheme.typography.labelSmall, color = c.textMid)
-                    when {
-                        conversationId == null ->
-                            Text(
-                                "No conversation yet.",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        mediaNodes.isEmpty() ->
-                            Text(
-                                "No image turns in this conversation yet.",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        else -> {
-                            Text(
-                                "${mediaNodes.size} image turn(s)",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                mediaNodes.take(6).forEach { node ->
-                                    node.metadata[Conversations.IMAGE_KEY]?.let { path ->
-                                        FileImage(path, Modifier.size(48.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("Links", style = MaterialTheme.typography.labelSmall, color = c.textMid)
-                    when {
-                        conversationId == null ->
-                            Text(
-                                "No conversation yet.",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        linkUrls.isEmpty() ->
-                            Text(
-                                "No links shared in this conversation yet.",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        else -> linkUrls.forEach { url ->
-                            Text(
-                                url, style = MaterialTheme.typography.labelSmall, color = c.violet,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("Docs", style = MaterialTheme.typography.labelSmall, color = c.textMid)
-                    Text(
-                        "Docs: not wired yet — file attachments aren't part of the message context model.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            // AI-relevant options — the "Manage storage" analogue is "Manage context": how much is
-            // actually in this conversation's context, honestly (no trim/compact action exists to
-            // wire up yet, so it's a labelled placeholder rather than a fake button — rule 6).
-            WireBox {
-                Text("Manage context", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (conversationId == null) {
-                        "No active conversation yet — this will show the turn count once you start chatting."
-                    } else {
-                        "${conversationNodes.size} turn(s) in this conversation's context."
-                    },
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "Trim/compact context: planned — every turn is currently sent in full; there's no " +
-                        "trim or summarize action wired up yet.",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-
-            // Empty group — WhatsApp's "Exit group," except you own this council rather than
-            // belonging to someone else's, so the destructive action is emptying it out.
-            Column(
-                Modifier.fillMaxWidth()
-                    .border(1.dp, c.error, RoundedCornerShape(8.dp))
-                    .padding(12.dp),
-            ) {
-                if (!confirmingEmpty) {
-                    Text(
-                        "Empty group",
-                        style = MaterialTheme.typography.labelMedium, color = c.error,
-                        modifier = Modifier.clickable { confirmingEmpty = true },
-                    )
-                    Text(
-                        "Removes every participant. There's no \"exit\" for a council you own — this is its equivalent.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                } else {
-                    Text(
-                        "Remove all ${rows.size} participant(s)? This can't be undone.",
-                        style = MaterialTheme.typography.labelSmall, color = c.error,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HylePill("Cancel", onClick = { confirmingEmpty = false }, secondary = true)
-                        HylePill(
-                            "Confirm — empty group",
-                            onClick = {
-                                rows.clear()
-                                store.setAll(rows.toList())
-                                confirmingEmpty = false
-                                onModeChange(ComposerMode.SINGLE)
-                            },
-                        )
-                    }
-                }
-            }
+    if (choosingModel) ChatSheet({ choosingModel = false }) {
+        SheetRow("The chat's model", detail = active?.displayName, lead = active?.let { { ModelMark(cloud = !it.isOnDevice) } }, onClick = { draft = draft.copy(modelId = null); choosingModel = false })
+        if (specs.isNotEmpty()) SheetHeading("Always the same one")
+        specs.forEach { s ->
+            SheetRow(s.displayName, detail = if (s.isOnDevice) "On this phone" else "Cloud", lead = { ModelMark(cloud = !s.isOnDevice) }, onClick = { draft = draft.copy(modelId = s.id); choosingModel = false })
+        }
+    }
+    if (choosingFile) ChatSheet({ choosingFile = false }) {
+        val kept by container.documentStore.documents.collectAsState()
+        SheetRow("Choose a file", HyleGlyph.ADD, "PDF, Word, slides, sheets, books, web pages, text", onClick = { choosingFile = false; adder.pick() })
+        val rest = kept.filter { k -> draft.documents.none { it.id == k.id } }
+        if (rest.isNotEmpty()) SheetHeading("On this phone")
+        rest.forEach { d -> SheetRow(d.title, HyleGlyph.DOCUMENT, d.size, onClick = { draft = draft.copy(documents = draft.documents + d.ref()); choosingFile = false }) }
+    }
+    if (removing) ChatSheet({ removing = false }) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Text("Remove ${voice.name}?", style = MaterialTheme.typography.headlineSmall, color = c.textHigh, textAlign = TextAlign.Center)
+            Text("What it has already said stays in your chats.", style = MaterialTheme.typography.bodyMedium, color = c.textMid, textAlign = TextAlign.Center)
+            HylePill("Remove", { removing = false; onRemove() }, tone = HylePillTone.DANGER, height = 56.dp)
+            HylePill("Take me back", { removing = false }, tone = HylePillTone.TEXT)
         }
     }
 }
+
+/** Pictures, links and documents that have come up in this chat, on any of its branches. */
+@Composable
+private fun SharedHere(tree: MessageTree, conversationId: String) {
+    val opener = LocalUriHandler.current
+    val shared = remember(tree, conversationId) { sharedIn(tree, conversationId) }
+    if (shared.pictures.isEmpty() && shared.links.isEmpty() && shared.documents.isEmpty()) return
+    SettingsSection("In this chat") {
+        if (shared.pictures.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                shared.pictures.take(24).forEach { FileImage(it, Modifier.size(72.dp)) }
+            }
+        }
+        shared.documents.forEach { SharedLine(HyleGlyph.DOCUMENT, it.title, null) }
+        shared.links.take(40).forEach { url -> SharedLine(HyleGlyph.GLOBE, url.removePrefix("https://").removePrefix("http://"), { runCatching { opener.openUri(url) } }) }
+    }
+}
+
+@Composable
+private fun SharedLine(glyph: HyleGlyph, text: String, onOpen: (() -> Unit)?) {
+    val c = LocalHyleColors.current
+    Row(
+        Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open", onClick = onOpen) else Modifier).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        HyleGlyphIcon(glyph, c.textMid, size = 18.dp)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = c.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
+}
+
+internal data class Shared(val pictures: List<String>, val links: List<String>, val documents: List<DocRef>)
+
+internal fun sharedIn(tree: MessageTree, conversationId: String): Shared {
+    val nodes = ArrayList<MessageNode>()
+    val next = ArrayDeque(listOfNotNull(tree.node(conversationId)))
+    while (next.isNotEmpty()) next.removeFirst().let { nodes += it; next.addAll(tree.childrenOf(it.id)) }
+    return Shared(
+        pictures = nodes.mapNotNull { it.metadata[Conversations.IMAGE_KEY] }.distinct(),
+        links = nodes.flatMap { LINK.findAll(it.content).map { m -> m.value.trimEnd('.', ',', ')', ']', '>', '"', '\'', ';', ':', '*') } }.distinct(),
+        documents = nodes.flatMap { DocMetadata.decodeRefs(it.metadata[DocMetadata.DOCS_KEY]) }.distinctBy { it.id },
+    )
+}
+
+private val LINK = Regex("https?://[^\\s<>\"]+")

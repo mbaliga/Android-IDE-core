@@ -2,19 +2,26 @@
 
 package dev.fonebrew.ui.rooms
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +40,20 @@ import com.asystemofcells.hyle.cells.HyleGlyphButton
 import com.asystemofcells.hyle.cells.HyleGlyphIcon
 import com.asystemofcells.hyle.component.HyleOnOffToggle
 import com.asystemofcells.hyle.theme.LocalHyleColors
+
+/** A page that opens over a room: its name, the way back, and one scrolling column. */
+@Composable
+internal fun OverRoomPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().background(LocalHyleColors.current.ink)) {
+        // The map leads out of a room; from here the way out is back.
+        CompositionLocalProvider(LocalOpenMap provides null) { RoomHeader(title, onBack = onBack) }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 48.dp),
+            content = content,
+        )
+    }
+}
 
 /**
  * The parts every settings page is made of. The page shows the choice itself; what it means sits

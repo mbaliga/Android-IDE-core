@@ -7,6 +7,7 @@ import dev.fonebrew.data.entity.TaskEntity
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.docs.DocKind
+import dev.fonebrew.domain.docs.DocRef
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.LoopState
 import dev.fonebrew.domain.tasks.TaskState
@@ -20,7 +21,7 @@ class CopyProfileTest {
         titles = mapOf("r1" to "Hampi"), projects = mapOf("r1" to "Trips"), notes = listOf(Note("n", "Remember", 5)),
         loops = listOf(Loop("l", "Weekly", "<x/>", LoopState.RETIRED, 1, 2, 3)),
         tasks = listOf(TaskEntity(id = "t", title = "Book", state = TaskState.DONE, orderKey = 1.5, dueAt = 9, tags = listOf("a"), createdAt = 1, updatedAt = 2, doneAt = 3)),
-        council = listOf(Participant("p", "Skeptic", "Doubt", null, "")), documents = listOf(DocRecord("ab12cd34", "Plan", DocKind.PDF, 4, 900, 7, "original.pdf")),
+        council = listOf(Participant("p", "Skeptic", "Doubt", null, "", listOf(DocRef("ab12cd34", "Plan")), on = false)), documents = listOf(DocRecord("ab12cd34", "Plan", DocKind.PDF, 4, 900, 7, "original.pdf")),
     )
 
     @Test fun `a profile reads back as it was`() = assertEquals(full, CopyProfile.fromJson(full.toJson(1)))
