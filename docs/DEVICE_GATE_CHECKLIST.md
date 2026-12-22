@@ -1,6 +1,6 @@
 # Device Gate Checklist
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `GPL-3.0-or-later` — see `LICENSING.md`.
 
 **What this is:** the owner-run, real-hardware release gate `DEVICE_STATE_AND_SAFETY_SPEC.md` §8
 names as `FB-RAT-DEV-008` ("real-device conformance: protocol unit tests insufficient;

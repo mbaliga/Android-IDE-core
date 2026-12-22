@@ -1,6 +1,6 @@
 # Loop P0/P1 Release Gates
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** This document is the **canonical ratification home for `FB-RAT-PHN-007`** (§3.2 below
 — the dual-surface register's own target-doc column names this file for that ID, and

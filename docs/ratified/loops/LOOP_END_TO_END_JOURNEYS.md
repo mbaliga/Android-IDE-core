@@ -1,6 +1,6 @@
 # Loop Builder End-to-End Journeys
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** WORKED EXAMPLES — this document originates no `FB-RAT-*` decision of its own (per
 the WP-1L assignment note for this file: *"this file is worked example journeys illustrating the
