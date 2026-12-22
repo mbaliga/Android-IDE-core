@@ -1,0 +1,49 @@
+# DRAFT. It has not been sent to F-Droid. It goes to gitlab.com/fdroid/fdroiddata as
+# metadata/dev.fonebrew.foss.yml, in a merge request, once docs/fdroid.md says everything is ready.
+Categories:
+  - Development
+  - AI Chat
+License: Apache-2.0
+AuthorName: A System of Cells
+SourceCode: https://github.com/mbaliga/Android-IDE-core
+IssueTracker: https://github.com/mbaliga/Android-IDE-core/issues
+
+AutoName: Fonebrew
+
+AntiFeatures:
+  NonFreeNet:
+    en-US: Can talk to closed cloud AI services, only with a key you add yourself. Models on the phone are the default.
+
+RepoType: git
+Repo: https://github.com/mbaliga/Android-IDE-core.git
+
+Builds:
+  - versionName: 0.4.1
+    versionCode: 32
+    commit: REPLACE-WITH-THE-FULL-HASH-OF-THE-RELEASE-TAG
+    subdir: app
+    submodules: true
+    sudo:
+      - apt-get update
+      - apt-get install -y openjdk-17-jdk-headless
+      - update-alternatives --auto java
+    gradle:
+      - foss
+    scandelete:
+      # Test material inside the native sources. None of it is compiled.
+      - textengine/src/main/cpp/leptonica/prog
+      - core-engine/src/main/cpp/llama.cpp/models
+      - core-engine/src/main/cpp/llama.cpp/examples
+      - core-engine/src/main/cpp/llama.cpp/gguf-py
+      - sdengine/src/main/cpp/stable-diffusion.cpp/assets
+    rm:
+      - desktop
+      - kindle-client
+      - prototypes
+      - tools
+    ndk: 28.2.13676358
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[\d.]+$
+CurrentVersion: 0.4.1
+CurrentVersionCode: 32
