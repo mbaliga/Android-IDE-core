@@ -9,8 +9,9 @@ object ToolGrammar {
     /** Lines a model may use to say what it is about to do. */
     const val WORDS_FIRST = 4
 
-    fun of(registry: ToolRegistry): String = buildString {
-        val tools = registry.all
+    /** [without] names tools that aren't offered this turn. */
+    fun of(registry: ToolRegistry, without: Set<String> = emptySet()): String = buildString {
+        val tools = registry.all.filter { it.name !in without }
         require(tools.isNotEmpty()) { "no tools" }
         append("root ::= ").append("(word \"\\n\"?)? ".repeat(WORDS_FIRST)).append("(").append(tools.indices.joinToString(" | ") { "t$it" }).append(")\n")
         append("word ::= [^<\\n] [^\\n]* \"\\n\"\n")

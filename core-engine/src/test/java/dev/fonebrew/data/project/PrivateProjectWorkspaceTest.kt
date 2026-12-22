@@ -89,6 +89,21 @@ class PrivateProjectWorkspaceTest {
         assertEquals("TOPSECRET", File(secret, "key.txt").readText())
     }
 
+    @Test fun `a link in the project leads no write into git's own folder, and makes no folder outside`() {
+        val outside = Files.createTempDirectory("outside").toFile()
+        File(root, ".git").mkdirs(); File(root, ".git/config").writeText("mine")
+        try {
+            Files.createSymbolicLink(File(root, "x").toPath(), File(root, ".git").toPath())
+            Files.createSymbolicLink(File(root, "out").toPath(), outside.toPath())
+        } catch (e: Exception) { assumeTrue("symlinks unavailable", false) }
+        for (p in listOf("x/config", "x/hooks/pre-push", "out/new/f")) {
+            try { ws.write(p, "theirs".toByteArray(), null, false); org.junit.Assert.fail(p) } catch (_: WorkspaceException) {}
+            try { ws.mkdirs(p); org.junit.Assert.fail(p) } catch (_: WorkspaceException) {}
+        }
+        assertEquals("mine", File(root, ".git/config").readText())
+        assertEquals(emptyList<String>(), outside.list()!!.toList())
+    }
+
     @Test fun `a symlink leaf is described not followed and delete unlinks without touching the target`() {
         val target = File(outer, "t.txt").apply { writeText("target") }
         try { Files.createSymbolicLink(File(root, "l.txt").toPath(), target.toPath()) } catch (e: Exception) { assumeTrue("symlinks unavailable", false) }
