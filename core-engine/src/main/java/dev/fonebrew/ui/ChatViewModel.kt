@@ -364,6 +364,8 @@ class ChatViewModel(
     private val freeAllowance: dev.fonebrew.data.FreeAllowanceStore? = null,
     private val pickUp: PickUpStore? = null,
     private val chooser: dev.fonebrew.data.Chooser? = null,
+    /** Where a whole chat is looked through, away from the screen. A test puts it on its own clock. */
+    private val aside: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default,
     private val writer: dev.fonebrew.data.OnPhoneWriter? = null,
     private val branchNoteStore: dev.fonebrew.data.BranchNoteStore? = null,
 ) : ViewModel() {
@@ -708,7 +710,7 @@ class ChatViewModel(
     }
 
     /** The whole chat goes to whoever answers, with passages from its documents, so all of that is looked through and not only the last message. */
-    private suspend fun holdsSecret(path: List<MessageNode>): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+    private suspend fun holdsSecret(path: List<MessageNode>): Boolean = kotlinx.coroutines.withContext(aside) {
         path.any { dev.fonebrew.domain.choose.WhoAnswers.holdsSecret(it.content) } ||
             (transient.value.documents ?: DocMetadata.current(path.map { it.metadata })).any { ref ->
                 documents?.search(ref.id)?.document?.sections.orEmpty().any { dev.fonebrew.domain.choose.WhoAnswers.holdsSecret(it.text) }

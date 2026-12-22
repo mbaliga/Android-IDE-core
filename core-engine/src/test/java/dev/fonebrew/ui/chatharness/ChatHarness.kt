@@ -180,6 +180,7 @@ internal class ChatHarness(
             chatLimits = dev.fonebrew.data.ChatLimitStore(context),
             pickUp = dev.fonebrew.data.PickUpStore(context),
             chooser = chooser,
+            aside = Dispatchers.Main, // a real thread would leave settle() with nothing to wait for
         )
     }
 
