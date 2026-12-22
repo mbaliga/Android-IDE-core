@@ -128,6 +128,7 @@ fun ParticipantsScreen(
             style = MaterialTheme.typography.bodyLarge, color = LocalHyleColors.current.textMid,
             modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
         )
+        AnswerCostSection(way, on, specs, active)
         SettingsSection(
             "Voices",
             info = "Each voice answers every message in its own way, with its own model if you give it one. Start a message with @ and a name to ask just that one.",

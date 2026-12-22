@@ -57,6 +57,7 @@ import dev.fonebrew.ui.ChatUiState
 import dev.fonebrew.ui.ModelOption
 import dev.fonebrew.ui.curation.RoundtableSlot
 import dev.fonebrew.ui.curation.VersionSuggestSlot
+import dev.fonebrew.ui.rooms.severalAnswersCost
 import dev.fonebrew.ui.theme.ModelMark
 
 /** A sheet from the bottom, always scrollable, always the same margins. */
@@ -262,11 +263,8 @@ fun ConversationSheet(
     }
     SheetRow(
         "Who answers", HyleGlyph.CELL,
-        when {
-            state.councilEnabled && state.modelDiversity -> "Several models"
-            state.councilEnabled -> "Several voices"
-            else -> "One model"
-        },
+        if (!state.councilEnabled) "One model"
+        else listOfNotNull(if (state.modelDiversity) "Several models" else "Several voices", severalAnswersCost(state.modelDiversity)).joinToString("  ·  "),
         onClick = onVoices,
     )
     if (state.steps.isNotEmpty()) {
