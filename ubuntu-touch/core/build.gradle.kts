@@ -9,6 +9,8 @@
 //
 // The message store is a compilation of its own: Room writes different code when it can see an
 // android.content.Context, and src/phone has one.
+import java.time.Duration
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.ksp)
@@ -126,6 +128,6 @@ sourceSets.main { resources.srcDir(stamp) }
 
 tasks.test {
     useJUnit()
-    timeout = java.time.Duration.ofMinutes(8)
+    timeout = Duration.ofMinutes(8)
     testLogging { events("passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
