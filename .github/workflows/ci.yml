@@ -120,10 +120,14 @@ jobs:
         # (which also compile all of its Kotlin, so a watch-side regression fails CI even
         # though the watch APK is never assembled here). These prove nothing about a real
         # watch, pairing or the Data Layer — those stay owner-verified (docs/watch/OWNER_VERIFY.md).
+        # foss has a run of its own: three copies of this much Kotlin compiled at once run the compiler
+        # out of memory. checkNoTrackers is the check that no build has a reporting kit in it, and that
+        # foss has no closed Google library (docs/fdroid.md).
         run: |
           for attempt in 1 2 3; do
             echo "::group::gradle attempt $attempt"
-            if ./gradlew --no-daemon :core-engine:testFullDebugUnitTest :core-engine:testPlayDebugUnitTest :core-engine:testFossDebugUnitTest :core-engine:checkLicense :app:checkNoTrackers :watch-bridge:test :watchbrew:testFullDebugUnitTest :watchbrew:testPlayDebugUnitTest; then
+            if ./gradlew --no-daemon :core-engine:testFullDebugUnitTest :core-engine:testPlayDebugUnitTest :core-engine:checkLicense :app:checkNoTrackers :watch-bridge:test :watchbrew:testFullDebugUnitTest :watchbrew:testPlayDebugUnitTest \
+               && ./gradlew --no-daemon :core-engine:testFossDebugUnitTest; then
               echo "::endgroup::"; exit 0
             fi
             echo "::endgroup::"
