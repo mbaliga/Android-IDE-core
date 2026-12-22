@@ -1,6 +1,7 @@
 package dev.fonebrew.ui.rooms
 
-import androidx.compose.foundation.background
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,23 +32,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphButton
+import com.asystemofcells.hyle.cells.HylePill
+import dev.fonebrew.ui.chat.ChatSheet
+import dev.fonebrew.ui.chat.SheetRow
 import com.asystemofcells.hyle.cells.HyleFocusLens
 import com.asystemofcells.hyle.cells.HyleLensActions
 import com.asystemofcells.hyle.cells.HyleLensHeading
-import com.asystemofcells.hyle.cells.HyleTabBar
-import com.asystemofcells.hyle.cells.HyleTabSpec
-import com.asystemofcells.hyle.cells.HyleTitle
 import com.asystemofcells.hyle.component.HyleContextMenu
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.Role
@@ -76,6 +76,7 @@ fun TreeRoom(
     val hosts by container.gitHostStore.hosts.collectAsState()
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
+    var more by remember { mutableStateOf(false) }
     var handoff by remember { mutableStateOf<String?>(null) }
     // THREAD_TOPOLOGY_PLAN.md WP10: whether the native GraphRoom overlay is open — function-scope
     // (not inside the Column below) so the `if (showGraphRoom)` launch at the bottom of this
@@ -88,136 +89,23 @@ fun TreeRoom(
     // (WP10) opens the native living-graph room on top, rather than swapping tab content — it
     // launches `GraphRoom` as its own full-screen overlay and returns here (tab 0) when it closes,
     // so selecting it never advances `treeTab`.
-    var treeTab by remember { mutableStateOf(0) }
-    val universalTabBarPosition by container.sessionStore.tabBarPosition.collectAsState()
-    val roomTabBarOverrides by container.sessionStore.roomTabBarPosition.collectAsState()
-    val tabBarPosition = roomTabBarOverrides["tree"] ?: universalTabBarPosition
-
-    val tabBarBlock: @Composable () -> Unit = {
-        HyleTabBar(
-            tabs = listOf(
-                HyleTabSpec("Conversation") { tint ->
-                    // Branch glyph: a trunk line with a fork.
-                    val w = size.width; val h = size.height
-                    val sw = w * 0.09f
-                    drawLine(tint, Offset(w * 0.30f, h * 0.15f), Offset(w * 0.30f, h * 0.85f), strokeWidth = sw)
-                    drawLine(tint, Offset(w * 0.30f, h * 0.55f), Offset(w * 0.72f, h * 0.30f), strokeWidth = sw)
-                    drawCircle(tint, radius = w * 0.09f, center = Offset(w * 0.30f, h * 0.20f))
-                    drawCircle(tint, radius = w * 0.09f, center = Offset(w * 0.30f, h * 0.80f))
-                    drawCircle(tint, radius = w * 0.09f, center = Offset(w * 0.76f, h * 0.24f))
-                },
-                HyleTabSpec("Commits") { tint ->
-                    // Commit glyph: a node dot on a vertical line.
-                    val w = size.width; val h = size.height
-                    val sw = w * 0.09f
-                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = sw)
-                    drawLine(tint, Offset(w * 0.5f, h * 0.10f), Offset(w * 0.5f, h * 0.35f), strokeWidth = sw)
-                    drawLine(tint, Offset(w * 0.5f, h * 0.65f), Offset(w * 0.5f, h * 0.90f), strokeWidth = sw)
-                    drawCircle(tint, radius = w * 0.20f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
-                },
-                HyleTabSpec("Builds") { tint ->
-                    // Build glyph: a simple stacked bars/hammer-ish rect.
-                    val w = size.width; val h = size.height
-                    val sw = w * 0.09f
-                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = sw)
-                    drawRoundRect(
-                        tint, topLeft = Offset(w * 0.14f, h * 0.20f),
-                        size = Size(w * 0.72f, h * 0.60f),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f), style = stroke,
-                    )
-                    drawLine(tint, Offset(w * 0.14f, h * 0.50f), Offset(w * 0.86f, h * 0.50f), strokeWidth = sw)
-                },
-                // MERGE-NOTE: Chain/Graph glyphs are new — invented during the reunification merge
-                // to carry the dev line's WP6/WP10 tabs into the launch line's HyleTabBar. Not
-                // owner-reviewed; flag for a design pass if the owner wants something else.
-                HyleTabSpec("Chain") { tint ->
-                    // Chain glyph: two interlocked link outlines.
-                    val w = size.width; val h = size.height
-                    val sw = w * 0.09f
-                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = sw)
-                    drawRoundRect(
-                        tint, topLeft = Offset(w * 0.08f, h * 0.30f),
-                        size = Size(w * 0.48f, h * 0.40f),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f), style = stroke,
-                    )
-                    drawRoundRect(
-                        tint, topLeft = Offset(w * 0.44f, h * 0.30f),
-                        size = Size(w * 0.48f, h * 0.40f),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f), style = stroke,
-                    )
-                },
-                HyleTabSpec("Graph") { tint ->
-                    // Graph glyph: three nodes, two edges.
-                    val w = size.width; val h = size.height
-                    val sw = w * 0.08f
-                    drawLine(tint, Offset(w * 0.25f, h * 0.75f), Offset(w * 0.5f, h * 0.25f), strokeWidth = sw)
-                    drawLine(tint, Offset(w * 0.5f, h * 0.25f), Offset(w * 0.78f, h * 0.65f), strokeWidth = sw)
-                    drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.25f, h * 0.75f))
-                    drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.5f, h * 0.25f))
-                    drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.78f, h * 0.65f))
-                },
-            ),
-            selected = treeTab,
-            onSelect = { i -> if (i == 4) showGraphRoom = true else treeTab = i },
-            modifier = Modifier.fillMaxWidth(),
-            position = tabBarPosition,
-        )
-    }
-
+    var treeTab by rememberSaveable { mutableStateOf(0) }
     val contentBlock: @Composable () -> Unit = {
         when (treeTab) {
             0 -> {
-                // Git-sync indicator + manual export + handoff summary (IA §F).
-                val host = hosts.firstOrNull()
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        if (host == null) "⊘ not synced" else "⟳ ${host.owner}/${host.repo}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (host == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    // Always in the tree (avoids tab-bar jitter shoving Export/Handoff sideways
-                    // when a host connects/disconnects) — just invisible + non-clickable when
-                    // there's no host to back up to.
-                    HyleButton(
-                        "Back up",
-                        onClick = {
-                            val h = host ?: return@HyleButton
-                            scope.launch {
-                                val token = container.gitHostStore.token(h.id)
-                                note = if (token == null) "No token — reconnect in Settings."
-                                else container.gitBackup.backUp(h, token).fold({ "Backed up to ${h.repo}." }, { "Backup failed: ${it.message}" })
-                            }
-                        },
-                        modifier = if (host == null) Modifier.alpha(0f) else Modifier,
-                        enabled = host != null,
-                    )
-                    HyleButton("Export", onClick = {
-                        scope.launch {
-                            val files = dev.fonebrew.domain.sync.TreeArchive.write(container.repository.tree().allNodes())
-                            val blob = files.entries.joinToString("\n\n") { "// ${it.key}\n${it.value}" }
-                            shareText(context, "Fonebrew tree export", blob)
-                        }
-                    })
-                    HyleButton("Handoff", onClick = { handoff = buildHandoff(rows) })
-                }
                 note?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 }
                 if (rows.isEmpty()) {
                     Text(
-                        "Nothing here yet — this conversation has no turns.",
+                        "This chat has no messages yet.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp),
+                        modifier = Modifier.padding(24.dp),
                     )
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                         contentPadding = PaddingValues(vertical = 12.dp),
                     ) {
                         items(rows, key = { it.node.id }) { row ->
@@ -233,19 +121,9 @@ fun TreeRoom(
                     }
                 }
             }
-            1 -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-            ) {
-                Text(
-                    "Commits — soon. Commits from accepted changes (Develop → Files review) and manual " +
-                        "commits will branch here, each linked to its diff, the conversation that produced " +
-                        "it, and the builds it triggers. Nothing is fabricated until that plumbing lands.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            1 -> CommitsView()
             2 -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
             ) {
                 // Builds live in the Tree now (§6.1): the build branch, tied to its commit.
                 dev.fonebrew.ui.develop.BuildsFacet()
@@ -257,30 +135,41 @@ fun TreeRoom(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // asoc-reachability audit (2026-09-15) item 2: no visible exit from this room — only
-        // the pinch-in-reverse / return-drag on the parked home card. Follows DevelopRoom's own
-        // "‹ Close" idiom (DevelopRoom.kt:115). Reuses [onNodeChosen]: it already means "return
-        // to the thread" (SpatialRoot wires it to controller.closeAll()) whether or not a node
-        // was actually tapped, so a plain Close does exactly the same thing without a second,
-        // parallel "onClose" param for the identical effect.
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            HyleTitle("Tree", modifier = Modifier.weight(1f))
-            HyleButton("‹ Close", onClick = onNodeChosen, secondary = true, modifier = Modifier.padding(end = 20.dp))
-        }
-        Text(
-            "Every turn is a node; every fork stays visible. Tap a node to continue " +
-                "from it — pinch out to return.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-        if (tabBarPosition == "BOTTOM") {
-            Box(Modifier.weight(1f)) { contentBlock() }
-            tabBarBlock()
-        } else {
-            tabBarBlock()
-            Box(Modifier.weight(1f)) { contentBlock() }
+    // Back means "return to the thread": SpatialRoot wires [onNodeChosen] to closing every room.
+    RoomWithTabs(
+        title = "Tree",
+        tabs = listOf("This chat", "Family", "Map", "Commits", "Builds"),
+        selected = TREE_ORDER.indexOf(treeTab),
+        onSelect = { i -> if (TREE_ORDER[i] == TREE_GRAPH) showGraphRoom = true else treeTab = TREE_ORDER[i] },
+        onBack = onNodeChosen,
+        actions = { HyleGlyphButton(HyleGlyph.MORE, "More for this chat's tree", { more = true }) },
+    ) { contentBlock() }
+
+    if (more) {
+        val host = hosts.firstOrNull()
+        ChatSheet({ more = false }) {
+            SheetRow(
+                "Back up to your Git host", HyleGlyph.UP,
+                host?.let { "${it.owner}/${it.repo}" } ?: "Connect one in Settings, Dev",
+                enabled = host != null,
+                onClick = {
+                    more = false
+                    if (host != null) scope.launch {
+                        val token = container.gitHostStore.token(host.id)
+                        note = if (token == null) "Your sign-in for ${host.repo} is missing. Add it again in Settings, Dev."
+                        else container.gitBackup.backUp(host, token).fold({ "Backed up to ${host.repo}." }, { "The backup didn't go through: ${it.message}" })
+                    }
+                },
+            )
+            SheetRow("Hand this chat to another assistant", HyleGlyph.COPY, "A plain text summary to share", enabled = rows.isNotEmpty(), onClick = { more = false; handoff = buildHandoff(rows) })
+            SheetRow("Share every chat as files", HyleGlyph.DOCUMENT, onClick = {
+                more = false
+                scope.launch {
+                    val files = dev.fonebrew.domain.sync.TreeArchive.write(container.repository.tree().allNodes())
+                    val blob = files.entries.joinToString("\n\n") { "// ${it.key}\n${it.value}" }
+                    shareText(context, "Fonebrew tree export", blob)
+                }
+            })
         }
     }
 
@@ -291,9 +180,9 @@ fun TreeRoom(
                 Text(text, style = MaterialTheme.typography.bodySmall)
             }
             HyleLensActions {
-                HyleButton("Close", secondary = true, onClick = { handoff = null })
+                HylePill("Close", secondary = true, onClick = { handoff = null })
                 Spacer(Modifier.width(8.dp))
-                HyleButton("Share", onClick = { shareText(context, "Fonebrew handoff", text); handoff = null })
+                HylePill("Share", onClick = { shareText(context, "Fonebrew handoff", text); handoff = null })
             }
         }
     }
@@ -306,6 +195,12 @@ fun TreeRoom(
         )
     }
 }
+
+/** The graph opens over the room, so choosing it never becomes the tab underneath. */
+private const val TREE_GRAPH = 4
+
+/** Tab ids in the order they show: what is about this chat first, then code. */
+private val TREE_ORDER = listOf(0, 3, TREE_GRAPH, 1, 2)
 
 /** A plain-text digest of the active path — for handing the thread to another agent/AI (§F4). */
 private fun buildHandoff(rows: List<TreeOutline.Row>): String = buildString {
@@ -353,16 +248,15 @@ private fun shareText(context: android.content.Context, title: String, text: Str
 private fun ChainListView(chains: List<ThreadChains.Chain>, onOpen: (String) -> Unit) {
     if (chains.isEmpty()) {
         Text(
-            "No conversations yet. Fork or Spawn from a turn (radial menu → Branch/Fork/Spawn) " +
-                "to grow a chain here.",
+            "Fork a chat, or start one from a message, and the family shows up here.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(24.dp),
         )
         return
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
         contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
     ) {
@@ -372,20 +266,14 @@ private fun ChainListView(chains: List<ThreadChains.Chain>, onOpen: (String) -> 
 
 @Composable
 private fun ChainCard(chain: ThreadChains.Chain, onOpen: (String) -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(vertical = 6.dp),
-    ) {
+    Column(Modifier.fillMaxWidth()) {
         if (chain.isMultiRoot) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
                 Text(
-                    "⑂ ${chain.rootCount} conversations",
+                    "${chain.rootCount} chats, one family",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -428,7 +316,7 @@ private fun ChainLinkRow(link: ThreadChains.ChainLink, indent: Boolean, onOpen: 
                         CustomAccessibilityAction("Open chain link actions") { menuOpen = true; true },
                     )
                 }
-                .padding(start = if (indent) 24.dp else 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = if (indent) 16.dp else 0.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -471,63 +359,43 @@ private fun ChainLinkRow(link: ThreadChains.ChainLink, indent: Boolean, onOpen: 
 
 @Composable
 private fun TreeNodeRow(row: TreeOutline.Row, enabled: Boolean, onTap: () -> Unit) {
-    // IntrinsicSize so the depth rails stretch to the node card's height.
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 2.dp)) {
-        // Depth guides: one quiet rail per ancestor level.
-        repeat(row.depth) {
-            Box(
-                Modifier
-                    .padding(start = 7.dp, end = 8.dp)
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.outline),
-            )
+    val c = LocalHyleColors.current
+    // One step in per fork and not per message, or a long chat would march off the screen.
+    val who = when (row.node.role) {
+        Role.USER -> "You"
+        Role.ASSISTANT -> "Model"
+        Role.SYSTEM -> "System"
+    }
+    val image = row.node.metadata.containsKey(Conversations.IMAGE_KEY)
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+            .clickable(enabled = enabled, onClick = onTap)
+            .semantics { stateDescription = if (row.onActivePath) "In this chat" else "Another branch" }
+            .padding(start = 12.dp * minOf(row.forks, 6)),
+    ) {
+        // The thread itself: solid and marked where this chat runs, faint where a branch left it.
+        Canvas(Modifier.width(20.dp).fillMaxHeight()) {
+            val x = 5.dp.toPx()
+            val y = 22.dp.toPx()
+            drawLine(if (row.onActivePath) c.violet.copy(alpha = 0.5f) else c.hairline, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5.dp.toPx())
+            drawCircle(c.ink, radius = 6.dp.toPx(), center = Offset(x, y))
+            if (row.onActivePath) drawCircle(c.violet, radius = 4.dp.toPx(), center = Offset(x, y))
+            else drawCircle(c.textMid, radius = 3.5.dp.toPx(), center = Offset(x, y), style = Stroke(1.5.dp.toPx()))
         }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(
-                    if (row.onActivePath) LocalHyleColors.current.violetDim else MaterialTheme.colorScheme.surfaceVariant,
-                )
-                .clickable(enabled = enabled, onClick = onTap)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            val role = when (row.node.role) {
-                Role.USER -> "you"
-                Role.ASSISTANT -> "model"
-                Role.SYSTEM -> "system"
-            }
-            Row {
-                Text(
-                    buildString {
-                        append(role)
-                        if (row.node.metadata.containsKey(Conversations.IMAGE_KEY)) append(" · image")
-                        if (row.isBranchPoint) append("  ⑂ ${row.childCount}")
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (row.onActivePath) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-                if (row.onActivePath) {
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "active",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
+        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
             Text(
-                row.node.content.ifBlank {
-                    if (row.node.metadata.containsKey(Conversations.IMAGE_KEY)) "(image)" else "…"
+                buildString {
+                    append(who)
+                    if (image) append(", image")
+                    if (row.isBranchPoint) append(" · ${row.childCount} ways on from here")
                 },
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = c.textMid,
+            )
+            Text(
+                row.node.content.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: if (image) "Image" else "…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (row.onActivePath) c.textHigh else c.textMid,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
     }

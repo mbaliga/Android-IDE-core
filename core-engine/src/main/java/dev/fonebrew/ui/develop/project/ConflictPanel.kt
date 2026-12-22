@@ -19,8 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleField
 import dev.fonebrew.domain.gitcore.merge.FileResolution
 import dev.fonebrew.domain.project.ConflictSnapshot
@@ -51,9 +51,9 @@ fun ConflictPanel(c: ProjectController, st: ProjectStatus, snapshot: ConflictSna
     Spacer(Modifier.height(6.dp))
 
     snapshot?.files?.forEach { f ->
-        HyleCard(Modifier.fillMaxWidth()) {
+        HylePanel(Modifier.fillMaxWidth()) {
             Text("${f.file.resolution.glyph} ${f.file.path}  (${f.file.code}, ${f.file.resolution.label})", style = MaterialTheme.typography.labelMedium)
-            if (f.file.resolution == FileResolution.RESOLVED) return@HyleCard
+            if (f.file.resolution == FileResolution.RESOLVED) return@HylePanel
             val chosen = remember(f.file.path, f.regions.size) { mutableStateMapOf<Int, ResolveChoice>() }
             f.regions.forEach { r ->
                 Spacer(Modifier.height(6.dp))
@@ -88,17 +88,17 @@ fun ConflictPanel(c: ProjectController, st: ProjectStatus, snapshot: ConflictSna
     HyleField(message, { message = it }, label = "Merge commit message", singleLine = false, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HyleButton("Continue (commit merge)", enabled = busy == null && op.ready && unresolved == 0, onClick = { c.continueMerge(message.ifBlank { null }) })
-        HyleButton("Abort merge", secondary = true, enabled = busy == null, onClick = { confirmAbort = true })
+        HylePill("Continue (commit merge)", enabled = busy == null && op.ready && unresolved == 0, onClick = { c.continueMerge(message.ifBlank { null }) })
+        HylePill("Abort merge", secondary = true, enabled = busy == null, onClick = { confirmAbort = true })
     }
     if (unresolved > 0 && op.ready) Hint("Continue is available once every file shows ✓ resolved.")
     if (confirmAbort) {
         Spacer(Modifier.height(6.dp))
         Hint("Abort puts your files back exactly as they were before the pull. If you edited files since, abort refuses and tells you which ones.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HyleButton("Abort", onClick = { c.abortMerge(false); confirmAbort = false })
-            HyleButton("Abort and discard my edits since", onClick = { c.abortMerge(true); confirmAbort = false }, secondary = true)
-            HyleButton("Keep going", onClick = { confirmAbort = false }, secondary = true)
+            HylePill("Abort", onClick = { c.abortMerge(false); confirmAbort = false })
+            HylePill("Abort and discard my edits since", onClick = { c.abortMerge(true); confirmAbort = false }, secondary = true)
+            HylePill("Keep going", onClick = { confirmAbort = false }, secondary = true)
         }
     }
 }

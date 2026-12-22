@@ -15,7 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleField
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.domain.language.LspSessionState
@@ -47,10 +47,10 @@ fun ProblemsPane() {
         HyleField(language, { language = it }, label = "Language id (python, typescript)", modifier = Modifier.fillMaxWidth())
         HyleField(path, { path = it }, label = "File to check (path in the project)", modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HyleButton("Start", { service.start(project, command, language.trim().ifEmpty { "plaintext" }) })
-            HyleButton("Check file", { service.checkFile(project, path.trim()) })
-            HyleButton("Restart", { service.restart() })
-            HyleButton("Stop", { service.stop() })
+            HylePill("Start", { service.start(project, command, language.trim().ifEmpty { "plaintext" }) })
+            HylePill("Check file", { service.checkFile(project, path.trim()) })
+            HylePill("Restart", { service.restart() })
+            HylePill("Stop", { service.stop() })
         }
         message?.let { Text(it) }
         val s = session

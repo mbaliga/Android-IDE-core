@@ -33,20 +33,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HylePill
 import androidx.compose.ui.platform.LocalContext
-import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.data.DownloadCenter
@@ -285,7 +281,7 @@ private fun BringYourOwnCard(
                     placeholder = placeholder,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                HyleButton(
+                HylePill(
                     "Download from URL",
                     onClick = onDownload,
                     enabled = enabled,
@@ -563,7 +559,7 @@ private fun DownloadAction(
                 TextButton(onClick = onCancel) { Text("Cancel") }
             }
         }
-        else -> HyleButton(
+        else -> HylePill(
             if (fitVerdict == FitVerdict.WONT_FIT) "Too large" else "Download",
             onClick = onDownload,
             enabled = fitVerdict != FitVerdict.WONT_FIT,
@@ -573,7 +569,7 @@ private fun DownloadAction(
 
 @Composable
 private fun LocalRow(name: String, size: Long, modifier: Modifier = Modifier, onDelete: () -> Unit) {
-    HyleCard(modifier = modifier.fillMaxWidth()) {
+    HylePanel(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

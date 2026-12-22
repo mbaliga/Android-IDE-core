@@ -287,7 +287,7 @@ class TerminalSessionHolder(
             _connectError.value = "no saved host named \"$alias\""
             return
         }
-        start(alias, remoteLauncher(host), "couldn't connect - is it trusted yet in Settings → Global?")
+        start(alias, remoteLauncher(host), "couldn't connect - is it trusted yet in Settings, Dev?")
     }
 
     private fun remoteLauncher(host: RemoteHost) = SessionLauncher { size, io ->

@@ -11,8 +11,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleFocusLens
 import com.asystemofcells.hyle.cells.HyleLensActions
 import com.asystemofcells.hyle.cells.HyleLensHeading
@@ -53,10 +53,10 @@ fun LoopTemplatesDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (t in templates) {
-                    HyleCard(modifier = Modifier.fillMaxWidth()) {
+                    HylePanel(modifier = Modifier.fillMaxWidth()) {
                         Text(t.displayName, style = MaterialTheme.typography.titleSmall)
                         Text(t.description, style = MaterialTheme.typography.bodySmall, color = c.textMid)
-                        HyleButton(
+                        HylePill(
                             "Use this template",
                             onClick = { onPick(t) },
                             modifier = Modifier.fillMaxWidth(),
@@ -65,6 +65,6 @@ fun LoopTemplatesDialog(
                 }
             }
         }
-        HyleLensActions { HyleButton("Cancel", secondary = true, onClick = onDismiss) }
+        HyleLensActions { HylePill("Cancel", secondary = true, onClick = onDismiss) }
     }
 }

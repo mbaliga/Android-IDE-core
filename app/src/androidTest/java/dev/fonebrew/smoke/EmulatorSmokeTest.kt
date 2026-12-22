@@ -103,7 +103,7 @@ class EmulatorSmokeTest {
         waitFor("MainActivity RESUMED") { scenario!!.state == androidx.lifecycle.Lifecycle.State.RESUMED }
         scenario!!.onActivity { assertFalse("MainActivity finished itself (crash recovery?)", it.isFinishing) }
 
-        val onboardingFirstPage = hasText("AI models run on this phone", substring = true)
+        val onboardingFirstPage = hasText("AI that runs on your phone")
         val shellChatTab = tab("Chat")
         // A fresh install lands on onboarding page 1; a previously-seeded process lands on the
         // shell. Either is a legitimate first screen - anything else (blank, recovery) is not.
@@ -120,8 +120,8 @@ class EmulatorSmokeTest {
         waitFor("composer") { isPresent(hasSetTextAction()) }
 
         compose.onAllNodes(hasSetTextAction()).onLast().performTextInput(SEND_TEXT)
-        waitFor("Send button") { isPresent(hasText("Send") and hasClickAction()) }
-        compose.onAllNodes(hasText("Send") and hasClickAction()).onLast().performClick()
+        waitFor("Send button") { isPresent(hasContentDescription("Send") and hasClickAction()) }
+        compose.onAllNodes(hasContentDescription("Send") and hasClickAction()).onLast().performClick()
 
         // Only the assistant bubble contains "echo: " - the user bubble holds the raw input.
         waitFor("assistant turn 'echo: smokeping'") { isPresent(hasText("echo: smokeping", substring = true)) }
@@ -136,12 +136,11 @@ class EmulatorSmokeTest {
         waitFor("Regular shell tab bar") { isPresent(tab("Settings")) }
 
         // bottom-tab label -> a marker that exists only inside that destination. The markers are
-        // each room's own HyleTabBar labels, which Hyle renders as visible Text (not a
-        // contentDescription), so they are matched by text. The bottom bar, by contrast, exposes
+        // each room's own words (its tabs, or its title), so they are matched by text. The bottom bar, by contrast, exposes
         // its labels as contentDescription, which is how the clicks below find it.
         val destinations = listOf(
             "Chats" to hasText("Starred"),
-            "Projects" to hasText("To-do"),
+            "To-do" to hasText("Add a task"),
             "Develop" to hasText("Hardware"),
             "Settings" to hasText("General"),
             "Chat" to hasSetTextAction(),

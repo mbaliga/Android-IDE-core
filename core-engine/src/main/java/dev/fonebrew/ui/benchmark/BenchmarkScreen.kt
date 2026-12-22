@@ -30,8 +30,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePanel
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.LocalModel
 import dev.fonebrew.data.benchmark.BenchmarkController
@@ -50,7 +50,7 @@ import dev.fonebrew.inference.toSpec
 @Composable
 fun BenchmarkEntry(models: List<LocalModel>, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
-    HyleCard(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+    HylePanel(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Column {
             Text("Benchmark", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -59,7 +59,7 @@ fun BenchmarkEntry(models: List<LocalModel>, modifier: Modifier = Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            HyleButton("Open benchmark", onClick = { open = true }, secondary = true)
+            HylePill("Open benchmark", onClick = { open = true }, secondary = true)
         }
     }
     if (open) {
@@ -99,7 +99,7 @@ fun BenchmarkScreen(models: List<LocalModel>, onClose: () -> Unit) {
             Text("? No results yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
         } else {
             Spacer(Modifier.height(8.dp))
-            HyleButton(
+            HylePill(
                 "Copy results as text",
                 onClick = { clipboard.setText(AnnotatedString(BenchmarkTextExport.render(history))) },
                 secondary = true,
@@ -160,7 +160,7 @@ private fun SetupPanel(
         Text("✗ Not started: $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
     }
     Spacer(Modifier.height(8.dp))
-    HyleButton(
+    HylePill(
         if (willUnload) "Unload chat model and start" else "Start benchmark",
         onClick = { spec?.let { controller.start(it, plan, unloadResidentModel = willUnload) } },
         enabled = spec != null,
@@ -189,13 +189,13 @@ private fun RunningPanel(s: BenchmarkUiState.Running, controller: BenchmarkContr
     if (s.stopRequested) {
         Text("■ Stopping after the current token...", style = MaterialTheme.typography.bodySmall)
     } else {
-        HyleButton("Stop", onClick = { controller.stop() }, secondary = true)
+        HylePill("Stop", onClick = { controller.stop() }, secondary = true)
     }
 }
 
 @Composable
 private fun ResultCard(r: BenchmarkResult) {
-    HyleCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    HylePanel(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Column {
             Text("${r.outcome.glyph} ${r.outcome.label}", style = MaterialTheme.typography.titleSmall)
             r.outcomeDetail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

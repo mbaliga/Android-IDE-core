@@ -21,12 +21,9 @@ import dev.fonebrew.ui.spatial.SpatialRoot
  * Top-level shell: the brand splash once, then the two-screen stance, then the interaction-mode
  * shell — ASOC → [SpatialRoot] (the centre room is home, the rooms sit off its edges and along
  * the z-axis, navigation is spatial only: edge drags + pinch), REGULAR → [RegularShell] (a
- * conventional bottom-tab Scaffold over the same room composables — bifurcation wave 1, owner
- * ruling 2026-09-15: "the rooms model remains somewhat experimental while we perfect it; users
- * choose between a traditional 'Regular' layout ... and an 'asoc' mode"). The centre room's own
- * lenses (Chat / Terminal / Tasks) stay ChatScreen's own tab row in both shells — neither shell
- * mounts a persistent bar of its own for those (the old bottom CenterViewTabBar showed chat's
- * tabs in every room and is deleted, 2026-08-21).
+ * conventional bottom-tab Scaffold over the same room composables). Rooms are what a new install
+ * opens in (2026-12-22); the choice sits on the last page of the first run and in Settings. Chat
+ * has no lenses of its own: the terminal lives in Develop, and running work shows as one line.
  *
  * The mode switch takes effect immediately, no restart: [container.interactionMode][
  * dev.fonebrew.data.InteractionModeBridge] is a `StateFlow`, so Settings → General's

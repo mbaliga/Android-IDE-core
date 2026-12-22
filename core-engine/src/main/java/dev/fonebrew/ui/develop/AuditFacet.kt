@@ -1,7 +1,6 @@
 package dev.fonebrew.ui.develop
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.fonebrew.domain.audit.AuditCheck
 import dev.fonebrew.domain.audit.AuditChecklist
 import dev.fonebrew.domain.audit.AuditStatus
 
@@ -35,12 +33,11 @@ import dev.fonebrew.domain.audit.AuditStatus
 fun AuditFacet(onRunPrompt: (String) -> Unit) {
     var checks by remember { mutableStateOf(AuditChecklist.default()) }
 
-    Text("Audit", style = MaterialTheme.typography.titleSmall)
-    Hint(
-        "A to-do list of checks — not a scanner. Tapping Run fires a prompt in Chat that runs " +
-            "the check for real; aarso doesn't build in heavy scanners. Record the outcome yourself.",
-    )
-    Spacer(Modifier.height(8.dp))
+    dev.fonebrew.ui.rooms.SettingsSection(
+        "Checks",
+        info = "A list of things worth checking, not a scanner. Run asks for the check in Chat, where the model can use the " +
+            "real tool. You record how it went.",
+    ) {}
 
     // The one exception to "Run fires a chat prompt": this panel runs a real command on a real
     // target (this phone / an SSH host / your CI), through the Execution Contract + Authority
@@ -97,21 +94,5 @@ fun AuditFacet(onRunPrompt: (String) -> Unit) {
                 }
             }
         }
-    }
-
-    Spacer(Modifier.height(16.dp))
-    Text("External QA app", style = MaterialTheme.typography.titleSmall)
-    Hint(
-        "Optionally connect the owner's separate QA/testing app — it runs these checks externally " +
-            "and surfaces results + fix automation back here. It's a watched object. Not connected.",
-    )
-    Spacer(Modifier.height(6.dp))
-    var qaNote by remember { mutableStateOf<String?>(null) }
-    WireButton("Connect QA app") {
-        qaNote = "Not connected — the external QA app integration isn't wired up yet (stub)."
-    }
-    qaNote?.let {
-        Spacer(Modifier.height(6.dp))
-        Hint(it)
     }
 }

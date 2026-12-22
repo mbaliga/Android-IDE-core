@@ -15,7 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleChip
+import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
 
@@ -66,9 +66,9 @@ fun InChatFindBar(
             style = MaterialTheme.typography.labelSmall,
             color = c.textMid,
         )
-        HyleChip(options.caseSensitive, { onOptionsChange(options.copy(caseSensitive = !options.caseSensitive)) }, "Aa")
-        HyleChip(options.wholeWord, { onOptionsChange(options.copy(wholeWord = !options.wholeWord)) }, "word")
-        HyleChip(options.useRegex, { onOptionsChange(options.copy(useRegex = !options.useRegex)) }, ".*")
+        HyleChoicePill(options.caseSensitive, { onOptionsChange(options.copy(caseSensitive = !options.caseSensitive)) }, "Aa")
+        HyleChoicePill(options.wholeWord, { onOptionsChange(options.copy(wholeWord = !options.wholeWord)) }, "word")
+        HyleChoicePill(options.useRegex, { onOptionsChange(options.copy(useRegex = !options.useRegex)) }, ".*")
         FindIconButton("‹", enabled = hasHits, onClick = onPrevious)
         FindIconButton("›", enabled = hasHits, onClick = onNext)
         FindIconButton("✕", enabled = true, onClick = onClose)

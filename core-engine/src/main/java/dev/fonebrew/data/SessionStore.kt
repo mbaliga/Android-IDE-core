@@ -3,7 +3,6 @@ package dev.fonebrew.data
 import android.content.Context
 import com.asystemofcells.interactionmode.InteractionMode
 import dev.fonebrew.domain.mode.GestureModeDefaults
-import dev.fonebrew.domain.mode.ModeLegacySignal
 import dev.fonebrew.domain.tree.Bookmarks
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,16 +83,9 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
     private val _headerIndicator = MutableStateFlow(prefs.getString(KEY_HEADER_INDICATOR, "NONE") ?: "NONE")
     val headerIndicator: StateFlow<String> = _headerIndicator.asStateFlow()
 
-    // A room's HyleTabBar can sit at the top or bottom of its own Column: "TOP" / "BOTTOM".
-    // Universal default here; a per-room override (below) wins when set. Defaults to TOP —
-    // unchanged from every room's shipped layout today.
+    // A room's tabs sit above or below its content, in every room alike: "TOP" / "BOTTOM".
     private val _tabBarPosition = MutableStateFlow(prefs.getString(KEY_TAB_BAR_POSITION, "TOP") ?: "TOP")
     val tabBarPosition: StateFlow<String> = _tabBarPosition.asStateFlow()
-
-    // Per-room tab-bar position override, same "roomIdvalue" persisted-set shape as
-    // conversationProjects. A room absent here just follows the universal default above.
-    private val _roomTabBarPosition = MutableStateFlow(loadRoomTabBarPosition())
-    val roomTabBarPosition: StateFlow<Map<String, String>> = _roomTabBarPosition.asStateFlow()
 
     // Ambient grain texture intensity, 0f (off) … 1f. Applied to the base surface only.
     // Defaults on (not 0f) so the "rough surface" register is part of the shipped look, not an
@@ -115,11 +107,14 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
     private val _bookmarkedRoots = MutableStateFlow(prefs.getStringSet(KEY_BOOKMARKS, emptySet())?.toSet() ?: emptySet())
     val bookmarkedRoots: StateFlow<Set<String>> = _bookmarkedRoots.asStateFlow()
 
-    // Archived conversation roots — backs search's `is:archived` facet (FONEBREW_SEARCH_SPEC.md
-    // §6.1). Same shape as bookmarkedRoots on purpose; this is the flag only, not an archive
-    // management UI (no swipe-to-archive surface exists yet — out of scope for search).
+    // Archived conversation roots: hidden from the Chats list, kept in the append-only tree, and
+    // found by search's `is:archived` facet (FONEBREW_SEARCH_SPEC.md §6.1).
     private val _archivedRoots = MutableStateFlow(prefs.getStringSet(KEY_ARCHIVED, emptySet())?.toSet() ?: emptySet())
     val archivedRoots: StateFlow<Set<String>> = _archivedRoots.asStateFlow()
+
+    // Names someone gave their chats, by root. Absent = the chat is called by its first message.
+    private val _conversationTitles = MutableStateFlow(loadPairs(KEY_CONV_TITLES))
+    val conversationTitles: StateFlow<Map<String, String>> = _conversationTitles.asStateFlow()
 
     // Per-conversation project label (the "Projects" grouping in Chats). Persisted as a set of
     // "rootId\u0001project" entries; absent = unassigned. Local only.
@@ -237,25 +232,6 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
         _tabBarPosition.value = position
     }
 
-    /** [position] "TOP"/"BOTTOM", or null to clear the override and fall back to the universal default. */
-    fun setRoomTabBarPosition(roomId: String, position: String?) {
-        val next = dev.fonebrew.domain.RoomTabBarPosition.set(_roomTabBarPosition.value, roomId, position)
-        prefs.edit().putStringSet(
-            KEY_ROOM_TAB_BAR_POSITION,
-            next.entries.map { "${it.key}${it.value}" }.toSet(),
-        ).apply()
-        _roomTabBarPosition.value = next
-    }
-
-    /** The effective position for [roomId]: its own override if set, else the universal default. */
-    fun tabBarPositionFor(roomId: String): String =
-        dev.fonebrew.domain.RoomTabBarPosition.effective(_roomTabBarPosition.value, roomId, _tabBarPosition.value)
-
-    private fun loadRoomTabBarPosition(): Map<String, String> =
-        prefs.getStringSet(KEY_ROOM_TAB_BAR_POSITION, emptySet()).orEmpty()
-            .mapNotNull { e -> e.split('', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
-            .toMap()
-
     fun setTextureIntensity(value: Float) {
         val v = value.coerceIn(0f, 1f)
         prefs.edit().putFloat(KEY_TEXTURE, v).apply()
@@ -284,6 +260,15 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
         _archivedRoots.value = next
     }
 
+    /** Name a conversation, or clear the name with a blank one so its first message names it again. */
+    fun setConversationTitle(rootId: String, title: String) {
+        val next = _conversationTitles.value.toMutableMap()
+        val name = title.trim()
+        if (name.isEmpty()) next.remove(rootId) else next[rootId] = name
+        prefs.edit().putStringSet(KEY_CONV_TITLES, next.entries.map { "${it.key}\u0001${it.value}" }.toSet()).apply()
+        _conversationTitles.value = next
+    }
+
     /** Assign (or clear, with a blank/null label) the project a conversation belongs to. */
     fun setConversationProject(rootId: String, project: String?) {
         val next = _conversationProjects.value.toMutableMap()
@@ -296,8 +281,10 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
         _conversationProjects.value = next
     }
 
-    private fun loadConversationProjects(): Map<String, String> =
-        prefs.getStringSet(KEY_CONV_PROJECTS, emptySet()).orEmpty()
+    private fun loadConversationProjects(): Map<String, String> = loadPairs(KEY_CONV_PROJECTS)
+
+    private fun loadPairs(key: String): Map<String, String> =
+        prefs.getStringSet(key, emptySet()).orEmpty()
             .mapNotNull { e -> e.split('\u0001', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
             .toMap()
 
@@ -410,24 +397,9 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
     }
 
     companion object {
-        /**
-         * Reads the pre-bifurcation legacy signal ([ModeLegacySignal]) directly off this store's
-         * own SharedPreferences file, WITHOUT constructing a full [SessionStore] — used by
-         * [dev.fonebrew.di.AppContainer] to resolve `com.asystemofcells:interaction-mode`'s `legacySignal`
-         * before [SessionStore] itself exists (that constructor, in turn, needs the resolved mode
-         * back, for [GestureModeDefaults] — see its own KDoc for why the two are ordered this way).
-         */
-        fun legacySignal(context: Context): Boolean {
-            val prefs = context.applicationContext.getSharedPreferences("fonebrew.session", Context.MODE_PRIVATE)
-            return ModeLegacySignal.resolve(
-                onboardingDone = prefs.getBoolean(KEY_ONBOARDED, false),
-                spatialMapSeen = prefs.getBoolean(KEY_SPATIAL_MAP, false),
-            )
-        }
-
-        // A clean, generic blue (a shipped, AA-verified preset) — neutral default in place of
-        // the Aeon violet, which stays available as a preset.
-        const val DEFAULT_ACCENT = "#4DA3FF"
+        // Fonebrew's own violet, the same one Hyle defaults to. Every other preset, the earlier
+        // blue included, is one tap away under Look.
+        const val DEFAULT_ACCENT = "#8E7BFF"
 
         // Default free-tier source: Nooz's shared `ai-catalogue/free-tiers.json` — the
         // constellation's canonical, continually-refreshed copy (see that repo's
@@ -459,13 +431,13 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
         private const val KEY_THEME_MODE = "themeMode"
         private const val KEY_HEADER_INDICATOR = "headerIndicator"
         private const val KEY_TAB_BAR_POSITION = "tabBarPosition"
-        private const val KEY_ROOM_TAB_BAR_POSITION = "roomTabBarPosition"
         private const val KEY_ACCENT = "accentColor"
         private const val KEY_TEXTURE = "textureIntensity"
         private const val KEY_GRADIENT = "gradientColor"
         private const val KEY_AICORE = "aiCoreEnabled"
         private const val KEY_BOOKMARKS = "bookmarkedRoots"
         private const val KEY_ARCHIVED = "archivedRoots"
+        private const val KEY_CONV_TITLES = "conversationTitles"
         private const val KEY_CONV_PROJECTS = "conversationProjects"
         private const val KEY_CONV_OPENS = "conversationOpens"
         private const val KEY_COUNCIL_DEFAULT = "councilDefault"

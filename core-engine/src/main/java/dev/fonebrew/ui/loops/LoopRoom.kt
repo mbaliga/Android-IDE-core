@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,6 +39,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +54,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.asystemofcells.hyle.component.HyleContextMenu
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.domain.bpmn.BpmnArchive
@@ -94,9 +93,15 @@ import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.domain.thread.DelegationKind
 import dev.fonebrew.contracts.loops.SideEffectClass
 import dev.fonebrew.inference.EngineGenerator
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleCard
-import com.asystemofcells.hyle.cells.HyleChip
+import androidx.activity.compose.BackHandler
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HyleGlyphButton
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HyleWordTabs
+import dev.fonebrew.ui.chat.ChatSheet
+import dev.fonebrew.ui.chat.SheetRow
+import dev.fonebrew.ui.rooms.RoomHeader
+import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleDropdownField
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
@@ -107,7 +112,6 @@ import dev.fonebrew.domain.loop.RunConfirmation
 import dev.fonebrew.domain.loop.RunConfirmationPresenter
 import dev.fonebrew.domain.loop.RunPlan
 import dev.fonebrew.domain.loop.RunSummaryPresenter
-import dev.fonebrew.domain.loop.StepCost
 import dev.fonebrew.domain.loop.StepCostResolver
 import dev.fonebrew.domain.loop.StepPricing
 import dev.fonebrew.domain.loop.ToolNodes
@@ -207,6 +211,9 @@ private enum class LoopEditorView { INTENT, STAGE, GRAPH }
  *  start event only, and are stripped back out the moment a draft is restored — see
  *  [dev.fonebrew.ui.loops] `writeAutosave`/`restoreFromAutosave` in [LoopRoom]. */
 private const val AUTOSAVE_LOOP_ID = "__draft_autosave__"
+/** Where a saved loop keeps what it is for: the start event, beside its provenance. */
+private const val EXT_OBJECTIVE = "objective"
+
 private const val EXT_AUTOSAVE_OBJECTIVE = "__autosaveObjective"
 private const val EXT_AUTOSAVE_ORIGINAL_LOOP_ID = "__autosaveOriginalLoopId"
 private val AUTOSAVE_RESERVED_EXT_KEYS = setOf(EXT_AUTOSAVE_OBJECTIVE, EXT_AUTOSAVE_ORIGINAL_LOOP_ID)
@@ -306,6 +313,8 @@ fun LoopRoom(
     var objective by remember { mutableStateOf("") }
     var loopId by remember { mutableStateOf<String?>(null) }
     var loopName by remember { mutableStateOf("Untitled loop") }
+    // Loops opens on the list of loops; a loop someone asked for opens straight into the editor.
+    var inLibrary by rememberSaveable { mutableStateOf(initialLoopId == null) }
 
     var running by remember { mutableStateOf(false) }
     var graphResult by remember { mutableStateOf<GraphRunResult?>(null) }
@@ -335,7 +344,7 @@ fun LoopRoom(
     var connectingFrom by remember { mutableStateOf<String?>(null) }
     var pendingEdge by remember { mutableStateOf<Pair<String, String>?>(null) } // gateway edge awaiting a label
     var showSave by remember { mutableStateOf(false) }
-    var showLoad by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
     var showDistill by remember { mutableStateOf(false) }
     var syncNote by remember { mutableStateOf<String?>(null) }
     var showExportPackage by remember { mutableStateOf(false) }
@@ -398,6 +407,7 @@ fun LoopRoom(
         objective = importedObjective
         loopId = null // a fresh local draft — Save mints this device's own id, per LOOP_IMPORT_ACTIVATION_CONTRACT.md §8 (installed vs. locally edited are distinct)
         loopName = graph.name.ifBlank { "Imported loop" }
+        inLibrary = false
         packageNote = "Imported “${provenanceExt["importedLoopId"]}” — review and Save to keep it."
     }
 
@@ -406,10 +416,44 @@ fun LoopRoom(
             runCatching { BpmnArchive.read(xml) }.getOrNull()?.let { g ->
                 nodes.clear(); nodes.addAll(fromBpmnNodes(g))
                 edges.clear(); edges.addAll(fromBpmnEdges(g))
-                loopId = loop.id; loopName = loop.name; savedNote = "Loaded “${loop.name}”"
+                objective = g.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext?.get(EXT_OBJECTIVE).orEmpty()
+                loopId = loop.id; loopName = loop.name; savedNote = null
+                graphResult = null; liveSteps = emptyList(); runView = RunView.IDLE; runError = null
+                inLibrary = false
             }
         }
     }
+    /** A new loop: what goes in, one step, what comes out. */
+    fun startBlank() {
+        nodes.clear(); edges.clear()
+        nodes.add(LoopNode("start", BpmnNodeKind.START_EVENT, "Start", xPx = 40f * density, yPx = 150f * density))
+        nodes.add(LoopNode("step-1", BpmnNodeKind.TASK, "First step", "worker", 170f * density, 120f * density, "", runnable.firstOrNull()?.id))
+        nodes.add(LoopNode("end", BpmnNodeKind.END_EVENT, "End", xPx = 420f * density, yPx = 150f * density))
+        edges.add(LoopEdge("start", "step-1")); edges.add(LoopEdge("step-1", "end"))
+        objective = ""; loopId = null; loopName = "New loop"; savedNote = null; packageNote = null
+        graphResult = null; liveSteps = emptyList(); runView = RunView.IDLE; runError = null
+        inLibrary = false
+    }
+
+    fun pushLoops() {
+        syncNote = "Sending"
+        scope.launch {
+            container.operationWorker.enqueue("loop.push", "")
+            container.operationWorker.drainOnce()
+            val q = container.operationQueueStore.queue.value
+            syncNote = when {
+                q.hasFailures -> "Couldn't send. ${q.pending().lastOrNull()?.lastError.orEmpty()}".trim()
+                q.pending().isNotEmpty() -> "Waiting to send when you're online"
+                else -> "Sent to your Git host"
+            }
+        }
+    }
+
+    fun pullLoops() {
+        syncNote = "Getting your loops"
+        scope.launch { container.loopSyncRepo.pull().fold({ syncNote = "Got $it from your Git host" }, { syncNote = it.message }) }
+    }
+
     // A search hit's loop id arrives before LoopStore's SharedPreferences-backed load necessarily
     // has (both start on composition), so this waits for savedLoops to actually contain it rather
     // than looking it up once and giving up. Runs again only if initialLoopId itself changes —
@@ -592,7 +636,8 @@ fun LoopRoom(
         objective = startExt[EXT_AUTOSAVE_OBJECTIVE] ?: objective
         loopId = startExt[EXT_AUTOSAVE_ORIGINAL_LOOP_ID]
         loopName = autosave.name.ifBlank { loopName }
-        savedNote = "Restored an unsaved draft from before."
+        savedNote = "Your unsaved draft is back."
+        inLibrary = false
         pendingRecovery = null
         draftLifecycle = (DraftLifecycleMachine.apply(draftLifecycle, DraftLifecycleMachine.Event.AcceptEdit) as? DraftLifecycleMachine.Result.Advanced)?.state ?: DraftLifecycleState.DraftClean
     }
@@ -793,44 +838,57 @@ fun LoopRoom(
         }
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    // Back leaves the editor for the list, then the list for Chat. The draft stays as it is either way.
+    BackHandler { if (inLibrary) onClose() else inLibrary = true }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        if (inLibrary) {
+            LoopLibrary(
+                // §13's autosave slot is a reserved recovery carrier, not a loop the user picked.
+                loops = savedLoops.filterNot { it.id == AUTOSAVE_LOOP_ID }.sortedByDescending { it.updatedAt },
+                canDistill = runnable.isNotEmpty(),
+                unsavedDraft = pendingRecovery != null,
+                syncNote = syncNote,
+                onOpen = ::loadLoop,
+                onDuplicate = { store.duplicate(it.id) },
+                onDelete = { store.delete(it.id) },
+                onContinueDraft = { pendingRecovery?.let(::restoreFromAutosave) },
+                onFromText = { showDistill = true },
+                onBlank = { startBlank() },
+                onTemplate = { showTemplates = true },
+                onImport = { showImportPackage = true },
+                onPush = ::pushLoops,
+                onPull = ::pullLoops,
+            )
+        } else {
             Column(Modifier.fillMaxSize()) {
-
+                RoomHeader(
+                    loopName,
+                    onBack = { inLibrary = true },
+                    actions = {
+                        HyleGlyphButton(HyleGlyph.MORE, "More for this loop", { showMore = true })
+                    },
+                )
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 24.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onClose) { Text("‹ Back") }
-                    Text(loopName, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { showLoad = true }) { Text("Loops") }
-                        // asoc-reachability audit item 5: the one predictable entry point to the
-                        // bundled loop-package template(s) — see LoopTemplateCatalog/showTemplates.
-                        TextButton(onClick = { showTemplates = true }) { Text("Templates") }
-                        TextButton(onClick = { showDistill = true }, enabled = runnable.isNotEmpty()) { Text("Distill…") }
-                        TextButton(onClick = { showImportPackage = true }) { Text("Import…") }
-                        TextButton(onClick = { showExportPackage = true }, enabled = nodes.isNotEmpty()) { Text("Export…") }
-                        TextButton(onClick = { showSave = true }, enabled = objective.isNotBlank()) { Text("Save") }
-                        if (running) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                            // §9 FB-RAT-PHN-008: an explicit fork affordance during a run, mounted
-                            // over RunViewActionGuard.canForkFromReceipt (always legal). Editing
-                            // without tapping this first still forks automatically — see guardEdit.
-                            if (!forkedThisRun) {
-                                TextButton(onClick = { forkDraftForEditing() }) { Text("Edit as new draft") }
-                            }
-                            if (RunViewAction.CANCEL in StagePresenter.legalRunActions(RunViewStateClass.Running)) {
-                                TextButton(onClick = { runJob?.cancel() }) { Text("Stop") }
-                            }
+                    // §3 five-view IA: Intent | Stage | Graph. Node Sheet and Run stay sheets.
+                    HyleWordTabs(
+                        listOf("Purpose", "Steps", "Map"),
+                        LoopEditorView.entries.indexOf(view),
+                        { view = LoopEditorView.entries[it] },
+                        Modifier.weight(1f),
+                    )
+                    if (running) {
+                        if (RunViewAction.CANCEL in StagePresenter.legalRunActions(RunViewStateClass.Running)) {
+                            HylePill("Stop", { runJob?.cancel() }, secondary = true, glyph = HyleGlyph.STOP)
                         }
-                        HyleButton(
-                            "Run…",
-                            enabled = !running && objective.isNotBlank() && runnable.isNotEmpty() &&
-                                nodes.any { it.kind == BpmnNodeKind.START_EVENT },
-                            onClick = { showRunSheet = true },
+                    } else {
+                        HylePill(
+                            "Run",
+                            { showRunSheet = true },
+                            enabled = objective.isNotBlank() && runnable.isNotEmpty() && nodes.any { it.kind == BpmnNodeKind.START_EVENT },
+                            glyph = HyleGlyph.PLAY,
                         )
                     }
                 }
@@ -879,10 +937,10 @@ fun LoopRoom(
                 // silent choice either way. Shown when [shouldShowRecoveryBanner] says so, not
                 // `pendingRecovery != null` alone — see that function's KDoc.
                 pendingRecovery?.takeIf { shouldShowRecoveryBanner(hasPendingRecovery = true, lifecycle = draftLifecycle) }?.let { rec ->
-                    HyleCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    HylePanel(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                         Text("An unsaved draft was left from before this room last closed.", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                            HyleButton("Restore", onClick = { restoreFromAutosave(rec) })
+                            HylePill("Restore", onClick = { restoreFromAutosave(rec) })
                             TextButton(onClick = {
                                 store.delete(AUTOSAVE_LOOP_ID)
                                 pendingRecovery = null
@@ -902,10 +960,10 @@ fun LoopRoom(
                 // skipped for as long as that banner is unresolved).
                 if (pendingRecovery == null && draftLifecycle is DraftLifecycleState.DirtyJournaled) {
                     Text(
-                        "Autosaving… (${draftJournal.entriesSoFar().size} distinct edit(s) journaled this session)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        "Draft kept on this phone",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMid,
+                        modifier = Modifier.padding(horizontal = 24.dp),
                     )
                 }
                 runForkNote?.let {
@@ -915,19 +973,10 @@ fun LoopRoom(
                     Text(it, style = MaterialTheme.typography.labelSmall, color = colors.violet, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
                 }
 
-                // §3 five-view IA: Intent | Stage | Graph. Node Sheet ([configNodeId]) and Run
-                // ([showRunSheet]) stay contextual sheets/dialogs, unchanged — not a 4th/5th tab.
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HyleChip(view == LoopEditorView.INTENT, { view = LoopEditorView.INTENT }, "Intent")
-                    HyleChip(view == LoopEditorView.STAGE, { view = LoopEditorView.STAGE }, "Stage")
-                    HyleChip(view == LoopEditorView.GRAPH, { view = LoopEditorView.GRAPH }, "Graph")
-                }
-                HorizontalDivider()
-
                 if (runnable.isEmpty()) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Text(
-                            "Download a model (Models room) or add a cloud provider (Settings → Text) to run loops.",
+                            "To run loops, download a model or add a cloud provider in Settings, Models.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(24.dp),
@@ -962,10 +1011,10 @@ fun LoopRoom(
                             onAddAt = { o -> if (connectingFrom != null) connectingFrom = null else addAt = o },
                         )
                         val caption = when {
-                            connectingFrom != null -> "tap a node to connect from “${nodeById(connectingFrom!!)?.label}” · tap empty to cancel"
+                            connectingFrom != null -> "Tap the step that follows ${nodeById(connectingFrom!!)?.label}. Tap anywhere else to stop."
                             running -> dev.fonebrew.ui.loops.RunLiveFormat.header(runView, nowMs)
-                            graphResult != null -> "ran ${graphResult!!.steps.size} step(s) · ${stopLabel(graphResult!!.stoppedBecause).second}"
-                            else -> "long-press canvas to add · tap a node to edit · long-press for menu"
+                            graphResult != null -> "Ran ${graphResult!!.steps.size} steps. ${stopLabel(graphResult!!.stoppedBecause).second}"
+                            else -> "Tap a step to change it. Hold to add or connect."
                         }
                         Text(
                             caption,
@@ -1120,9 +1169,9 @@ fun LoopRoom(
                             Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            HyleField(objective, { objective = it }, label = "Objective", mandatory = true, singleLine = false, modifier = Modifier.fillMaxWidth())
+                            HyleField(objective, { objective = it }, label = "What should it do?", mandatory = true, singleLine = false, modifier = Modifier.fillMaxWidth())
                             if (objective.length > 200) {
-                                HyleButton("Expand ↗", onClick = { fullScreenEditTarget = "objective" })
+                                HylePill("Open full screen", onClick = { fullScreenEditTarget = "objective" })
                             }
                         }
                     }
@@ -1157,7 +1206,7 @@ fun LoopRoom(
                         )
                         // Fallback only: a run always has a live view now; this list is what showed before it.
                         if (runView.phase == RunPhase.IDLE) liveSteps.forEach { step ->
-                            HyleCard(modifier = Modifier.fillMaxWidth()) {
+                            HylePanel(modifier = Modifier.fillMaxWidth()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(
@@ -1340,7 +1389,8 @@ fun LoopRoom(
             onDismiss = { showSave = false },
             onSave = { name ->
                 val id = loopId ?: UUID.randomUUID().toString()
-                val xml = BpmnArchive.write(toBpmnGraph(id, name, nodes.toList(), edges.toList()))
+                val withObjective = nodes.map { if (it.kind == BpmnNodeKind.START_EVENT) it.copy(provenanceExt = it.provenanceExt + (EXT_OBJECTIVE to objective)) else it }
+                val xml = BpmnArchive.write(toBpmnGraph(id, name, withObjective, edges.toList()))
                 val now = System.currentTimeMillis()
                 val existing = store.get(id)
                 store.save(
@@ -1353,39 +1403,19 @@ fun LoopRoom(
                 // §13: a real named Save supersedes the autosave slot — otherwise the next open
                 // would offer to "recover" content that's already safely saved.
                 store.delete(AUTOSAVE_LOOP_ID)
-                loopId = id; loopName = name; savedNote = "Saved “$name” (BPMN)"; showSave = false
+                loopId = id; loopName = name; savedNote = "Saved"; showSave = false
             },
         )
     }
 
-    if (showLoad) {
-        LoadLoopDialog(
-            // §13's autosave slot is a reserved recovery carrier, not a loop the user picked —
-            // it is never shown here (the recovery banner above is its only surface).
-            loops = savedLoops.filterNot { it.id == AUTOSAVE_LOOP_ID },
-            onDismiss = { showLoad = false },
-            onDelete = { store.delete(it) },
-            onDuplicate = { store.duplicate(it) },
-            syncNote = syncNote,
-            onPush = {
-                syncNote = "pushing…"
-                scope.launch {
-                    container.operationWorker.enqueue("loop.push", "")
-                    container.operationWorker.drainOnce()
-                    val q = container.operationQueueStore.queue.value
-                    syncNote = when {
-                        q.hasFailures -> "push parked (retry later): ${q.pending().lastOrNull()?.lastError ?: ""}"
-                        q.pending().isNotEmpty() -> "push queued — will sync when online"
-                        else -> "pushed to Git"
-                    }
-                }
-            },
-            onPull = {
-                syncNote = "pulling…"
-                scope.launch { container.loopSyncRepo.pull().fold({ syncNote = "pulled $it loop(s) from Git" }, { syncNote = it.message }) }
-            },
-            onPick = { loop -> loadLoop(loop); showLoad = false },
-        )
+    if (showMore) {
+        val close = { showMore = false }
+        ChatSheet(close) {
+            SheetRow("Save", HyleGlyph.CHECK, if (objective.isBlank()) "Say what it should do first" else null, enabled = objective.isNotBlank(), onClick = { close(); showSave = true })
+            // §9 FB-RAT-PHN-008: an explicit fork during a run. Editing without it still forks (guardEdit).
+            if (running && !forkedThisRun) SheetRow("Edit a copy while it runs", HyleGlyph.EDIT, onClick = { close(); forkDraftForEditing() })
+            SheetRow("Share as a file", HyleGlyph.UP, enabled = nodes.isNotEmpty(), onClick = { close(); showExportPackage = true })
+        }
     }
 
     if (showDistill) {
@@ -1461,20 +1491,16 @@ fun LoopRoom(
  */
 @Composable
 private fun LoopEmptyStateCard(onBrowseTemplates: () -> Unit, modifier: Modifier = Modifier) {
-    HyleCard(modifier = modifier.width(300.dp)) {
+    HylePanel(modifier = modifier.width(300.dp)) {
         Text("Nothing here yet", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(4.dp))
         Text(
-            "A loop chains models and steps into a repeatable graph — a proposer/critic pass, a " +
-                "translation pipeline, anything GraphRunner can walk.",
+            "Hold anywhere on this map to add the first step, or start from a template.",
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.height(8.dp))
-        Text("Two ways to start:", style = MaterialTheme.typography.labelMedium)
-        Text("• Long-press this canvas to add your first node.", style = MaterialTheme.typography.bodySmall)
-        Text("• Browse a bundled template below.", style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(10.dp))
-        HyleButton("Browse templates", onClick = onBrowseTemplates, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+        HylePill("Browse templates", onClick = onBrowseTemplates, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -1789,7 +1815,7 @@ private fun RunSheetDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     Spacer(Modifier.width(8.dp))
-                    HyleButton(
+                    HylePill(
                         "Run",
                         enabled = missing.isEmpty() && !spendInvalid && !sheet.blocked && (!sheet.needed || confirmed),
                         onClick = {
@@ -1843,7 +1869,7 @@ private fun TaskCard(node: LoopNode, widthDp: androidx.compose.ui.unit.Dp, statu
             },
         ),
     ) {
-        HyleCard(selected = status == NodeStatus.ACTIVE) {
+        HylePanel(selected = status == NodeStatus.ACTIVE) {
             Text(node.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
             val toolEffect = if (node.isTool) LoopTools.describeOnly.find(node.provenanceExt[ToolNodes.EXT_TOOL].orEmpty())?.sideEffect else null
             val sub = if (node.isTool) {
@@ -1975,7 +2001,7 @@ private fun GatewayConditionEditorDialog(
                         Row {
                             TextButton(onClick = { GatewayConditionPresenter.cancel(draft); onDismiss() }) { Text("Cancel") }
                             Spacer(Modifier.width(8.dp))
-                            HyleButton("Commit", onClick = {
+                            HylePill("Commit", onClick = {
                                 val committed = GatewayConditionPresenter.commit(draft)
                                 if (committed is TouchConnectionGrammar.Result.Advanced) {
                                     onCommit(draft.label, draft.conditionExpression)
@@ -1988,9 +2014,9 @@ private fun GatewayConditionEditorDialog(
                 } else {
                     Text("Branch label", style = MaterialTheme.typography.titleMedium)
                     Text("When this gateway is reached, which output takes this edge?", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    HyleButton("approve — when the last step begins APPROVE", onClick = { chooseLabelAndPreview("approve") })
-                    HyleButton("refine — otherwise", onClick = { chooseLabelAndPreview("refine") })
-                    HyleButton("else — default branch", onClick = { chooseLabelAndPreview("else") })
+                    HylePill("approve — when the last step begins APPROVE", onClick = { chooseLabelAndPreview("approve") })
+                    HylePill("refine — otherwise", onClick = { chooseLabelAndPreview("refine") })
+                    HylePill("else — default branch", onClick = { chooseLabelAndPreview("else") })
                     Text("Condition (optional)", style = MaterialTheme.typography.labelMedium)
                     // Exactly the closed set the runner evaluates (ConditionSyntax) — structured chips
                     // and fields, no free text and no patterns.
@@ -2076,7 +2102,7 @@ private fun NodeConfigDialog(
                 if (isTask) {
                     HyleField(p, { p = it }, label = "Instructions (system prompt)", singleLine = false, modifier = Modifier.fillMaxWidth())
                     if (p.length > 200) {
-                        HyleButton("Expand ↗", onClick = onExpandPrompt)
+                        HylePill("Expand ↗", onClick = onExpandPrompt)
                     }
                     HyleDropdownField(
                         value = model?.let { id -> runnable.firstOrNull { it.id == id }?.let { (if (it.isOnDevice) "⌂ " else "☁ ") + it.displayName } } ?: "Default model",
@@ -2107,7 +2133,7 @@ private fun NodeConfigDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     Spacer(Modifier.width(8.dp))
-                    HyleButton(
+                    HylePill(
                         "Done",
                         onClick = {
                             val extraExt = buildMap {
@@ -2131,7 +2157,7 @@ private fun NodeConfigDialog(
             title = { Text("Delete “${node.label}”?") },
             text = { Text("Removes the node and any edges connected to it. This can't be undone.") },
             confirmButton = {
-                HyleButton("Delete", onClick = { confirmDelete = false; onDelete() })
+                HylePill("Delete", onClick = { confirmDelete = false; onDelete() })
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
@@ -2146,74 +2172,10 @@ private fun SaveLoopDialog(initialName: String, onDismiss: () -> Unit, onSave: (
             Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Save loop", style = MaterialTheme.typography.titleMedium)
                 HyleField(name, { name = it }, label = "Name", modifier = Modifier.fillMaxWidth())
-                Text("Stored as BPMN 2.0 on this device (syncs to your Git host when wired).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     Spacer(Modifier.width(8.dp))
-                    HyleButton("Save", onClick = { onSave(name.ifBlank { "Untitled loop" }) })
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LoadLoopDialog(
-    loops: List<Loop>,
-    onDismiss: () -> Unit,
-    onPick: (Loop) -> Unit,
-    onDelete: (String) -> Unit,
-    onDuplicate: (String) -> Unit,
-    onPush: () -> Unit,
-    onPull: () -> Unit,
-    syncNote: String?,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
-            Column(Modifier.padding(16.dp).fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Loops", style = MaterialTheme.typography.titleMedium)
-                var stateTab by remember { mutableStateOf(LoopState.UNUSED) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HyleChip(stateTab == LoopState.RUNNING, { stateTab = LoopState.RUNNING }, "Running")
-                    HyleChip(stateTab == LoopState.RETIRED, { stateTab = LoopState.RETIRED }, "Retired")
-                    HyleChip(stateTab == LoopState.UNUSED, { stateTab = LoopState.UNUSED }, "Drafts")
-                }
-                val shown = loops.filter { it.state == stateTab }
-                if (shown.isEmpty()) {
-                    Text(
-                        when (stateTab) {
-                            LoopState.RUNNING -> "No running loops."
-                            LoopState.RETIRED -> "No retired loops."
-                            LoopState.UNUSED -> "No drafts yet — build one and tap Save. Only drafts are editable."
-                        },
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (loop in shown) {
-                            HyleCard(modifier = Modifier.fillMaxWidth(), onClick = { onPick(loop) }) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(loop.name.ifBlank { "Untitled loop" }, style = MaterialTheme.typography.bodyMedium)
-                                    Text(loopStateLabel(loop.state), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(onClick = { onPick(loop) }) { Text(if (loop.state == LoopState.UNUSED) "Edit" else "View") }
-                                    TextButton(onClick = { onDuplicate(loop.id) }) { Text("Duplicate") }
-                                    TextButton(onClick = { onDelete(loop.id) }) { Text("Delete") }
-                                }
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider()
-                Text("Your loops live as .bpmn in your Git repo (loops/).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                syncNote?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = onPush) { Text("Push to Git") }
-                        TextButton(onClick = onPull) { Text("Pull from Git") }
-                    }
-                    TextButton(onClick = onDismiss) { Text("Close") }
+                    HylePill("Save", onClick = { onSave(name.ifBlank { "Untitled loop" }) })
                 }
             }
         }

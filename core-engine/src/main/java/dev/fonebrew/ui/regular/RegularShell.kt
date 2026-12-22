@@ -1,5 +1,11 @@
 package dev.fonebrew.ui.regular
 
+import dev.fonebrew.ui.rooms.SettingsTab
+import dev.fonebrew.ui.develop.DEVELOP_TAB_TERMINAL
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +38,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.asystemofcells.hyle.cells.HyleBottomTabBar
+import com.asystemofcells.hyle.cells.HyleRoomBar
 import com.asystemofcells.hyle.cells.HyleTabSpec
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.ui.ChatScreen
@@ -53,7 +59,7 @@ import dev.fonebrew.widget.WidgetDestination
  * The Regular shell (bifurcation wave 1, lane R; owner ruling 2026-09-15): a conventional
  * [androidx.compose.material3.Scaffold]-shaped stance over the SAME room composables
  * [dev.fonebrew.ui.spatial.SpatialRoot] mounts spatially — a bottom tab bar (the existing
- * [HyleBottomTabBar] idiom, same component every room's own internal tab row already uses) with
+ * [HyleRoomBar] idiom, same component every room's own internal tab row already uses) with
  * five destinations: Chat (home), Chats, Projects, Develop, Settings. Rooms keep their own
  * internal tab bars (e.g. Chats' All/Text/Image/Starred/Projects, Develop's Hardware/Agent/
  * Terminal/Audit) — this shell only ever switches between the five top-level destinations.
@@ -81,17 +87,18 @@ fun RegularShell() {
     val chatViewModel: ChatViewModel = viewModel(factory = ChatViewModel.Factory)
     val searchViewModel: SearchViewModel = viewModel(factory = SearchViewModel.Factory)
 
-    var destination by remember { mutableStateOf(RegularDestination.CHAT) }
+    var destination by rememberSaveable { mutableStateOf(RegularDestination.CHAT) }
     // Tree/Loops: full-screen overlays above the tab content, not destinations of their own —
     // see this file's own KDoc above for why.
-    var showTree by remember { mutableStateOf(false) }
-    var showLoops by remember { mutableStateOf(false) }
+    var showTree by rememberSaveable { mutableStateOf(false) }
+    var showLoops by rememberSaveable { mutableStateOf(false) }
 
     // Search: the same SearchOverlay SpatialRoot mounts, reachable here from the Chats tab's
     // search pill, ChatScreen's in-chat find ("search all chats"), and Ctrl+K on a hardware
     // keyboard. Each hit kind hands its target to the destination that consumes it, then is
     // cleared by that destination — identical continuity to SpatialRoot's pending* state.
-    var searchOpen by remember { mutableStateOf(false) }
+    val rooms = rememberSaveableStateHolder()
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     var pendingFind by remember { mutableStateOf<String?>(null) }
     var pendingLoopId by remember { mutableStateOf<String?>(null) }
     var pendingTaskId by remember { mutableStateOf<String?>(null) }
@@ -100,6 +107,7 @@ fun RegularShell() {
     // onto this shell's tabs and overlays. Consumed once.
     var composerRequest by remember { mutableStateOf(false) }
     var developTabRequest by remember { mutableStateOf<Int?>(null) }
+    var settingsTabRequest by remember { mutableStateOf<SettingsTab?>(null) }
     var highlightTaskId by remember { mutableStateOf<String?>(null) }
     val widgetRoute by container.widgetRoutes.pending.collectAsState()
     LaunchedEffect(widgetRoute) {
@@ -126,7 +134,10 @@ fun RegularShell() {
                 destination = RegularDestination.DEVELOP
             }
             WidgetDestination.LOOPS -> showLoops = true
-            WidgetDestination.MODELS -> destination = RegularDestination.SETTINGS
+            WidgetDestination.MODELS -> {
+                settingsTabRequest = SettingsTab.MODELS
+                destination = RegularDestination.SETTINGS
+            }
         }
     }
 
@@ -154,6 +165,8 @@ fun RegularShell() {
     Box(
         Modifier
             .fillMaxSize()
+            .background(com.asystemofcells.hyle.theme.LocalHyleColors.current.ink)
+            .systemBarsPadding()
             .onFocusChanged { rootIsFocused = it.isFocused; rootHasFocus = it.hasFocus }
             .focusRequester(rootFocus)
             .focusTarget()
@@ -171,13 +184,22 @@ fun RegularShell() {
     ) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                when (destination) {
+                // Each destination keeps its tab and scroll while another one is showing.
+                rooms.SaveableStateProvider(destination.name) { when (destination) {
                     RegularDestination.CHAT -> ChatScreen(
                         viewModel = chatViewModel,
-                        onOpenModels = { destination = RegularDestination.SETTINGS },
+                        onOpenModels = { settingsTabRequest = SettingsTab.MODELS; destination = RegularDestination.SETTINGS },
                         onOpenChats = { destination = RegularDestination.CHATS },
                         onOpenSettings = { destination = RegularDestination.SETTINGS },
                         onOpenTree = { showTree = true },
+                        onOpenProjects = { taskId ->
+                            pendingTaskId = taskId
+                            destination = RegularDestination.PROJECTS
+                        },
+                        onOpenTerminal = {
+                            developTabRequest = DEVELOP_TAB_TERMINAL
+                            destination = RegularDestination.DEVELOP
+                        },
                         findRequest = pendingFind,
                         onFindRequestConsumed = { pendingFind = null },
                         onSearchAllChats = { query ->
@@ -218,10 +240,16 @@ fun RegularShell() {
                     )
                     RegularDestination.SETTINGS -> SettingsRoom(
                         onShowSpatialMap = { container.sessionStore.setSpatialMapSeen(false) },
+                        tabRequest = settingsTabRequest,
+                        onTabRequestConsumed = { settingsTabRequest = null },
+                        onOpenTerminal = {
+                            developTabRequest = DEVELOP_TAB_TERMINAL
+                            destination = RegularDestination.DEVELOP
+                        },
                     )
-                }
+                } }
             }
-            HyleBottomTabBar(
+            HyleRoomBar(
                 tabs = RegularTabSpecs,
                 selected = RegularShellPresenter.indexForDestination(destination),
                 onSelect = { index ->
@@ -231,7 +259,7 @@ fun RegularShell() {
         }
 
         if (showTree) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(com.asystemofcells.hyle.theme.LocalHyleColors.current.ink)) {
                 TreeRoom(viewModel = chatViewModel, onNodeChosen = { showTree = false })
             }
         }
@@ -286,7 +314,7 @@ fun RegularShell() {
 private val RegularTabSpecs: List<HyleTabSpec> = listOf(
     HyleTabSpec("Chat") { tint -> regularChatGlyph(tint) },
     HyleTabSpec("Chats") { tint -> regularChatsGlyph(tint) },
-    HyleTabSpec("Projects") { tint -> regularProjectsGlyph(tint) },
+    HyleTabSpec("To-do") { tint -> regularProjectsGlyph(tint) },
     HyleTabSpec("Develop") { tint -> regularDevelopGlyph(tint) },
     HyleTabSpec("Settings") { tint -> regularSettingsGlyph(tint) },
 )

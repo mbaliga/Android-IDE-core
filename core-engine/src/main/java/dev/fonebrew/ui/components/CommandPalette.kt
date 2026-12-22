@@ -11,7 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleCard
+import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.theme.LocalHyleColors
 
 /**
@@ -87,7 +87,7 @@ fun applyMention(input: String, target: MentionTarget): String {
 @Composable
 fun SlashCommandPopup(commands: List<SlashCommand>, onPick: (SlashCommand) -> Unit) {
     val c = LocalHyleColors.current
-    HyleCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+    HylePanel(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         commands.forEachIndexed { i, cmd ->
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { onPick(cmd) }.padding(vertical = 8.dp),
@@ -105,7 +105,7 @@ fun SlashCommandPopup(commands: List<SlashCommand>, onPick: (SlashCommand) -> Un
 @Composable
 fun MentionPopup(targets: List<MentionTarget>, onPick: (MentionTarget) -> Unit) {
     val c = LocalHyleColors.current
-    HyleCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+    HylePanel(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         targets.forEachIndexed { i, t ->
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 8.dp),

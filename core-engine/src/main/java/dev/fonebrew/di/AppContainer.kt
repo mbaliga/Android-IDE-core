@@ -274,16 +274,13 @@ class AppContainer(context: Context) {
     /** Content routed in from share / process-text / assist (§7). */
     val sharedIntake: SharedIntake = SharedIntake()
 
-    /** The shared Regular/asoc interaction-mode choice (2026-09-15 ruling; `com.asystemofcells:
-     *  interaction-mode`, composited exactly like `:crash-recovery` above — see
-     *  settings.gradle.kts). `legacySignal` is read directly off [SessionStore]'s own prefs file
-     *  via [SessionStore.legacySignal] (a static helper, not a full [SessionStore] instance) —
-     *  [sessionStore] itself is constructed just below and needs the resolved mode back, for its
-     *  own mode-aware gesture-toggle defaults (see that constructor's KDoc). */
+    /** The shared Regular/asoc choice (`com.asystemofcells:interaction-mode`). Rooms (asoc) are how
+     *  Fonebrew opens until someone picks tabs, so the module's `legacySignal`, its own way to say
+     *  "this install lives in rooms", is always on. An explicit choice still wins. */
     val interactionModeStore: com.asystemofcells.interactionmode.InteractionModeStore =
         com.asystemofcells.interactionmode.PrefsInteractionModeStore(
             prefs = context.applicationContext.getSharedPreferences("fonebrew.interaction_mode", Context.MODE_PRIVATE),
-            legacySignal = SessionStore.legacySignal(context.applicationContext),
+            legacySignal = true,
         )
 
     /** Compose-observable wrapper over [interactionModeStore] — see

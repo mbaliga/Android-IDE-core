@@ -1,21 +1,17 @@
 package dev.fonebrew.ui.spatial
 
+import dev.fonebrew.ui.rooms.SettingsTab
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -32,32 +28,26 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -70,12 +60,10 @@ import dev.fonebrew.domain.a11y.SpatialLinearization
 import dev.fonebrew.domain.a11y.SpatialPosition
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.fonebrew.FonebrewApp
-import dev.fonebrew.data.DownloadCenter
 import dev.fonebrew.ui.ChatScreen
 import dev.fonebrew.ui.ChatViewModel
-import dev.fonebrew.ui.ModelsViewModel
-import com.asystemofcells.hyle.cells.HyleButton
 import dev.fonebrew.ui.rooms.ChatsRoom
+import dev.fonebrew.ui.rooms.LocalOpenMap
 import dev.fonebrew.ui.rooms.ProductRoomFree
 import dev.fonebrew.ui.rooms.SettingsRoom
 import dev.fonebrew.ui.rooms.TreeRoom
@@ -116,16 +104,38 @@ import kotlinx.coroutines.launch
 /** Which room a settle should land in. The four edges + the two z-axis depths. */
 enum class SpatialTarget { HOME, CHATS, SETTINGS, PROJECT, DEVELOP, TREE, LOOPS }
 
-class SpatialController(private val scope: CoroutineScope, private val onSettle: () -> Unit = {}) {
+/** Where the three axes rest for a room. Opening one always sends the other two home, so two rooms
+ *  can never be open on top of each other. */
+data class AxisGoal(val h: Float, val v: Float, val z: Float) {
+    companion object {
+        fun of(target: SpatialTarget): AxisGoal = when (target) {
+            SpatialTarget.HOME -> AxisGoal(0f, 0f, 0f)
+            SpatialTarget.CHATS -> AxisGoal(1f, 0f, 0f)
+            SpatialTarget.SETTINGS -> AxisGoal(-1f, 0f, 0f)
+            SpatialTarget.PROJECT -> AxisGoal(0f, 1f, 0f)
+            SpatialTarget.DEVELOP -> AxisGoal(0f, -1f, 0f)
+            SpatialTarget.TREE -> AxisGoal(0f, 0f, 1f)
+            SpatialTarget.LOOPS -> AxisGoal(0f, 0f, -1f)
+        }
+    }
+}
+
+class SpatialController(
+    private val scope: CoroutineScope,
+    private val onSettle: () -> Unit = {},
+    /** The room to come back to after a rotation or a process restart. */
+    initial: SpatialTarget = SpatialTarget.HOME,
+) {
+    private val start = AxisGoal.of(initial)
 
     /** -1 = Settings (right) … 0 = home … +1 = Chats (left). */
-    val h = Animatable(0f)
+    val h = Animatable(start.h)
 
     /** -1 = Dev tools (bottom) … 0 = home … +1 = Project planning (top). */
-    val v = Animatable(0f)
+    val v = Animatable(start.v)
 
     /** -1 = Loops (pinch OUT / zoom in) … 0 = thread … +1 = Tree (pinch IN / zoom out). */
-    val z = Animatable(0f)
+    val z = Animatable(start.z)
 
     var viewport = IntSize(1, 1)
 
@@ -215,25 +225,17 @@ class SpatialController(private val scope: CoroutineScope, private val onSettle:
     }
 
     fun open(target: SpatialTarget) {
-        scope.launch {
-            when (target) {
-                SpatialTarget.CHATS -> h.animateTo(1f, settleSpec)
-                SpatialTarget.SETTINGS -> h.animateTo(-1f, settleSpec)
-                SpatialTarget.PROJECT -> v.animateTo(1f, settleSpec)
-                SpatialTarget.DEVELOP -> v.animateTo(-1f, settleSpec)
-                SpatialTarget.TREE -> z.animateTo(1f, settleSpec)
-                SpatialTarget.LOOPS -> z.animateTo(-1f, settleSpec)
-                SpatialTarget.HOME -> closeAll()
-            }
-        }
+        val goal = AxisGoal.of(target)
+        scope.launch { h.animateTo(goal.h, settleSpec) }
+        scope.launch { v.animateTo(goal.v, settleSpec) }
+        scope.launch { z.animateTo(goal.z, settleSpec) }
     }
 
-    fun closeAll() {
-        scope.launch { h.animateTo(0f, settleSpec) }
-        scope.launch { v.animateTo(0f, settleSpec) }
-        scope.launch { z.animateTo(0f, settleSpec) }
-    }
+    fun closeAll() = open(SpatialTarget.HOME)
 }
+
+/** How much of the lifted chat stays in view beside an open room: enough to see and to grab. */
+private val PARKED_BAND = 28.dp
 
 @Composable
 fun SpatialRoot() {
@@ -242,8 +244,17 @@ fun SpatialRoot() {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val scope = rememberCoroutineScope()
     val haptics = com.asystemofcells.hyle.cells.rememberHyleHaptics()
-    val controller = remember { SpatialController(scope, onSettle = haptics::settle) }
-    var searchOpen by remember { mutableStateOf(false) }
+    var savedRoom by rememberSaveable { mutableStateOf(SpatialTarget.HOME.name) }
+    val controller = remember {
+        SpatialController(scope, onSettle = haptics::settle, initial = SpatialTarget.valueOf(savedRoom))
+    }
+    val settledRoom = controller.openRoom
+    LaunchedEffect(settledRoom) { savedRoom = settledRoom.name }
+    // Each room keeps its tab, its scroll and its half-typed text while you are in another one.
+    val rooms = rememberSaveableStateHolder()
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var mapOpen by rememberSaveable { mutableStateOf(false) }
+    val openMap = remember { { mapOpen = true } }
     // S9 continuity: text handed from an opened search result to that chat's find bar, held
     // here because the overlay is torn down the moment the conversation opens.
     var pendingFind by remember { mutableStateOf<String?>(null) }
@@ -272,10 +283,12 @@ fun SpatialRoot() {
     // act on it once, with the same open()/state this shell already uses for its own entry points.
     var composerRequest by remember { mutableStateOf(false) }
     var developTabRequest by remember { mutableStateOf<Int?>(null) }
+    var settingsTabRequest by remember { mutableStateOf<SettingsTab?>(null) }
     val widgetRoute by container.widgetRoutes.pending.collectAsState()
     LaunchedEffect(widgetRoute) {
         val route = container.widgetRoutes.consume() ?: return@LaunchedEffect
         searchOpen = false
+        mapOpen = false
         controller.closeAll()
         when (route.destination) {
             WidgetDestination.NEW_CHAT -> {
@@ -293,8 +306,10 @@ fun SpatialRoot() {
                 controller.open(SpatialTarget.DEVELOP)
             }
             WidgetDestination.LOOPS -> controller.open(SpatialTarget.LOOPS)
-            // Models live in the Settings room (the chat's own "models" affordance opens it too).
-            WidgetDestination.MODELS -> controller.open(SpatialTarget.SETTINGS)
+            WidgetDestination.MODELS -> {
+                settingsTabRequest = SettingsTab.MODELS
+                controller.open(SpatialTarget.SETTINGS)
+            }
         }
     }
 
@@ -302,12 +317,6 @@ fun SpatialRoot() {
     val vProgress = controller.v.value
     val zProgress = controller.z.value
     val anyRoom = abs(hProgress) > 0.001f || abs(vProgress) > 0.001f
-
-    // Mirrors TopDock's own "do I render" check (a running download, while it would
-    // be visible) so other top-edge UI can defer to it instead of being drawn over.
-    val activeDownloads by container.downloadCenter.active.collectAsState()
-    val downloadBannerShowing = activeDownloads.values.any { it.running } &&
-        abs(hProgress) < 0.5f && abs(vProgress) < 0.5f
 
     // Both z-axis views — pinch-IN to Tree (zProgress > 0) and pinch-OUT to Loops
     // (zProgress < 0) — need Back wired the same way; otherwise Back does nothing
@@ -337,10 +346,11 @@ fun SpatialRoot() {
     )
 
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val bandPx = with(density) { 72.dp.toPx() }
+    val bandPx = with(density) { PARKED_BAND.toPx() }
     val edgePx = with(density) { 56.dp.toPx() }
     val ac = LocalHyleColors.current
 
+    CompositionLocalProvider(LocalOpenMap provides openMap) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -382,13 +392,15 @@ fun SpatialRoot() {
                 Modifier
                     .fillMaxSize()
                     .offset { IntOffset((-w * (1f - hProgress)).roundToInt(), 0) }
-                    .padding(end = 72.dp),
+                    .padding(end = PARKED_BAND),
             ) {
-                ChatsRoom(
-                    viewModel = chatViewModel,
-                    onClose = { controller.closeAll() },
-                    onOpenSearch = { searchOpen = true },
-                )
+                rooms.SaveableStateProvider("chats") {
+                    ChatsRoom(
+                        viewModel = chatViewModel,
+                        onClose = { controller.closeAll() },
+                        onOpenSearch = { searchOpen = true },
+                    )
+                }
             }
         }
         if (hProgress < -0.001f) {
@@ -396,9 +408,19 @@ fun SpatialRoot() {
                 Modifier
                     .fillMaxSize()
                     .offset { IntOffset((w * (1f + hProgress)).roundToInt(), 0) }
-                    .padding(start = 72.dp),
+                    .padding(start = PARKED_BAND),
             ) {
-                SettingsRoom(onShowSpatialMap = { container.sessionStore.setSpatialMapSeen(false) })
+                rooms.SaveableStateProvider("settings") {
+                    SettingsRoom(
+                        onShowSpatialMap = { container.sessionStore.setSpatialMapSeen(false) },
+                        tabRequest = settingsTabRequest,
+                        onTabRequestConsumed = { settingsTabRequest = null },
+                        onOpenTerminal = {
+                            developTabRequest = dev.fonebrew.ui.develop.DEVELOP_TAB_TERMINAL
+                            controller.open(SpatialTarget.DEVELOP)
+                        },
+                    )
+                }
             }
         }
         // Top room — Project planning. Slides down from above as v → +1; the card
@@ -408,7 +430,7 @@ fun SpatialRoot() {
                 Modifier
                     .fillMaxSize()
                     .offset { IntOffset(0, (-hgt * (1f - vProgress)).roundToInt()) }
-                    .padding(bottom = 72.dp),
+                    .padding(bottom = PARKED_BAND),
             ) {
                 // S6 seam: the paid Studio installs the real Project room; the open core
                 // shows the free To-do floor. Core never references ProjectRoom directly.
@@ -416,17 +438,19 @@ fun SpatialRoot() {
                 // ProjectRoomSlot's installed-content signature is fixed at (onClose) -> Unit
                 // (a Studio-repo contract this repo doesn't own), so a Studio-installed room
                 // simply doesn't get pendingTaskId; it keeps whatever navigation it has of its own.
-                (
-                    ProjectRoomSlot.content ?: { onClose ->
-                        ProductRoomFree(
-                            onClose,
-                            highlightTaskId = pendingTaskId,
-                            onHighlightConsumed = { pendingTaskId = null },
-                        )
-                    }
-                )(
-                    { controller.closeAll() },
-                )
+                rooms.SaveableStateProvider("project") {
+                    (
+                        ProjectRoomSlot.content ?: { onClose ->
+                            ProductRoomFree(
+                                onClose,
+                                highlightTaskId = pendingTaskId,
+                                onHighlightConsumed = { pendingTaskId = null },
+                            )
+                        }
+                    )(
+                        { controller.closeAll() },
+                    )
+                }
             }
         }
         // Bottom room — dev tools. Slides up from below as v → −1; the card parks up.
@@ -435,16 +459,16 @@ fun SpatialRoot() {
                 Modifier
                     .fillMaxSize()
                     .offset { IntOffset(0, (hgt * (1f + vProgress)).roundToInt()) }
-                    .padding(top = 72.dp),
+                    .padding(top = PARKED_BAND),
             ) {
-                dev.fonebrew.ui.develop.DevelopRoom(
-                    onClose = { controller.closeAll() },
-                    // asoc-reachability audit (2026-09-15) item 1c: Loops has no edge/pinch of
-                    // its own reachable from here — this is its one predictable entry point.
-                    onOpenLoops = { controller.open(SpatialTarget.LOOPS) },
-                    tabRequest = developTabRequest,
-                    onTabRequestConsumed = { developTabRequest = null },
-                )
+                rooms.SaveableStateProvider("develop") {
+                    dev.fonebrew.ui.develop.DevelopRoom(
+                        onClose = { controller.closeAll() },
+                        onOpenLoops = { controller.open(SpatialTarget.LOOPS) },
+                        tabRequest = developTabRequest,
+                        onTabRequestConsumed = { developTabRequest = null },
+                    )
+                }
             }
         }
 
@@ -466,23 +490,25 @@ fun SpatialRoot() {
                     clip = lift > 0.001f
                     alpha = 1f - 0.6f * abs(zProgress)
                 }
-                // Violet ring appears as the card lifts — defines the boundary on the
-                // dark background where shadow alone provides no contrast.
-                .border(1.dp, ac.violet.copy(alpha = lift * 0.6f), cardShape)
-                // Raised surface so the parked card is visually distinct from the
-                // Ink-floored rooms behind it.
-                .background(ac.raised, cardShape),
+                // A thin edge appears as the card lifts: on a dark ground shadow alone has no contrast.
+                .border(1.dp, ac.outline.copy(alpha = ac.outline.alpha * lift), cardShape)
+                .background(ac.ink, cardShape),
         ) {
             ChatScreen(
                 viewModel = chatViewModel,
                 threadModifier = Modifier.spatialPinch(controller),
-                onOpenModels = { controller.open(SpatialTarget.SETTINGS) },
+                onOpenModels = { settingsTabRequest = SettingsTab.MODELS; controller.open(SpatialTarget.SETTINGS) },
                 onOpenChats = { controller.open(SpatialTarget.CHATS) },
                 onOpenSettings = { controller.open(SpatialTarget.SETTINGS) },
-                // asoc-reachability audit (2026-09-15) item 1b: the Tree had no tappable entry
-                // at all (pinch-in only) — a visible header affordance, same open() the pinch
-                // settles on.
                 onOpenTree = { controller.open(SpatialTarget.TREE) },
+                onOpenTerminal = {
+                    developTabRequest = dev.fonebrew.ui.develop.DEVELOP_TAB_TERMINAL
+                    controller.open(SpatialTarget.DEVELOP)
+                },
+                onOpenProjects = { taskId ->
+                    pendingTaskId = taskId
+                    controller.open(SpatialTarget.PROJECT)
+                },
                 findRequest = pendingFind,
                 onFindRequestConsumed = { pendingFind = null },
                 onSearchAllChats = { query ->
@@ -508,26 +534,26 @@ fun SpatialRoot() {
                         .returnDrag(controller)
                         .background(ac.ink.copy(alpha = 0.62f * lift)),
                 ) {
-                    val grip = Modifier.background(ac.violet.copy(alpha = 0.9f * lift), RoundedCornerShape(2.dp))
+                    val grip = Modifier.background(ac.textMid.copy(alpha = 0.9f * lift), RoundedCornerShape(2.dp))
                     when {
                         // Card parked right (Chats open): band = card's left edge.
                         hProgress > 0.01f -> Box(
-                            Modifier.align(Alignment.CenterStart).padding(start = 34.dp)
+                            Modifier.align(Alignment.CenterStart).padding(start = 12.dp)
                                 .size(width = 4.dp, height = 48.dp).then(grip),
                         )
                         // Card parked left (Settings open): band = card's right edge.
                         hProgress < -0.01f -> Box(
-                            Modifier.align(Alignment.CenterEnd).padding(end = 34.dp)
+                            Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)
                                 .size(width = 4.dp, height = 48.dp).then(grip),
                         )
                         // Card parked down (Project/top open): band = card's bottom edge.
                         vProgress > 0.01f -> Box(
-                            Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp)
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
                                 .size(width = 48.dp, height = 4.dp).then(grip),
                         )
                         // Card parked up (Dev/bottom open): band = card's top edge.
                         else -> Box(
-                            Modifier.align(Alignment.TopCenter).padding(top = 34.dp)
+                            Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
                                 .size(width = 48.dp, height = 4.dp).then(grip),
                         )
                     }
@@ -546,6 +572,7 @@ fun SpatialRoot() {
                         scaleX = s
                         scaleY = s
                     }
+                    .background(ac.ink)
                     .spatialPinch(controller),
             ) {
                 TreeRoom(
@@ -567,7 +594,8 @@ fun SpatialRoot() {
                         scaleX = s
                         scaleY = s
                     }
-                    .spatialPinch(controller),
+                    // No pinch here: the loop canvas needs two fingers for itself. Back and the map lead out.
+                    .background(ac.ink),
             ) {
                 dev.fonebrew.ui.loops.LoopRoom(
                     onClose = { controller.closeAll() },
@@ -577,40 +605,30 @@ fun SpatialRoot() {
             }
         }
 
-        // ── Edge peek (§7): the structure is seen, not memorized ───────────
-        // The top-center pill hints "swipe down for Project" — but the download
-        // banner (below) docks at the same top edge with a higher zIndex and would
-        // draw straight over it. The banner is strictly more informative when both
-        // would otherwise show, so suppress the hint pill while it's up.
-        //
-        // asoc-reachability audit (2026-09-15) item 1a: these were plain, non-clickable
-        // slivers — edge drags were the ONLY way into Project/Develop (and, redundantly for
-        // Chats/Settings, into rooms that also have header buttons). Each now calls the same
-        // controller.open(...) a completed drag lands on, so a tap works exactly like the
-        // drag it stands in for.
+        // ── Edge hints: thin marks where a room can be pulled in. Drawn only, so they never take a
+        // tap from the composer or the header beneath them; the map button is the tap way in.
         if (controller.atHome) {
-            EdgePeek(alignment = Alignment.CenterStart, contentDescription = "Open chats", onTap = { controller.open(SpatialTarget.CHATS) })
-            EdgePeek(alignment = Alignment.CenterEnd, contentDescription = "Open settings", onTap = { controller.open(SpatialTarget.SETTINGS) })
-            if (!downloadBannerShowing) {
-                EdgePeek(alignment = Alignment.TopCenter, vertical = true, contentDescription = "Open project", onTap = { controller.open(SpatialTarget.PROJECT) })
-            }
-            EdgePeek(alignment = Alignment.BottomCenter, vertical = true, contentDescription = "Open develop", onTap = { controller.open(SpatialTarget.DEVELOP) })
+            EdgeHint(Alignment.CenterStart)
+            EdgeHint(Alignment.CenterEnd)
+            EdgeHint(Alignment.TopCenter, vertical = true)
+            EdgeHint(Alignment.BottomCenter, vertical = true)
         }
 
-        // ── Docked download strip: top edge, every room, tap → Models (in Settings) ──
-        TopDock(
-            center = container.downloadCenter,
-            visible = abs(hProgress) < 0.5f && abs(vProgress) < 0.5f,
-            onTap = { controller.open(SpatialTarget.SETTINGS) },
-            modifier = Modifier.align(Alignment.TopCenter).zIndex(20f),
-        )
-
-        // ── First-run spatial map (§7) ──────────────────────────────────────
+        // ── The map: every room one tap away. Opens by itself once, naming the gestures. ───────
         val mapSeen by container.sessionStore.spatialMapSeen.collectAsState()
-        if (!mapSeen) {
-            SpatialMapOverlay(
-                onDismiss = { container.sessionStore.setSpatialMapSeen(true) },
+        if (mapOpen || !mapSeen) {
+            val leaveMap = {
+                mapOpen = false
+                container.sessionStore.setSpatialMapSeen(true)
+            }
+            BackHandler(onBack = leaveMap)
+            RoomMap(
+                current = settledRoom,
+                onOpen = { target -> leaveMap(); controller.open(target) },
+                onSearch = { leaveMap(); searchOpen = true },
+                onDismiss = leaveMap,
                 modifier = Modifier.zIndex(30f),
+                showGestures = !mapSeen,
             )
         }
 
@@ -641,58 +659,17 @@ fun SpatialRoot() {
             )
         }
     }
+    }
 }
 
-/**
- * The room affordance: a solid bar sitting flush against the edge the room parks behind,
- * in the user's chosen **accent** (owner-set — the swipe affordances and the buttons share
- * the accent). Flush and opaque, not an inset ghost: it is the only standing evidence that
- * there is somewhere to drag to, so it reads as part of the frame rather than decoration.
- *
- * The VISUAL sliver stays exactly 3dp (the flush-frame cue is deliberate) — but the whole
- * affordance is now also tappable, per the 2026-09-15 asoc-reachability audit, and a 3dp hit
- * target would fail on touch alone, so the touchable [Box] is padded out to >= 48dp on the
- * cross-axis (Android's own minimum-touch-target guidance) while the drawn bar inside it stays
- * the original hairline.
- */
+/** A thin mark flush against the edge a room slides in from. Decoration for the drag, not a button. */
 @Composable
-private fun BoxScope.EdgePeek(
-    alignment: Alignment,
-    vertical: Boolean = false,
-    contentDescription: String,
-    onTap: () -> Unit,
-) {
-    val ac = LocalHyleColors.current
-    // Captured under a distinct name before entering `.semantics { }` — that lambda's own
-    // SemanticsPropertyReceiver.contentDescription would otherwise shadow this parameter of
-    // the same name for an unqualified read, per Kotlin's implicit-receiver-first resolution.
-    val a11yLabel = contentDescription
+private fun BoxScope.EdgeHint(alignment: Alignment, vertical: Boolean = false) {
     Box(
-        modifier = Modifier
-            .align(alignment)
-            .then(
-                if (vertical) {
-                    Modifier.size(width = 64.dp, height = 48.dp)
-                } else {
-                    Modifier.size(width = 48.dp, height = 64.dp)
-                },
-            )
-            .clickable(onClickLabel = a11yLabel, onClick = onTap)
-            .semantics { this.contentDescription = a11yLabel },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .then(
-                    if (vertical) {
-                        Modifier.size(width = 64.dp, height = 3.dp)
-                    } else {
-                        Modifier.size(width = 3.dp, height = 64.dp)
-                    },
-                )
-                .background(ac.violet, RoundedCornerShape(2.dp)),
-        )
-    }
+        Modifier.align(alignment)
+            .then(if (vertical) Modifier.size(width = 40.dp, height = 2.dp) else Modifier.size(width = 2.dp, height = 40.dp))
+            .background(LocalHyleColors.current.textMid.copy(alpha = 0.55f), RoundedCornerShape(1.dp)),
+    )
 }
 
 /**
@@ -821,104 +798,3 @@ private fun Modifier.returnDrag(controller: SpatialController): Modifier =
             }
         }
     }
-
-/**
- * The global download dock (§11): one thin determinate strip at the top edge,
- * violet fill on a dark track. One aggregate bar with a count badge when more
- * than one download runs (the single specified behavior). Hidden inside Models,
- * where the cards carry the detail.
- */
-@Composable
-private fun TopDock(
-    center: DownloadCenter,
-    visible: Boolean,
-    onTap: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val active by center.active.collectAsState()
-    val running = active.values.filter { it.running }
-    if (running.isEmpty() || !visible) return
-
-    val totals = running.mapNotNull { it.progress.totalBytes.takeIf { t -> t > 0 } }
-    val fraction = if (totals.isNotEmpty()) {
-        running.sumOf { it.progress.downloadedBytes }.toFloat() / totals.sum()
-    } else {
-        0f
-    }
-    val label = if (running.size == 1) {
-        running.first().request.fileName
-    } else {
-        "${running.size} downloads"
-    }
-    Surface(
-        color = LocalHyleColors.current.inset,
-        modifier = modifier.fillMaxWidth().clickable(onClick = onTap),
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                )
-                Text(
-                    "${(fraction * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            LinearProgressIndicator(
-                progress = { fraction.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(3.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = LocalHyleColors.current.inset,
-            )
-        }
-    }
-}
-
-/** One-time spatial map (§7): the four rooms + the pinch, told plainly. */
-@Composable
-private fun SpatialMapOverlay(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(LocalHyleColors.current.ink.copy(alpha = 0.94f))
-            // Scrim swallows taps so nothing beneath reacts while the map shows.
-            .clickable(onClick = {}),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(Modifier.padding(32.dp)) {
-            Text("How to move", style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.height(20.dp))
-            MapLine("⟶", "Drag from the left edge: Chats")
-            MapLine("⟵", "Drag from the right edge: Settings & Models")
-            MapLine("↓", "Drag down from the top edge: Project planning")
-            MapLine("↑", "Drag up from the bottom edge: Dev tools")
-            MapLine("⤢", "Pinch out on the thread: Loops")
-            MapLine("⤡", "Pinch in on the thread: the Tree")
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Everything follows your finger; the chat card stays in reach — tap it to come back.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(24.dp))
-            HyleButton("Got it", onClick = onDismiss)
-        }
-    }
-}
-
-@Composable
-private fun MapLine(glyph: String, text: String) {
-    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(glyph, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(16.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium)
-    }
-}

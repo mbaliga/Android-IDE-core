@@ -22,8 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleChip
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleDropdownField
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
@@ -127,7 +127,7 @@ internal fun ToolNodeDialog(
                     Row {
                         TextButton(onClick = onDismiss) { Text("Cancel") }
                         Spacer(Modifier.width(8.dp))
-                        HyleButton("Save", enabled = !unknownTool && problem == null, onClick = { onSave(n, ToolNodes.toExt(toolId, args)) })
+                        HylePill("Save", enabled = !unknownTool && problem == null, onClick = { onSave(n, ToolNodes.toExt(toolId, args)) })
                     }
                 }
             }
@@ -147,9 +147,9 @@ internal fun ConditionBuilder(initial: String, onChange: (String?) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Condition (optional) — tested on the last step's output", style = MaterialTheme.typography.labelMedium)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            HyleChip(draft.kind == null, { update(ConditionDraft()) }, "○ none (label only)")
+            HyleChoicePill(draft.kind == null, { update(ConditionDraft()) }, "○ none (label only)")
             for (k in ConditionKind.entries) {
-                HyleChip(draft.kind == k, { update(draft.copy(kind = k)) }, "${k.glyph} ${k.label}")
+                HyleChoicePill(draft.kind == k, { update(draft.copy(kind = k)) }, "${k.glyph} ${k.label}")
             }
         }
         val k = draft.kind
@@ -161,8 +161,8 @@ internal fun ConditionBuilder(initial: String, onChange: (String?) -> Unit) {
         }
         if (k != null && k.hasCase) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HyleChip(!draft.ignoreCase, { update(draft.copy(ignoreCase = false)) }, "Aa case-sensitive")
-                HyleChip(draft.ignoreCase, { update(draft.copy(ignoreCase = true)) }, "aa ignore case")
+                HyleChoicePill(!draft.ignoreCase, { update(draft.copy(ignoreCase = false)) }, "Aa case-sensitive")
+                HyleChoicePill(draft.ignoreCase, { update(draft.copy(ignoreCase = true)) }, "aa ignore case")
             }
         }
         draft.problem()?.let { Text("⚠ $it", style = MaterialTheme.typography.labelSmall, color = LocalHyleColors.current.violet) }
@@ -189,7 +189,7 @@ internal fun RunConfirmationBlock(
         sheet.hostLines.forEach { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
         sheet.warnings.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = LocalHyleColors.current.violet) }
         if (!sheet.blocked) {
-            HyleChip(confirmed, { onConfirmedChange(!confirmed) }, if (confirmed) "✓ I confirm these tools and hosts" else "☐ Tap to confirm these tools and hosts")
+            HyleChoicePill(confirmed, { onConfirmedChange(!confirmed) }, if (confirmed) "✓ I confirm these tools and hosts" else "☐ Tap to confirm these tools and hosts")
         }
     }
 }

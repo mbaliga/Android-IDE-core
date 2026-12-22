@@ -14,12 +14,11 @@ val InteractionModeOptions: List<HyleModeOption> = listOf(
     HyleModeOption(
         id = "REGULAR",
         title = "Regular",
-        description = "Familiar tabs and buttons — everything reachable by tap.",
+        description = "The same rooms as tabs along the bottom.",
     ),
     HyleModeOption(
         id = "ASOC",
         title = "asoc",
-        description = "The spatial rooms + gesture grammar this app is built around.",
-        badge = "experimental",
+        description = "Chat in the middle, a room on every side.",
     ),
 )

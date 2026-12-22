@@ -68,7 +68,7 @@ fun FonebrewTheme(
 ) {
     val dark = mode.resolveDark()
     val aeon = if (dark) darkHyleColors(accent) else lightHyleColors(accent)
-    CompositionLocalProvider(LocalHyleColors provides aeon) {
+    CompositionLocalProvider(LocalHyleColors provides aeon, LocalHyleRoles provides fonebrewRoles(dark)) {
         MaterialTheme(
             colorScheme = schemeFrom(aeon, dark),
             typography = HyleTypography,

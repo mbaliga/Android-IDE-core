@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -23,7 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleTitle
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.domain.provenance.ProvenanceState
@@ -67,7 +65,7 @@ fun MeScreen(onClose: () -> Unit) {
             .verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, top = 8.dp)) {
-            HyleButton("‹ Back", onClick = onClose)
+            HylePill("‹ Back", onClick = onClose)
         }
         HyleTitle("Me · Myself · I")
 
@@ -90,8 +88,8 @@ fun MeScreen(onClose: () -> Unit) {
             Text("Linked accounts", style = MaterialTheme.typography.titleMedium)
             if (providers.isEmpty() && imageProviders.isEmpty() && hosts.isEmpty()) {
                 Text(
-                    "Nothing linked yet. Add cloud providers in Settings → Text/Image, or a Git host " +
-                        "in Settings → Global → Git & coding. Each is a watched object.",
+                    "Nothing linked yet. Add cloud providers in Settings, Models, or a Git host " +
+                        "in Settings, Dev. Each is a watched object.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {

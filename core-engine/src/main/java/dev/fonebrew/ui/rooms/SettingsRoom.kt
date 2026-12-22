@@ -3,10 +3,8 @@
 package dev.fonebrew.ui.rooms
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -32,10 +29,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
@@ -45,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,7 +62,6 @@ import dev.fonebrew.domain.builds.CiTrigger
 import dev.fonebrew.domain.builds.Workflow
 import dev.fonebrew.domain.builds.WorkflowRun
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.runtime.mutableFloatStateOf
 import dev.fonebrew.domain.cloud.CloudProvider
 import dev.fonebrew.domain.cost.UsagePricing
 import dev.fonebrew.domain.codelens.CodeLens
@@ -79,244 +77,111 @@ import dev.fonebrew.domain.object3d.Object3dCloudProvider
 import dev.fonebrew.flavor.InvocationFeatures
 import dev.fonebrew.ui.SettingsViewModel
 import com.asystemofcells.hyle.cells.HyleField as DesktopHyleField
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleCard
-import com.asystemofcells.hyle.cells.HyleChip
+import com.asystemofcells.hyle.cells.HyleGlyph
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleDropdownField
-import com.asystemofcells.hyle.cells.HyleTitle
-import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.ui.theme.ThemePicker
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import dev.fonebrew.domain.git.GitLookupApi
-import dev.fonebrew.ui.loops.LoopRoom
 
-// The 4 Settings tabs (IA §C), each an icon: General (config), Models (Text/Image/Video/3D ×
-// on-device/cloud, nested inside), Dev (Git & coding / Builds / Remote / Instruments), About.
-private enum class SettingsTab(val label: String) {
+/** The four settings pages. Shared with whatever sends someone here for one specific thing. */
+internal enum class SettingsTab(val label: String) {
     GENERAL("General"), MODELS("Models"), DEV("Dev"), ABOUT("About")
 }
 
 // Providers split by where they run: on-device (the default, rule 2) vs watched cloud.
 private enum class ProviderScope { LOCAL, CLOUD }
 
-// The four provider modalities nested inside the Models tab (owner ask): Text / Image / Video
-// / 3D, each with its own on-device ⇄ watched-cloud split (ProviderScope, above).
 private enum class ModelModality(val label: String) {
     TEXT("Text"), IMAGE("Image"), VIDEO("Video"), OBJECT3D("3D")
 }
 
 /**
- * The room parked off the RIGHT edge (IA §C): **configuration only, never a launcher.** Four
- * icon tabs — General (config), Models (Text/Image/Video/3D, each on-device ⇄ watched-cloud,
- * nested inside), Dev (Git & coding / Builds / Remote / Instruments), and About. Every cloud
+ * The room parked off the RIGHT edge (IA §C): **configuration only, never a launcher.** Every cloud
  * provider is a **watched object**: opt-in, isolated, never a hidden default; keys stay in the
  * Android Keystore.
  *
- * Full-screen sub-surfaces (Me·Myself·I, Free tiers, Remote, Git…) render in a hoisted
- * [overlay] slot at the room root, OUTSIDE the scrolling content — a scrollable child measured
- * inside a verticalScroll parent gets an infinite height constraint and crashes (the PR #39
- * fix). On-device model management ([LocalModels], Models tab) used to need this same overlay
- * slot for that reason — its [Coverflow] pager now gives itself an explicit bounded height
- * instead (see that file's KDoc), so it renders directly inline in this room's own scrolling
- * content and no longer uses [overlay] at all.
+ * Full-screen sub-surfaces (Me · Myself · I, Free tiers, Remote, Git) render in a hoisted
+ * [overlay] slot at the room root, OUTSIDE the scrolling content: a scrollable child measured
+ * inside a verticalScroll parent gets an infinite height constraint and crashes (the PR #39 fix).
  *
  * [extraGlobalRows] mirrors [dev.fonebrew.ui.rooms.ProductRoomFree]'s `extraTabs` seam: it lets an
- * above-core layer append rows to the bottom of the General tab (e.g. an entitlement/unlock
- * status row) without this file referencing that code.
+ * above-core layer append rows to the bottom of the General tab without this file referencing it.
+ * [tabRequest] opens one page from elsewhere ("Use my own key" lands on Models).
  */
 @Composable
-fun SettingsRoom(
+internal fun SettingsRoom(
     onShowSpatialMap: () -> Unit,
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
     extraGlobalRows: List<@Composable () -> Unit> = emptyList(),
+    tabRequest: SettingsTab? = null,
+    onTabRequestConsumed: () -> Unit = {},
+    onOpenTerminal: () -> Unit = {},
 ) {
-    var tab by remember { mutableStateOf(SettingsTab.GENERAL) }
+    var tab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
     var overlay by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     BackHandler(enabled = overlay != null) { overlay = null }
-    val session = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.sessionStore
-    val universalPosition by session.tabBarPosition.collectAsState()
-    val roomOverrides by session.roomTabBarPosition.collectAsState()
-    val position = roomOverrides["settings"] ?: universalPosition
-
-    val tabBar = @Composable { SettingsTabBar(tab, position = position) { tab = it } }
-    val content: @Composable ColumnScope.() -> Unit = {
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            when (tab) {
-                SettingsTab.GENERAL -> GeneralSettings(
-                    onShowSpatialMap = onShowSpatialMap,
-                    openOverlay = { overlay = it },
-                    closeOverlay = { overlay = null },
-                    extraGlobalRows = extraGlobalRows,
-                )
-                SettingsTab.MODELS -> ModelsSettings(viewModel = viewModel)
-                SettingsTab.DEV -> DevSettings(
-                    openOverlay = { overlay = it },
-                    closeOverlay = { overlay = null },
-                )
-                SettingsTab.ABOUT -> AboutSettings()
-            }
+    LaunchedEffect(tabRequest) {
+        if (tabRequest != null) {
+            overlay = null
+            tab = tabRequest
+            onTabRequestConsumed()
         }
     }
+    val pages = rememberSaveableStateHolder()
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            HyleTitle("Settings")
-            if (position == "BOTTOM") {
-                content()
-                tabBar()
-            } else {
-                tabBar()
-                content()
-            }
+        RoomWithTabs(
+            title = "Settings",
+            tabs = SettingsTab.entries.map { it.label },
+            selected = tab.ordinal,
+            onSelect = { tab = SettingsTab.entries[it] },
+        ) {
+            // Each page keeps its own place, so coming back to one doesn't start it from the top.
+            pages.SaveableStateProvider(tab.name) { key(tab) { // key: a page is built anew, never drawn over the one before
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp).padding(bottom = 48.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val open: (@Composable () -> Unit) -> Unit = { overlay = it }
+                    val close = { overlay = null }
+                    when (tab) {
+                        SettingsTab.GENERAL -> GeneralSettings(onShowSpatialMap, open, close, extraGlobalRows)
+                        SettingsTab.MODELS -> ModelsSettings(viewModel, open, close)
+                        SettingsTab.DEV -> DevSettings(open, close, onOpenTerminal)
+                        SettingsTab.ABOUT -> AboutSettings()
+                    }
+                }
+            } }
         }
         overlay?.invoke()
     }
 }
 
-// One HyleTabSpec per SettingsTab, glyphs unchanged from the original hand-rolled TabGlyph —
-// this IS the bar HyleTabBar (Aeon.kt) was extracted from; now it consumes the shared component
-// instead of keeping its own parallel copy (2026-07-19 tab-bar consolidation).
-private val SettingsTabSpecs: List<com.asystemofcells.hyle.cells.HyleTabSpec> = SettingsTab.entries.map { t ->
-    com.asystemofcells.hyle.cells.HyleTabSpec(t.label) { tint ->
-        val w = size.width; val h = size.height
-        val sw = w * 0.09f
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = sw)
-        fun line(x0: Float, y0: Float, x1: Float, y1: Float) =
-            drawLine(tint, androidx.compose.ui.geometry.Offset(x0, y0), androidx.compose.ui.geometry.Offset(x1, y1), strokeWidth = sw)
-        when (t) {
-            SettingsTab.GENERAL -> {
-                drawCircle(tint, radius = w * 0.42f, style = stroke)
-                drawOval(
-                    tint, topLeft = androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.08f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.40f, h * 0.84f), style = stroke,
-                )
-                line(w * 0.10f, h * 0.5f, w * 0.90f, h * 0.5f)
-            }
-            SettingsTab.MODELS -> {
-                // A shelf: a rounded-rect case with three shelves — the Text/Image/Video/3D
-                // modalities nested inside this tab.
-                drawRoundRect(
-                    tint, topLeft = androidx.compose.ui.geometry.Offset(w * 0.10f, h * 0.14f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.80f, h * 0.72f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f), style = stroke,
-                )
-                line(w * 0.22f, h * 0.36f, w * 0.78f, h * 0.36f)
-                line(w * 0.22f, h * 0.50f, w * 0.78f, h * 0.50f)
-                line(w * 0.22f, h * 0.64f, w * 0.78f, h * 0.64f)
-            }
-            SettingsTab.DEV -> {
-                // A "<>" chevron pair.
-                val left = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.42f, h * 0.24f); lineTo(w * 0.16f, h * 0.5f); lineTo(w * 0.42f, h * 0.76f)
-                }
-                drawPath(left, tint, style = stroke)
-                val right = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.58f, h * 0.24f); lineTo(w * 0.84f, h * 0.5f); lineTo(w * 0.58f, h * 0.76f)
-                }
-                drawPath(right, tint, style = stroke)
-            }
-            SettingsTab.ABOUT -> {
-                // A circle with an "i" — dot above, stem below.
-                drawCircle(tint, radius = w * 0.42f, style = stroke)
-                drawCircle(tint, radius = w * 0.045f, center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.32f))
-                line(w * 0.5f, h * 0.46f, w * 0.5f, h * 0.70f)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsTabBar(selected: SettingsTab, position: String = "TOP", onSelect: (SettingsTab) -> Unit) {
-    com.asystemofcells.hyle.cells.HyleTabBar(
-        tabs = SettingsTabSpecs,
-        selected = SettingsTab.entries.indexOf(selected),
-        onSelect = { onSelect(SettingsTab.entries[it]) },
-        position = position,
-    )
-}
-
-// One HyleTabSpec per ModelModality — the exact glyphs the top-level Image/Text/Video/3D tabs
-// used before the Global/Image/Text/Video/3D → General/Models/Dev/About regroup, now nested
-// one level down inside the Models tab.
-private val ModelModalitySpecs: List<com.asystemofcells.hyle.cells.HyleTabSpec> = ModelModality.entries.map { t ->
-    com.asystemofcells.hyle.cells.HyleTabSpec(t.label) { tint ->
-        val w = size.width; val h = size.height
-        val sw = w * 0.09f
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = sw)
-        fun line(x0: Float, y0: Float, x1: Float, y1: Float) =
-            drawLine(tint, androidx.compose.ui.geometry.Offset(x0, y0), androidx.compose.ui.geometry.Offset(x1, y1), strokeWidth = sw)
-        when (t) {
-            ModelModality.IMAGE -> {
-                drawRoundRect(
-                    tint, topLeft = androidx.compose.ui.geometry.Offset(w * 0.10f, h * 0.18f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.80f, h * 0.64f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f), style = stroke,
-                )
-                drawCircle(tint, radius = w * 0.07f, center = androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.38f))
-                val p = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.16f, h * 0.74f); lineTo(w * 0.42f, h * 0.50f)
-                    lineTo(w * 0.60f, h * 0.66f); lineTo(w * 0.72f, h * 0.56f); lineTo(w * 0.84f, h * 0.74f)
-                }
-                drawPath(p, tint, style = stroke)
-            }
-            ModelModality.TEXT -> {
-                line(w * 0.16f, h * 0.30f, w * 0.84f, h * 0.30f)
-                line(w * 0.16f, h * 0.50f, w * 0.72f, h * 0.50f)
-                line(w * 0.16f, h * 0.70f, w * 0.80f, h * 0.70f)
-            }
-            ModelModality.VIDEO -> {
-                drawRoundRect(
-                    tint, topLeft = androidx.compose.ui.geometry.Offset(w * 0.10f, h * 0.24f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.80f, h * 0.52f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f), style = stroke,
-                )
-                val p = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.42f, h * 0.37f); lineTo(w * 0.42f, h * 0.63f); lineTo(w * 0.62f, h * 0.50f); close()
-                }
-                drawPath(p, tint)
-            }
-            ModelModality.OBJECT3D -> {
-                drawCircle(tint, radius = w * 0.42f, style = stroke)
-                drawOval(
-                    tint, topLeft = androidx.compose.ui.geometry.Offset(w * 0.06f, h * 0.34f),
-                    size = androidx.compose.ui.geometry.Size(w * 0.88f, h * 0.32f), style = stroke,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelModalityTabBar(selected: ModelModality, onSelect: (ModelModality) -> Unit) {
-    com.asystemofcells.hyle.cells.HyleTabBar(
-        tabs = ModelModalitySpecs,
-        selected = ModelModality.entries.indexOf(selected),
-        onSelect = { onSelect(ModelModality.entries[it]) },
-    )
-}
-
 /**
- * The Models tab (owner ask): Text / Image / Video / 3D as a nested tab row, each with its own
- * on-device ⇄ watched-cloud toggle (IA §C) beneath it. On-device is the default (rule 2).
- * Video has no engine wired yet — shown honestly as planned, never faked (rule 6); 3D has both
- * an on-device path (the active chat model, [Object3dOnDeviceSettings]) and watched cloud
- * providers ([Object3dCloudSettings]) — docs/design/objects-3d.md §1.
+ * The Models tab: what the models make, then where they run. On-device is the default (rule 2).
+ * Video has no engine wired yet and says so (rule 6); 3D has both an on-device path (the active
+ * chat model, [Object3dOnDeviceSettings]) and watched cloud providers ([Object3dCloudSettings]).
  */
 @Composable
-private fun ColumnScope.ModelsSettings(viewModel: SettingsViewModel) {
-    var modality by remember { mutableStateOf(ModelModality.TEXT) }
-    ModelModalityTabBar(modality) { modality = it }
-    var scope by remember(modality) { mutableStateOf(ProviderScope.LOCAL) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HyleChip(scope == ProviderScope.LOCAL, { scope = ProviderScope.LOCAL }, "On-device")
-        HyleChip(scope == ProviderScope.CLOUD, { scope = ProviderScope.CLOUD }, "Cloud · watched")
+private fun ColumnScope.ModelsSettings(
+    viewModel: SettingsViewModel,
+    openOverlay: (@Composable () -> Unit) -> Unit,
+    closeOverlay: () -> Unit,
+) {
+    var modality by rememberSaveable { mutableStateOf(ModelModality.TEXT) }
+    var scope by rememberSaveable { mutableStateOf(ProviderScope.LOCAL) }
+    SettingsSection("Models") {
+        SettingsChoice(null, ModelModality.entries.map { it to it.label }, modality) { modality = it }
+        SettingsChoice(
+            null,
+            listOf(ProviderScope.LOCAL to "On this phone", ProviderScope.CLOUD to "Cloud, your key"),
+            scope,
+        ) { scope = it }
     }
     when (modality) {
         ModelModality.TEXT ->
@@ -325,13 +190,19 @@ private fun ColumnScope.ModelsSettings(viewModel: SettingsViewModel) {
         ModelModality.IMAGE ->
             if (scope == ProviderScope.CLOUD) ImageSettings(viewModel)
             else LocalModels("image")
-        ModelModality.VIDEO -> PlannedProvider("Video", scope)
+        ModelModality.VIDEO -> SettingsNote(
+            if (scope == ProviderScope.LOCAL) "No video model runs on the phone in this build."
+            else "No video provider is connected in this build.",
+        )
         ModelModality.OBJECT3D ->
             if (scope == ProviderScope.CLOUD) Object3dCloudSettings(viewModel) else Object3dOnDeviceSettings()
     }
-    // Lane A3: on-device semantic search (default off) -- its own section, not a fifth modality.
+    if (scope == ProviderScope.CLOUD) {
+        SettingsLink("Free tiers", { openOverlay { FreeTiersScreen(onClose = closeOverlay) } }, "What each provider gives free")
+    }
     dev.fonebrew.ui.semantic.SemanticSettingsSection()
 }
+
 
 /**
  * On-device models for a modality — the cards render directly here now (owner ask: "the model
@@ -348,12 +219,6 @@ private fun ColumnScope.ModelsSettings(viewModel: SettingsViewModel) {
 @Composable
 private fun LocalModels(kind: String) {
     val container = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container
-    Text(
-        "On-device $kind models run locally — the default. Download, switch, and remove them below.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(4.dp))
     when (kind) {
         "image" -> {
             val imagesVm: dev.fonebrew.ui.ImagesViewModel =
@@ -376,27 +241,6 @@ private fun LocalModels(kind: String) {
     }
 }
 
-/** Honest placeholder for a modality with no engine wired yet (rule 6: never claim it works). */
-@Composable
-private fun PlannedProvider(label: String, scope: ProviderScope) {
-    Text("$label providers", style = MaterialTheme.typography.titleSmall)
-    Text(
-        if (scope == ProviderScope.LOCAL)
-            "No on-device $label engine is wired yet. When one lands, you'll download and manage " +
-                "local $label models here — on-device by default, like text and image."
-        else
-            "No $label cloud provider is wired yet. When added, each will be a watched object: " +
-                "opt-in, key encrypted on-device, used only for what you invoke.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Text(
-        "Planned — Information Architecture §C. Tracked, not faked.",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
 @Composable
 private fun GeneralSettings(
     onShowSpatialMap: () -> Unit,
@@ -404,35 +248,96 @@ private fun GeneralSettings(
     closeOverlay: () -> Unit,
     extraGlobalRows: List<@Composable () -> Unit> = emptyList(),
 ) {
-    val container = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container
+    val context = LocalContext.current
+    val container = (context.applicationContext as dev.fonebrew.FonebrewApp).container
     val session = container.sessionStore
 
-    // "Me · Myself · I" — the user meta (drift inert; linked accounts; usage). Provisional home
-    // is here in General until the owner picks its spatial place (IA open question).
-    Text("You", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Your linked accounts, usage overview, and the (inert) self-reflection mirror.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    HyleButton("Me · Myself · I", onClick = {
-        openOverlay { dev.fonebrew.ui.rooms.MeScreen(onClose = closeOverlay) }
-    })
-    HorizontalDivider()
+    SettingsLink("Me · Myself · I", { openOverlay { MeScreen(onClose = closeOverlay) } }, "Accounts and usage")
 
-    // Export everything (IA cross-cutting): the whole local profile as open JSON. Keys excluded.
-    Text("Your data", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Export your whole profile as open JSON — appearance, defaults, bookmarks, projects, " +
-            "notes, incidents, participants, loops, and your message tree. API keys stay in the " +
-            "Keystore and are never included.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    run {
+    SettingsSection("Look") { ThemePicker() }
+
+    SettingsSection("Getting around") {
+        val mode by container.interactionMode.mode.collectAsState()
+        var picking by remember { mutableStateOf(false) }
+        SettingsLink(
+            "Layout",
+            { picking = true },
+            if (mode == com.asystemofcells.interactionmode.InteractionMode.ASOC) "asoc: rooms" else "Regular: tabs",
+        )
+        if (picking) InteractionModePickerSheet(onDismiss = { picking = false })
+        if (LocalOpenMap.current != null) SettingsLink("How the rooms fit together", onShowSpatialMap)
+        val tabs by session.tabBarPosition.collectAsState()
+        SettingsChoice("Tabs inside a room", listOf("TOP" to "Top", "BOTTOM" to "Bottom"), tabs, session::setTabBarPosition)
+        val fact by session.headerIndicator.collectAsState()
+        SettingsChoice(
+            "Under the chat's title",
+            listOf("NONE" to "Model only", "SOVEREIGNTY" to "Kept on phone", "QUOTA" to "Cloud requests today", "TIME" to "Chat age"),
+            fact,
+            session::setHeaderIndicator,
+        )
+    }
+
+    SettingsSection("New chats", info = "Who answers when a conversation starts. You can change it in any chat, from the model name at the top.") {
+        val council by session.councilDefault.collectAsState()
+        SettingsChoice(null, listOf("SINGLE" to "One model", "PERSONAS" to "Personas", "MODELS" to "Several models"), council, session::setCouncilDefault)
+    }
+
+    // One switch per gesture the message drag detector arbitrates: every gesture can be turned off,
+    // and its action is always still on the message's own menu.
+    SettingsSection("Message gestures", info = "Hold a message for a moment, then pull. Everything a gesture does is also on the message's menu.") {
+        val verdict by session.gestureVerdictDragEnabled.collectAsState()
+        SettingsSwitch("Pull up or down to rate", verdict, session::setGestureVerdictDragEnabled)
+        val quote by session.gestureQuoteReplyEnabled.collectAsState()
+        SettingsSwitch("Pull left to reply, right to quote", quote, session::setGestureQuoteReplyEnabled)
+        val fan by session.gestureRadialFanEnabled.collectAsState()
+        SettingsSwitch("Pull right and hold to branch", fan, session::setGestureRadialFanEnabled)
+    }
+
+    SettingsSection(
+        "From other apps",
+        info = "Select text anywhere and choose Fonebrew, or share text and pictures to it. To use the assist gesture, " +
+            "make Fonebrew the digital assistant app in Android's own settings, under Apps, Default apps.",
+    ) {
+        if (InvocationFeatures.BUBBLE_AVAILABLE) {
+            var bubbleOn by rememberSaveable { mutableStateOf(false) }
+            SettingsSwitch(
+                "Floating bubble",
+                bubbleOn,
+                { on ->
+                    if (!on) {
+                        InvocationFeatures.stopBubble(context)
+                        bubbleOn = false
+                    } else if (!android.provider.Settings.canDrawOverlays(context)) {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:${context.packageName}"),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    } else {
+                        InvocationFeatures.startBubble(context)
+                        bubbleOn = true
+                    }
+                },
+                info = "Tap it to open Fonebrew. Hold it to read the text on the screen behind it.",
+            )
+        }
+        // Widgets are glanced at by anyone holding the phone: your own words stay off them until
+        // you turn them on here. Default OFF.
+        val widgets by container.widgetPrivacy.state.collectAsState()
+        SettingsSwitch(
+            "Task names on the home screen", widgets.showTaskTitles, container.widgetPrivacy::setShowTaskTitles,
+            info = "Off, the widget shows when things are due and how many. Tasks made from a chat never show their name.",
+        )
+        SettingsSwitch(
+            "Loop names on the home screen", widgets.showLoopNames, container.widgetPrivacy::setShowLoopNames,
+            info = "Off, the widget shows only whether loops are running and what they spent.",
+        )
+    }
+
+    SettingsSection("Your data") {
         val exportScope = rememberCoroutineScope()
-        val ctx = LocalContext.current
-        HyleButton("Export everything", onClick = {
+        SettingsLink("Export everything", {
             exportScope.launch {
                 val json = dev.fonebrew.data.DataExport.toJson(container)
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -440,392 +345,21 @@ private fun GeneralSettings(
                     putExtra(android.content.Intent.EXTRA_SUBJECT, "Fonebrew export")
                     putExtra(android.content.Intent.EXTRA_TEXT, json)
                 }
-                ctx.startActivity(
+                context.startActivity(
                     android.content.Intent.createChooser(send, "Export your data")
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
-        })
-    }
-    HorizontalDivider()
-
-    // Models are managed in the Models tab (Text/Image/Video/3D) now; Settings is not a launcher.
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Cloud free tiers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        dev.fonebrew.ui.guide.HelpIcon(dev.fonebrew.domain.guide.Guides.ADD_CLOUD)
-    }
-    Text(
-        "What each cloud provider gives free, and how much you've availed — a watched, " +
-            "consent-gated online refresh.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    HyleButton("Open free tiers", onClick = {
-        openOverlay { dev.fonebrew.ui.rooms.FreeTiersScreen(onClose = closeOverlay) }
-    })
-    HorizontalDivider()
-
-    Text("Appearance", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Make it yours — light or dark, your own accent, your own grain.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    ThemePicker()
-    HorizontalDivider()
-
-    Text("Header status", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "One quiet fact in the Chat header, about the conversation you're in — or nothing at all.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    run {
-        val headerIndicator by session.headerIndicator.collectAsState()
-        val c = LocalHyleColors.current
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                "NONE" to "None",
-                "SOVEREIGNTY" to "Sovereignty",
-                "QUOTA" to "Quota",
-                "TIME" to "Time",
-            ).forEach { (value, label) ->
-                HyleChip(headerIndicator == value, { session.setHeaderIndicator(value) }, label)
-            }
-        }
-        Text(
-            when (headerIndicator) {
-                "SOVEREIGNTY" -> "⌂ the % of this conversation's tokens that stayed on-device."
-                "QUOTA" -> "how many watched-cloud requests you've made today, across providers."
-                "TIME" -> "how long ago this conversation started."
-                else -> "nothing shown next to Settings in Chat."
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = c.textMid,
+        }, "JSON, without your keys")
+        val observer by session.observerEnabled.collectAsState()
+        SettingsSwitch(
+            "Describe the shape of my chats", observer, session::setObserverEnabled,
+            info = "Counts messages, forks and hand-offs on this phone and shows them in Tree, under Graph. It interprets nothing.",
         )
     }
-    HorizontalDivider()
-
-    Text("Tab bar position", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Top or bottom, thumb-reach — applies everywhere unless a room says otherwise.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    run {
-        val tabBarPosition by session.tabBarPosition.collectAsState()
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf("TOP" to "Top", "BOTTOM" to "Bottom").forEach { (value, label) ->
-                HyleChip(tabBarPosition == value, { session.setTabBarPosition(value) }, label)
-            }
-        }
-    }
-
-    // Per-room override, one row per room that reads roomTabBarPosition (Chat/ChatsRoom/
-    // TreeRoom/DevelopRoom/SettingsRoom/ProductRoomFree) -- "Default" clears the override
-    // (setRoomTabBarPosition(id, null)) and falls back to the universal choice above.
-    run {
-        val roomOverrides by session.roomTabBarPosition.collectAsState()
-        val rooms = listOf(
-            "chat" to "Chat",
-            "chats" to "Chats",
-            "tree" to "Tree",
-            "develop" to "Develop",
-            "settings" to "Settings",
-            "project" to "Project",
-        )
-        rooms.forEach { (roomId, label) ->
-            val current = roomOverrides[roomId]
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(72.dp),
-                )
-                listOf(null to "Default", "TOP" to "Top", "BOTTOM" to "Bottom").forEach { (value, chipLabel) ->
-                    HyleChip(current == value, { session.setRoomTabBarPosition(roomId, value) }, chipLabel)
-                }
-            }
-        }
-    }
-    HorizontalDivider()
-
-    Text("Terminal Ctrl-C button", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "On by default. Turn it off if your keyboard already has a control key (e.g. Clackpad) — " +
-            "typing /ctrlc always works either way.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    run {
-        val showCtrlC by session.terminalCtrlCButton.collectAsState()
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Show Ctrl-C button in Terminal", style = MaterialTheme.typography.bodyMedium)
-            HyleOnOffToggle(checked = showCtrlC, onCheckedChange = session::setTerminalCtrlCButton)
-        }
-    }
-    HorizontalDivider()
-
-    Text("Summon from anywhere", style = MaterialTheme.typography.titleMedium)
-    Text(
-        buildString {
-            append("• Select text in any app → tap \"Fonebrew\" in the selection menu.\n")
-            append("• Share anything (text or image) → choose Fonebrew.\n")
-            append(
-                "• Assist gesture: set Fonebrew as your Digital assistant in the system " +
-                    "Settings → Apps → Default apps → Digital assistant app (this replaces Gemini). " +
-                    "It then captures the on-screen text and brings Fonebrew forward.",
-            )
-            if (InvocationFeatures.BUBBLE_AVAILABLE) {
-                append("\n• Floating bubble (below): tap to open Fonebrew; long-press to OCR the screen behind it.")
-            }
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    val context = LocalContext.current
-    if (InvocationFeatures.BUBBLE_AVAILABLE) {
-        var bubbleOn by remember { mutableStateOf(false) }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Floating bubble (always-on summon)", style = MaterialTheme.typography.bodyMedium)
-            HyleOnOffToggle(
-                checked = bubbleOn,
-                onCheckedChange = { on ->
-                    if (on) {
-                        if (!android.provider.Settings.canDrawOverlays(context)) {
-                            context.startActivity(
-                                android.content.Intent(
-                                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    android.net.Uri.parse("package:${context.packageName}"),
-                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        } else {
-                            InvocationFeatures.startBubble(context)
-                            bubbleOn = true
-                        }
-                    } else {
-                        InvocationFeatures.stopBubble(context)
-                        bubbleOn = false
-                    }
-                },
-            )
-        }
-    }
-    // Bifurcation wave 1 (owner ruling 2026-09-15): the Regular/asoc choice, changeable any
-    // time — same shared HyleModePicker + copy the onboarding mode-choice page uses (see
-    // dev.fonebrew.ui.mode.InteractionModeOptions's KDoc), opened in a bottom sheet here rather
-    // than this room's own full-screen [overlay] slot since it's a small, self-dismissing pick.
-    var showModePicker by remember { mutableStateOf(false) }
-    val currentInteractionMode by container.interactionMode.mode.collectAsState()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Interaction style", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                if (currentInteractionMode == com.asystemofcells.interactionmode.InteractionMode.ASOC) {
-                    "asoc — the spatial rooms + gesture grammar"
-                } else {
-                    "Regular — familiar tabs and buttons"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        TextButton(onClick = { showModePicker = true }) { Text("Change") }
-    }
-    if (showModePicker) {
-        InteractionModePickerSheet(onDismiss = { showModePicker = false })
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("How to move around", style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = onShowSpatialMap) { Text("Show the map") }
-    }
-    HorizontalDivider()
-
-    Text("Council", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "How new conversations start — you can still switch per-conversation from the composer.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    val councilDefault by session.councilDefault.collectAsState()
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HyleChip(councilDefault == "SINGLE", { session.setCouncilDefault("SINGLE") }, "Single")
-        HyleChip(councilDefault == "PERSONAS", { session.setCouncilDefault("PERSONAS") }, "Personas")
-        HyleChip(councilDefault == "MODELS", { session.setCouncilDefault("MODELS") }, "Models")
-    }
-    HorizontalDivider()
-
-    // THREAD_TOPOLOGY_PLAN.md WP4 — one switch per gesture channel the message-bubble drag
-    // detector arbitrates (binding constraint 4: every gesture needs a disable toggle here).
-    // Turning a switch off never removes the underlying action — it's always still reachable via
-    // the chevron row / TurnActionsSheet / TalkBack custom actions; this just stops the drag from
-    // triggering it, for anyone who finds the hold-and-pull motion fights their own touch habits.
-    // These three + the Observer switch below render via [HyleSwitch] (cells package), same as
-    // the rest of this General tab — the owner picked the square up-down switch as the standard
-    // settings toggle (2026-08-21: "the square up down toggle is fine"), retiring the merge-era
-    // mix with the desktop-class kit's HyleToggle.
-    Text("Gestures", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Message-bubble drags — hold briefly, then pull. Every one has a tap equivalent " +
-            "(chevrons, the long-press sheet) whether or not it's on here.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    val gestureVerdictDrag by session.gestureVerdictDragEnabled.collectAsState()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Verdict drag", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Pull a message up/down to rate it (§4.2) instead of just the chevron buttons.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        HyleOnOffToggle(checked = gestureVerdictDrag, onCheckedChange = { session.setGestureVerdictDragEnabled(it) })
-    }
-    val gestureQuoteReply by session.gestureQuoteReplyEnabled.collectAsState()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Reply / quote drag", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Pull a message left to reply, right to quote it into the composer.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        HyleOnOffToggle(checked = gestureQuoteReply, onCheckedChange = { session.setGestureQuoteReplyEnabled(it) })
-    }
-    val gestureRadialFan by session.gestureRadialFanEnabled.collectAsState()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Branch / Fork / Spawn fan", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Pull a message right and hold to open the radial menu instead of quoting.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        HyleOnOffToggle(checked = gestureRadialFan, onCheckedChange = { session.setGestureRadialFanEnabled(it) })
-    }
-    HorizontalDivider()
-
-    // THREAD_TOPOLOGY_PLAN.md WP9 — the graph observer, off by default (owner decision 5).
-    // CORRECTED 2026-09-15 (bifurcation wave 1 / lane R audit): this comment used to claim "no
-    // graph room reads this yet (WP10)" — stale since WP10 landed. dev.fonebrew.ui.graph.
-    // GraphRoom.kt DOES read it (its Observations panel renders only while this is on; while
-    // off it shows a plain "turn it on in Settings" line instead) — this switch is a real gate
-    // on a shipped surface now, not a dead control ahead of one.
-    Text("Observer", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Lets a local pass describe your conversation topology structurally — message/fork/" +
-            "marker/delegation counts, nothing interpreted. Off by default; the Tree room's " +
-            "Graph tab reads this and shows an Observations panel once it's on.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    val observerEnabled by session.observerEnabled.collectAsState()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Enable graph observer", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Reads only what's already on-device (the tree, markers, delegations) — never " +
-                    "the capture log.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        HyleOnOffToggle(checked = observerEnabled, onCheckedChange = { session.setObserverEnabled(it) })
-    }
-
-    // Home-screen widgets (docs/widgets.md) are glanced at by anyone holding the phone: the two
-    // fields that are your own words stay off them until you turn them on here. Default OFF.
-    val widgetPrivacy by container.widgetPrivacy.state.collectAsState()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Show task titles on the home-screen widget", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Off: Next up shows due words and counts only. Titles made from a chat are never shown.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        HyleOnOffToggle(
-            checked = widgetPrivacy.showTaskTitles,
-            onCheckedChange = { container.widgetPrivacy.setShowTaskTitles(it) },
-        )
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Show loop and step names on the home-screen widget", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Off: Loop runs shows states and spend only.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        HyleOnOffToggle(
-            checked = widgetPrivacy.showLoopNames,
-            onCheckedChange = { container.widgetPrivacy.setShowLoopNames(it) },
-        )
-    }
-
-    // Loops (pinch-in) and Develop (bottom edge) are spatial rooms, not Settings entries —
-    // reach them from the map (see "How to move around" above). Settings is config only.
-    // Git & coding / Builds / Remote / Instruments live under the Dev tab.
 
     if (extraGlobalRows.isNotEmpty()) {
-        HorizontalDivider()
+        Spacer(Modifier.height(12.dp))
         for (row in extraGlobalRows) row()
     }
 }
@@ -837,7 +371,7 @@ private fun GeneralSettings(
  * own full-screen `overlay` slot (matches [GitHostActionsSheet]'s idiom below — a small,
  * self-dismissing pick doesn't need the room-root overlay). Switching updates live: [onDismiss]
  * fires on selection, and [dev.fonebrew.data.InteractionModeBridge.setMode] recomposes
- * [dev.fonebrew.ui.AppRoot]'s shell choice on the next frame — no restart.
+ * [dev.fonebrew.ui.AppRoot]'s shell choice on the next frame, with no restart.
  */
 @Composable
 private fun InteractionModePickerSheet(onDismiss: () -> Unit) {
@@ -845,15 +379,10 @@ private fun InteractionModePickerSheet(onDismiss: () -> Unit) {
     val currentMode by container.interactionMode.mode.collectAsState()
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text("Interaction style", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "You can change this any time.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
+            Text("Layout", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(16.dp))
             com.asystemofcells.hyle.cells.HyleModePicker(
-                selected = if (container.interactionMode.hasExplicitChoice) currentMode.name else null,
+                selected = currentMode.name,
                 options = dev.fonebrew.ui.mode.InteractionModeOptions,
                 onSelect = { id ->
                     container.interactionMode.setMode(com.asystemofcells.interactionmode.InteractionMode.valueOf(id))
@@ -864,62 +393,42 @@ private fun InteractionModePickerSheet(onDismiss: () -> Unit) {
     }
 }
 
-/** Build/dev surfaces moved out of General (owner ask): connect a Git host + see your builds,
- *  connect to your own machines over SSH, and the entropy-colouring instrument. */
+/** Your repositories, your own machines and the instruments: everything Develop leans on. */
 @Composable
 private fun DevSettings(
     openOverlay: (@Composable () -> Unit) -> Unit,
     closeOverlay: () -> Unit,
+    onOpenTerminal: () -> Unit,
 ) {
     val container = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container
     val session = container.sessionStore
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Remote", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        dev.fonebrew.ui.guide.HelpIcon(dev.fonebrew.domain.guide.Guides.CONNECT_SSH)
+    SettingsSection("Git hosts", info = "Connect a GitHub, Gitea or Forgejo account you own, to back up your chats and give the coding assistant your repository. The app talks only to that host, and your token is encrypted on this phone.") {
+        GitConnect()
     }
-    Text(
-        "Connect to your own machines over SSH — a Pi, a Dell, any server. You decide " +
-            "trust (the real fingerprint is shown); the remote's output is a watched object.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    HyleButton("Open Remote", onClick = {
-        openOverlay { dev.fonebrew.ui.remote.RemoteScreen(onClose = closeOverlay) }
-    })
-    HorizontalDivider()
-
-    Text("Instruments", style = MaterialTheme.typography.titleMedium)
-    val entropy by session.entropyColoring.collectAsState()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    SettingsSection("Builds", info = "App builds from your connected host. The full build installs them from here; the Play build can't.") {
+        BuildsSection()
+    }
+    SettingsSection(
+        "Your machines",
+        trailing = { dev.fonebrew.ui.guide.HelpIcon(dev.fonebrew.domain.guide.Guides.CONNECT_SSH) },
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("Entropy colouring", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Tint streaming tokens by the model's per-token uncertainty (§5a).",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        HyleOnOffToggle(checked = entropy, onCheckedChange = { session.setEntropyColoring(it) })
+        val hosts by container.remoteHostStore.hosts.collectAsState()
+        SettingsLink(
+            "Connect over SSH",
+            { openOverlay { dev.fonebrew.ui.remote.RemoteScreen(onClose = closeOverlay, onOpenTerminal = { closeOverlay(); onOpenTerminal() }) } },
+            if (hosts.isEmpty()) "None yet" else "${hosts.size} saved",
+        )
     }
-    HorizontalDivider()
-
-    Text("Git & coding", style = MaterialTheme.typography.titleMedium)
-    GitConnect()
-    HorizontalDivider()
-
-    Text("Builds", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "APK builds from your connected Git host. Tap Install to sideload without leaving the app " +
-            "(full build only — Play forbids in-app installs).",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    BuildsSection()
+    SettingsSection("Instruments") {
+        val entropy by session.entropyColoring.collectAsState()
+        SettingsSwitch("Tint words by how sure the model was", entropy, session::setEntropyColoring)
+        val ctrlC by session.terminalCtrlCButton.collectAsState()
+        SettingsSwitch(
+            "Ctrl-C button in the terminal", ctrlC, session::setTerminalCtrlCButton,
+            info = "Turn it off if your keyboard has a control key. Typing /ctrlc works either way.",
+        )
+    }
 }
 
 /** Version + local-first blurb, plus (debug builds only) a long-press to preview the
@@ -936,19 +445,14 @@ private fun DevSettings(
 @Composable
 private fun AboutSettings() {
     val context = LocalContext.current
-    Text("About", style = MaterialTheme.typography.titleMedium)
-    val appVersionName = remember(context) {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "?"
-    }
+    val appVersionName = remember(context) { dev.fonebrew.ui.appVersion(context) }
     Text(
-        "Fonebrew $appVersionName — its self-reflection lens is Aarso, Konkani for “mirror”.\n\n" +
-            "Local-first by design: conversations, models, and keys live on this " +
-            "device. No analytics, no telemetry. Cloud models run only when you " +
-            "invoke them, and only against the provider you configured.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        "Fonebrew $appVersionName\n\n" +
+            "Your conversations, models and keys live on this phone. No analytics, no telemetry. " +
+            "Cloud models run only when you use them, and only with the provider you set up.\n\n" +
+            "Its self-reflection lens is Aarso, Konkani for “mirror”.",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurface,
         // Debug-only: long-press the version to preview the crash-recovery screen without
         // actually crashing (com.asystemofcells:crash-recovery — see that repo's README). Never
         // reachable from a release build.
@@ -970,6 +474,8 @@ private fun AboutSettings() {
         },
     )
 
+    SettingsSection("What this build can do") { dev.fonebrew.ui.develop.CapabilitiesFacet() }
+
     // S-new seam: license/entitlement status is Studio-side (validate-now/deactivate) — see
     // SettingsEntitlementSlot's KDoc. Renders nothing (not even a divider) in the bare open
     // core, where content is always null.
@@ -984,38 +490,39 @@ private fun AboutSettings() {
 @Composable
 private fun TextSettings(viewModel: SettingsViewModel) {
     val providers by viewModel.providers.collectAsState()
-    Text(
-        "Cloud is opt-in and watched — the app defaults to on-device models. " +
-            "Keys are encrypted on this device and sent only to the provider you invoke.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
     var editing by remember { mutableStateOf<CloudProvider?>(null) }
-    for (p in providers) {
-        ProviderRow(
-            provider = p,
-            hasKey = viewModel.hasKey(p.id),
-            onEdit = { editing = p },
-            onDelete = { if (editing?.id == p.id) editing = null; viewModel.remove(p.id) },
-        )
+    // Nothing connected yet is the one time the form is what someone came for.
+    var adding by rememberSaveable { mutableStateOf(false) }
+    SettingsSection("Your providers", info = "A cloud model runs only when you choose it. Keys are encrypted on this phone and sent only to the provider you use.") {
+        for (p in providers) {
+            ProviderRow(
+                provider = p,
+                hasKey = viewModel.hasKey(p.id),
+                onEdit = { editing = p; adding = false },
+                onDelete = { if (editing?.id == p.id) editing = null; viewModel.remove(p.id) },
+            )
+        }
+        if (editing == null && !adding && providers.isNotEmpty()) {
+            HylePill("Add a provider", { adding = true }, secondary = true, glyph = HyleGlyph.ADD)
+        } else {
+            Text(
+                editing?.let { "Edit ${it.displayName}" } ?: "Add a provider",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            ProviderForm(
+                editing = editing,
+                onSave = { id, name, kind, baseUrl, model, ctx, vision, key ->
+                    viewModel.save(id, name, kind, baseUrl, model, ctx, vision, key)
+                    editing = null
+                    adding = false
+                },
+                onCancelEdit = { editing = null; adding = false },
+            )
+        }
     }
-    Text(
-        if (editing == null) "Add a provider" else "Edit “${editing?.displayName}”",
-        style = MaterialTheme.typography.titleSmall,
-    )
-    ProviderForm(
-        editing = editing,
-        onSave = { id, name, kind, baseUrl, model, ctx, vision, key ->
-            viewModel.save(id, name, kind, baseUrl, model, ctx, vision, key)
-            editing = null
-        },
-        onCancelEdit = { editing = null },
-    )
 
-    if (providers.isNotEmpty()) {
-        HorizontalDivider()
-        ProviderPricingSection(viewModel, providers)
-    }
+    if (providers.isNotEmpty()) ProviderPricingSection(viewModel, providers)
 }
 
 /**
@@ -1043,15 +550,20 @@ private fun ProviderPricingSection(viewModel: SettingsViewModel, providers: List
     val book by viewModel.pricingBook.collectAsState()
     val currencyCode by viewModel.currencyCode.collectAsState()
 
-    Text("Provider pricing", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Fonebrew never fetches or assumes a price — providers change theirs without notice, " +
-            "and this app never phones home to check. Enter your own per-1,000-token rates, in " +
-            "the smallest unit of your display currency (e.g. cents for USD), so a turn's cost " +
-            "is a real number you typed, not a guess.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    SettingsSection(
+        "What it costs",
+        info = "Fonebrew never looks up a price. Enter your provider's own rate for 1,000 tokens, in the smallest unit " +
+            "of your currency (cents for USD), and every figure in the app is worked out from the number you typed.",
+    ) {
+        // Lane G / owner ruling 2026-09-06 (open-ux-decisions.md item G, G1-MODIFIED): the per-turn
+        // line exists only behind this intentional, default-OFF toggle.
+        val session = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.sessionStore
+        val perTurn by session.perTurnCostInChat.collectAsState()
+        SettingsSwitch(
+            "Show cost under cloud replies", perTurn, session::setPerTurnCostInChat,
+            info = "Only when the provider reported what the reply used. Replies from this phone cost nothing and show nothing.",
+        )
+    }
 
     var currencyDraft by remember(currencyCode) { mutableStateOf(currencyCode) }
     val currencyPlausible = dev.fonebrew.domain.cost.CurrencyPref.isValid(currencyDraft)
@@ -1059,54 +571,18 @@ private fun ProviderPricingSection(viewModel: SettingsViewModel, providers: List
         DesktopHyleField(
             value = currencyDraft,
             onValueChange = { currencyDraft = it.take(3) },
-            label = "Display currency (ISO-4217)",
+            label = "Currency code",
             isError = currencyDraft.isNotBlank() && !currencyPlausible,
             supportingText = if (currencyDraft.isNotBlank() && !currencyPlausible) "Not a recognised code" else null,
             modifier = Modifier.width(180.dp),
         )
-        HyleButton(
+        HylePill(
             "Set",
             onClick = { viewModel.setDisplayCurrency(currencyDraft) },
             enabled = currencyPlausible,
         )
     }
-    Text(
-        "Every cost figure in the app is labelled “$currencyCode”. This only changes the " +
-            "label — keep the rates below in that same currency yourself.",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-
-    HorizontalDivider()
-
-    // Lane G / owner ruling 2026-09-06 (open-ux-decisions.md item G, G1-MODIFIED): an inline
-    // per-turn cost line exists in Chat, but only ever behind this intentional, default-OFF
-    // toggle (owner's words: "Cost always visible has to be a toggle turned on intentionally as
-    // it takes up screen space and will make the interface look more cluttered"). The Cost facet
-    // and every ledger view (Instruments, Me·Myself·I) above are unaffected — this only gates the
-    // small footnote line under a cloud turn's bubble.
-    val container = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container
-    val perTurnCostInChat by container.sessionStore.perTurnCostInChat.collectAsState()
-    Text("Per-turn cost in chat", style = MaterialTheme.typography.titleSmall)
-    Text(
-        "Off by default. When on, a watched-cloud turn that reported real usage shows a small, " +
-            "quiet cost line under it (amount + token counts). On-device turns never show one — " +
-            "they cost nothing — and a turn with no recorded cost stays silent too; this never " +
-            "estimates a price.",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Show cost under cloud turns", style = MaterialTheme.typography.bodyMedium)
-        HyleOnOffToggle(
-            checked = perTurnCostInChat,
-            onCheckedChange = { container.sessionStore.setPerTurnCostInChat(it) },
-        )
-    }
+    SettingsNote("Costs are labelled $currencyCode. Changing it doesn't convert the rates below.")
 
     val rows = dev.fonebrew.ui.state.PricingFormPresenter.rows(
         book,
@@ -1120,14 +596,7 @@ private fun ProviderPricingSection(viewModel: SettingsViewModel, providers: List
         )
     }
 
-    HorizontalDivider()
-    Text("Fallback rate", style = MaterialTheme.typography.titleSmall)
-    Text(
-        "Used for any cloud model above with no price of its own (and for any other cloud " +
-            "model this account has ever used).",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Text("Any other cloud model", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
     val fallbackIsPlaceholder = book.fallback == UsagePricing.CONSERVATIVE_DEFAULT
     FallbackPricingEditor(
         pricing = book.fallback,
@@ -1159,7 +628,7 @@ private fun PricingRowEditor(
     val outputField = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(outputDraft)
     val parsed = dev.fonebrew.ui.state.PricingFormPresenter.parsePricing(inputDraft, outputDraft)
 
-    HyleCard(modifier = Modifier.padding(vertical = 4.dp)) {
+    HylePanel(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(row.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text(
@@ -1191,7 +660,7 @@ private fun PricingRowEditor(
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HyleButton("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null)
+            HylePill("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null)
             if (row.origin == dev.fonebrew.ui.state.PriceOrigin.EXPLICIT) {
                 TextButton(onClick = onClear) { Text("Clear") }
             }
@@ -1213,7 +682,7 @@ private fun FallbackPricingEditor(
     val outputField = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(outputDraft)
     val parsed = dev.fonebrew.ui.state.PricingFormPresenter.parsePricing(inputDraft, outputDraft)
 
-    HyleCard {
+    HylePanel {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Fallback", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text(
@@ -1244,7 +713,7 @@ private fun FallbackPricingEditor(
             )
         }
         Spacer(Modifier.height(6.dp))
-        HyleButton("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null)
+        HylePill("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null)
     }
 }
 
@@ -1299,7 +768,7 @@ private fun Object3dCloudSettings(viewModel: SettingsViewModel) {
 
 @Composable
 private fun Object3dProviderRow(provider: Object3dProviderConfig, hasKey: Boolean, onDelete: () -> Unit) {
-    HyleCard {
+    HylePanel {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1351,7 +820,7 @@ private fun Object3dProviderForm(
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
-        HyleButton(
+        HylePill(
             "Save 3D provider",
             onClick = { onSave(kind, name, baseUrl, apiKey); name = ""; apiKey = "" },
             enabled = apiKey.isNotBlank(),
@@ -1379,13 +848,6 @@ private fun GitConnect() {
     }
     val generatorWatched = codeLensWatched(generatorSpec)
 
-    Text(
-        "Connect a Git host you own — GitHub or Gitea/Forgejo — for tree backup and " +
-            "the coding assistant. Watched: the app talks only to your host. Your access " +
-            "token (a PAT) is encrypted on this device.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
     for (h in hosts) {
         var status by remember(h.id) { mutableStateOf<String?>(null) }
         var browsing by remember(h.id) { mutableStateOf(false) }
@@ -1398,7 +860,7 @@ private fun GitConnect() {
         }
         var showActions by remember(h.id) { mutableStateOf(false) }
         val haptics = com.asystemofcells.hyle.cells.rememberHyleHaptics()
-        HyleCard(
+        HylePanel(
             modifier = Modifier.combinedClickable(
                 onClick = {},
                 onLongClick = { haptics.tap(); showActions = true },
@@ -1530,7 +992,7 @@ private fun BuildsSection() {
 
     if (hosts.isEmpty()) {
         Text(
-            "No Git host connected — add one in Git & coding above to see your builds here.",
+            "No Git host connected. Add one above to see its builds here.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1563,7 +1025,7 @@ private fun BuildsSection() {
                 for (build in list.take(5)) {
                     var installProgress by remember(build.id) { mutableStateOf<Float?>(null) }
                     var installError by remember(build.id) { mutableStateOf<String?>(null) }
-                    HyleCard {
+                    HylePanel {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1847,10 +1309,10 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
                             label = "Workflow",
                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
-                        HyleButton(
+                        HylePill(
                             "Trigger",
                             onClick = {
-                                val wf = selectedWorkflow ?: return@HyleButton
+                                val wf = selectedWorkflow ?: return@HylePill
                                 triggering = true
                                 status = "triggering…"
                                 scope.launch {
@@ -1992,7 +1454,7 @@ private fun GitConnectForm(
                 connectErr?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
-                HyleButton(
+                HylePill(
                     "Connect",
                     onClick = {
                         connecting = true; connectErr = null
@@ -2048,7 +1510,7 @@ private fun GitConnectForm(
                     }
                     for (r in filtered) {
                         val isSelected = selected?.fullName == r.fullName
-                        HyleCard(selected = isSelected, onClick = { selected = r }) {
+                        HylePanel(selected = isSelected, onClick = { selected = r }) {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2071,10 +1533,10 @@ private fun GitConnectForm(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                HyleButton(
+                HylePill(
                     "Save",
                     onClick = {
-                        val r = selected ?: return@HyleButton
+                        val r = selected ?: return@HylePill
                         onSave(
                             GitHost(
                                 id          = newId,
@@ -2101,7 +1563,7 @@ private fun GitConnectForm(
 
 @Composable
 private fun ImageProviderRow(provider: ImageProvider, hasKey: Boolean, onDelete: () -> Unit) {
-    HyleCard {
+    HylePanel {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2151,7 +1613,7 @@ private fun ImageProviderForm(
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
-        HyleButton(
+        HylePill(
             "Save image provider",
             onClick = { onSave(kind, name, baseUrl, model, apiKey); name = ""; apiKey = "" },
             enabled = apiKey.isNotBlank(),
@@ -2167,7 +1629,7 @@ private fun ProviderRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    HyleCard(onClick = onEdit) {
+    HylePanel(onClick = onEdit) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2243,7 +1705,7 @@ private fun ProviderForm(
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
-        HyleButton(
+        HylePill(
             if (editing == null) "Save provider" else "Save changes",
             onClick = {
                 onSave(

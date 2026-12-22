@@ -64,8 +64,8 @@ import dev.fonebrew.domain.thread.ThreadGraphExplainPath
 import dev.fonebrew.domain.thread.ThreadGraphNode
 import dev.fonebrew.domain.thread.ThreadMapLayout
 import dev.fonebrew.domain.thread.ThreadNodeKind
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleChip
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleRadialMenu
 import com.asystemofcells.hyle.cells.HyleRadialMenuItem
 import com.asystemofcells.hyle.theme.LocalHyleColors
@@ -199,20 +199,20 @@ fun GraphRoom(
                         // LoopRoom's stateTab chips), not one-shot actions like "‹ Back" (which
                         // stays TextButton — that specific usage is the app-wide dismiss convention).
                         if (deepViewRevealed && graph != null) {
-                            HyleChip(
+                            HyleChoicePill(
                                 selected = showDeepView,
                                 onClick = { showDeepView = true },
                                 label = "Deep view",
                                 modifier = Modifier.padding(end = 4.dp),
                             )
                         }
-                        HyleChip(
+                        HyleChoicePill(
                             selected = showAnalyticsPanel,
                             onClick = { showAnalyticsPanel = !showAnalyticsPanel },
                             label = "Decisions",
                             modifier = Modifier.padding(end = 4.dp),
                         )
-                        HyleChip(
+                        HyleChoicePill(
                             selected = explainMode,
                             onClick = {
                                 explainMode = !explainMode
@@ -222,7 +222,7 @@ fun GraphRoom(
                             label = "Explain path",
                             modifier = Modifier.padding(end = 4.dp),
                         )
-                        HyleChip(
+                        HyleChoicePill(
                             selected = showObserverPanel,
                             onClick = { showObserverPanel = !showObserverPanel },
                             label = "Observations",
@@ -307,7 +307,7 @@ fun GraphRoom(
                     ) {
                         if (!observerEnabled) {
                             Text(
-                                "The observer is off — turn it on in Settings → Global to see " +
+                                "The observer is off — turn it on in Settings, General, to see " +
                                     "descriptive remarks about this graph. Off by default; nothing is " +
                                     "inferred while it's off.",
                                 style = MaterialTheme.typography.labelSmall,
@@ -319,9 +319,9 @@ fun GraphRoom(
                                 if (observerLoading) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                 } else {
-                                    // Fixed per audit: raw TextButton -> HyleButton(secondary) —
+                                    // Fixed per audit: raw TextButton -> HylePill(secondary) —
                                     // same fix rationale as the header chips above.
-                                    HyleButton(
+                                    HylePill(
                                         "Refresh",
                                         onClick = {
                                             observerLoading = true
@@ -391,7 +391,7 @@ fun GraphRoom(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Explain path", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                             if (explainFromId != null || explainToId != null) {
-                                HyleButton(
+                                HylePill(
                                     "Reset",
                                     onClick = { explainFromId = null; explainToId = null },
                                     secondary = true,
@@ -563,7 +563,7 @@ private fun NodeDetailsDialog(node: ThreadGraphNode, onOpen: (() -> Unit)?, onDi
             }
         },
         confirmButton = {
-            if (onOpen != null) HyleButton("Open", onClick = onOpen)
+            if (onOpen != null) HylePill("Open", onClick = onOpen)
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )

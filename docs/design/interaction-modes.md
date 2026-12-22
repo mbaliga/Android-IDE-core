@@ -2,7 +2,7 @@
 
 > Status: **built (bifurcation wave 1, lane R).** The mode-resolution logic
 > (`com.asystemofcells:interaction-mode`'s `ModeDefaults` + this repo's own
-> `domain/mode/ModeLegacySignal.kt`, `domain/mode/GestureModeDefaults.kt`, and
+> `domain/mode/GestureModeDefaults.kt`, and
 > `ui/regular/RegularShellPresenter.kt`) is pure and JVM-tested. The two shells themselves
 > (`ui/spatial/SpatialRoot.kt`, `ui/regular/RegularShell.kt`) and everything about how they
 > render/feel are **owner-verified** — this container has no device (see CLAUDE.md
@@ -55,20 +55,12 @@ SpatialRoot.kt`, **unchanged** by this lane.
 
 `com.asystemofcells.interactionmode.ModeDefaults.defaultFor(hasExplicitChoice, legacySignal)`:
 
-- No explicit choice, no legacy signal → **REGULAR**. Every fresh install starts here.
-- No explicit choice, legacy signal → **ASOC**. Continuity for an install that was already
-  living in the (until now, only) spatial shell.
+- **Fonebrew opens in rooms (asoc) until someone picks tabs** (2026-12-22, when the owner asked
+  for the whole UI to follow the rooms layout). The shared module's own default for a fresh
+  install stays Regular for the other apps; Fonebrew gets rooms by passing `legacySignal = true`,
+  the module's existing way to say "this install lives in rooms".
+- The last page of the first run asks, with rooms already picked; Settings changes it any time.
 - Any explicit choice always wins, in either direction, forever (until changed again).
-
-Fonebrew's own `legacySignal` answer (`domain/mode/ModeLegacySignal.kt`): **`onboardingDone
-|| spatialMapSeen`**, both already persisted by `SessionStore` before this bifurcation
-existed. Either fact alone means this install completed a run of the app back when the
-spatial shell was the *only* shell, so it keeps landing there rather than being silently
-dropped into an unfamiliar Regular layout. `SessionStore.legacySignal(context)` reads this
-directly off `SessionStore`'s own prefs file — a static helper, not a full `SessionStore`
-instance — because `AppContainer` needs it to construct `interactionModeStore` *before*
-`SessionStore` itself exists (that constructor, in turn, needs the resolved mode back, for its
-own gesture-toggle defaults below).
 
 **Message-bubble gesture toggles** (verdict drag / quote-reply drag / radial fan,
 `docs/design/gestures.md`) follow the same "explicit choice always wins" shape one level down:

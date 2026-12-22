@@ -38,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
@@ -70,37 +69,13 @@ import dev.fonebrew.ui.components.SlashCommand
 import dev.fonebrew.ui.components.SlashCommandPopup
 import dev.fonebrew.ui.components.reason
 import dev.fonebrew.ui.components.uiLabel
-import com.asystemofcells.hyle.cells.HyleButton
-import com.asystemofcells.hyle.cells.HyleChip
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.cells.HyleTitle
 import com.asystemofcells.hyle.cells.HyleField as DesktopHyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import kotlinx.coroutines.launch
-
-/**
- * S1's dormant entry pill: sits above [dev.fonebrew.ui.rooms.ChatsRoom]'s tab row, opens
- * [SearchOverlay] on tap. Deliberately not itself editable — typing only ever happens inside
- * the overlay (S1's "dormant" framing).
- */
-@Composable
-fun SearchEntryPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val c = LocalHyleColors.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(c.inset, RoundedCornerShape(999.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("⌕", style = MaterialTheme.typography.titleMedium, color = c.textMid)
-        Spacer(Modifier.width(10.dp))
-        Text("Search conversations", style = MaterialTheme.typography.bodyMedium, color = c.textMid)
-    }
-}
 
 /**
  * The full-screen search overlay (M3 shippable UI: S2 zero state, S3 as-you-type results, S4
@@ -280,7 +255,7 @@ fun SearchOverlay(
                             // The ✕ is display-only — chip.text stays the canonical, reparseable
                             // query fragment.
                             state.chips.forEachIndexed { index, chip ->
-                                HyleChip(true, { viewModel.removeChip(index) }, chip.text + "  ✕")
+                                HyleChoicePill(true, { viewModel.removeChip(index) }, chip.text + "  ✕")
                             }
                         }
                     }
@@ -336,7 +311,7 @@ fun SearchOverlay(
                         modifier = Modifier.fillMaxWidth().padding(20.dp),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        HyleButton("Save search", onClick = { saveDialogOpen = true }, secondary = true)
+                        HylePill("Save search", onClick = { saveDialogOpen = true }, secondary = true)
                     }
                 }
             }
@@ -661,7 +636,7 @@ private fun NoResults(state: SearchPresenter.UiState, onDropFacets: () -> Unit) 
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Spacer(Modifier.height(12.dp))
-            HyleButton("Search without filters", onClick = onDropFacets, secondary = true)
+            HylePill("Search without filters", onClick = onDropFacets, secondary = true)
         } else {
             Text(
                 "Search covers the titles and message text of your ${countPhrase(state.indexedCount)} " +
@@ -851,8 +826,8 @@ private fun SaveSearchDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Save this search") },
         text = { HyleField(value = name, onValueChange = { name = it }, label = "Name", placeholder = "e.g. Open build issues") },
-        confirmButton = { HyleButton("Save", onClick = { onSave(name) }) },
-        dismissButton = { HyleButton("Cancel", onClick = onDismiss, secondary = true) },
+        confirmButton = { HylePill("Save", onClick = { onSave(name) }) },
+        dismissButton = { HylePill("Cancel", onClick = onDismiss, secondary = true) },
     )
 }
 

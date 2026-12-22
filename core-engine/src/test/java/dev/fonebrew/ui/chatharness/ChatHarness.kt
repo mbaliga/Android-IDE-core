@@ -180,6 +180,12 @@ internal class ChatHarness(
         File(context.filesDir, "sd-models").apply { mkdirs() }.let { File(it, name).writeBytes(byteArrayOf(1)) }
     }
 
+    /** A model file lands in app storage the way a finished download does. */
+    fun installLocalModel(name: String) {
+        locals.fileFor(name).writeBytes(byteArrayOf(1))
+        locals.refresh()
+    }
+
     /** Pre-load nodes with explicit `createdAt`s, for tests that need a tree whose branch order does not depend on the wall clock. */
     suspend fun seed(vararg nodes: MessageNode) = nodes.forEach { repository.insert(it) }
 

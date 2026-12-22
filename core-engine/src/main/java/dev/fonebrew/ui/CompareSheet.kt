@@ -21,7 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.asystemofcells.hyle.cells.HyleButton
+import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.tree.SiblingCompares
 
@@ -94,7 +94,7 @@ private fun CompareCard(alt: SiblingCompares.Alternative, onContinue: () -> Unit
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                HyleButton("Continue with this", onClick = onContinue)
+                HylePill("Continue with this", onClick = onContinue)
             }
         }
     }

@@ -35,4 +35,10 @@ class TreeOutlineTest {
         assertTrue(rows.getValue("a").isBranchPoint)
         assertTrue(rows.getValue("c").isLeaf)
     }
+
+    @Test
+    fun stepsInOncePerForkAndNotPerMessage() {
+        val rows = TreeOutline.build(tree(), activeLeafId = "c")
+        assertEquals(listOf("root" to 0, "a" to 0, "b1" to 1, "c" to 1, "b2" to 1), rows.map { it.node.id to it.forks })
+    }
 }
