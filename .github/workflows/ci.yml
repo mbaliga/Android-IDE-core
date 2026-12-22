@@ -244,9 +244,30 @@ jobs:
       - name: Assemble sideload APK (native)
         # Started by hand, it is a trial build that installs beside the real app. The weekly run and
         # the builds Fonebrew asks for itself keep the ordinary identity.
+        # A trial is signed with the owner's key when the FONEBREW_KEYSTORE_* secrets are set, so each one
+        # installs over the last and keeps what was done in it. Without them it gets this runner's own
+        # debug key, and the log says so: the next trial then needs this one removed first.
         env:
           TRIAL: ${{ github.event_name == 'workflow_dispatch' && inputs.fonebrew_nonce == '' }}
-        run: ./gradlew --no-daemon -Pfonebrew.sideBySide="$TRIAL" :app:assembleFullDebug
+          KS_B64: ${{ secrets.FONEBREW_KEYSTORE_BASE64 }}
+          FONEBREW_KEYSTORE_PASSWORD: ${{ secrets.FONEBREW_KEYSTORE_PASSWORD }}
+          FONEBREW_KEYSTORE_ALIAS: ${{ secrets.FONEBREW_KEYSTORE_ALIAS }}
+          FONEBREW_KEY_PASSWORD: ${{ secrets.FONEBREW_KEY_PASSWORD }}
+        run: |
+          STABLE=false
+          if [ "$TRIAL" = true ]; then
+            if [ -n "$KS_B64" ] && [ -n "$FONEBREW_KEYSTORE_PASSWORD" ] \
+                && [ -n "$FONEBREW_KEYSTORE_ALIAS" ] && [ -n "$FONEBREW_KEY_PASSWORD" ]; then
+              export FONEBREW_KEYSTORE_FILE="$RUNNER_TEMP/fonebrew-trial.keystore"
+              trap 'rm -f "$FONEBREW_KEYSTORE_FILE"' EXIT
+              (umask 077; printf '%s' "$KS_B64" | base64 -d > "$FONEBREW_KEYSTORE_FILE")
+              STABLE=true
+            else
+              echo "::notice::No signing key is set, so this trial can't install over an earlier one. Remove the earlier trial first. See docs/play/release-process.md."
+            fi
+          fi
+          unset KS_B64
+          ./gradlew --no-daemon -Pfonebrew.sideBySide="$TRIAL" -Pfonebrew.stableSigning="$STABLE" :app:assembleFullDebug
       - name: APK exists at the expected path (gating)
         # Path correctness stays a hard failure — a wrong output path must red the
         # canary loudly. Split out from the upload step so the upload itself can be
