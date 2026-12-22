@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -61,6 +61,8 @@ fun EditorScreen(
     ws: ProjectWorkspace,
     journal: DraftJournal,
     path: String,
+    /** Open here, with these words marked, instead of at the top. */
+    spot: FileSpot? = null,
     onClose: () -> Unit,
     onAskAgent: () -> Unit,
 ) {
@@ -71,7 +73,7 @@ fun EditorScreen(
             Hint("This file is not opened as text: ${opened.detail}")
             WireButton("‹ Back", onClick = onClose)
         }
-        is DocumentSession.Companion.Opened.Ok -> EditorBody(opened.session, opened.recovered, onClose, onAskAgent)
+        is DocumentSession.Companion.Opened.Ok -> EditorBody(opened.session, opened.recovered, spot, onClose, onAskAgent)
     }
 }
 
@@ -79,6 +81,7 @@ fun EditorScreen(
 private fun EditorBody(
     session: DocumentSession,
     recoveredAtOpen: dev.fonebrew.domain.project.Draft?,
+    spot: FileSpot?,
     onClose: () -> Unit,
     onAskAgent: () -> Unit,
 ) {
@@ -173,11 +176,21 @@ private fun EditorBody(
         }
     }
     Spacer(Modifier.height(6.dp))
-    Box(Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 560.dp).background(c.ink).padding(8.dp).verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    var layout by remember(session) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    // The mark stays until the text changes, because then the place it pointed at may be somewhere else.
+    val mark = remember(session, spot) { spot?.let { rangeOf(session.text, it) } }
+    var marking by remember(session, spot) { mutableStateOf(mark != null) }
+    LaunchedEffect(layout != null, mark) {
+        val at = layout ?: return@LaunchedEffect
+        if (mark != null && marking) scroll.scrollTo((at.getLineTop(at.getLineForOffset(mark.start)) - 120f).toInt().coerceAtLeast(0))
+    }
+    Box(Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 560.dp).background(c.ink).padding(8.dp).verticalScroll(scroll)) {
         BasicTextField(
             value = field,
             onValueChange = { v ->
                 if (session.readOnly) return@BasicTextField
+                if (v.text != field.text) marking = false
                 field = v
                 if (v.text != session.text) session.setText(v.text, System.currentTimeMillis())
                 dirty = session.isDirty
@@ -185,9 +198,21 @@ private fun EditorBody(
             readOnly = session.readOnly,
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, color = c.textHigh),
             cursorBrush = SolidColor(c.violet),
-            modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { ev ->
+            onTextLayout = { layout = it },
+            modifier = Modifier.fillMaxWidth().drawBehind {
+                val at = layout
+                if (marking && mark != null && at != null && mark.end <= at.layoutInput.text.length) drawPath(at.getPathForRange(mark.start, mark.end), c.violetDim)
+            }.onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && ev.isCtrlPressed && ev.key == Key.S) { save(); true } else false
             },
         )
     }
+}
+
+/** Where [spot] is in [text], or null when the file no longer has that line. */
+internal fun rangeOf(text: String, spot: FileSpot): TextRange? {
+    var from = 0
+    repeat(spot.line - 1) { from = text.indexOf('\n', from).let { if (it < 0) return null else it + 1 } }
+    val end = text.indexOf('\n', from).let { if (it < 0) text.length else it }
+    return TextRange((from + spot.startCol).coerceAtMost(end), (from + spot.endCol).coerceAtMost(end))
 }

@@ -223,7 +223,8 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
     val conflicts by c.conflicts.collectAsState()
     val busy by c.busy.collectAsState()
     var section by remember(project.id) { mutableStateOf(Section.FILES) }
-    var editing by remember(project.id) { mutableStateOf<String?>(null) }
+    var editing by remember(project.id) { mutableStateOf<FileSpot?>(null) }
+    val finder = remember(project.id) { dev.fonebrew.domain.project.ProjectFinder(java.io.File(c.path(project))) }
     val ws = remember(project.id) { container.projectWorkspace(project) }
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -253,7 +254,7 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
 
     val open = editing
     if (open != null) {
-        EditorScreen(ws, container.draftJournal, open, onClose = { editing = null; c.refresh() }, onAskAgent = { section = Section.AGENT; editing = null })
+        EditorScreen(ws, container.draftJournal, open.path, spot = open.takeIf { it.line > 0 }, onClose = { editing = null; c.refresh() }, onAskAgent = { section = Section.AGENT; editing = null })
         return
     }
 
@@ -265,7 +266,7 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
     }
     Spacer(Modifier.height(8.dp))
     when (section) {
-        Section.FILES -> FilesSection(ws, onOpen = { editing = it })
+        Section.FILES -> FilesSection(ws, finder, onOpen = { finder.opened(it.path, System.currentTimeMillis()); editing = it })
         Section.CHANGES -> ChangesSection(c, st)
         Section.BRANCHES -> BranchesSection(c, branches, busy == null)
         Section.AGENT -> ProjectAgentPanel(c, project, ws)
@@ -273,7 +274,19 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
 }
 
 @Composable
-private fun FilesSection(ws: dev.fonebrew.domain.project.ProjectWorkspace, onOpen: (String) -> Unit) {
+private fun FilesSection(ws: dev.fonebrew.domain.project.ProjectWorkspace, finder: dev.fonebrew.domain.project.ProjectFinder, onOpen: (FileSpot) -> Unit) {
+    // The list of names is made when the tab opens and again after a file is added.
+    var listed by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(finder) {
+        listed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { finder.refresh() }.getOrDefault(false) }
+    }
+    var typed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    HyleField(typed, { typed = it }, label = "", placeholder = "Find a file, or words inside one", modifier = Modifier.fillMaxWidth())
+    if (typed.isNotBlank()) {
+        if (listed) FindResults(finder, typed, onOpen = { onOpen(FileSpot(it, 0, 0, 0)) }, onOpenAt = onOpen) else Hint("Listing this project's files")
+        return
+    }
+    Spacer(Modifier.height(8.dp))
     var dir by remember { mutableStateOf("") }
     var tick by remember { mutableStateOf(0) }
     var newName by remember { mutableStateOf("") }
@@ -283,14 +296,14 @@ private fun FilesSection(ws: dev.fonebrew.domain.project.ProjectWorkspace, onOpe
         Text("/" + dir, style = MaterialTheme.typography.labelMedium)
     }
     entries.forEach { e ->
-        SettingsLink(e.name + if (e.isDirectory) "/" else "", { if (e.isDirectory) dir = e.path else onOpen(e.path) })
+        SettingsLink(e.name + if (e.isDirectory) "/" else "", { if (e.isDirectory) dir = e.path else onOpen(FileSpot(e.path, 0, 0, 0)) })
     }
     if (entries.isEmpty()) Hint("This folder is empty.")
     Spacer(Modifier.height(8.dp))
     HyleField(newName, { newName = it }, label = "New file in /$dir", modifier = Modifier.fillMaxWidth())
     HylePill("Create and open", enabled = newName.isNotBlank(), onClick = {
         val p = if (dir.isEmpty()) newName.trim() else "$dir/${newName.trim()}"
-        newName = ""; tick++; onOpen(p)
+        newName = ""; tick++; onOpen(FileSpot(p, 0, 0, 0))
     })
 }
 
