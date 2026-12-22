@@ -1,4 +1,4 @@
-package dev.fonebrew.privacy
+package dev.fonebrew.smoke
 
 import android.content.Context
 import android.net.TrafficStats
@@ -64,11 +64,14 @@ class NothingLeavesTest {
 
     private fun present(m: SemanticsMatcher) = compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty()
 
-    private fun waitFor(what: String, condition: () -> Boolean) = try {
+    private fun waitFor(what: String, more: () -> String = { "" }, condition: () -> Boolean) = try {
         compose.waitUntil(30_000, condition)
     } catch (t: androidx.compose.ui.test.ComposeTimeoutException) {
-        throw AssertionError("Timed out waiting for: $what", t)
+        throw AssertionError("Timed out waiting for: $what. ${more()} On screen: ${words()}", t)
     }
+
+    private fun words() = compose.onAllNodes(SemanticsMatcher("anything") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+        .flatMap { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() } }.joinToString(" | ") { it.text }.take(1500)
 
     private fun open(model: String) {
         container.sessionStore.setOnboardingDone()
@@ -88,6 +91,7 @@ class NothingLeavesTest {
 
     @Test fun nothingIsSentUnlessItIsAskedFor() {
         assertTrue("Android gives no count here, so this proves nothing", sent() >= 0 && received() >= 0)
+        assertEquals("bytes sent between installing the app and this test, the tour of its screens included", 0L, sentBeforeThis)
         val before = sent()
 
         open("echo-chatml")
@@ -148,7 +152,7 @@ class NothingLeavesTest {
             container.providerStore.upsert(provider, "not-a-real-key")
             open("cloud:${provider.id}")
             send("for the cloud")
-            waitFor("the provider's answer") { present(hasText("heard in the cloud", substring = true)) }
+            waitFor("the provider's answer", { "Asked $asked, got ${requests.size} requests." }) { present(hasText("heard in the cloud", substring = true)) }
             assertTrue(requests.any { it.contains("for the cloud") && it.contains("Bearer not-a-real-key") })
             assertEquals("who was contacted", setOf("127.0.0.1"), asked.toSet())
         } finally {
@@ -171,5 +175,10 @@ class NothingLeavesTest {
         for (cmd in listOf("mkdir -p $dir", "screencap -p $dir/$name.png")) {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd)).use { it.readBytes() }
         }
+    }
+
+    private companion object {
+        /** Read when this class loads: everything sent since the app was installed, the tour of its screens included. */
+        val sentBeforeThis = TrafficStats.getUidTxBytes(Process.myUid())
     }
 }
