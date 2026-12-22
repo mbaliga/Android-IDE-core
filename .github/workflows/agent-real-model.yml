@@ -19,7 +19,8 @@ on:
 
 concurrency:
   group: agent-real-model-${{ github.ref }}
-  cancel-in-progress: true
+  # An hour of six runners is worth finishing. A later push waits, and replaces any other that waits.
+  cancel-in-progress: false
 
 permissions:
   contents: read
