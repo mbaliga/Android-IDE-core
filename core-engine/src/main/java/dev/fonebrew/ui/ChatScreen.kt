@@ -227,7 +227,6 @@ fun ChatScreen(
     // compaction directives keyed by message id, for the per-bubble controls + curation sheet.
     val verdicts by viewModel.verdicts.collectAsState()
     val messageBookmarks by viewModel.messageBookmarks.collectAsState()
-    val versionsByTip by viewModel.versionsByTip.collectAsState()
     val compactionDirectives by viewModel.compactionDirectives.collectAsState()
     // W1 (vision input): photos picked/captured but not yet sent. State lives on ChatViewModel
     // (not a bare remember{} here — same class of bug as the composer-draft-text bug this
@@ -239,15 +238,10 @@ fun ChatScreen(
     LaunchedEffect(draftKey, input) { viewModel.keepDraft(draftKey, input) }
     val unanswered by viewModel.unanswered.collectAsState()
     val givenBack by viewModel.givenBack.collectAsState()
-    var showModelSheet by remember { mutableStateOf(false) }
-    var showPlus by remember { mutableStateOf(false) }
+    val open = rememberSaveable(saver = OpenInChat.Saver) { OpenInChat() }
     val appContext = LocalContext.current.applicationContext
     val documentStore = remember { (appContext as dev.fonebrew.FonebrewApp).container.documentStore }
     val documents by documentStore.documents.collectAsState()
-    // Not picked up again after the app was closed: a microphone should never open by itself.
-    var talking by remember { mutableStateOf(false) }
-    var showDocuments by remember { mutableStateOf(false) }
-    var readingPlaces by remember { mutableStateOf<List<DocPlace>?>(null) }
     val documentAdder = rememberDocumentAdder(documentStore) { viewModel.addDocument(it.ref()) }
     // W1: gallery pick needs no runtime permission (Android Photo Picker); camera capture writes
     // full-res into AttachmentStore's dir via the FileProvider agent wired in the manifest, so it
@@ -258,7 +252,6 @@ fun ChatScreen(
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         uri?.let { viewModel.attachVideo(it) }
     }
-    var makingVideo by rememberSaveable { mutableStateOf(false) }
     val pendingVideo by viewModel.pendingVideo.collectAsState()
     val videoJobs by viewModel.videoJobs.collectAsState()
     // The contract only returns success/failure, not the Uri — ChatViewModel remembers which
@@ -266,39 +259,7 @@ fun ChatScreen(
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         viewModel.onCameraCaptureResult(success)
     }
-    // docs/design/objects-3d.md §1: the "Generate 3D…" mini-chooser (On-device / Cloud·watched).
-    var showObject3dChooser by remember { mutableStateOf(false) }
-    // The object3d node currently opened in the viewer — (relativePath, format) from the tapped
-    // node's metadata; the loaded content/error is resolved async below (file I/O off the tap).
-    var object3dViewerTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    // WhatsApp-style: the header title opens participants/group info (the interaction-mode
-    // chooser now lives there — see ParticipantsScreen's currentMode/onModeChange), superseding
-    // the old composer-row chips + separate "Participants" TextButton.
-    var showParticipants by remember { mutableStateOf(false) }
-    var actionStep by remember { mutableStateOf<PathView.Step?>(null) }
-    var flagStep by remember { mutableStateOf<PathView.Step?>(null) }
-    // Curation sheet's "Mark branch as Version…" (STUDIO_UX_SPEC.md §4.4): a lightweight
-    // name-entry dialog, same shape as flagStep's own follow-on dialog above.
-    var versionNameStep by remember { mutableStateOf<PathView.Step?>(null) }
-    // THREAD_TOPOLOGY_PLAN.md WP1's TurnActionsSheet rows ("Mark chapter here…"/"Start fresh
-    // session here"): the chapter name prompt reuses versionNameStep's own dialog pattern above;
-    // session-start needs no name prompt, it fires straight from the sheet.
-    var chapterNameStep by remember { mutableStateOf<PathView.Step?>(null) }
-    // Lane A3 (TurnActionsSheet parity): "Read aloud" — the id of the turn currently being
-    // spoken, or null when nothing is. Drives the sheet row's toggle to "Stop reading" and its
-    // visible stop affordance for exactly the turn that's actually playing (see the
-    // OnDeviceReadAloud engine + DisposableEffect below, once ctx0 exists).
     var speakingStepId by remember { mutableStateOf<String?>(null) }
-    // S-new seam (STUDIO_UX_SPEC.md §5.3/§13 S14): the race TurnActionsSheet's "Re-run with…"
-    // row hands off to, when a paid layer has installed RoundtableSlot — see its KDoc. Null in
-    // the bare open core, where that row is never even shown (see TurnActionsSheet below).
-    var roundtableRequest by remember { mutableStateOf<RoundtableRequest?>(null) }
-    var showConversationSheet by remember { mutableStateOf(false) }
-    var showRunning by remember { mutableStateOf(false) }
-    var showMe by rememberSaveable { mutableStateOf(false) }
-    // THREAD_TOPOLOGY_PLAN.md WP7: the Instruments panel — entry from the expanded
-    // InstrumentsStrip below.
-    var showInstruments by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val clipboard = LocalClipboardManager.current
     val snackbar = remember { SnackbarHostState() }
@@ -348,12 +309,7 @@ fun ChatScreen(
     // THREAD_TOPOLOGY_PLAN.md WP4: Settings → Gestures — every switch OFF collapses
     // Modifier.messageGestures back to nothing but the always-available long-press (parity rule,
     // binding constraint 4: gestures are additive sugar, never the only way in).
-    val gestureVerdictDrag by container0.sessionStore.gestureVerdictDragEnabled.collectAsState()
-    val gestureQuoteReply by container0.sessionStore.gestureQuoteReplyEnabled.collectAsState()
-    val gestureRadialFan by container0.sessionStore.gestureRadialFanEnabled.collectAsState()
-    val gestureToggles = remember(gestureVerdictDrag, gestureQuoteReply, gestureRadialFan) {
-        MessageGestureToggles(gestureVerdictDrag, gestureQuoteReply, gestureRadialFan)
-    }
+    val gestureToggles = gestureToggles(container0)
 
     // Lane G / owner ruling 2026-09-06 (open-ux-decisions.md item G, G1-MODIFIED): the per-turn
     // inline cost line only renders when this Settings toggle is on (default off — see
@@ -364,21 +320,7 @@ fun ChatScreen(
     val costCurrencyCode by container0.pricingStore.currencyCode.collectAsState()
     val costLocale = java.util.Locale.getDefault()
 
-    val spend by viewModel.chatSpend.collectAsState()
-    var showLimit by remember { mutableStateOf(false) }
-    val money: (Long) -> String = { dev.fonebrew.domain.format.LocaleFormat.currencyMinor(it, costCurrencyCode, costLocale) }
-    // Only a cloud answer can be held back by it; a model on this phone always goes ahead.
-    val spendNotice = if (state.activeIsCloud) dev.fonebrew.domain.cost.ChatLimits.notice(spend.use, spend.limit, money) else null
-    val spendReached = spendNotice != null && spend.state == dev.fonebrew.domain.cost.ChatLimits.State.REACHED
-
-    val activeDownloads by container0.downloadCenter.active.collectAsState()
-    val backgroundJobs by container0.backgroundJobs.jobs.collectAsState()
-    LaunchedEffect(Unit) {
-        while (true) {
-            container0.backgroundJobs.prune()
-            kotlinx.coroutines.delay(60_000)
-        }
-    }
+    val spending = spendingOfTheChat(viewModel, state, costCurrencyCode, costLocale)
 
     // Slash commands: a keyboard-driven shortcut to the same actions the header chips, "+" sheet,
     // and composer-mode row already expose — nothing here reaches for a navigation hook the
@@ -386,11 +328,11 @@ fun ChatScreen(
     val slashCommands = remember(onOpenChats, onOpenSettings, onOpenTree, onOpenTerminal) {
         listOf(
             SlashCommand("/new", "Start a new chat") { viewModel.newChat() },
-            SlashCommand("/models", "Change the model") { showModelSheet = true },
-            SlashCommand("/voices", "Choose who answers") { showParticipants = true },
+            SlashCommand("/models", "Change the model") { open.models = true },
+            SlashCommand("/voices", "Choose who answers") { open.participants = true },
             SlashCommand("/image", "Make an image") { viewModel.setComposerMode(ComposerMode.IMAGE) },
-            SlashCommand("/video", "Make a video") { makingVideo = true },
-            SlashCommand("/running", "See what is running") { showRunning = true },
+            SlashCommand("/video", "Make a video") { open.makingVideo = true },
+            SlashCommand("/running", "See what is running") { open.running = true },
             SlashCommand("/tree", "See this chat's branches") { onOpenTree() },
             SlashCommand("/chats", "Go to Chats") { onOpenChats() },
             SlashCommand("/terminal", "Go to the terminal") { onOpenTerminal() },
@@ -410,56 +352,7 @@ fun ChatScreen(
     }
     val mentionMatches = matchMentions(input, mentionTargets)
 
-    // THREAD_TOPOLOGY_PLAN.md WP5: ThreadRail — the dash minimap over the active path.
-    val threadMarkers by viewModel.threadMarkers.collectAsState()
-    val railView = remember(state.steps, verdicts, messageBookmarks, versionsByTip, compactionDirectives, threadMarkers, state.genPhase, state.activeModelId, state.models) {
-        // Provenance per turn, resolved the same way every other provenance-tagged surface in
-        // this app does (ModelOption.watched — binding rule 2's own "watched object" flag);
-        // a user/system turn ran no model at all, so it's trivially LOCAL (nothing left the
-        // device), same reasoning ChatViewModel's own private `provenanceFor` uses.
-        val modelsById = state.models.associateBy { it.id }
-        val provenanceOf: (dev.fonebrew.domain.MessageNode) -> dev.fonebrew.domain.provenance.ProvenanceState = { node ->
-            val modelId = node.modelId
-            when {
-                modelId == null -> dev.fonebrew.domain.provenance.ProvenanceState.LOCAL
-                modelsById[modelId]?.watched == true -> dev.fonebrew.domain.provenance.ProvenanceState.CLOUD
-                modelsById[modelId] != null -> dev.fonebrew.domain.provenance.ProvenanceState.LOCAL
-                else -> dev.fonebrew.domain.provenance.ProvenanceState.UNKNOWN // a model no longer in the catalog — honest, not guessed
-            }
-        }
-        val live = if (state.genPhase != GenPhase.IDLE) {
-            dev.fonebrew.ui.state.ThreadRailPresenter.LiveGeneration(watched = modelsById[state.activeModelId]?.watched == true)
-        } else null
-        dev.fonebrew.ui.state.ThreadRailPresenter.present(
-            steps = state.steps,
-            verdicts = verdicts,
-            bookmarks = messageBookmarks,
-            versionsByTip = versionsByTip,
-            directives = compactionDirectives,
-            markersByAnchor = threadMarkers,
-            provenanceOf = provenanceOf,
-            live = live,
-        )
-    }
-    val onRailJump: (String) -> Unit = { nodeId ->
-        val stepIndex = state.steps.indexOfFirst { it.node.id == nodeId }
-        if (stepIndex >= 0) scope.launch { listState.animateScrollToItem(stepIndex) }
-    }
-
-    // Fixed per audit: VerdictDragRibbon's live capture-importance preview used to hardcode
-    // isOnVersionSpine = false everywhere ("not plumbed to the bubble in this WP"). ThreadRail
-    // already computes exactly this fact per-node via a backward pass over versionsByTip
-    // (ThreadRailPresenter.present's own "onOrAfterTip") — reused here, on the active path, so
-    // the drag ribbon's "would keep: …" preview agrees with what ThreadRail itself shows.
-    val onOrAfterVersionTip = remember(state.steps, versionsByTip) {
-        val ids = HashSet<String>()
-        var seenTip = false
-        for (i in state.steps.indices.reversed()) {
-            if (versionsByTip.containsKey(state.steps[i].node.id)) seenTip = true
-            if (seenTip) ids += state.steps[i].node.id
-        }
-        ids
-    }
+    val onOrAfterVersionTip = versionSpine(viewModel, state)
 
     LaunchedEffect(currentFindHit) {
         val hit = currentFindHit ?: return@LaunchedEffect
@@ -481,36 +374,7 @@ fun ChatScreen(
         }
     }
 
-    // Follow the newest words only while the reader is at the end. Scrolling up to reread stops it;
-    // coming back to the end, or sending something, starts it again.
-    var following by remember { mutableStateOf(true) }
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) return@LaunchedEffect
-        if (!listState.canScrollForward) following = true else if (listState.lastScrolledBackward) following = false
-    }
-    // Asked for with the next measure and not as a scroll now: the list hasn't measured what was just
-    // added, so a scroll would find nothing below and leave the new words out of sight.
-    var returnTo by remember { mutableStateOf(viewModel.placeToReturnTo()) }
-    LaunchedEffect(state.steps.size, state.steps.firstOrNull()?.node?.id) {
-        val place = returnTo?.takeIf { state.steps.isNotEmpty() }?.also { returnTo = null }
-        val at = place?.let { p -> state.steps.indexOfFirst { it.node.id == p.nodeId } } ?: -1
-        if (at >= 0) { following = false; listState.requestScrollToItem(at, place!!.offset); return@LaunchedEffect }
-        following = true
-        if (state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
-    }
-    LaunchedEffect(state.streamingTokens.size, state.genPhase, state.councilCards.size) {
-        if (following && state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
-    }
-    LaunchedEffect(listState) {
-        snapshotFlow { if (following || listState.isScrollInProgress) null else listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { at -> if (!listState.isScrollInProgress && returnTo == null) viewModel.keepPlace(at?.let { viewModel.uiState.value.steps.getOrNull(it.first)?.node?.id }, at?.second ?: 0) }
-    }
-    // The keyboard opening takes half the list away; the newest words stay in the half that is left.
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.layoutInfo.viewportSize.height }.collect {
-            if (following && !listState.isScrollInProgress && listState.layoutInfo.totalItemsCount > 2) listState.requestScrollToItem(PAST_THE_END)
-        }
-    }
+    val end = followTheEnd(viewModel, state, listState)
 
     val dictation = rememberDictation(
         onText = { input = appendSpoken(input, it) },
@@ -538,7 +402,7 @@ fun ChatScreen(
             choices = viewModel.modelSizes, preselected = viewModel.preselectedSize, device = viewModel.device,
             downloads = downloads, onDownload = viewModel::downloadModel, onPause = viewModel::pauseDownload,
             onResume = viewModel::resumeDownload, onCancel = viewModel::cancelDownload,
-            onUseKey = { showModelSheet = false; onOpenModels() }, modifier = modifier, title = title,
+            onUseKey = { open.models = false; onOpenModels() }, modifier = modifier, title = title,
         )
     }
 
@@ -569,18 +433,12 @@ fun ChatScreen(
                 line = modelLine(state),
                 status = headerStatus(state),
                 showMenu = true,
-                onMe = { showMe = true },
-                onModel = { if (!state.isGenerating) showModelSheet = true },
-                onMenu = { showConversationSheet = true },
+                onMe = { open.me = true },
+                onModel = { if (!state.isGenerating) open.models = true },
+                onMenu = { open.conversation = true },
             )
             Column(Modifier.weight(1f)) {
-            RunningStrip(
-                // The new chat already shows its own download; say it once.
-                line = runningLine(
-                    if (state.steps.isEmpty() && state.offersModel) emptyList() else activeDownloads.values, backgroundJobs,
-                ),
-                onOpen = { showRunning = true },
-            )
+            RunningNow(viewModel, state, container0, open, onOpenWork)
             if (findOpen) {
                 InChatFindBar(
                     query = findQuery,
@@ -632,12 +490,12 @@ fun ChatScreen(
                             costCurrencyCode = costCurrencyCode,
                             costLocale = costLocale,
                             onSwitch = { dir -> viewModel.switchAlternative(step.node.id, dir) },
-                            onLongPress = { actionStep = step },
+                            onLongPress = { open.step = step },
                             isLast = step.node.id == state.steps.lastOrNull()?.node?.id,
                             readingAloud = speakingStepId == step.node.id,
                             onCopy = { copy(step.node.content) },
                             onReadAloud = { readAloud(step) },
-                            onOpenPlaces = { readingPlaces = it },
+                            onOpenPlaces = { open.places = it },
                             onTryAgain = { viewModel.tryAgain(step.node.id) },
                             videoCard = { id ->
                                 val job = videoJobs[id]
@@ -647,7 +505,7 @@ fun ChatScreen(
                             onCompare = { viewModel.openCompare(step.node.id) },
                             onChooseForMe = { viewModel.chooseForMe(step.node.id) },
                             chooseForMeEnabled = state.genPhase == GenPhase.IDLE,
-                            onOpenObject3d = { path, format -> object3dViewerTarget = path to format },
+                            onOpenObject3d = { path, format -> open.object3d = path to format },
                             bridge = bridge,
                             onViewFullPrior = {
                                 if (srcRoot != null) {
@@ -736,7 +594,7 @@ fun ChatScreen(
                                 card = card,
                                 enabled = state.genPhase == GenPhase.IDLE,
                                 onContinue = { card.nodeId?.let { viewModel.branchFrom(it) } },
-                                onOpenPlaces = { readingPlaces = it },
+                                onOpenPlaces = { open.places = it },
                             )
                         }
                         item("council-actions") {
@@ -758,25 +616,16 @@ fun ChatScreen(
                     item("end") { Spacer(Modifier.height(1.dp)) }
                 }
 
-                if (!following && listState.canScrollForward) {
+                if (!end.following && listState.canScrollForward) {
                     HyleGlyphButton(
                         HyleGlyph.DOWN, "Go to the latest",
-                        onClick = { scope.launch { following = true; listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1) } },
+                        onClick = { scope.launch { end.following = true; listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1) } },
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                         fill = LocalHyleColors.current.inset,
                     )
                 }
 
-                // THREAD_TOPOLOGY_PLAN.md WP5: the dash minimap — hidden whenever the spatial
-                // shell isn't at home (avoids EdgePeek/parked-card collision, per the ThreadRail
-                // section's own gating rule) or there's nothing yet to map.
-                if (atHome && !railView.isEmpty) {
-                    dev.fonebrew.ui.components.ThreadRail(
-                        dashes = railView.dashes,
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        onJump = onRailJump,
-                    )
-                }
+                if (atHome) RailOfTheChat(viewModel, state, listState, Modifier.align(Alignment.CenterEnd))
             }
 
             // On-demand prompt rewrite suggestion (§6b).
@@ -820,7 +669,7 @@ fun ChatScreen(
             // W1 (vision input): photos picked/captured but not yet sent. State lives on
             // ChatViewModel, not a bare remember{} here (see the composer-draft-text bug this
             // deliberately doesn't repeat) — cleared on successful send.
-            ChatDocuments(state.documents, state.activeIsCloud, { showDocuments = true }, viewModel::removeDocument)
+            ChatDocuments(state.documents, state.activeIsCloud, { open.documents = true }, viewModel::removeDocument)
             AddingLine(documentAdder)
             if (pendingAttachments.isNotEmpty()) {
                 PendingAttachmentStrip(
@@ -838,14 +687,14 @@ fun ChatScreen(
 
             when {
                 state.offersModel && !state.standInChosen && state.steps.isNotEmpty() ->
-                    ComposerNotice("There is no model on this phone to answer.", "Get one") { showModelSheet = true }
+                    ComposerNotice("There is no model on this phone to answer.", "Get one") { open.models = true }
                 unanswered != null && unanswered == state.steps.lastOrNull()?.node?.id && state.genPhase == GenPhase.IDLE ->
                     ComposerNotice("The app was closed before this was answered.", "Ask again") { viewModel.answerNow() }
                 state.steps.lastOrNull()?.node?.metadata?.get(Conversations.INTERRUPTED_KEY) == "true" && state.genPhase == GenPhase.IDLE && state.engineAvailable ->
                     ComposerNotice("The app was closed while this was being written.", "Go on") { viewModel.goOn() }
                 state.unavailableReason != null ->
-                    ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { showModelSheet = true }
-                spendNotice != null -> ComposerNotice(spendNotice, if (spendReached) "Choose" else "Change") { showLimit = true }
+                    ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { open.models = true }
+                spending.notice != null -> ComposerNotice(spending.notice, if (spending.reached) "Choose" else "Change") { open.limit = true }
                 state.context?.fits == false ->
                     ComposerNotice("This chat is longer than the model can read at once.", "Shorten it") { viewModel.openCompactionPreview() }
             }
@@ -854,10 +703,10 @@ fun ChatScreen(
                 text = input,
                 onText = { input = it },
                 dictation = dictation,
-                onAdd = { showPlus = true },
+                onAdd = { open.plus = true },
                 onSend = {
                     // The words stay in the box until there is an answer to where they may go.
-                    if (spendReached) showLimit = true
+                    if (spending.reached) open.limit = true
                     else {
                         viewModel.send(input)
                         // Kept too when the message waits for a video to be read.
@@ -865,7 +714,7 @@ fun ChatScreen(
                     }
                 },
                 onStop = { viewModel.stopGeneration() },
-                onTalk = { readAloud.stop(); speakingStepId = null; talking = true },
+                onTalk = { readAloud.stop(); speakingStepId = null; open.talking = true },
             )
             }
         }
@@ -881,78 +730,78 @@ fun ChatScreen(
         }
     }
 
-    if (showModelSheet) {
+    if (open.models) {
         ModelSheet(
             state = state,
-            onSelect = { viewModel.switchModel(it); showModelSheet = false },
-            onManage = { showModelSheet = false; onOpenModels() },
-            onDismiss = { showModelSheet = false },
+            onSelect = { viewModel.switchModel(it); open.models = false },
+            onManage = { open.models = false; onOpenModels() },
+            onDismiss = { open.models = false },
             download = { sizes(Modifier, "Get a model") },
         )
     }
 
     LaunchedEffect(givenBack) { givenBack?.let { if (input.isBlank()) input = it; viewModel.tookBack() } }
 
-    if (talking) VoiceScreen(viewModel, onClose = { talking = false })
+    if (open.talking) VoiceScreen(viewModel, onClose = { open.talking = false })
 
-    if (showDocuments) {
+    if (open.documents) {
         DocumentsSheet(
             documents = documents,
             inUse = state.documents.mapTo(HashSet()) { it.id },
-            onUse = { viewModel.addDocument(it.ref()); showDocuments = false },
-            onAdd = { showDocuments = false; documentAdder.pick() },
-            onMakeLoop = onLoopFromDocument?.let { make -> { doc -> showDocuments = false; make(doc.id) } },
+            onUse = { viewModel.addDocument(it.ref()); open.documents = false },
+            onAdd = { open.documents = false; documentAdder.pick() },
+            onMakeLoop = onLoopFromDocument?.let { make -> { doc -> open.documents = false; make(doc.id) } },
             onDelete = { doc -> viewModel.removeDocument(doc.id); scope.launch { documentStore.remove(doc.id) } },
-            onDismiss = { showDocuments = false },
+            onDismiss = { open.documents = false },
         )
     }
-    readingPlaces?.let { PlacesSheet(documentStore, it) { readingPlaces = null } }
+    open.places?.let { PlacesSheet(documentStore, it) { open.places = null } }
 
-    if (showPlus) {
+    if (open.plus) {
         AddSheet(
             state = state,
             draft = input,
             rewriteHint = remember(input) {
                 PromptLinter.lint(input).findings.firstOrNull { it.severity == LintSeverity.SUGGESTION }?.message
             },
-            onDocument = { showPlus = false; showDocuments = true },
+            onDocument = { open.plus = false; open.documents = true },
             onPhoto = {
                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                showPlus = false
+                open.plus = false
             },
             onCamera = {
                 cameraLauncher.launch(viewModel.newCameraCaptureUri())
-                showPlus = false
+                open.plus = false
             },
-            onMakeImage = { viewModel.setComposerMode(ComposerMode.IMAGE); showPlus = false },
+            onMakeImage = { viewModel.setComposerMode(ComposerMode.IMAGE); open.plus = false },
             onVideo = {
                 videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                showPlus = false
+                open.plus = false
             },
-            onMakeVideo = { showPlus = false; makingVideo = true },
-            onMake3d = { showPlus = false; showObject3dChooser = true },
-            onOpen3dFile = { showPlus = false; object3dPickerLauncher.launch(arrayOf("*/*")) },
+            onMakeVideo = { open.plus = false; open.makingVideo = true },
+            onMake3d = { open.plus = false; open.object3dChooser = true },
+            onOpen3dFile = { open.plus = false; object3dPickerLauncher.launch(arrayOf("*/*")) },
             onWebSearch = { viewModel.toggleWebSearch() },
-            onRewrite = { showPlus = false; viewModel.refinePrompt(input) },
-            onDismiss = { showPlus = false },
+            onRewrite = { open.plus = false; viewModel.refinePrompt(input) },
+            onDismiss = { open.plus = false },
         )
     }
 
-    if (makingVideo) {
+    if (open.makingVideo) {
         val providers by container0.videoProviderStore.providers.collectAsState()
         dev.fonebrew.ui.video.VideoMakeSheet(
             providers = providers.filter { container0.videoProviderStore.hasKey(it.id) },
             draft = input,
             picture = pendingAttachments.firstOrNull()?.let { it.path to it.mime },
-            onMake = { who, ask -> makingVideo = false; input = ""; viewModel.makeVideo(who, ask) },
-            onAddProvider = { makingVideo = false; onOpenModels() },
-            onDismiss = { makingVideo = false },
+            onMake = { who, ask -> open.makingVideo = false; input = ""; viewModel.makeVideo(who, ask) },
+            onAddProvider = { open.makingVideo = false; onOpenModels() },
+            onDismiss = { open.makingVideo = false },
         )
     }
 
     val named = remember { NamedVersionsState() }
-    if (showConversationSheet) {
-        val close = { showConversationSheet = false }
+    if (open.conversation) {
+        val close = { open.conversation = false }
         ConversationSheet(
             state = state,
             colourWords = entropyColoring,
@@ -972,87 +821,28 @@ fun ChatScreen(
                     }
                 }
             },
-            onVoices = { close(); showParticipants = true },
+            onVoices = { close(); open.participants = true },
             versions = named.all.size,
             onVersions = { close(); named.open = true },
             onCompact = { close(); viewModel.openCompactionPreview() },
-            onInstruments = { close(); showInstruments = true },
-            spend = dev.fonebrew.domain.cost.ChatLimits.used(spend.use, spend.limit, money).let { if (spend.limit == null) "Used $it. No limit" else "Used $it" },
-            onSpend = { close(); showLimit = true },
+            onInstruments = { close(); open.instruments = true },
+            spend = spending.line,
+            onSpend = { close(); open.limit = true },
             onColourWords = viewModel::setEntropyColoring,
             onDismiss = close,
         )
     }
 
-    NamedVersions(named, viewModel, reading = showConversationSheet)
+    NamedVersions(named, viewModel, reading = open.conversation)
 
-    if (showLimit) {
-        val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }
-        val spec = container0.modelRegistry.byId(state.activeModelId)
-        dev.fonebrew.ui.chat.ChatLimitSheet(
-            spend = spend, notice = spendNotice, reached = spendReached, currency = costCurrencyCode,
-            unpriced = spec?.takeIf { !state.onFree && !container0.isPriced(it) }?.let { modelName(it.displayName) },
-            here = here?.let { modelName(it.displayName) },
-            onHere = { here?.let { viewModel.switchModel(it.id) }; showLimit = false },
-            onSave = { limit, every -> viewModel.setChatLimit(limit, every); showLimit = false },
-            onDismiss = { showLimit = false },
-        )
-    }
+    if (open.limit) LimitOfTheChat(viewModel, state, container0, spending, costCurrencyCode) { open.limit = false }
 
-    if (showRunning) {
-        RunningSheet(
-            downloads = activeDownloads.values, jobs = backgroundJobs, nameOf = viewModel::downloadName,
-            onPause = viewModel::pauseDownload, onResume = viewModel::resumeDownload, onCancel = viewModel::cancelDownload,
-            onAnswer = onOpenWork?.let { go -> { job ->
-                showRunning = false
-                // The question stands on that project's own agent page.
-                if (job.kind == "agent-project") container0.projectAgentWork.state.value.ask?.let { container0.projectDesk.open(it.project, dev.fonebrew.domain.project.ProjectPart.AGENT) }
-                go(job.kind)
-            } },
-            onDismiss = { showRunning = false },
-        )
-    }
-
-    if (showMe) {
-        Dialog(
-            onDismissRequest = { showMe = false },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                dev.fonebrew.ui.rooms.MeScreen(onClose = { showMe = false })
-            }
-        }
-    }
-
-    if (showObject3dChooser) {
-        Object3dScopeChooserDialog(
-            onPick = { scope -> viewModel.enterObject3dMode(scope); showObject3dChooser = false },
-            onDismiss = { showObject3dChooser = false },
-        )
-    }
-
-    object3dViewerTarget?.let { Object3dViewer(it, container0.object3dStore) { object3dViewerTarget = null } }
-
-    if (showParticipants) {
-        Dialog(
-            onDismissRequest = { showParticipants = false },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                dev.fonebrew.ui.rooms.ParticipantsScreen(
-                    onClose = { showParticipants = false },
-                    conversationId = state.steps.firstOrNull()?.node?.id,
-                    currentMode = state.composerMode,
-                    onModeChange = viewModel::requestComposerMode,
-                )
-            }
-        }
-    }
+    PagesOfTheChat(viewModel, state, container0, open)
 
     SheetsOfTheChat(viewModel, state)
 
-    actionStep?.let { step ->
-        val close = { actionStep = null }
+    open.step?.let { step ->
+        val close = { open.step = null }
         TurnActionsSheet(
             step = step,
             bookmarked = messageBookmarks[step.node.id]?.any { it.ref.blockIndex == null } == true,
@@ -1062,7 +852,7 @@ fun ChatScreen(
             // Still null while the engine starts; only a certain "no" turns the row off.
             readAloudAvailable = ttsAvailable != false,
             onVersions = state.steps.getOrNull(state.steps.indexOfFirst { it.node.id == step.node.id } - 1)
-                ?.takeIf { it.isBranchPoint }?.let { from -> { actionStep = null; viewModel.openCompare(from.node.id) } },
+                ?.takeIf { it.isBranchPoint }?.let { from -> { open.step = null; viewModel.openCompare(from.node.id) } },
             onReadAloud = { readAloud(step) },
             onStopReadAloud = {
                 readAloud.stop()
@@ -1084,9 +874,9 @@ fun ChatScreen(
             onFork = { viewModel.forkFrom(step.node.id); close() },
             onSpawn = { viewModel.spawnFrom(step.node.id); close() },
             onRewind = { viewModel.rewindFrom(step.node.id); close() },
-            onReRunWithModels = { roundtableRequest = RoundtableRequest(originMsgId = step.node.id); close() },
-            onMarkVersion = { versionNameStep = step; close() },
-            onMarkChapter = { chapterNameStep = step; close() },
+            onReRunWithModels = { open.roundtable = RoundtableRequest(originMsgId = step.node.id); close() },
+            onMarkVersion = { open.nameVersion = step; close() },
+            onMarkChapter = { open.nameChapter = step; close() },
             onStartSessionHere = { viewModel.markSessionStart(step.node.id); close() },
             onCompactFromHere = { viewModel.openCompactionPreview(step.node.id); close() },
             onSetFidelity = { fidelity ->
@@ -1094,52 +884,286 @@ fun ChatScreen(
             },
             // Resolves the turn's current level first, so switching this on never lowers it.
             onToggleMustInclude = { viewModel.toggleMustInclude(step.node.id) },
-            onFlag = { flagStep = step; close() },
+            onFlag = { open.flag = step; close() },
             onDismiss = close,
         )
     }
 
-    // S-new seam (STUDIO_UX_SPEC.md §5.3/§13 S14): full-screen, same Dialog(usePlatformDefaultWidth
-    // = false) + fillMaxSize Surface wrapping as showParticipants above — RoundtableSlot's
-    // installed content (like ParticipantsScreen) is plain content, not a self-wrapping screen, so
-    // core owns the chrome. `content` is re-read (not captured once) so a mid-session entitlement
-    // unlock while this exact dialog is already open would still resolve — belt-and-braces, since
-    // roundtableRequest is only ever set from a row that itself checked isInstalled first.
-    roundtableRequest?.let { request ->
+    open.roundtable?.let { request ->
         RoundtableSlot.content?.let { installed ->
             Dialog(
-                onDismissRequest = { roundtableRequest = null },
+                onDismissRequest = { open.roundtable = null },
                 properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
             ) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    installed(request) { roundtableRequest = null }
+                    installed(request) { open.roundtable = null }
                 }
             }
         }
     }
 
-    if (showInstruments) InstrumentsOfTheChat(state, container0) { showInstruments = false }
+    if (open.instruments) InstrumentsOfTheChat(state, container0) { open.instruments = false }
 
-    flagStep?.let { step ->
+    open.flag?.let { step ->
         FlagOutputDialog(
             content = step.node.content,
             modelId = step.node.modelId,
-            onDismiss = { flagStep = null },
+            onDismiss = { open.flag = null },
         )
     }
 
-    versionNameStep?.let { step ->
-        NameDialog("Mark branch as Version", "Name", "e.g. auth-flow v2", { viewModel.markVersion(step.node.id, it) }) { versionNameStep = null }
+    open.nameVersion?.let { step ->
+        NameDialog("Name this branch as a version", "Name", "The shorter plan", { viewModel.markVersion(step.node.id, it) }) { open.nameVersion = null }
     }
 
-    chapterNameStep?.let { step ->
-        NameDialog("Mark chapter here", "Chapter name", "e.g. Auth flow rewrite", { viewModel.markChapter(step.node.id, it) }) { chapterNameStep = null }
+    open.nameChapter?.let { step ->
+        NameDialog("Start a chapter here", "Name", "Choosing the route", { viewModel.markChapter(step.node.id, it) }) { open.nameChapter = null }
     }
 }
 
 // ChatScreen is split into the parts below because Android gives one function 255 easy places to keep
 // things in, and refuses to open a screen that is compiled past what it can check. The tour on the
 // simulated phone opens this screen, so it finds out first.
+
+/** Which sheet or page of the chat is open, and for which turn. Kept together so that [ChatScreen] itself stays small. */
+private class OpenInChat(me: Boolean = false, makingVideo: Boolean = false) {
+    var models by mutableStateOf(false)
+    var plus by mutableStateOf(false)
+    /** Not picked up again after the app was closed: a microphone should never open by itself. */
+    var talking by mutableStateOf(false)
+    var documents by mutableStateOf(false)
+    var places by mutableStateOf<List<DocPlace>?>(null)
+    var makingVideo by mutableStateOf(makingVideo)
+    var object3dChooser by mutableStateOf(false)
+    /** The 3D object being looked at: its file and its format. */
+    var object3d by mutableStateOf<Pair<String, String>?>(null)
+    var participants by mutableStateOf(false)
+    var conversation by mutableStateOf(false)
+    var running by mutableStateOf(false)
+    var limit by mutableStateOf(false)
+    var instruments by mutableStateOf(false)
+    var me by mutableStateOf(me)
+    /** The turn whose menu is open, and the turns being reported, named as a version or made a chapter. */
+    var step by mutableStateOf<PathView.Step?>(null)
+    var flag by mutableStateOf<PathView.Step?>(null)
+    var nameVersion by mutableStateOf<PathView.Step?>(null)
+    var nameChapter by mutableStateOf<PathView.Step?>(null)
+    /** The race "Ask other models the same" hands over to, where a paid layer put one in [RoundtableSlot]. */
+    var roundtable by mutableStateOf<RoundtableRequest?>(null)
+
+    companion object {
+        val Saver = androidx.compose.runtime.saveable.listSaver<OpenInChat, Boolean>({ listOf(it.me, it.makingVideo) }, { OpenInChat(it[0], it[1]) })
+    }
+}
+
+/** Whether the list keeps to the newest words. */
+private class AtTheEnd { var following by mutableStateOf(true) }
+
+@Composable
+private fun followTheEnd(viewModel: ChatViewModel, state: ChatUiState, listState: androidx.compose.foundation.lazy.LazyListState): AtTheEnd {
+    // Follow the newest words only while the reader is at the end. Scrolling up to reread stops it;
+    // coming back to the end, or sending something, starts it again.
+    val end = remember { AtTheEnd() }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) return@LaunchedEffect
+        if (!listState.canScrollForward) end.following = true else if (listState.lastScrolledBackward) end.following = false
+    }
+    // Asked for with the next measure and not as a scroll now: the list hasn't measured what was just
+    // added, so a scroll would find nothing below and leave the new words out of sight.
+    var returnTo by remember { mutableStateOf(viewModel.placeToReturnTo()) }
+    LaunchedEffect(state.steps.size, state.steps.firstOrNull()?.node?.id) {
+        val place = returnTo?.takeIf { state.steps.isNotEmpty() }?.also { returnTo = null }
+        val at = place?.let { p -> state.steps.indexOfFirst { it.node.id == p.nodeId } } ?: -1
+        if (at >= 0) { end.following = false; listState.requestScrollToItem(at, place!!.offset); return@LaunchedEffect }
+        end.following = true
+        if (state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
+    }
+    LaunchedEffect(state.streamingTokens.size, state.genPhase, state.councilCards.size) {
+        if (end.following && state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { if (end.following || listState.isScrollInProgress) null else listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { at -> if (!listState.isScrollInProgress && returnTo == null) viewModel.keepPlace(at?.let { viewModel.uiState.value.steps.getOrNull(it.first)?.node?.id }, at?.second ?: 0) }
+    }
+    // The keyboard opening takes half the list away; the newest words stay in the half that is left.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.viewportSize.height }.collect {
+            if (end.following && !listState.isScrollInProgress && listState.layoutInfo.totalItemsCount > 2) listState.requestScrollToItem(PAST_THE_END)
+        }
+    }
+    return end
+}
+
+/** The dash minimap over the active path. It isn't there until there is something to map. */
+@Composable
+private fun RailOfTheChat(viewModel: ChatViewModel, state: ChatUiState, listState: androidx.compose.foundation.lazy.LazyListState, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    // THREAD_TOPOLOGY_PLAN.md WP5: ThreadRail — the dash minimap over the active path.
+    val verdicts by viewModel.verdicts.collectAsState()
+    val messageBookmarks by viewModel.messageBookmarks.collectAsState()
+    val versionsByTip by viewModel.versionsByTip.collectAsState()
+    val compactionDirectives by viewModel.compactionDirectives.collectAsState()
+    val threadMarkers by viewModel.threadMarkers.collectAsState()
+    val railView = remember(state.steps, verdicts, messageBookmarks, versionsByTip, compactionDirectives, threadMarkers, state.genPhase, state.activeModelId, state.models) {
+        // Provenance per turn, resolved the same way every other provenance-tagged surface in
+        // this app does (ModelOption.watched — binding rule 2's own "watched object" flag);
+        // a user/system turn ran no model at all, so it's trivially LOCAL (nothing left the
+        // device), same reasoning ChatViewModel's own private `provenanceFor` uses.
+        val modelsById = state.models.associateBy { it.id }
+        val provenanceOf: (dev.fonebrew.domain.MessageNode) -> dev.fonebrew.domain.provenance.ProvenanceState = { node ->
+            val modelId = node.modelId
+            when {
+                modelId == null -> dev.fonebrew.domain.provenance.ProvenanceState.LOCAL
+                modelsById[modelId]?.watched == true -> dev.fonebrew.domain.provenance.ProvenanceState.CLOUD
+                modelsById[modelId] != null -> dev.fonebrew.domain.provenance.ProvenanceState.LOCAL
+                else -> dev.fonebrew.domain.provenance.ProvenanceState.UNKNOWN // a model no longer in the catalog — honest, not guessed
+            }
+        }
+        val live = if (state.genPhase != GenPhase.IDLE) {
+            dev.fonebrew.ui.state.ThreadRailPresenter.LiveGeneration(watched = modelsById[state.activeModelId]?.watched == true)
+        } else null
+        dev.fonebrew.ui.state.ThreadRailPresenter.present(
+            steps = state.steps,
+            verdicts = verdicts,
+            bookmarks = messageBookmarks,
+            versionsByTip = versionsByTip,
+            directives = compactionDirectives,
+            markersByAnchor = threadMarkers,
+            provenanceOf = provenanceOf,
+            live = live,
+        )
+    }
+    if (!railView.isEmpty) dev.fonebrew.ui.components.ThreadRail(
+        dashes = railView.dashes, modifier = modifier,
+        onJump = { nodeId ->
+            val at = state.steps.indexOfFirst { it.node.id == nodeId }
+            if (at >= 0) scope.launch { listState.animateScrollToItem(at) }
+        },
+    )
+}
+
+/** The turns up to the last named version, so that what a drag says it would keep agrees with the minimap. */
+@Composable
+private fun versionSpine(viewModel: ChatViewModel, state: ChatUiState): Set<String> {
+    val versionsByTip by viewModel.versionsByTip.collectAsState()
+    return remember(state.steps, versionsByTip) {
+        val ids = HashSet<String>()
+        var seenTip = false
+        for (i in state.steps.indices.reversed()) {
+            if (versionsByTip.containsKey(state.steps[i].node.id)) seenTip = true
+            if (seenTip) ids += state.steps[i].node.id
+        }
+        ids
+    }
+}
+
+@Composable
+private fun gestureToggles(container: dev.fonebrew.di.AppContainer): MessageGestureToggles {
+    val gestureVerdictDrag by container.sessionStore.gestureVerdictDragEnabled.collectAsState()
+    val gestureQuoteReply by container.sessionStore.gestureQuoteReplyEnabled.collectAsState()
+    val gestureRadialFan by container.sessionStore.gestureRadialFanEnabled.collectAsState()
+    return remember(gestureVerdictDrag, gestureQuoteReply, gestureRadialFan) {
+        MessageGestureToggles(gestureVerdictDrag, gestureQuoteReply, gestureRadialFan)
+    }
+}
+
+private class Spending(val spend: dev.fonebrew.ui.ChatSpend, val notice: String?, val reached: Boolean, val line: String)
+
+@Composable
+private fun spendingOfTheChat(viewModel: ChatViewModel, state: ChatUiState, currency: String, locale: java.util.Locale): Spending {
+    val spend by viewModel.chatSpend.collectAsState()
+    val money: (Long) -> String = { dev.fonebrew.domain.format.LocaleFormat.currencyMinor(it, currency, locale) }
+    // Only a cloud answer can be held back by it; a model on this phone always goes ahead.
+    val notice = if (state.activeIsCloud) dev.fonebrew.domain.cost.ChatLimits.notice(spend.use, spend.limit, money) else null
+    val reached = notice != null && spend.state == dev.fonebrew.domain.cost.ChatLimits.State.REACHED
+    val used = dev.fonebrew.domain.cost.ChatLimits.used(spend.use, spend.limit, money)
+    return Spending(spend, notice, reached, if (spend.limit == null) "Used $used. No limit" else "Used $used")
+}
+
+@Composable
+private fun LimitOfTheChat(viewModel: ChatViewModel, state: ChatUiState, container: dev.fonebrew.di.AppContainer, spending: Spending, currency: String, onClose: () -> Unit) {
+    val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }
+    val spec = container.modelRegistry.byId(state.activeModelId)
+    dev.fonebrew.ui.chat.ChatLimitSheet(
+        spend = spending.spend, notice = spending.notice, reached = spending.reached, currency = currency,
+        unpriced = spec?.takeIf { !state.onFree && !container.isPriced(it) }?.let { modelName(it.displayName) },
+        here = here?.let { modelName(it.displayName) },
+        onHere = { here?.let { viewModel.switchModel(it.id) }; onClose() },
+        onSave = { limit, every -> viewModel.setChatLimit(limit, every); onClose() },
+        onDismiss = { onClose() },
+    )
+}
+
+/** The line that says what is running, and the sheet it opens. */
+@Composable
+private fun RunningNow(viewModel: ChatViewModel, state: ChatUiState, container: dev.fonebrew.di.AppContainer, open: OpenInChat, onOpenWork: ((kind: String) -> Unit)?) {
+    val activeDownloads by container.downloadCenter.active.collectAsState()
+    val backgroundJobs by container.backgroundJobs.jobs.collectAsState()
+    LaunchedEffect(Unit) {
+        while (true) {
+            container.backgroundJobs.prune()
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+    RunningStrip(
+        // The new chat already shows its own download; say it once.
+        line = runningLine(if (state.steps.isEmpty() && state.offersModel) emptyList() else activeDownloads.values, backgroundJobs),
+        onOpen = { open.running = true },
+    )
+    if (open.running) {
+        RunningSheet(
+            downloads = activeDownloads.values, jobs = backgroundJobs, nameOf = viewModel::downloadName,
+            onPause = viewModel::pauseDownload, onResume = viewModel::resumeDownload, onCancel = viewModel::cancelDownload,
+            onAnswer = onOpenWork?.let { go -> { job ->
+                open.running = false
+                // The question stands on that project's own agent page.
+                if (job.kind == "agent-project") container.projectAgentWork.state.value.ask?.let { container.projectDesk.open(it.project, dev.fonebrew.domain.project.ProjectPart.AGENT) }
+                go(job.kind)
+            } },
+            onDismiss = { open.running = false },
+        )
+    }
+}
+
+/** What covers the chat: you, who answers, and 3D objects. */
+@Composable
+private fun PagesOfTheChat(viewModel: ChatViewModel, state: ChatUiState, container: dev.fonebrew.di.AppContainer, open: OpenInChat) {
+    if (open.me) {
+        Dialog(
+            onDismissRequest = { open.me = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                dev.fonebrew.ui.rooms.MeScreen(onClose = { open.me = false })
+            }
+        }
+    }
+
+    if (open.object3dChooser) {
+        Object3dScopeChooserDialog(
+            onPick = { scope -> viewModel.enterObject3dMode(scope); open.object3dChooser = false },
+            onDismiss = { open.object3dChooser = false },
+        )
+    }
+
+    open.object3d?.let { Object3dViewer(it, container.object3dStore) { open.object3d = null } }
+
+    if (open.participants) {
+        Dialog(
+            onDismissRequest = { open.participants = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                dev.fonebrew.ui.rooms.ParticipantsScreen(
+                    onClose = { open.participants = false },
+                    conversationId = state.steps.firstOrNull()?.node?.id,
+                    currentMode = state.composerMode,
+                    onModeChange = viewModel::requestComposerMode,
+                )
+            }
+        }
+    }
+}
 
 /** What the chat itself asks for: who may answer, a change of who answers, versions, and shortening. */
 @Composable
