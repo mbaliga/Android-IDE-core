@@ -1,6 +1,8 @@
 package dev.fonebrew.ui.search
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,10 +40,12 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +66,7 @@ import com.mikepenz.markdown.m3.Markdown
 import dev.fonebrew.domain.ask.AskSource
 import dev.fonebrew.domain.markdown.StreamingMarkdown
 import dev.fonebrew.domain.model.ModelSpec
+import dev.fonebrew.domain.search.SnippetText
 import dev.fonebrew.domain.search.ExplainField
 import dev.fonebrew.domain.search.GraphAdjacentRecall
 import dev.fonebrew.domain.search.MatchExplanation
@@ -130,6 +135,7 @@ fun SearchOverlay(
     }
     // Esc closes, Ctrl+S saves, Ctrl+Enter opens the first result. Plain Enter and Tab stay the field's.
     val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(enabled = answer != null) { viewModel.leaveAnswer() }
@@ -151,7 +157,8 @@ fun SearchOverlay(
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     HyleGlyphButton(HyleGlyph.BACK, "Back", { if (answer != null) viewModel.leaveAnswer() else dismiss() })
-                    HyleField(state.queryText, viewModel::onQueryChange, placeholder = "Search, or ask a question", modifier = Modifier.weight(1f), fieldModifier = Modifier.focusRequester(focus))
+                    HyleField(state.queryText, viewModel::onQueryChange, placeholder = "Search, or ask a question", modifier = Modifier.weight(1f), fieldModifier = Modifier.focusRequester(focus),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }))
                     HyleGlyphButton(HyleGlyph.INFO, if (state.operatorsExpanded) "Hide ways to narrow it down" else "Ways to narrow it down", viewModel::toggleOperators, tint = c.textMid, glyphSize = 18.dp)
                 }
                 Column(Modifier.padding(horizontal = 24.dp)) {
@@ -182,7 +189,7 @@ fun SearchOverlay(
                     state.indexing -> Middle(if (state.indexedCount > 0) "Reading your chats, ${countPhrase(state.indexedCount)} so far" else "Reading your chats", busy = true)
                     state.isZeroState -> ZeroState(state, viewModel::applySavedSearch, viewModel::deleteSavedSearch, viewModel::clearRecentSearches)
                     else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
-                        if (askable) item("ask") { AskRow(model, viewModel::ask) }
+                        if (askable) item("ask") { AskRow(model) { keyboard?.hide(); viewModel.ask() } }
                         if (state.isNoResults) item("none") { NoResults(state, viewModel::dropFacets) }
                         items(state.rows, key = { it.convId }) { row -> ResultRowView(row, onOpen = { open(row) }, onMore = { more = row }) }
                         if (state.rows.isNotEmpty()) item("save") {
@@ -267,7 +274,7 @@ private fun SourceRow(source: AskSource, onOpen: () -> Unit) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(source.passage.docTitle, style = MaterialTheme.typography.bodyLarge, color = c.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text((if (source.chatId != null) "Chat  \u00b7  " else "Document  \u00b7  ") + source.passage.label, style = MaterialTheme.typography.bodySmall, color = c.textMid)
-            Text(source.passage.text.replace(Regex("\\s+"), " ").trim(), style = MaterialTheme.typography.bodyMedium, color = c.textMid, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(SnippetText.clean(source.passage.text), style = MaterialTheme.typography.bodyMedium, color = c.textMid, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
