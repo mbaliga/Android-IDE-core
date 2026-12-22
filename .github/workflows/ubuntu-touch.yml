@@ -79,7 +79,10 @@ jobs:
       - name: The runtime, the jars and the tools
         run: ubuntu-touch/package/parts.sh
       - name: Clickable
-        run: pipx install clickable-ut==8.10.0
+        run: |
+          pipx install clickable-ut==8.10.0
+          # Clickable takes podman when it is there, and this machine's podman can't unpack the kit.
+          sudo rm -f /usr/bin/podman
       - name: The package for 24.04, checked by click-review
         working-directory: ubuntu-touch
         run: clickable build --arch ${{ matrix.arch }}
