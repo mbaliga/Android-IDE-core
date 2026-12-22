@@ -270,7 +270,7 @@ class EmulatorSmokeTest {
             assertTrue(git.status(dir.absolutePath).isClean)
             assertEquals("main", git.branches(dir.absolutePath).current)
 
-            val doc = (dev.fonebrew.domain.project.DocumentSession.open(ws, "a.txt", container.draftJournal)
+            val doc = (dev.fonebrew.domain.project.DocumentSession.open(ws, "a.txt", container.draftJournal(rec))
                 as dev.fonebrew.domain.project.DocumentSession.Companion.Opened.Ok).session
             doc.setText("hello world\n")
             File(dir, "a.txt").writeText("changed elsewhere\n")
