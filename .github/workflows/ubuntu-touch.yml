@@ -2,7 +2,7 @@
 name: ubuntu-touch
 on:
   push:
-    branches: ["claude/fonebrew-ubuntu-touch*"]
+    branches: [main]
     paths: ["ubuntu-touch/**", ".github/workflows/ubuntu-touch.yml", "core-engine/src/main/java/**", "core-engine/src/main/sqldelight/**", "contracts/kotlin/**", "gradle/libs.versions.toml"]
   pull_request:
     paths: ["ubuntu-touch/**", ".github/workflows/ubuntu-touch.yml", "core-engine/src/main/java/**", "core-engine/src/main/sqldelight/**", "contracts/kotlin/**", "gradle/libs.versions.toml"]
