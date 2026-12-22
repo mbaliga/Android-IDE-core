@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://android-ide-core.dev.fonebrew/schemas/devices/firmware-artifact.schema.json",
-  "$comment": "LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md. FirmwareArtifact per FB-RAT-DEV-002 (device object model). Typically carried as the `payload` of a ContractEnvelope<FirmwareArtifact> (see schemas/common/envelope.schema.json). `firmwareArtifactId` is this object's own FB-RAT-COM-002 stable ID.",
+  "$comment": "Apache-2.0 — see LICENSING.md. FirmwareArtifact per FB-RAT-DEV-002 (device object model). Typically carried as the `payload` of a ContractEnvelope<FirmwareArtifact> (see schemas/common/envelope.schema.json). `firmwareArtifactId` is this object's own FB-RAT-COM-002 stable ID.",
   "title": "FirmwareArtifact",
   "description": "A firmware image that can be flashed to a device: the underlying byte artifact (digest, storage, verification, build provenance — reused wholesale from schemas/common/artifact-ref.schema.json, not redefined), which boards it is compatible with (FB-RAT-DEV-007 wrong-board block needs this), its memory-layout expectations, and its signing status. See docs/ratified/DEVICE_STATE_AND_SAFETY_SPEC.md §2/§4.",
   "type": "object",

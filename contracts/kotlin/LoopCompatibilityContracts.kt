@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // LoopCompatibilityContracts.kt — the "compatibility" domain's shared wire-shape data class.
 //

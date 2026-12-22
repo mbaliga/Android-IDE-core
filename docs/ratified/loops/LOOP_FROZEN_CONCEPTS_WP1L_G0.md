@@ -1,6 +1,6 @@
 # Loop Frozen Concepts — WP-1L-G0
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** GATE CLEARED, 2026-08-07. **Gate:** WP-1L-G0, declared absolute in the Fonebrew
 handoff pack's master prompt — "nothing downstream is testable until these are written down"

@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: Apache-2.0
 //
 // IntegrationContracts.kt — the "integration" domain's shared wire-shape data classes:
 // the CSApp file lane, the Assay repo lane, the shared ImportPreview/ImportReceipt grammar
