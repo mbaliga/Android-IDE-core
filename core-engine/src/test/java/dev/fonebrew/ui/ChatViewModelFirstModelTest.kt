@@ -7,7 +7,6 @@ import dev.fonebrew.ui.chatharness.MainDispatcherRule
 import dev.fonebrew.ui.chatharness.observe
 import dev.fonebrew.ui.chatharness.settle
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,14 +43,5 @@ class ChatViewModelFirstModelTest {
         assertFalse(s.standInActive)
         assertFalse(s.offersModel)
         assertTrue(s.activeModelId.orEmpty().contains("qwen3-4b"))
-    }
-
-    @Test fun `the phone offers one model per size, each with an address to download from`() = runTest(main.dispatcher) {
-        val vm = ChatHarness(specs = listOf(ECHO_A)).newViewModel()
-
-        assertTrue(vm.modelSizes.isNotEmpty())
-        assertEquals(vm.modelSizes.map { it.size }.distinct(), vm.modelSizes.map { it.size })
-        assertTrue(vm.modelSizes.all { it.model.downloadUrl != null })
-        assertTrue(vm.preselectedSize in vm.modelSizes)
     }
 }

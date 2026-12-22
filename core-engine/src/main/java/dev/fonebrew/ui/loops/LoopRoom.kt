@@ -1012,10 +1012,10 @@ fun LoopRoom(
                 // skipped for as long as that banner is unresolved).
                 if (pendingRecovery == null && draftLifecycle is DraftLifecycleState.DirtyJournaled) {
                     Text(
-                        "Autosaving… (${draftJournal.entriesSoFar().size} distinct edit(s) journaled this session)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        "Draft kept on this phone",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMid,
+                        modifier = Modifier.padding(horizontal = 24.dp),
                     )
                 }
                 runForkNote?.let {

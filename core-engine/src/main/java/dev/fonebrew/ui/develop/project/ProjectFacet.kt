@@ -95,7 +95,7 @@ private fun ProjectList(c: ProjectController) {
         Spacer(Modifier.height(6.dp))
     }
     Spacer(Modifier.height(8.dp))
-    Text("Clone a repository", style = MaterialTheme.typography.labelMedium)
+    Text("Clone a repository", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
     HyleField(url, { url = it }, label = "Repository address", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
     HyleField(name, { name = it }, label = "Name (optional)", modifier = Modifier.fillMaxWidth())
