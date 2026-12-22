@@ -26,6 +26,7 @@ import dev.fonebrew.domain.gitcore.diffTrees
 import dev.fonebrew.domain.gitcore.diffWorktree
 import dev.fonebrew.domain.gitcore.unifiedDiff
 import dev.fonebrew.domain.project.DocumentSession
+import dev.fonebrew.domain.project.Draft
 import dev.fonebrew.domain.project.FileAnswer
 import dev.fonebrew.domain.project.PracticeProject
 import dev.fonebrew.domain.project.ProjectEvent
@@ -141,8 +142,17 @@ internal fun Rooms.develop(wire: Wire) {
             val path = a.must("path")
             when (val o = DocumentSession.open(ws, path, c.draftJournal(p))) {
                 is DocumentSession.Companion.Opened.Refused -> say(o.detail.replaceFirstChar { it.uppercase() })
-                is DocumentSession.Companion.Opened.Ok -> obj("path" to path, "text" to o.session.text, "revision" to o.session.revision, "readOnly" to o.session.readOnly, "note" to if (o.session.readOnly) "This file can be read and not changed." else "")
+                is DocumentSession.Companion.Opened.Ok -> obj("path" to path, "text" to o.session.text, "revision" to o.session.revision, "readOnly" to o.session.readOnly, "note" to if (o.session.readOnly) "This file can be read and not changed." else "", "kept" to o.recovered?.let { obj("text" to it.text, "revision" to (it.baseRevision ?: "")) })
             }
+        }
+    }
+    // Ubuntu Touch may close an app that was left, without another word, so what isn't saved is kept beside the project.
+    wire.op("project.keep") { a ->
+        files(a) { _, p ->
+            val j = c.draftJournal(p); val path = a.must("path")
+            if (!a.on("unsaved")) j.clear(path)
+            else if (!j.put(Draft(path, a.text("revision").ifEmpty { null }, a.text("text"), System.currentTimeMillis()))) say("There is no room on this phone to keep what you haven't saved.")
+            null
         }
     }
     wire.op("project.save") { a ->
@@ -238,6 +248,14 @@ internal fun Rooms.develop(wire: Wire) {
         null
     }
     wire.op("project.push") { a -> val p = project(a.must("id")); work("Pushing ${p.name}") { git.push(dir(p)) }; obj("line" to "Pushed.") }
+    wire.op("project.sendTo") { a ->
+        val p = project(a.must("id")); val url = a.must("url").trim()
+        if (p.remoteUrl != null) say("It goes to ${p.remoteUrl} already.")
+        try { ProjectRegistry.checkAddress(url) } catch (_: IllegalArgumentException) { say("Leave the password out of the address. Sign-ins are in Settings, Dev.") }
+        // Kept only once it has worked, so an address with a slip in it can be typed again.
+        work("Pushing ${p.name}") { git.firstPush(dir(p), url); c.projectRegistry.commit(p.copy(remoteUrl = url)) }
+        obj("line" to "Pushed. From now on it goes there.")
+    }
     wire.op("project.pull") { a ->
         val p = project(a.must("id"))
         obj("line" to work("Pulling ${p.name}") {

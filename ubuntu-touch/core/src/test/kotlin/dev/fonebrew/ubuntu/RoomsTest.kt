@@ -136,7 +136,13 @@ class RoomsTest {
         val project = Core.watch("project", "id" to id)
         Core.until(project, "the change") { it.rows("changes").any { c -> c.getString("path") == "src/a.txt" } }
         assertTrue("someone else's change was written over", Core.done("project.save", "id" to id, "path" to "src/a.txt", "text" to "mine", "revision" to open.getString("revision")).getBoolean("conflict"))
+        Core.done("project.keep", "id" to id, "path" to "src/a.txt", "revision" to "older", "unsaved" to true, "text" to "half a word")
+        assertEquals("half a word", Core.done("project.open", "id" to id, "path" to "src/a.txt").getJSONObject("kept").getString("text"))
+        Core.done("project.keep", "id" to id, "path" to "src/a.txt", "unsaved" to false)
+        assertTrue(Core.done("project.open", "id" to id, "path" to "src/a.txt").isNull("kept"))
         Core.done("project.commit", "id" to id, "message" to "First")
+        assertFalse(Core.ask("project.sendTo", "id" to id, "url" to "http://127.0.0.1:9/nowhere.git").getBoolean("ok"))
+        assertTrue("an address that failed was kept", Core.state("project", "id" to id).isNull("remote"))
         val s = Core.until(project, "the commit") { it.rows("changes").isEmpty() && it.rows("log").isNotEmpty() }
         assertEquals("First", s.rows("log").first().getString("line"))
         assertTrue(Core.done("project.find", "id" to id, "words" to "two").rows().any { it.getString("path") == "src/a.txt" })
