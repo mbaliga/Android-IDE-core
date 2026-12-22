@@ -41,7 +41,8 @@ class RegexOnAndroidTest {
         assertTrue(files.size > 600)
         val bad = files.flatMap { f ->
             written.findAll(f.readText()).mapNotNull { m ->
-                val raw = m.groups[1]?.value ?: m.groupValues[2].replace("\\\\", "\u0000").replace("\\$", "$").replace("\\\"", "\"").replace("\u0000", "\\")
+                // What Kotlin puts in for ${...} isn't part of the pattern as written.
+                val raw = m.groups[1]?.value ?: m.groupValues[2].replace(Regex("(?<!\\\\)\\$\\{[^}]*\\}"), "x").replace("\\\\", "\u0000").replace("\\$", "$").replace("\\\"", "\"").replace("\u0000", "\\")
                 "${f.name}: $raw".takeIf { bareBrace(raw) }
             }
         }
