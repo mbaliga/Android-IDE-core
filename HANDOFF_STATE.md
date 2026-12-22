@@ -1,6 +1,6 @@
 # HANDOFF_STATE.md — android-ide-core
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `GPL-3.0-or-later` — see `LICENSING.md`.
 
 Resume seam for the Fonebrew handoff-pack build-out (`fonebrew_handoff/` pack, prepared
 2026-08-07). Read this file first in any future session touching this work before re-reading the
