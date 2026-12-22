@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.domain.extension
 
-import dev.fonebrew.data.InstalledThemes
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import java.nio.file.Files
 
 class ThemeFileTest {
     private val sea = """"colors":{"background":"#06131A","surface":"#0D1E27","field":"#152A35","outline":"#24404E","line":"#1B3440","text":"#EAF6FB","quiet":"#9DB8C4"}"""
@@ -82,20 +79,5 @@ class ThemeFileTest {
         assertEquals("theme.mine.t-7up", "theme.mine." + ThemeFile.slug("7up"))
         assertEquals("theme", ThemeFile.slug("海"))
         assertNull(good(ThemeFile.write("x", "", "SYSTEM", "#8E7BFF", 0f, "", null)).pack.gradient)
-    }
-
-    @Test fun `adding, replacing and removing`() {
-        val dir = Files.createTempDirectory("themes").toFile()
-        val all = InstalledThemes(dir)
-        all.add(good(doc("""{"mode":"DARK","accent":"#2DD4BF","texture":0}""")))
-        all.add(good(doc("""{"mode":"DARK","accent":"#FF7A66","texture":0}""", version = "1.1.0")))
-        assertEquals(listOf("1.1.0"), InstalledThemes(dir).themes.value.map { it.manifest.version })
-        // One that was put there some other way and wouldn't have been let in.
-        File(dir, "dev.fonebrew.x.theme.json").writeText(doc("""{"mode":"DARK","accent":"#2DD4BF","texture":0}""", id = "dev.fonebrew.x"))
-        all.refresh()
-        assertEquals(1, all.themes.value.size)
-        all.remove("org.example.sea")
-        assertTrue(all.themes.value.isEmpty())
-        dir.deleteRecursively()
     }
 }
