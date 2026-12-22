@@ -223,11 +223,10 @@ fun ChatsRoom(
                     }
                 }
             }
-            HylePill(
-                "New chat", { viewModel.newChat(); onClose() },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
-                enabled = !busy, glyph = HyleGlyph.ADD, height = 56.dp,
-            )
+            Row(Modifier.align(Alignment.BottomEnd).padding(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HylePill("Incognito", container::openIncognito, enabled = !busy, secondary = true, height = 56.dp)
+                HylePill("New chat", { viewModel.newChat(); onClose() }, enabled = !busy, glyph = HyleGlyph.ADD, height = 56.dp)
+            }
         }
     }
 

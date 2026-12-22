@@ -725,6 +725,37 @@ class AppContainer(context: Context) {
         return try { local.loadModel(here.modelPath!!, here.contextWindow); dev.fonebrew.data.OnPhoneJudge(here.displayName, local) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
     }
 
+    /** The chat that is never kept. Everything it is handed is here to see: models, and a count of cloud amounts. */
+    val incognito: dev.fonebrew.data.incognito.IncognitoChat by lazy {
+        dev.fonebrew.data.incognito.IncognitoChat(
+            workScope, modelRegistry::byId, { engineProvider.engineFor(it) },
+            busy = { if (generationStatus.state.value.phase == dev.fonebrew.data.GenerationStatus.Phase.IDLE) null else "Another chat is still being answered. Try again when it is done." },
+            keepAlive = { on ->
+                if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "incognito")
+                else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "incognito")
+            },
+            count = { spec, engine ->
+                (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 }?.let { u ->
+                    spec.providerId?.let { freeTierUsageStore.record(it, u.inputTokens.toLong(), u.outputTokens.toLong()) }
+                    ledgerStore.append(
+                        dev.fonebrew.domain.ledger.LedgerCapture.singleTurn(
+                            System.currentTimeMillis(), dev.fonebrew.data.incognito.IncognitoChat.USAGE_ID, java.util.UUID.randomUUID().toString(), null,
+                            spec.id, spec.providerId ?: "cloud", dev.fonebrew.domain.ledger.Tier.CLOUD, u.inputTokens.toLong(), u.outputTokens.toLong(),
+                            u.toAdviceCost(pricingStore.book.value.priceFor(engine.tokenizerId)).moneyMinor, 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
+                        ),
+                    )
+                }
+            },
+        )
+    }
+
+    /** Opens it on the chat's own model when that one runs here, or else the first one that does: never on a cloud model by itself. */
+    fun openIncognito() {
+        val here = listOfNotNull(sessionStore.activeModelId.value?.let(modelRegistry::byId)) + modelRegistry.allSpecs()
+        incognito.open(here.firstOrNull { it.isOnDevice && it.runtime != dev.fonebrew.domain.model.Runtime.ECHO_DEV && engineProvider.isRunnable(it) }?.id
+            ?: sessionStore.activeModelId.value?.let(modelRegistry::byId)?.takeIf { it.isOnDevice }?.id)
+    }
+
     /** One file with everything in it, out and back in. */
     val copyOfEverything: dev.fonebrew.data.backup.CopyOfEverything by lazy { dev.fonebrew.data.backup.CopyOfEverything(this, context.filesDir) }
     /** The same file, saved into a folder the owner chose without being asked each time. Off until turned on. */

@@ -925,6 +925,7 @@ fun ChatScreen(
             state = state,
             colourWords = entropyColoring,
             onNewChat = { close(); viewModel.newChat() },
+            onIncognito = { close(); container0.openIncognito() },
             onFind = { close(); findOpen = true },
             onTree = { close(); onOpenTree() },
             onLoop = onLoopFromDocument?.let { make ->

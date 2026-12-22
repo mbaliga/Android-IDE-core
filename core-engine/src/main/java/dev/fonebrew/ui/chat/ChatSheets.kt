@@ -231,6 +231,7 @@ fun ConversationSheet(
     state: ChatUiState,
     colourWords: Boolean,
     onNewChat: () -> Unit,
+    onIncognito: () -> Unit,
     onFind: () -> Unit,
     onTree: () -> Unit,
     /** Null where there is no Loops room to take it to. */
@@ -245,6 +246,7 @@ fun ConversationSheet(
     onDismiss: () -> Unit,
 ) = ChatSheet(onDismiss) {
     SheetRow("New chat", HyleGlyph.ADD, onClick = onNewChat)
+    SheetRow("Incognito chat", detail = "Nothing in it is kept", onClick = onIncognito)
     if (state.steps.isNotEmpty()) {
         SheetRow("Find in this chat", HyleGlyph.SEARCH, onClick = onFind)
         SheetRow("See its branches", HyleGlyph.TREE, onClick = onTree)

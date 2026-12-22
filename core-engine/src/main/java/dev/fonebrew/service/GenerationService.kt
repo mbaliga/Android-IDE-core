@@ -58,6 +58,12 @@ class GenerationService : Service() {
         return START_NOT_STICKY
     }
 
+    /** Swiped away in Recents while an answer was being written: an incognito chat ends with the task. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        (application as? dev.fonebrew.FonebrewApp)?.containerOrNull?.incognito?.close()
+        super.onTaskRemoved(rootIntent)
+    }
+
     private fun ensureChannel() {
         val mgr = getSystemService(NotificationManager::class.java)
         if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
