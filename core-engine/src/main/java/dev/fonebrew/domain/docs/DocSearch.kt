@@ -94,6 +94,8 @@ class DocSearch(val docId: String, val document: ReadDocument) {
         private const val PLACE_BONUS = 100.0
         private const val CHUNK_WORDS = 170
         private const val OVERLAP_WORDS = 30
+        /** A passage this far below the best one is about something else. */
+        private const val WORTH_READING = 0.3
         private val PLACE = Regex("\\b(page|slide|chapter|part|message|sheet)s?\\s+(\\d{1,4})\\b", RegexOption.IGNORE_CASE)
         private val WHOLE = Regex(
             "\\b(summar\\w*|overview|gist|tl;?dr|key points|main points|outline|what is (this|it) about|what's (this|it) about|whole (document|thing|book))\\b",
@@ -156,6 +158,46 @@ class DocSearch(val docId: String, val document: ReadDocument) {
             }
             val position = docs.withIndex().associate { it.value.docId to it.index }
             return taken.sortedWith(compareBy({ position[it.docId] }, { it.order }))
+        }
+
+        /** The words of a question that say what it is about, as they were typed. */
+        fun subject(query: String): List<String> =
+            Segmenter.segment(query).map { it.normalized }.filterNot { Stemmer.maybeStem(it) in COMMON }.distinct()
+
+        /**
+         * The passages that answer [query] best across everything in [docs], best first. Rarity is
+         * counted over all of them together, so a word every chat uses weighs little wherever it is
+         * found, and one long document can't outrank a short chat by its length alone.
+         */
+        fun bestAcross(docs: List<DocSearch>, query: String, budget: Int, most: Int): List<Passage> {
+            val terms = tokens(query).filterNot { it in COMMON }.distinct()
+            val entries = docs.sumOf { it.entries.size }
+            if (terms.isEmpty() || entries == 0) return emptyList()
+            val seen = terms.associateWith { t -> docs.sumOf { it.seenIn[t] ?: 0 } }
+            val average = docs.sumOf { d -> d.entries.sumOf { it.length } }.toDouble().coerceAtLeast(1.0) / entries
+            val scored = docs.flatMap { d ->
+                d.entries.mapNotNull { e ->
+                    val matched = terms.count { it in e.counts }
+                    if (matched == 0) return@mapNotNull null
+                    val words = terms.sumOf { t ->
+                        val n = e.counts[t] ?: return@sumOf 0.0
+                        ln(1 + (entries - seen.getValue(t) + 0.5) / (seen.getValue(t) + 0.5)) * n * (K1 + 1) / (n + K1 * (1 - B + B * e.length / average))
+                    }
+                    // Two of the question's words together say more than one of them said twice.
+                    e.passage to words * matched / terms.size
+                }
+            }.sortedByDescending { it.second }
+            val floor = (scored.firstOrNull()?.second ?: return emptyList()) * WORTH_READING
+            val taken = ArrayList<Passage>()
+            var spent = 0
+            for ((p, score) in scored) {
+                if (taken.size == most || score < floor) break
+                val c = cost(p)
+                if (spent + c > budget) { if (taken.isEmpty()) return listOf(p.copy(text = clip(p.text, budget))); continue }
+                taken += p
+                spent += c
+            }
+            return taken
         }
 
         private fun clip(text: String, budget: Int): String {

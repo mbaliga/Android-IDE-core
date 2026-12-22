@@ -5,10 +5,12 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -138,6 +140,13 @@ class UiTourTest {
         back()
         stop("02-chats") { room("Chats") }
         stop("02-chats-projects") { tap("Projects") }
+        back()
+
+        stop("02-search") {
+            room("Chats"); tap("Search everything")
+            compose.onAllNodes(hasSetTextAction()).onLast().performTextInput("which day is quieter")
+        }
+        back()
         back()
 
         stop("03-settings") { room("Settings") }

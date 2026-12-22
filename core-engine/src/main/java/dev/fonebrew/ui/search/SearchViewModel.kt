@@ -11,6 +11,9 @@ import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.search.SearchDatabase
 import dev.fonebrew.data.search.SearchRepository
 import dev.fonebrew.data.search.semantic.SemanticSearchService
+import dev.fonebrew.domain.ask.Ask
+import dev.fonebrew.domain.docs.DocSearch
+import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.domain.search.semantic.MatchSource
 import dev.fonebrew.domain.search.SearchHit
 import dev.fonebrew.domain.search.query.ParsedQuery
@@ -22,14 +25,17 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -53,6 +59,8 @@ class SearchViewModel(
     /** Optional semantic stage (docs/design/semantic-search.md). Null, or inactive, leaves the lexical
      *  list and rows exactly as they were; see [shown]. */
     private val semantic: SemanticSearchService? = null,
+    /** Answers a question from everything here; null leaves the list as the only result. */
+    private val answerer: Answerer? = null,
 ) : ViewModel() {
 
     private val zone = ZoneId.systemDefault()
@@ -190,8 +198,40 @@ class SearchViewModel(
     }
 
     fun onQueryChange(text: String) {
-        if (text != queryText.value) lastRecordedQuery = null
+        if (text != queryText.value) {
+            lastRecordedQuery = null
+            // An answer belongs to the question it was asked, so a changed question lets it go.
+            leaveAnswer()
+        }
         queryText.value = text
+    }
+
+    private val _answer = MutableStateFlow<AskState?>(null)
+    /** The answer being written or read; null while the list is showing. */
+    val answer: StateFlow<AskState?> = _answer.asStateFlow()
+    private var asking: Job? = null
+
+    /** The model an answer would come from, or null when none can run. */
+    val answerModel: StateFlow<ModelSpec?> = (answerer?.model ?: flowOf(null)).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Whether what is typed reads like something to answer, and not only something to find. */
+    val askable: StateFlow<Boolean> = parsed.map { p ->
+        answerer != null && p.facets.isEmpty() && Ask.worthAnswering(p.rawText, DocSearch.subject(p.rawText))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun ask() {
+        val with = answerer ?: return
+        val question = queryText.value.trim()
+        if (question.isEmpty()) return
+        asking?.cancel()
+        recordSearch(openedConvId = null, answered = true)
+        asking = viewModelScope.launch { with.answer(question).collect { _answer.value = it } }
+    }
+
+    fun leaveAnswer() {
+        asking?.cancel()
+        asking = null
+        _answer.value = null
     }
 
     fun toggleExplain(convId: String) {
@@ -256,7 +296,10 @@ class SearchViewModel(
 
     /** The overlay was dismissed. Records the query only if it actually found something and
      *  hasn't already been recorded, so an abandoned dead-end never becomes history. */
-    fun onOverlayClosed() = recordSearch(openedConvId = null)
+    fun onOverlayClosed() {
+        recordSearch(openedConvId = null)
+        leaveAnswer()
+    }
 
     fun clearRecentSearches() {
         // Local-first app, sensitive data: this deletes the rows, it doesn't hide them.
@@ -271,12 +314,12 @@ class SearchViewModel(
      * history label. It fires on the two moments a search is actually *committed*: a result
      * opened, or the overlay dismissed on a query that found something.
      */
-    private fun recordSearch(openedConvId: String?) {
+    private fun recordSearch(openedConvId: String?, answered: Boolean = false) {
         val text = queryText.value.trim()
         if (text.isBlank()) return
         val count = shown.value.hits.size
         if (openedConvId == null) {
-            if (count == 0) return
+            if (count == 0 && !answered) return
             if (text == lastRecordedQuery) return
         }
         lastRecordedQuery = text
@@ -320,7 +363,7 @@ class SearchViewModel(
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as FonebrewApp
                 val c = app.container
-                SearchViewModel(c.searchRepository, c.searchDatabaseHandle.database, c.semanticSearchService)
+                SearchViewModel(c.searchRepository, c.searchDatabaseHandle.database, c.semanticSearchService, Answerer.from(c))
             }
         }
     }

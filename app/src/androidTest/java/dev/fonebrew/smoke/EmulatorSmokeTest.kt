@@ -179,6 +179,34 @@ class EmulatorSmokeTest {
         file.delete()
     }
 
+    // A question asked in search is answered from a document, and the answer leads back to its page.
+    // The stand-in model repeats what it was given, which is how this sees that the page reached it.
+    @Test
+    fun aQuestionIsAnsweredFromADocument() {
+        seedRegularWithEcho()
+        val added = kotlinx.coroutines.runBlocking {
+            container.documentStore.add(dev.fonebrew.docs.SamplePdf.bytes().inputStream(), "Site safety plan.pdf")
+        } as dev.fonebrew.data.docs.AddResult.Added
+        launch()
+        waitFor("Regular shell tab bar") { isPresent(tab("Chats")) }
+        compose.onAllNodes(tab("Chats")).onLast().performClick()
+        waitFor("search button") { isPresent(tab("Search everything")) }
+        compose.onAllNodes(tab("Search everything")).onLast().performClick()
+        waitFor("search box") { isPresent(hasSetTextAction()) }
+        compose.onAllNodes(hasSetTextAction()).onLast().performTextInput("How often is a scaffold inspected?")
+        val ask = hasText("Answer it from my chats and documents") and hasClickAction()
+        waitFor("the offer to answer") { isPresent(ask) }
+        compose.onNode(ask).performClick()
+        waitFor("the page it was read from") { isPresent(hasText("Document  \u00b7  Page 2", substring = true)) }
+        val shots = "/sdcard/Pictures/fonebrew-shots"
+        for (cmd in listOf("mkdir -p $shots", "screencap -p $shots/10-search-answer.png")) {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd),
+            ).use { it.readBytes() }
+        }
+        kotlinx.coroutines.runBlocking { container.documentStore.remove(added.record.id) }
+    }
+
     // (c) Every top-level destination of the Regular shell composes once.
     @Test
     fun regularShellDestinationsEachCompose() {

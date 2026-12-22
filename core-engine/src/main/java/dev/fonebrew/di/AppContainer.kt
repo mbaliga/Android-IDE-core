@@ -768,4 +768,9 @@ class AppContainer(context: Context) {
             scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
         )
     }
+
+    /** Finds what bears on a question in every chat and document here. */
+    val askEverything: dev.fonebrew.data.search.AskEverything by lazy {
+        dev.fonebrew.data.search.AskEverything(repository, sessionStore, searchRepository, documentStore, { semanticSearchService })
+    }
 }
