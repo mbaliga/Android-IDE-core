@@ -40,11 +40,17 @@ object Organise {
         val tags = if (chat.tags.isEmpty()) tagsOf(chat.mine) else emptyList()
         return Tidying(
             chat.rootId,
-            title = if (chat.named) null else titleOf(chat.mine.firstOrNull().orEmpty()),
+            title = if (chat.named) null else titleOf(chat.mine.firstOrNull().orEmpty())?.takeIf { isNews(it, chat) },
             tags = tags,
             group = groupFor(chat, tags.ifEmpty { chat.tags }, others),
             archive = !chat.archived && !chat.starred && chat.lastActiveAt > 0 && now - chat.lastActiveAt > OLD_AFTER_MS,
         )
+    }
+
+    /** An unnamed chat already shows its first words, so a name that only repeats them is no suggestion. */
+    private fun isNews(title: String, chat: ChatFacts): Boolean {
+        fun bare(s: String) = s.trim().trimEnd('.', ',', ';', ':', '!', '?').lowercase()
+        return bare(title) != bare(chat.mine.firstOrNull().orEmpty())
     }
 
     /** What to ask a model. Its answer goes through [read]. */
@@ -66,7 +72,7 @@ object Organise {
         val group = line("group")?.takeIf { it.length <= 24 }?.let { g -> groups.firstOrNull { it.equals(g, true) } ?: g.takeIf { groups.isEmpty() } }
         if (title == null && tags.isEmpty()) return rules
         return rules.copy(
-            title = if (chat.named) null else title ?: rules.title,
+            title = if (chat.named) null else title?.takeIf { isNews(it, chat) } ?: rules.title,
             tags = if (chat.tags.isNotEmpty()) emptyList() else tags.ifEmpty { rules.tags },
             group = if (chat.group != null) null else group ?: rules.group,
             by = by,

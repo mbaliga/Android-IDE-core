@@ -97,7 +97,7 @@ private fun Suggestion(t: Tidying, now: String, onKeep: () -> Unit, onRefuse: ()
             t.tags.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "Tags: "), t.group?.let { "Put with $it" }, "Archive it".takeIf { t.archive },
             t.by?.let { "Read by $it" },
         ).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = c.textMid) }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             HylePill("Keep", onKeep, secondary = true, height = 44.dp)
             HylePill("Leave it", onRefuse, tone = HylePillTone.TEXT, height = 44.dp)
         }

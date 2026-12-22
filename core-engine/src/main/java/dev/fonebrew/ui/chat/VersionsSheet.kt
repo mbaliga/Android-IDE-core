@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -85,7 +86,7 @@ fun VersionsSheet(
                 }
                 if (notes[v.childId]?.leafId != v.leafId) HylePill(
                     if (v.childId in writing) "Reading it" else if (v.childId in notes) "Sum it up again" else "What did it come to?",
-                    { onSumUp(v) }, enabled = v.childId !in writing, tone = HylePillTone.TEXT,
+                    { onSumUp(v) }, Modifier.offset(x = (-16).dp), enabled = v.childId !in writing, tone = HylePillTone.TEXT,
                 )
             }
             if (shown) HyleGlyphIcon(HyleGlyph.CHECK, c.textHigh, size = 18.dp)
@@ -97,7 +98,7 @@ fun VersionsSheet(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Version ${i + 1}", style = MaterialTheme.typography.titleSmall, color = c.textHigh, modifier = Modifier.semantics { heading() })
                 if (v.isActive) Text("In use", style = MaterialTheme.typography.bodyMedium, color = c.textMid, modifier = Modifier.heightIn(min = 44.dp))
-                else HylePill("Go on from this", { onContinue(v.leafId) }, secondary = true, height = 44.dp)
+                else HylePill("Go on from this", { onContinue(v.leafId) }, Modifier.offset(x = (-16).dp), tone = HylePillTone.TEXT, height = 44.dp)
                 Text(Thinking.answer(v.text).trim().ifEmpty { "No words" }, style = MaterialTheme.typography.bodyMedium, color = c.textHigh)
             }
         }

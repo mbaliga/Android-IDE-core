@@ -48,4 +48,13 @@ class OrganiseTest {
         assertEquals("nonsense falls back to the rules", rules, Organise.read("Sure! Here is a chat about trips.", c, emptyList(), rules, "Q"))
         assertNull(Organise.read("Title: Mine now\nTags: travel", c.copy(named = true), emptyList(), rules.copy(title = null), "Q").title)
     }
+
+    @Test fun `a name that only repeats the first words is not suggested`() {
+        fun of(first: String) = Organise.byRules(ChatFacts("a", listOf(first)), emptyList(), 0)
+        assertNull(of("How often is a scaffold inspected?").title)
+        assertTrue(of("Plan a weekend in Hampi").isEmpty)
+        assertEquals("Plan a weekend in Hampi", of("Hi, please plan a weekend in Hampi").title)
+        val chat = ChatFacts("a", listOf("Plan a weekend in Hampi"))
+        assertNull(Organise.read("Title: plan a weekend in Hampi.\nTags: travel", chat, emptyList(), of("Plan a weekend in Hampi"), "Q").title)
+    }
 }
