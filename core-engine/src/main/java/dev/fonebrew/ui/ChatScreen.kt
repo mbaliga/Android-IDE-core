@@ -1067,7 +1067,7 @@ private fun gestureToggles(container: dev.fonebrew.di.AppContainer): MessageGest
     }
 }
 
-private class Spending(val spend: dev.fonebrew.ui.ChatSpend, val notice: String?, val reached: Boolean, val line: String)
+private class Spending(val spend: ChatViewModel.ChatSpend, val notice: String?, val reached: Boolean, val line: String)
 
 @Composable
 private fun spendingOfTheChat(viewModel: ChatViewModel, state: ChatUiState, currency: String, locale: java.util.Locale): Spending {
