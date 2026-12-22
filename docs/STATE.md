@@ -351,9 +351,8 @@ one of these up, update its KDoc (drop the PARKED line) instead of leaving it st
   `security/KeystoreSecret.kt`-backed `SecretHandleBroker`.
 - `conversationsSource` — Conversations room source (Doc 02). Awaits a
   `ConversationsViewModel`/room mount.
-- `modelCatalogUpdater` — awaits an owner decision on where the "check for updated model list"
-  control resurfaces (its only UI trigger was removed in the launch-line `ModelsRoom` redesign —
-  see the MERGE-NOTE at the top of that file).
+- `modelCatalogUpdater` — **no longer parked (2026-12-22):** "This list" at the foot of both
+  on-device shelves says how old the list is and fetches the newest, after asking to go online.
 - `issueBoardRepo` — awaits the Project-room Kanban board surface (`docs/design/
   project-management.md`).
 - `scaffoldPublishRepo` — awaits the IDE-last-mile "publish scaffold" confirm-before-network

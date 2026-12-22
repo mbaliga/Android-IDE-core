@@ -29,6 +29,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,23 +47,12 @@ import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleField
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.data.DownloadCenter
+import dev.fonebrew.domain.catalog.CatalogNews
 import dev.fonebrew.domain.device.FitVerdict
 import dev.fonebrew.ui.ImagesViewModel
 import dev.fonebrew.ui.ModelsViewModel
+import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
-
-// MERGE-NOTE (reunification, cluster E): the dev line's shared-catalog "Update" flow —
-// AppContainer.modelCatalogUpdater / SessionStore.modelCatalogSourceUrl, a confirm-before-
-// network dialog, and a status line ("contacting the source online…" / "updated (list dated
-// …)") — had its only UI trigger in the old single-screen ModelsRoom this file used to define
-// (tab row + on-device/cloud toggle + "Update" button). The launch line's redesign below
-// deliberately removed that room (owner ask: model cards render inline in SettingsRoom now, no
-// separate screen, no on-device/cloud re-pick since that choice is already made one level up —
-// see [ChatOnDeviceShelf]'s KDoc) and has no replacement affordance for refreshing the catalog
-// from its remote source. ModelCatalogUpdater/ModelCatalogStore/catalogLastUpdated are all still
-// intact and unused. Needs an owner decision on whether/where a "check for an updated model
-// list" control resurfaces (e.g. in SettingsRoom's Models tab header) — not reintroduced here
-// unilaterally, since it would mean redesigning chrome the launch line intentionally simplified.
 
 /**
  * The on-device Chat shelf (§5/§10): Settings → Models → Text → On-device shows this directly —
@@ -135,6 +125,7 @@ fun ChatOnDeviceShelf(
             }
             dev.fonebrew.ui.benchmark.BenchmarkEntry(downloaded)
         }
+        ModelList(modelsViewModel::refreshCatalog)
     }
 }
 
@@ -195,7 +186,44 @@ fun ImageOnDeviceShelf(
                 ) { imagesViewModel.deleteSdModel(local) }
             }
         }
+        ModelList(imagesViewModel::refreshCatalog)
     }
+}
+
+/**
+ * How old the list of models on offer is, and a way to get the newest. Going online for it is always
+ * the owner's own tap, and the sheet says who is asked.
+ */
+@Composable
+private fun ModelList(onNew: () -> Unit) {
+    val container = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container
+    val source by container.sessionStore.modelCatalogSourceUrl.collectAsState()
+    val scope = rememberCoroutineScope()
+    var dated by remember { mutableStateOf(container.modelCatalogStore.catalog().lastUpdated) }
+    var asking by remember { mutableStateOf(false) }
+    var getting by remember { mutableStateOf(false) }
+    var said by remember { mutableStateOf<String?>(null) }
+
+    SettingsSection("This list") {
+        SettingsNote(listOfNotNull(said, dated.ifBlank { null }?.let { "It was last changed on $it." }).joinToString(" "))
+        HylePill(if (getting) "Getting it" else "Get the newest", { asking = true }, enabled = !getting, secondary = true)
+    }
+    if (asking) GoOnlineSheet(
+        "Go online for the newest list?", source,
+        onGo = {
+            asking = false
+            getting = true
+            scope.launch {
+                val before = container.modelCatalogStore.catalog()
+                said = container.modelCatalogUpdater.update(source).fold(
+                    { onNew(); dated = container.modelCatalogStore.catalog().lastUpdated; CatalogNews.line(before, it) },
+                    { "Couldn't get a newer list: ${it.message ?: "something went wrong"}." },
+                )
+                getting = false
+            }
+        },
+        onBack = { asking = false },
+    )
 }
 
 /** "This device: N GB RAM · abi · fit disclaimer" — identical wording in both shelves. Reads
