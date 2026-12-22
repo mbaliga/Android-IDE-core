@@ -53,3 +53,14 @@ jobs:
         run: clickable build --arch arm64
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: fonebrew-ubuntu-touch-arm64, path: ubuntu-touch/build/click/*/*.click, if-no-files-found: error }
+      - name: The package inside Ubuntu Touch's confinement, with a small model
+        run: |
+          sudo apt-get install -y --no-install-recommends apparmor-easyprof apparmor-utils >/dev/null
+          git clone -q https://gitlab.com/ubports/development/core/apparmor-easyprof-ubuntu.git "$RUNNER_TEMP/easyprof"
+          git -C "$RUNNER_TEMP/easyprof" checkout -q 7046bcf7f401bcf2472cdadae8468a6456484f87
+          curl -fsSL -o "$RUNNER_TEMP/stories260K.gguf" https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
+          read -r app profile < <(sudo ubuntu-touch/tools/confined.sh ubuntu-touch/build/click/*/*.click "$RUNNER_TEMP/easyprof" 2404.1 | tail -1)
+          python3 -I ubuntu-touch/tools/package_check.py "$app" --profile "$profile" --model "$RUNNER_TEMP/stories260K.gguf"
+      - name: What the confinement refused
+        if: always()
+        run: sudo dmesg | grep -a 'apparmor="DENIED"' | grep -a fonebrew | sed 's/.*apparmor/apparmor/' | sort | uniq -c | sort -rn | head -40

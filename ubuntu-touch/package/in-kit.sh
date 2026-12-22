@@ -27,7 +27,7 @@ for k in $kinds; do
   cp "$BUILD_DIR/model-$name/libfonebrew_llama.so" "$INSTALL_DIR/core/model/$name/"
 done
 
-cp -a "$parts/jars" "$parts/jre" "$parts/tools" "$INSTALL_DIR/core/"
+cp -a "$parts/jars" "$parts/jre" "$parts/tools" "$parts/fonebrew.jsa" "$INSTALL_DIR/core/"
 cp -a "$parts/licences" "$INSTALL_DIR/licences"
 cp "$here/../LICENSE" "$INSTALL_DIR/licences/fonebrew.txt"
 cp "$here/../NOTICE" "$INSTALL_DIR/licences/notice.txt"

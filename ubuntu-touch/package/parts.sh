@@ -20,6 +20,13 @@ echo "modules: $modules"
 "$JAVA_HOME/bin/jlink" --add-modules "$modules" --output "$to/jre" --strip-java-debug-attributes --no-header-files --no-man-pages --compress=zip-6 --generate-cds-archive
 cp -r "$JAVA_HOME/include/." "$to/jni/"
 
+# Java keeps what it loads at every start in one file, ready to use, so Fonebrew opens sooner.
+try=$(mktemp -d)
+printf '%s\n' '{"op":"watch","key":"a","topic":"chat"}' '{"op":"watch","key":"b","topic":"look"}' '{"op":"watch","key":"c","topic":"chats"}' '{"op":"watch","key":"d","topic":"todo"}' '{"op":"watch","key":"e","topic":"loops"}' '{"op":"watch","key":"f","topic":"projects"}' >"$try/asks"
+(cat "$try/asks"; sleep 8) | "$to/jre/bin/java" -XX:+UseSerialGC -XX:ArchiveClassesAtExit="$to/fonebrew.jsa" -Djava.awt.headless=true -Djava.io.tmpdir="$try" \
+  -cp "$to/jars/fonebrew-core.jar" dev.fonebrew.ubuntu.MainKt "$try/data" "$try/cache" | cut -c1-300
+rm -rf "$try"
+
 # Ubuntu Touch lets a package run only its own programs, so the shell and the usual tools come along.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
