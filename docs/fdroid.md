@@ -29,7 +29,6 @@ CI runs the first three on every push.
 
 | What | Who |
 |---|---|
-| Decide the licence before the first release there, and match it in the recipe (`License:`) | Owner |
 | Tag a release (`v0.4.1` style). The repository has no version tags yet, and F-Droid builds from one | Owner |
 | Merge the stack to `main`, so the tag points at a commit with the foss build in it | Owner |
 | Run `fdroid build` and `fdroid scanner` on the recipe. Neither has been run: they need F-Droid's own build server image | Anyone with a Linux machine |
