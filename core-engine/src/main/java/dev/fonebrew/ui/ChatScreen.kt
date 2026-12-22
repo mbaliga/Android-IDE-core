@@ -418,512 +418,526 @@ fun ChatScreen(
         viewModel.clearError()
     }
 
-    Box(Modifier.fillMaxSize()) {
-        // SpatialRoot's outer Box already reserves the nav-bar with systemBarsPadding(); a plain
-        // imePadding() here would stack on top of that and leave a nav-bar-sized gap between the
-        // composer and the keyboard, so exclude what's already reserved.
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
-        ) {
-            ChatHeader(
-                title = state.steps.firstOrNull()?.node?.id?.let { chatNames[it] } ?: state.steps.firstOrNull { it.node.role == Role.USER }
-                    ?.node?.content?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(60) ?: "New chat",
-                line = modelLine(state),
-                status = headerStatus(state),
-                showMenu = true,
-                onMe = { open.me = true },
-                onModel = { if (!state.isGenerating) open.models = true },
-                onMenu = { open.conversation = true },
-            )
-            Column(Modifier.weight(1f)) {
-            RunningNow(viewModel, state, container0, open, onOpenWork)
-            if (findOpen) {
-                InChatFindBar(
-                    query = findQuery,
-                    onQueryChange = { findQuery = it },
-                    options = findOptions,
-                    onOptionsChange = { findOptions = it },
-                    statusText = when {
-                        findResult.error != null -> findResult.error
-                        findQuery.isBlank() -> ""
-                        findResult.hits.isEmpty() -> "No matches"
-                        else -> "${findIndex + 1} of ${findResult.hits.size}"
-                    },
-                    hasHits = findResult.hits.isNotEmpty(),
-                    onPrevious = { findIndex = InChatFindPresenter.step(findResult.hits.size, findIndex, forward = false) },
-                    onNext = { findIndex = InChatFindPresenter.step(findResult.hits.size, findIndex, forward = true) },
-                    onClose = { findOpen = false; findQuery = "" },
-                    onSearchAllChats = { onSearchAllChats(findQuery) },
+    ApartFromIt {
+        Box(Modifier.fillMaxSize()) {
+            // SpatialRoot's outer Box already reserves the nav-bar with systemBarsPadding(); a plain
+            // imePadding() here would stack on top of that and leave a nav-bar-sized gap between the
+            // composer and the keyboard, so exclude what's already reserved.
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
+            ) {
+                ChatHeader(
+                    title = state.steps.firstOrNull()?.node?.id?.let { chatNames[it] } ?: state.steps.firstOrNull { it.node.role == Role.USER }
+                        ?.node?.content?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(60) ?: "New chat",
+                    line = modelLine(state),
+                    status = headerStatus(state),
+                    showMenu = true,
+                    onMe = { open.me = true },
+                    onModel = { if (!state.isGenerating) open.models = true },
+                    onMenu = { open.conversation = true },
                 )
-            }
-            Box(modifier = Modifier.weight(1f).then(threadModifier)) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 1.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    if (state.steps.isEmpty() && state.genPhase == GenPhase.IDLE) {
-                        item("start") {
-                            Box(Modifier.fillParentMaxHeight(0.86f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                if (state.offersModel) sizes(Modifier, "Pick a size to start") else NewChatHint(modelLine(state))
+                Column(Modifier.weight(1f)) {
+                RunningNow(viewModel, state, container0, open, onOpenWork)
+                if (findOpen) {
+                    InChatFindBar(
+                        query = findQuery,
+                        onQueryChange = { findQuery = it },
+                        options = findOptions,
+                        onOptionsChange = { findOptions = it },
+                        statusText = when {
+                            findResult.error != null -> findResult.error
+                            findQuery.isBlank() -> ""
+                            findResult.hits.isEmpty() -> "No matches"
+                            else -> "${findIndex + 1} of ${findResult.hits.size}"
+                        },
+                        hasHits = findResult.hits.isNotEmpty(),
+                        onPrevious = { findIndex = InChatFindPresenter.step(findResult.hits.size, findIndex, forward = false) },
+                        onNext = { findIndex = InChatFindPresenter.step(findResult.hits.size, findIndex, forward = true) },
+                        onClose = { findOpen = false; findQuery = "" },
+                        onSearchAllChats = { onSearchAllChats(findQuery) },
+                    )
+                }
+                Box(modifier = Modifier.weight(1f).then(threadModifier)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 1.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        if (state.steps.isEmpty() && state.genPhase == GenPhase.IDLE) {
+                            item("start") {
+                                Box(Modifier.fillParentMaxHeight(0.86f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                    if (state.offersModel) sizes(Modifier, "Pick a size to start") else NewChatHint(modelLine(state))
+                                }
                             }
                         }
-                    }
-                    items(state.steps, key = { it.node.id }) { step ->
-                        // THREAD_TOPOLOGY_PLAN.md WP2: a bridge node (interaction-model switch or
-                        // Spawn) carries a decodable structural payload — render SummaryNodeCard
-                        // instead of the plain bubble when it does.
-                        val bridge = step.node.metadata[BridgeCodec.BRIDGE_PAYLOAD_KEY]?.let(BridgeCodec::decode)
-                        val srcRoot = step.node.metadata["lineage.srcRoot"]
-                        // Fixed per audit (WP2 known defect): confirmInteractionChange()'s bridge
-                        // stamps only lineage.srcNode (same-root branch, not a cross-root lineage
-                        // pointer) — try the cross-root path first, same as before, and fall back
-                        // to an in-place scroll to the pre-switch turn for a same-root bridge.
-                        val srcNode = step.node.metadata["lineage.srcNode"]
-                        MessageTurn(
-                            step = step,
-                            enabled = !state.isGenerating,
-                            showPerTurnCost = perTurnCostVisible,
-                            costCurrencyCode = costCurrencyCode,
-                            costLocale = costLocale,
-                            onSwitch = { dir -> viewModel.switchAlternative(step.node.id, dir) },
-                            onLongPress = { open.step = step },
-                            isLast = step.node.id == state.steps.lastOrNull()?.node?.id,
-                            readingAloud = speakingStepId == step.node.id,
-                            onCopy = { copy(step.node.content) },
-                            onReadAloud = { readAloud(step) },
-                            onOpenPlaces = { open.places = it },
-                            onTryAgain = { viewModel.tryAgain(step.node.id) },
-                            videoCard = { id ->
-                                val job = videoJobs[id]
-                                val file = remember(id, job?.state) { viewModel.videoFile(id) }
-                                dev.fonebrew.ui.video.VideoTurnCard(job, file, { viewModel.stopVideo(id) }, { viewModel.lookAgainForVideo(id) })
-                            },
-                            onCompare = { viewModel.openCompare(step.node.id) },
-                            onChooseForMe = { viewModel.chooseForMe(step.node.id) },
-                            chooseForMeEnabled = state.genPhase == GenPhase.IDLE,
-                            onOpenObject3d = { path, format -> open.object3d = path to format },
-                            bridge = bridge,
-                            onViewFullPrior = {
-                                if (srcRoot != null) {
-                                    viewModel.openConversation(srcRoot)
-                                } else if (srcNode != null) {
-                                    val idx = state.steps.indexOfFirst { it.node.id == srcNode }
-                                    if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
-                                }
-                            },
-                            highlighted = findOpen && currentFindHit?.nodeId == step.node.id,
-                            verdict = verdicts[step.node.id],
-                            directive = compactionDirectives[step.node.id],
-                            isOnVersionSpine = onOrAfterVersionTip.contains(step.node.id),
-                            bookmarked = messageBookmarks[step.node.id]?.any { it.ref.blockIndex == null } == true,
-                            // Chevron tap = one detent step per tap, cycling to a clear on the
-                            // third: null -> +1 -> +2 -> null (and the mirror for down). Tapping
-                            // the opposite chevron while the other polarity is set jumps to that
-                            // polarity's first detent, matching "the current judgment always
-                            // reflects the last chevron pressed."
-                            onVerdictUp = {
-                                val next = when (verdicts[step.node.id]?.grade) {
-                                    1 -> 2
-                                    2 -> null
-                                    else -> 1
-                                }
-                                if (next == null) viewModel.clearVerdict(step.node.id) else viewModel.setVerdict(step.node.id, next)
-                            },
-                            onVerdictDown = {
-                                val next = when (verdicts[step.node.id]?.grade) {
-                                    -1 -> -2
-                                    -2 -> null
-                                    else -> -1
-                                }
-                                if (next == null) viewModel.clearVerdict(step.node.id) else viewModel.setVerdict(step.node.id, next)
-                            },
-                            onToggleBookmark = { viewModel.toggleMessageBookmark(step.node.id) },
-                            // THREAD_TOPOLOGY_PLAN.md WP4: message drag gestures — the pure
-                            // MessageDragLogic classifier decides WHAT happened; everything below
-                            // is just "what to do about it," identical to what the equivalent
-                            // tappable control already does (TurnActionsSheet / VerdictBookmarkRow
-                            // chevrons), so gesture and tap stay two doors to the same action.
-                            gestureToggles = gestureToggles,
-                            onVerdictDragCommit = { grade ->
-                                val previous = verdicts[step.node.id]
-                                viewModel.setVerdict(step.node.id, grade)
-                                scope.launch {
-                                    val result = snackbar.showSnackbar(
-                                        message = "Marked ${verdictLabel(grade)}",
-                                        actionLabel = "Undo",
-                                    )
-                                    if (result == SnackbarResult.ActionPerformed) {
-                                        if (previous != null) {
-                                            viewModel.setVerdict(step.node.id, previous.grade)
-                                        } else {
-                                            viewModel.clearVerdict(step.node.id)
+                        items(state.steps, key = { it.node.id }) { step ->
+                            // THREAD_TOPOLOGY_PLAN.md WP2: a bridge node (interaction-model switch or
+                            // Spawn) carries a decodable structural payload — render SummaryNodeCard
+                            // instead of the plain bubble when it does.
+                            val bridge = step.node.metadata[BridgeCodec.BRIDGE_PAYLOAD_KEY]?.let(BridgeCodec::decode)
+                            val srcRoot = step.node.metadata["lineage.srcRoot"]
+                            // Fixed per audit (WP2 known defect): confirmInteractionChange()'s bridge
+                            // stamps only lineage.srcNode (same-root branch, not a cross-root lineage
+                            // pointer) — try the cross-root path first, same as before, and fall back
+                            // to an in-place scroll to the pre-switch turn for a same-root bridge.
+                            val srcNode = step.node.metadata["lineage.srcNode"]
+                            MessageTurn(
+                                step = step,
+                                enabled = !state.isGenerating,
+                                showPerTurnCost = perTurnCostVisible,
+                                costCurrencyCode = costCurrencyCode,
+                                costLocale = costLocale,
+                                onSwitch = { dir -> viewModel.switchAlternative(step.node.id, dir) },
+                                onLongPress = { open.step = step },
+                                isLast = step.node.id == state.steps.lastOrNull()?.node?.id,
+                                readingAloud = speakingStepId == step.node.id,
+                                onCopy = { copy(step.node.content) },
+                                onReadAloud = { readAloud(step) },
+                                onOpenPlaces = { open.places = it },
+                                onTryAgain = { viewModel.tryAgain(step.node.id) },
+                                videoCard = { id ->
+                                    val job = videoJobs[id]
+                                    val file = remember(id, job?.state) { viewModel.videoFile(id) }
+                                    dev.fonebrew.ui.video.VideoTurnCard(job, file, { viewModel.stopVideo(id) }, { viewModel.lookAgainForVideo(id) })
+                                },
+                                onCompare = { viewModel.openCompare(step.node.id) },
+                                onChooseForMe = { viewModel.chooseForMe(step.node.id) },
+                                chooseForMeEnabled = state.genPhase == GenPhase.IDLE,
+                                onOpenObject3d = { path, format -> open.object3d = path to format },
+                                bridge = bridge,
+                                onViewFullPrior = {
+                                    if (srcRoot != null) {
+                                        viewModel.openConversation(srcRoot)
+                                    } else if (srcNode != null) {
+                                        val idx = state.steps.indexOfFirst { it.node.id == srcNode }
+                                        if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
+                                    }
+                                },
+                                highlighted = findOpen && currentFindHit?.nodeId == step.node.id,
+                                verdict = verdicts[step.node.id],
+                                directive = compactionDirectives[step.node.id],
+                                isOnVersionSpine = onOrAfterVersionTip.contains(step.node.id),
+                                bookmarked = messageBookmarks[step.node.id]?.any { it.ref.blockIndex == null } == true,
+                                // Chevron tap = one detent step per tap, cycling to a clear on the
+                                // third: null -> +1 -> +2 -> null (and the mirror for down). Tapping
+                                // the opposite chevron while the other polarity is set jumps to that
+                                // polarity's first detent, matching "the current judgment always
+                                // reflects the last chevron pressed."
+                                onVerdictUp = {
+                                    val next = when (verdicts[step.node.id]?.grade) {
+                                        1 -> 2
+                                        2 -> null
+                                        else -> 1
+                                    }
+                                    if (next == null) viewModel.clearVerdict(step.node.id) else viewModel.setVerdict(step.node.id, next)
+                                },
+                                onVerdictDown = {
+                                    val next = when (verdicts[step.node.id]?.grade) {
+                                        -1 -> -2
+                                        -2 -> null
+                                        else -> -1
+                                    }
+                                    if (next == null) viewModel.clearVerdict(step.node.id) else viewModel.setVerdict(step.node.id, next)
+                                },
+                                onToggleBookmark = { viewModel.toggleMessageBookmark(step.node.id) },
+                                // THREAD_TOPOLOGY_PLAN.md WP4: message drag gestures — the pure
+                                // MessageDragLogic classifier decides WHAT happened; everything below
+                                // is just "what to do about it," identical to what the equivalent
+                                // tappable control already does (TurnActionsSheet / VerdictBookmarkRow
+                                // chevrons), so gesture and tap stay two doors to the same action.
+                                gestureToggles = gestureToggles,
+                                onVerdictDragCommit = { grade ->
+                                    val previous = verdicts[step.node.id]
+                                    viewModel.setVerdict(step.node.id, grade)
+                                    scope.launch {
+                                        val result = snackbar.showSnackbar(
+                                            message = "Marked ${verdictLabel(grade)}",
+                                            actionLabel = "Undo",
+                                        )
+                                        if (result == SnackbarResult.ActionPerformed) {
+                                            if (previous != null) {
+                                                viewModel.setVerdict(step.node.id, previous.grade)
+                                            } else {
+                                                viewModel.clearVerdict(step.node.id)
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            onReplyDrag = { input = ComposerQuote.reply(input, step.node.content) },
-                            onQuoteDrag = { input = ComposerQuote.quote(input, step.node.content) },
-                            onBranchDrag = { viewModel.branchFrom(step.node.id) },
-                            onForkDrag = { viewModel.forkFrom(step.node.id) },
-                            onSpawnDrag = { viewModel.spawnFrom(step.node.id) },
-                        )
-                    }
-                    // Single streaming bubble — only when not in a council fan-out.
-                    if (state.genPhase != GenPhase.IDLE && state.councilCards.isEmpty()) {
-                        item("streaming") {
-                            StreamingBubble(
-                                phase = state.genPhase,
-                                tokens = state.streamingTokens,
-                                entropyColoring = entropyColoring,
-                                imageMode = state.imageMode,
-                                object3dMode = state.object3dMode,
-                                watched = state.answeringInCloud,
-                                deciding = state.deciding,
+                                },
+                                onReplyDrag = { input = ComposerQuote.reply(input, step.node.content) },
+                                onQuoteDrag = { input = ComposerQuote.quote(input, step.node.content) },
+                                onBranchDrag = { viewModel.branchFrom(step.node.id) },
+                                onForkDrag = { viewModel.forkFrom(step.node.id) },
+                                onSpawnDrag = { viewModel.spawnFrom(step.node.id) },
                             )
                         }
-                    }
+                        // Single streaming bubble — only when not in a council fan-out.
+                        if (state.genPhase != GenPhase.IDLE && state.councilCards.isEmpty()) {
+                            item("streaming") {
+                                StreamingBubble(
+                                    phase = state.genPhase,
+                                    tokens = state.streamingTokens,
+                                    entropyColoring = entropyColoring,
+                                    imageMode = state.imageMode,
+                                    object3dMode = state.object3dMode,
+                                    watched = state.answeringInCloud,
+                                    deciding = state.deciding,
+                                )
+                            }
+                        }
 
-                    // Council panel: the lateral set of voices held simultaneously (§4b).
-                    if (state.councilCards.isNotEmpty()) {
-                        items(state.councilCards, key = { "council-${it.agent}" }) { card ->
-                            CouncilCardView(
-                                card = card,
-                                enabled = state.genPhase == GenPhase.IDLE,
-                                onContinue = { card.nodeId?.let { viewModel.branchFrom(it) } },
-                                onOpenPlaces = { open.places = it },
-                            )
-                        }
-                        item("council-actions") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (state.genPhase != GenPhase.IDLE) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("They are answering", style = MaterialTheme.typography.bodyMedium)
-                                } else {
-                                    HylePill("Merge the answers", { viewModel.autoMergeCouncil() }, secondary = true)
+                        // Council panel: the lateral set of voices held simultaneously (§4b).
+                        if (state.councilCards.isNotEmpty()) {
+                            items(state.councilCards, key = { "council-${it.agent}" }) { card ->
+                                CouncilCardView(
+                                    card = card,
+                                    enabled = state.genPhase == GenPhase.IDLE,
+                                    onContinue = { card.nodeId?.let { viewModel.branchFrom(it) } },
+                                    onOpenPlaces = { open.places = it },
+                                )
+                            }
+                            item("council-actions") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (state.genPhase != GenPhase.IDLE) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("They are answering", style = MaterialTheme.typography.bodyMedium)
+                                    } else {
+                                        HylePill("Merge the answers", { viewModel.autoMergeCouncil() }, secondary = true)
+                                    }
                                 }
                             }
                         }
+                        // Always last, so the end of the chat can be asked for before it has been measured.
+                        item("end") { Spacer(Modifier.height(1.dp)) }
                     }
-                    // Always last, so the end of the chat can be asked for before it has been measured.
-                    item("end") { Spacer(Modifier.height(1.dp)) }
+
+                    if (!end.following && listState.canScrollForward) {
+                        HyleGlyphButton(
+                            HyleGlyph.DOWN, "Go to the latest",
+                            onClick = { scope.launch { end.following = true; listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1) } },
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                            fill = LocalHyleColors.current.inset,
+                        )
+                    }
+
+                    if (atHome) RailOfTheChat(viewModel, state, listState, Modifier.align(Alignment.CenterEnd))
                 }
 
-                if (!end.following && listState.canScrollForward) {
-                    HyleGlyphButton(
-                        HyleGlyph.DOWN, "Go to the latest",
-                        onClick = { scope.launch { end.following = true; listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1) } },
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-                        fill = LocalHyleColors.current.inset,
+                // On-demand prompt rewrite suggestion (§6b).
+                state.promptSuggestion?.let { SuggestedWording(it, { input = it; viewModel.clearSuggestion() }, viewModel::clearSuggestion) }
+
+                if (slashMatches.isNotEmpty()) {
+                    SlashCommandPopup(slashMatches) { cmd -> cmd.run(); input = "" }
+                } else if (mentionMatches.isNotEmpty()) {
+                    MentionPopup(mentionMatches) { target -> input = applyMention(input, target) }
+                }
+
+                ComposerModes(
+                    state,
+                    onLeaveMode = { viewModel.setComposerMode(ComposerMode.SINGLE) },
+                    onWebSearchOff = { viewModel.toggleWebSearch() },
+                )
+
+                // "!cmd" runs locally instead of going to a model (Jupyter/IPython convention) —
+                // flag it before Send so it's never a silent surprise which path a message takes.
+                if (isShellEscape(input)) {
+                    Text(
+                        "This runs as a command on this phone",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
                     )
                 }
 
-                if (atHome) RailOfTheChat(viewModel, state, listState, Modifier.align(Alignment.CenterEnd))
-            }
+                // W1 (vision input): photos picked/captured but not yet sent. State lives on
+                // ChatViewModel, not a bare remember{} here (see the composer-draft-text bug this
+                // deliberately doesn't repeat) — cleared on successful send.
+                ChatDocuments(state.documents, state.activeIsCloud, { open.documents = true }, viewModel::removeDocument)
+                AddingLine(documentAdder)
+                if (pendingAttachments.isNotEmpty()) {
+                    PendingAttachmentStrip(
+                        attachments = pendingAttachments,
+                        onRemove = viewModel::removePendingAttachment,
+                    )
+                }
 
-            // On-demand prompt rewrite suggestion (§6b).
-            state.promptSuggestion?.let { suggestion ->
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-                        .background(LocalHyleColors.current.raised, RoundedCornerShape(24.dp)).padding(18.dp),
-                ) {
-                    Text("Clearer wording", style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid)
-                    Text(suggestion, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
-                    Row {
-                        HylePill("Use this", { input = suggestion; viewModel.clearSuggestion() })
-                        HylePill("Keep mine", { viewModel.clearSuggestion() }, tone = HylePillTone.TEXT)
-                    }
+                pendingVideo?.let {
+                    Text(
+                        it.line, style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                    )
+                }
+
+                when {
+                    state.offersModel && !state.standInChosen && state.steps.isNotEmpty() ->
+                        ComposerNotice("There is no model on this phone to answer.", "Get one") { open.models = true }
+                    unanswered != null && unanswered == state.steps.lastOrNull()?.node?.id && state.genPhase == GenPhase.IDLE ->
+                        ComposerNotice("The app was closed before this was answered.", "Ask again") { viewModel.answerNow() }
+                    state.steps.lastOrNull()?.node?.metadata?.get(Conversations.INTERRUPTED_KEY) == "true" && state.genPhase == GenPhase.IDLE && state.engineAvailable ->
+                        ComposerNotice("The app was closed while this was being written.", "Go on") { viewModel.goOn() }
+                    state.unavailableReason != null ->
+                        ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { open.models = true }
+                    spending.notice != null -> ComposerNotice(spending.notice, if (spending.reached) "Choose" else "Change") { open.limit = true }
+                    state.context?.fits == false ->
+                        ComposerNotice("This chat is longer than the model can read at once.", "Shorten it") { viewModel.openCompactionPreview() }
+                }
+                ChatComposer(
+                    state = state,
+                    text = input,
+                    onText = { input = it },
+                    dictation = dictation,
+                    onAdd = { open.plus = true },
+                    onSend = {
+                        // The words stay in the box until there is an answer to where they may go.
+                        if (spending.reached) open.limit = true
+                        else {
+                            viewModel.send(input)
+                            // Kept too when the message waits for a video to be read.
+                            if (pendingVideo?.note != null || pendingVideo == null) input = ""
+                        }
+                    },
+                    onStop = { viewModel.stopGeneration() },
+                    onTalk = { readAloud.stop(); speakingStepId = null; open.talking = true },
+                )
                 }
             }
 
-            if (slashMatches.isNotEmpty()) {
-                SlashCommandPopup(slashMatches) { cmd -> cmd.run(); input = "" }
-            } else if (mentionMatches.isNotEmpty()) {
-                MentionPopup(mentionMatches) { target -> input = applyMention(input, target) }
-            }
+            SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp))
 
-            ComposerModes(
-                state,
-                onLeaveMode = { viewModel.setComposerMode(ComposerMode.SINGLE) },
-                onWebSearchOff = { viewModel.toggleWebSearch() },
-            )
-
-            // "!cmd" runs locally instead of going to a model (Jupyter/IPython convention) —
-            // flag it before Send so it's never a silent surprise which path a message takes.
-            if (isShellEscape(input)) {
-                Text(
-                    "This runs as a command on this phone",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
-                )
+            // Loading a GGUF into memory is genuinely obstructive — typing or switching rooms
+            // mid-load races the engine's init, so the surface goes untouchable until it settles.
+            if (state.genPhase == GenPhase.LOADING) {
+                // Shown, not said: the ground goes out of reach and keeps moving, because
+                // the load genuinely is running. The words survive only for a screen reader.
+                HyleSealedLens("Loading model…")
             }
+        }
+    }
 
-            // W1 (vision input): photos picked/captured but not yet sent. State lives on
-            // ChatViewModel, not a bare remember{} here (see the composer-draft-text bug this
-            // deliberately doesn't repeat) — cleared on successful send.
-            ChatDocuments(state.documents, state.activeIsCloud, { open.documents = true }, viewModel::removeDocument)
-            AddingLine(documentAdder)
-            if (pendingAttachments.isNotEmpty()) {
-                PendingAttachmentStrip(
-                    attachments = pendingAttachments,
-                    onRemove = viewModel::removePendingAttachment,
-                )
-            }
-
-            pendingVideo?.let {
-                Text(
-                    it.line, style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
-                )
-            }
-
-            when {
-                state.offersModel && !state.standInChosen && state.steps.isNotEmpty() ->
-                    ComposerNotice("There is no model on this phone to answer.", "Get one") { open.models = true }
-                unanswered != null && unanswered == state.steps.lastOrNull()?.node?.id && state.genPhase == GenPhase.IDLE ->
-                    ComposerNotice("The app was closed before this was answered.", "Ask again") { viewModel.answerNow() }
-                state.steps.lastOrNull()?.node?.metadata?.get(Conversations.INTERRUPTED_KEY) == "true" && state.genPhase == GenPhase.IDLE && state.engineAvailable ->
-                    ComposerNotice("The app was closed while this was being written.", "Go on") { viewModel.goOn() }
-                state.unavailableReason != null ->
-                    ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { open.models = true }
-                spending.notice != null -> ComposerNotice(spending.notice, if (spending.reached) "Choose" else "Change") { open.limit = true }
-                state.context?.fits == false ->
-                    ComposerNotice("This chat is longer than the model can read at once.", "Shorten it") { viewModel.openCompactionPreview() }
-            }
-            ChatComposer(
+    ApartFromIt {
+        if (open.models) {
+            ModelSheet(
                 state = state,
-                text = input,
-                onText = { input = it },
-                dictation = dictation,
-                onAdd = { open.plus = true },
-                onSend = {
-                    // The words stay in the box until there is an answer to where they may go.
-                    if (spending.reached) open.limit = true
-                    else {
-                        viewModel.send(input)
-                        // Kept too when the message waits for a video to be read.
-                        if (pendingVideo?.note != null || pendingVideo == null) input = ""
-                    }
-                },
-                onStop = { viewModel.stopGeneration() },
-                onTalk = { readAloud.stop(); speakingStepId = null; open.talking = true },
+                onSelect = { viewModel.switchModel(it); open.models = false },
+                onManage = { open.models = false; onOpenModels() },
+                onDismiss = { open.models = false },
+                download = { sizes(Modifier, "Get a model") },
             )
-            }
         }
 
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp))
+        LaunchedEffect(givenBack) { givenBack?.let { if (input.isBlank()) input = it; viewModel.tookBack() } }
 
-        // Loading a GGUF into memory is genuinely obstructive — typing or switching rooms
-        // mid-load races the engine's init, so the surface goes untouchable until it settles.
-        if (state.genPhase == GenPhase.LOADING) {
-            // Shown, not said: the ground goes out of reach and keeps moving, because
-            // the load genuinely is running. The words survive only for a screen reader.
-            HyleSealedLens("Loading model…")
+        if (open.talking) VoiceScreen(viewModel, onClose = { open.talking = false })
+
+        if (open.documents) {
+            DocumentsSheet(
+                documents = documents,
+                inUse = state.documents.mapTo(HashSet()) { it.id },
+                onUse = { viewModel.addDocument(it.ref()); open.documents = false },
+                onAdd = { open.documents = false; documentAdder.pick() },
+                onMakeLoop = onLoopFromDocument?.let { make -> { doc -> open.documents = false; make(doc.id) } },
+                onDelete = { doc -> viewModel.removeDocument(doc.id); scope.launch { documentStore.remove(doc.id) } },
+                onDismiss = { open.documents = false },
+            )
         }
-    }
+        open.places?.let { PlacesSheet(documentStore, it) { open.places = null } }
 
-    if (open.models) {
-        ModelSheet(
-            state = state,
-            onSelect = { viewModel.switchModel(it); open.models = false },
-            onManage = { open.models = false; onOpenModels() },
-            onDismiss = { open.models = false },
-            download = { sizes(Modifier, "Get a model") },
-        )
-    }
+        if (open.plus) {
+            AddSheet(
+                state = state,
+                draft = input,
+                rewriteHint = remember(input) {
+                    PromptLinter.lint(input).findings.firstOrNull { it.severity == LintSeverity.SUGGESTION }?.message
+                },
+                onDocument = { open.plus = false; open.documents = true },
+                onPhoto = {
+                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    open.plus = false
+                },
+                onCamera = {
+                    cameraLauncher.launch(viewModel.newCameraCaptureUri())
+                    open.plus = false
+                },
+                onMakeImage = { viewModel.setComposerMode(ComposerMode.IMAGE); open.plus = false },
+                onVideo = {
+                    videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    open.plus = false
+                },
+                onMakeVideo = { open.plus = false; open.makingVideo = true },
+                onMake3d = { open.plus = false; open.object3dChooser = true },
+                onOpen3dFile = { open.plus = false; object3dPickerLauncher.launch(arrayOf("*/*")) },
+                onWebSearch = { viewModel.toggleWebSearch() },
+                onRewrite = { open.plus = false; viewModel.refinePrompt(input) },
+                onDismiss = { open.plus = false },
+            )
+        }
 
-    LaunchedEffect(givenBack) { givenBack?.let { if (input.isBlank()) input = it; viewModel.tookBack() } }
+        if (open.makingVideo) {
+            val providers by container0.videoProviderStore.providers.collectAsState()
+            dev.fonebrew.ui.video.VideoMakeSheet(
+                providers = providers.filter { container0.videoProviderStore.hasKey(it.id) },
+                draft = input,
+                picture = pendingAttachments.firstOrNull()?.let { it.path to it.mime },
+                onMake = { who, ask -> open.makingVideo = false; input = ""; viewModel.makeVideo(who, ask) },
+                onAddProvider = { open.makingVideo = false; onOpenModels() },
+                onDismiss = { open.makingVideo = false },
+            )
+        }
 
-    if (open.talking) VoiceScreen(viewModel, onClose = { open.talking = false })
-
-    if (open.documents) {
-        DocumentsSheet(
-            documents = documents,
-            inUse = state.documents.mapTo(HashSet()) { it.id },
-            onUse = { viewModel.addDocument(it.ref()); open.documents = false },
-            onAdd = { open.documents = false; documentAdder.pick() },
-            onMakeLoop = onLoopFromDocument?.let { make -> { doc -> open.documents = false; make(doc.id) } },
-            onDelete = { doc -> viewModel.removeDocument(doc.id); scope.launch { documentStore.remove(doc.id) } },
-            onDismiss = { open.documents = false },
-        )
-    }
-    open.places?.let { PlacesSheet(documentStore, it) { open.places = null } }
-
-    if (open.plus) {
-        AddSheet(
-            state = state,
-            draft = input,
-            rewriteHint = remember(input) {
-                PromptLinter.lint(input).findings.firstOrNull { it.severity == LintSeverity.SUGGESTION }?.message
-            },
-            onDocument = { open.plus = false; open.documents = true },
-            onPhoto = {
-                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                open.plus = false
-            },
-            onCamera = {
-                cameraLauncher.launch(viewModel.newCameraCaptureUri())
-                open.plus = false
-            },
-            onMakeImage = { viewModel.setComposerMode(ComposerMode.IMAGE); open.plus = false },
-            onVideo = {
-                videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                open.plus = false
-            },
-            onMakeVideo = { open.plus = false; open.makingVideo = true },
-            onMake3d = { open.plus = false; open.object3dChooser = true },
-            onOpen3dFile = { open.plus = false; object3dPickerLauncher.launch(arrayOf("*/*")) },
-            onWebSearch = { viewModel.toggleWebSearch() },
-            onRewrite = { open.plus = false; viewModel.refinePrompt(input) },
-            onDismiss = { open.plus = false },
-        )
-    }
-
-    if (open.makingVideo) {
-        val providers by container0.videoProviderStore.providers.collectAsState()
-        dev.fonebrew.ui.video.VideoMakeSheet(
-            providers = providers.filter { container0.videoProviderStore.hasKey(it.id) },
-            draft = input,
-            picture = pendingAttachments.firstOrNull()?.let { it.path to it.mime },
-            onMake = { who, ask -> open.makingVideo = false; input = ""; viewModel.makeVideo(who, ask) },
-            onAddProvider = { open.makingVideo = false; onOpenModels() },
-            onDismiss = { open.makingVideo = false },
-        )
-    }
-
-    val named = remember { NamedVersionsState() }
-    if (open.conversation) {
-        val close = { open.conversation = false }
-        ConversationSheet(
-            state = state,
-            colourWords = entropyColoring,
-            onNewChat = { close(); viewModel.newChat() },
-            onIncognito = { close(); container0.openIncognito() },
-            onFind = { close(); findOpen = true },
-            onTree = { close(); onOpenTree() },
-            onLoop = onLoopFromDocument?.let { make ->
-                {
-                    close()
-                    scope.launch {
-                        val name = chatNames[state.steps.firstOrNull()?.node?.id] ?: firstWords(state.steps.firstOrNull()?.node?.content.orEmpty())
-                        when (val r = documentStore.add(chatAsDocument(name, state.steps.map { it.node }))) {
-                            is AddResult.Added -> make(r.record.id)
-                            is AddResult.Failed -> snackbar.showSnackbar(r.reason)
+        val named = remember { NamedVersionsState() }
+        if (open.conversation) {
+            val close = { open.conversation = false }
+            ConversationSheet(
+                state = state,
+                colourWords = entropyColoring,
+                onNewChat = { close(); viewModel.newChat() },
+                onIncognito = { close(); container0.openIncognito() },
+                onFind = { close(); findOpen = true },
+                onTree = { close(); onOpenTree() },
+                onLoop = onLoopFromDocument?.let { make ->
+                    {
+                        close()
+                        scope.launch {
+                            val name = chatNames[state.steps.firstOrNull()?.node?.id] ?: firstWords(state.steps.firstOrNull()?.node?.content.orEmpty())
+                            when (val r = documentStore.add(chatAsDocument(name, state.steps.map { it.node }))) {
+                                is AddResult.Added -> make(r.record.id)
+                                is AddResult.Failed -> snackbar.showSnackbar(r.reason)
+                            }
                         }
                     }
-                }
-            },
-            onVoices = { close(); open.participants = true },
-            versions = named.all.size,
-            onVersions = { close(); named.open = true },
-            onCompact = { close(); viewModel.openCompactionPreview() },
-            onInstruments = { close(); open.instruments = true },
-            spend = spending.line,
-            onSpend = { close(); open.limit = true },
-            onColourWords = viewModel::setEntropyColoring,
-            onDismiss = close,
-        )
-    }
+                },
+                onVoices = { close(); open.participants = true },
+                versions = named.all.size,
+                onVersions = { close(); named.open = true },
+                onCompact = { close(); viewModel.openCompactionPreview() },
+                onInstruments = { close(); open.instruments = true },
+                spend = spending.line,
+                onSpend = { close(); open.limit = true },
+                onColourWords = viewModel::setEntropyColoring,
+                onDismiss = close,
+            )
+        }
 
-    NamedVersions(named, viewModel, reading = open.conversation)
+        NamedVersions(named, viewModel, reading = open.conversation)
 
-    if (open.limit) LimitOfTheChat(viewModel, state, container0, spending, costCurrencyCode) { open.limit = false }
+        if (open.limit) LimitOfTheChat(viewModel, state, container0, spending, costCurrencyCode) { open.limit = false }
 
-    PagesOfTheChat(viewModel, state, container0, open)
+        PagesOfTheChat(viewModel, state, container0, open)
 
-    SheetsOfTheChat(viewModel, state)
+        SheetsOfTheChat(viewModel, state)
 
-    open.step?.let { step ->
-        val close = { open.step = null }
-        TurnActionsSheet(
-            step = step,
-            bookmarked = messageBookmarks[step.node.id]?.any { it.ref.blockIndex == null } == true,
-            grade = verdicts[step.node.id]?.grade,
-            directive = compactionDirectives[step.node.id],
-            readingAloud = speakingStepId == step.node.id,
-            // Still null while the engine starts; only a certain "no" turns the row off.
-            readAloudAvailable = ttsAvailable != false,
-            onVersions = state.steps.getOrNull(state.steps.indexOfFirst { it.node.id == step.node.id } - 1)
-                ?.takeIf { it.isBranchPoint }?.let { from -> { open.step = null; viewModel.openCompare(from.node.id) } },
-            onReadAloud = { readAloud(step) },
-            onStopReadAloud = {
-                readAloud.stop()
-                speakingStepId = null
-            },
-            onQuote = { input = ComposerQuote.quote(input, step.node.content); close() },
-            onReply = { input = ComposerQuote.reply(input, step.node.content); close() },
-            onConvertToTask = {
-                scope.launch {
-                    val created = viewModel.convertToTask(step.node.id, step.node.content)
-                    close()
-                    val result = snackbar.showSnackbar(message = "Added to your to-dos", actionLabel = "Open")
-                    if (result == SnackbarResult.ActionPerformed) onOpenProjects(created.id)
-                }
-            },
-            onRate = { g -> if (g == null) viewModel.clearVerdict(step.node.id) else viewModel.setVerdict(step.node.id, g) },
-            onToggleBookmark = { viewModel.toggleMessageBookmark(step.node.id) },
-            onBranch = { viewModel.branchFrom(step.node.id); close() },
-            onFork = { viewModel.forkFrom(step.node.id); close() },
-            onSpawn = { viewModel.spawnFrom(step.node.id); close() },
-            onRewind = { viewModel.rewindFrom(step.node.id); close() },
-            onReRunWithModels = { open.roundtable = RoundtableRequest(originMsgId = step.node.id); close() },
-            onMarkVersion = { open.nameVersion = step; close() },
-            onMarkChapter = { open.nameChapter = step; close() },
-            onStartSessionHere = { viewModel.markSessionStart(step.node.id); close() },
-            onCompactFromHere = { viewModel.openCompactionPreview(step.node.id); close() },
-            onSetFidelity = { fidelity ->
-                viewModel.setCompactionDirective(step.node.id, compactionDirectives[step.node.id]?.mustInclude ?: false, fidelity)
-            },
-            // Resolves the turn's current level first, so switching this on never lowers it.
-            onToggleMustInclude = { viewModel.toggleMustInclude(step.node.id) },
-            onFlag = { open.flag = step; close() },
-            onDismiss = close,
-        )
-    }
+        open.step?.let { step ->
+            val close = { open.step = null }
+            TurnActionsSheet(
+                step = step,
+                bookmarked = messageBookmarks[step.node.id]?.any { it.ref.blockIndex == null } == true,
+                grade = verdicts[step.node.id]?.grade,
+                directive = compactionDirectives[step.node.id],
+                readingAloud = speakingStepId == step.node.id,
+                // Still null while the engine starts; only a certain "no" turns the row off.
+                readAloudAvailable = ttsAvailable != false,
+                onVersions = state.steps.getOrNull(state.steps.indexOfFirst { it.node.id == step.node.id } - 1)
+                    ?.takeIf { it.isBranchPoint }?.let { from -> { open.step = null; viewModel.openCompare(from.node.id) } },
+                onReadAloud = { readAloud(step) },
+                onStopReadAloud = {
+                    readAloud.stop()
+                    speakingStepId = null
+                },
+                onQuote = { input = ComposerQuote.quote(input, step.node.content); close() },
+                onReply = { input = ComposerQuote.reply(input, step.node.content); close() },
+                onConvertToTask = {
+                    scope.launch {
+                        val created = viewModel.convertToTask(step.node.id, step.node.content)
+                        close()
+                        val result = snackbar.showSnackbar(message = "Added to your to-dos", actionLabel = "Open")
+                        if (result == SnackbarResult.ActionPerformed) onOpenProjects(created.id)
+                    }
+                },
+                onRate = { g -> if (g == null) viewModel.clearVerdict(step.node.id) else viewModel.setVerdict(step.node.id, g) },
+                onToggleBookmark = { viewModel.toggleMessageBookmark(step.node.id) },
+                onBranch = { viewModel.branchFrom(step.node.id); close() },
+                onFork = { viewModel.forkFrom(step.node.id); close() },
+                onSpawn = { viewModel.spawnFrom(step.node.id); close() },
+                onRewind = { viewModel.rewindFrom(step.node.id); close() },
+                onReRunWithModels = { open.roundtable = RoundtableRequest(originMsgId = step.node.id); close() },
+                onMarkVersion = { open.nameVersion = step; close() },
+                onMarkChapter = { open.nameChapter = step; close() },
+                onStartSessionHere = { viewModel.markSessionStart(step.node.id); close() },
+                onCompactFromHere = { viewModel.openCompactionPreview(step.node.id); close() },
+                onSetFidelity = { fidelity ->
+                    viewModel.setCompactionDirective(step.node.id, compactionDirectives[step.node.id]?.mustInclude ?: false, fidelity)
+                },
+                // Resolves the turn's current level first, so switching this on never lowers it.
+                onToggleMustInclude = { viewModel.toggleMustInclude(step.node.id) },
+                onFlag = { open.flag = step; close() },
+                onDismiss = close,
+            )
+        }
 
-    open.roundtable?.let { request ->
-        RoundtableSlot.content?.let { installed ->
-            Dialog(
-                onDismissRequest = { open.roundtable = null },
-                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-            ) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    installed(request) { open.roundtable = null }
+        open.roundtable?.let { request ->
+            RoundtableSlot.content?.let { installed ->
+                Dialog(
+                    onDismissRequest = { open.roundtable = null },
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+                ) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        installed(request) { open.roundtable = null }
+                    }
                 }
             }
         }
-    }
 
-    if (open.instruments) InstrumentsOfTheChat(state, container0) { open.instruments = false }
+        if (open.instruments) InstrumentsOfTheChat(state, container0) { open.instruments = false }
 
-    open.flag?.let { step ->
-        FlagOutputDialog(
-            content = step.node.content,
-            modelId = step.node.modelId,
-            onDismiss = { open.flag = null },
-        )
-    }
+        open.flag?.let { step ->
+            FlagOutputDialog(
+                content = step.node.content,
+                modelId = step.node.modelId,
+                onDismiss = { open.flag = null },
+            )
+        }
 
-    open.nameVersion?.let { step ->
-        NameDialog("Name this branch as a version", "Name", "The shorter plan", { viewModel.markVersion(step.node.id, it) }) { open.nameVersion = null }
-    }
+        open.nameVersion?.let { step ->
+            NameDialog("Name this branch as a version", "Name", "The shorter plan", { viewModel.markVersion(step.node.id, it) }) { open.nameVersion = null }
+        }
 
-    open.nameChapter?.let { step ->
-        NameDialog("Start a chapter here", "Name", "Choosing the route", { viewModel.markChapter(step.node.id, it) }) { open.nameChapter = null }
+        open.nameChapter?.let { step ->
+            NameDialog("Start a chapter here", "Name", "Choosing the route", { viewModel.markChapter(step.node.id, it) }) { open.nameChapter = null }
+        }
     }
 }
 
 // ChatScreen is split into the parts below because Android gives one function 255 easy places to keep
 // things in, and refuses to open a screen that is compiled past what it can check. The tour on the
 // simulated phone opens this screen, so it finds out first.
+
+/**
+ * Draws [content] in a function of its own. Boxes, columns and rows are copied into the function that
+ * uses them, a dozen or more places each, so a screen written in one piece fills up without looking long.
+ */
+@Composable
+private fun ApartFromIt(content: @Composable () -> Unit) = content()
+
+@Composable
+private fun SuggestedWording(suggestion: String, onUse: () -> Unit, onKeepMine: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .background(LocalHyleColors.current.raised, RoundedCornerShape(24.dp)).padding(18.dp),
+    ) {
+        Text("Clearer wording", style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid)
+        Text(suggestion, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
+        Row {
+            HylePill("Use this", onUse)
+            HylePill("Keep mine", onKeepMine, tone = HylePillTone.TEXT)
+        }
+    }
+}
 
 /** Which sheet or page of the chat is open, and for which turn. Kept together so that [ChatScreen] itself stays small. */
 private class OpenInChat(me: Boolean = false, makingVideo: Boolean = false) {
