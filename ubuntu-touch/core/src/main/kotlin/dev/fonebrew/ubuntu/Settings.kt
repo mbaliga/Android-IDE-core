@@ -142,7 +142,8 @@ internal fun Rooms.settings(wire: Wire) {
     }
     wire.op("cloud.save") { a ->
         val k = known(a)
-        val key = a.text("key").trim().ifEmpty { keyOf(k).orEmpty() }
+        // A model on a computer of your own often wants no key, but every cloud model here has one.
+        val key = a.text("key").trim().ifEmpty { keyOf(k).orEmpty() }.ifEmpty { if (k == KnownProvider.OTHER) "none" else "" }
         val address = a.text("address").trim().ifEmpty { addressOf(k) }
         if (address.isEmpty()) say("It needs an address.")
         if (!address.startsWith("https://") && !local(address)) say("An address outside your own network has to start with https, so the key can't be read on the way.")

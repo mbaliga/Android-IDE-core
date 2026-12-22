@@ -55,7 +55,8 @@ fun whenAny(vararg of: Flow<*>, make: suspend () -> JSONObject?): Flow<JSONObjec
 fun gb(bytes: Long): String = if (bytes >= 100_000_000) "%.1f GB".format(Locale.ROOT, bytes / 1e9) else "%d MB".format(Locale.ROOT, bytes / 1_000_000)
 fun number(n: Long): String = "%,d".format(Locale.ROOT, n)
 fun some(n: Int, one: String, many: String = one + "s"): String = "${number(n.toLong())} ${if (n == 1) one else many}"
-fun modelName(label: String): String = label.removePrefix("☁").trim()
+/** A cloud model's label carries its id after its name; the name is enough here. */
+fun modelName(label: String): String = label.removePrefix("☁").trim().let { if (label.startsWith("☁")) it.substringBefore(" · ") else it }
 
 /** "Just now", "3 hours ago", then the day. */
 fun ago(at: Long): String = when {

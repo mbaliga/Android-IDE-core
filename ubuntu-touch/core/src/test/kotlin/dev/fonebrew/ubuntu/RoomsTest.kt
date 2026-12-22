@@ -80,9 +80,10 @@ class RoomsTest {
         val more = Core.until(loop, "one more") { it.rows("nodes").size == was.size + 1 }
         assertEquals("it comes right after", names(more).indexOf("Plan") + 1, names(more).indexOf("Look through my chats"))
         assertEquals(0, more.getJSONArray("problems").length())
-        val new = find(more, "Look through my chats")
+        fun node(s: JSONObject, name: String) = s.rows("nodes").firstOrNull { it.getString("name") == name }
+        val new = node(more, "Look through my chats")!!
         Core.done("loop.edit", "id" to id, "act" to "words", "node" to new.getString("id"), "name" to "Find notes", "text" to "notes")
-        Core.until(loop, "its words") { find(it, "Find notes").getString("text") == "notes" }
+        Core.until(loop, "its words") { node(it, "Find notes")?.getString("text") == "notes" }
         Core.done("loop.edit", "id" to id, "act" to "remove", "node" to new.getString("id"))
         val back = Core.until(loop, "it gone") { names(it) == was }
         assertEquals("what was joined is joined again", 0, back.getJSONArray("problems").length())
