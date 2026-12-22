@@ -23,6 +23,16 @@ import dev.fonebrew.domain.agent.ContextPick
 import dev.fonebrew.domain.agent.DispatchRequest
 import dev.fonebrew.domain.agent.EngineBadge
 import dev.fonebrew.domain.agent.PublishPlan
+import dev.fonebrew.domain.record.AgentRunRecording
+import dev.fonebrew.domain.record.ApprovalDecision
+import dev.fonebrew.domain.record.Fate
+import dev.fonebrew.domain.record.ModelIdentity
+import dev.fonebrew.domain.record.Place
+import dev.fonebrew.domain.record.RunEvent
+import dev.fonebrew.domain.record.RunKind
+import dev.fonebrew.domain.record.RunRecorder
+import dev.fonebrew.domain.record.RunStart
+import dev.fonebrew.domain.record.Words
 import dev.fonebrew.domain.git.AgentTarget
 import dev.fonebrew.domain.git.CiState
 import dev.fonebrew.domain.git.GitHost
@@ -67,9 +77,26 @@ class AgentRepoRunner(
     private val priceFor: (String) -> UsagePricing = { PricingBook().priceFor(it) },
     /** Counts a cloud call against the provider's free tier, as chat does. */
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
+    /** Where a run is written down as it goes. The default keeps nothing. */
+    private val writeDown: RunWriting = RunWriting(),
 ) {
-    /** [log] is the multi-step run log kept with the proposal (null for the single-shot [propose]). */
-    data class Proposal(val changeSet: ChangeSet, val filesRead: List<String>, val rawModelOutput: String, val log: AgentRunLog? = null)
+    /** [log] is the multi-step run log kept with the proposal (null for the single-shot [propose]).
+     *  [recordId] names the run's record, so what a person does with the proposal can join it. */
+    data class Proposal(
+        val changeSet: ChangeSet, val filesRead: List<String>, val rawModelOutput: String, val log: AgentRunLog? = null, val recordId: String? = null,
+    )
+
+    /** How a run's record is begun and added to, and how it names a model. */
+    class RunWriting(
+        val begin: (RunStart) -> RunRecorder = { RunRecorder.NONE },
+        val addTo: (id: String?, events: List<RunEvent>) -> Unit = { _, _ -> },
+        val identify: (dev.fonebrew.domain.model.ModelSpec) -> ModelIdentity = { ModelIdentity(it.displayName, null, if (it.isOnDevice) Place.DEVICE else Place.CLOUD) },
+        val currency: () -> String? = { null },
+        val appVersion: String? = null,
+    )
+
+    /** What the agent works on, as its record names it. */
+    data class Subject(val project: String, val branch: String? = null)
 
     /** The host the user picked in the Agent tab (only consulted when several are connected). */
     @Volatile var chosenHostId: String? = null
@@ -188,7 +215,10 @@ class AgentRepoRunner(
         gate: ConsentGate = ConsentGate.DENY_ALL,
     ): Result<Proposal> = runCatching {
         val (host, token) = hostAndToken() ?: error("no Git host selected - choose which host the agent targets")
-        runAgentOn(AgentContentsRepo(transport, host, token), objective, picks, modelId, budgets, cancel, observer, gate).getOrThrow()
+        runAgentOn(
+            AgentContentsRepo(transport, host, token), objective, picks, modelId, budgets, cancel, observer, gate,
+            subject = Subject("${host.owner}/${host.repo}", host.branch),
+        ).getOrThrow()
     }
 
     /**
@@ -205,22 +235,48 @@ class AgentRepoRunner(
         cancel: CancelToken = CancelToken(),
         observer: AgentObserver = object : AgentObserver {},
         gate: ConsentGate = ConsentGate.DENY_ALL,
+        subject: Subject? = null,
         extraTools: (dev.fonebrew.domain.agent.ToolRegistry) -> Unit = {},
     ): Result<Proposal> = runCatching {
         val spec = registry.byId(modelId) ?: error("model not found")
         val engine = engines.engineFor(spec) ?: error("model not runnable")
         engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
         val ws = AgentWorkspace(repo, budgets)
-        val seed = AgentSeed.build(ws, picks)
-        val turns = AgentEngineTurnSource(
-            engine, spec, cancel, clock, idGen, appendLedger, priceFor, recordFreeTier,
-        )
         val tools = BuiltinTools.registry(ws).also(extraTools)
-        val outcome = AgentSession(tools, turns, budgets, gate = gate, cancel = cancel, observer = observer)
-            .run(objective, seed.files, ws)
-        val log = AgentRunLog(EngineBadge(spec.displayName, cloud = !spec.isOnDevice), objective, seed.notes, outcome)
-        Proposal(outcome.changeSet, outcome.filesRead, outcome.summary.orEmpty(), log)
+        val record = writeDown.begin(
+            RunStart(
+                id = idGen(), kind = RunKind.AGENT, title = "Agent" + (subject?.let { " on ${it.project}" } ?: ""), objective = Words.of(objective),
+                app = "Fonebrew", appVersion = writeDown.appVersion, startedAt = clock(), project = subject?.project, branch = subject?.branch,
+                limits = linkedMapOf("max_steps" to budgets.effectiveSteps.toLong(), "max_tokens" to budgets.maxTotalTokens.toLong()),
+            ),
+        )
+        val writing = AgentRunRecording(record, writeDown.identify(spec), writeDown.currency, observer, clock) { name -> tools.get(name)?.effect?.name?.lowercase() }
+        try {
+            val seed = AgentSeed.build(ws, picks)
+            for ((path, text) in seed.files) record.record(RunEvent.ContextPart(part = "file", name = path, fate = Fate.INCLUDED, bytesAfter = text.toByteArray().size.toLong(), text = Words.of(text)))
+            seed.notes.forEach { record.record(RunEvent.Note(Words.of(it))) }
+            val turns = AgentEngineTurnSource(
+                engine, spec, cancel, clock, idGen, appendLedger, priceFor, recordFreeTier,
+            )
+            val outcome = AgentSession(tools, turns, budgets, gate = gate, cancel = cancel, observer = writing)
+                .run(objective, seed.files, ws)
+            writing.finish(outcome, ws.fetchedFiles)
+            val log = AgentRunLog(EngineBadge(spec.displayName, cloud = !spec.isOnDevice), objective, seed.notes, outcome)
+            Proposal(outcome.changeSet, outcome.filesRead, outcome.summary.orEmpty(), log, record.id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            writing.stopped()
+            throw e
+        } catch (e: Throwable) {
+            writing.failed(e.message)
+            throw e
+        }
     }
+
+    /** Adds a person's yes to a proposal, and what came of it, to the record of the run that made it. */
+    fun recordApplied(recordId: String?, approved: ChangeSet, what: List<RunEvent>) = writeDown.addTo(
+        recordId,
+        listOf(RunEvent.Approval("changes", "write_local", approved.effective.joinToString(", ") { it.path }, ApprovalDecision.ALLOWED_ONCE)) + what,
+    )
 
     private val publisher by lazy { AgentPublisher(transport, treeRepository, clock, idGen) }
 
@@ -228,12 +284,17 @@ class AgentRepoRunner(
      * Apply an explicit [PublishPlan] (only [dev.fonebrew.domain.agent.PublishPlanner] builds one,
      * and only from a chosen option and a non-empty approved set). See [AgentPublisher.publish].
      */
-    suspend fun publish(plan: PublishPlan, message: String, engine: EngineBadge, summary: String?): Result<AgentPublisher.Outcome> = runCatching {
+    suspend fun publish(plan: PublishPlan, message: String, engine: EngineBadge, summary: String?, recordId: String? = null): Result<AgentPublisher.Outcome> = runCatching {
         val resolved = (target() as? AgentTarget.Resolution.Resolved)?.host
             ?: error("no Git host selected - choose which host to publish to")
         check(resolved.id == plan.host.id) { "the target host changed since review; start the publish again" }
         val token = hostStore.token(resolved.id) ?: error("no token for ${resolved.displayName}")
-        publisher.publish(resolved, token, plan, message, engine, summary)
+        publisher.publish(resolved, token, plan, message, engine, summary).also { o ->
+            recordApplied(
+                recordId, plan.approved,
+                AgentRunRecording.written(plan.approved) + o.commitIds.filter { it.isNotBlank() }.map { RunEvent.CommitMade(it, o.branch, Words.of(message)) },
+            )
+        }
     }
 
     /** ONE explicit CI check (the user tapped Check CI): never polls. See [AgentPublisher.checkCi]. */

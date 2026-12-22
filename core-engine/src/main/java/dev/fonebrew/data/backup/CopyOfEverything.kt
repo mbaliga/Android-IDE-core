@@ -143,6 +143,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
             p.looks["texture"]?.toFloatOrNull()?.let(s::setTextureIntensity)
             if (p.council.isNotEmpty()) container.councilStore.setAll(p.council)
         }
+        container.runRecords.refresh()
         return Brought(newRoots.size, plan.toInsert.size, loops, tasks, notes, documents, plan.orphans.size)
     }
 
@@ -163,7 +164,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
 
     private companion object {
         const val DOCUMENTS = "documents"
-        val FLAT = listOf("images", "attachments", "objects3d")
+        val FLAT = listOf("images", "attachments", "objects3d", "runs")
         val FOLDERS = (FLAT + DOCUMENTS).toSet()
     }
 }

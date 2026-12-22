@@ -44,6 +44,8 @@ fun AgentPublishSheet(
     objective: String,
     engine: EngineBadge,
     summary: String?,
+    /** The run these changes came from, so what becomes of them is on its record. */
+    recordId: String? = null,
     onDone: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -96,7 +98,7 @@ fun AgentPublishSheet(
                         val p = (plan as PublishPlanner.PlanResult.Ready).plan
                         busy = true; error = null
                         scope.launch {
-                            runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary).fold(
+                            runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId).fold(
                                 { outcome = it }, { error = "publish failed: ${it.message}" },
                             )
                             busy = false

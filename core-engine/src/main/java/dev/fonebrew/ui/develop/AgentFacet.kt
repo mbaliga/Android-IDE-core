@@ -154,6 +154,7 @@ fun AgentFacet() {
             runner, resolvedHost, ap, now.ask?.objective ?: objective,
             proposal?.log?.engine ?: badge ?: EngineBadge("unknown", cloud = false),
             proposal?.rawModelOutput,
+            recordId = proposal?.recordId,
             onDone = { work.clear() },
         )
     }
