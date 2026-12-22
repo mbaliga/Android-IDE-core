@@ -1,6 +1,6 @@
 # Loop Dual-Surface Architecture
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document). **Scope:** the overall two-surface architecture for the
 Fonebrew loop system — what the phone app and the browser Web Studio each own, what they share,

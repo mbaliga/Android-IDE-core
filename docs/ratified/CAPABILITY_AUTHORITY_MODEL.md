@@ -1,6 +1,6 @@
 # Capability Authority Model — the `authority` domain
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED (this document). Scope: the `authority` domain named in the WP-1 task
 brief — `Principal`, `Grant`, `AuthorityDecisionRecord`, and the five-variant `AuthorityDecision`

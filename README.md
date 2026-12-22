@@ -34,3 +34,9 @@ UX, the store-publish pipeline) attaches above core through clean seams (`Develo
 JDK 17, Android SDK (`local.properties` → `sdk.dir`), NDK `28.2.13676358`, CMake `3.31.6`.
 `git submodule update --init --recursive` for the native (llama.cpp / stable-diffusion.cpp)
 assemble; the unit-test gate above does not require the native build.
+
+## Licence
+The app is free software under **GPL-3.0-or-later**, so anyone who passes on a changed copy has to
+offer its source too. The open formats (`contracts/`, `schemas/`, `fixtures/`, `docs/ratified/`) are
+under **Apache-2.0**, so any tool can read and write them. [`LICENSING.md`](LICENSING.md) has the
+full map, and [`TRADEMARKS.md`](TRADEMARKS.md) covers the name.

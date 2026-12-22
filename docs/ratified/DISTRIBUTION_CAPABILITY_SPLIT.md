@@ -1,6 +1,6 @@
 # Distribution Capability Split — the `distribution` domain
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED for `FB-RAT-DIST-001` (ACCEPTED) and `FB-RAT-DIST-002` (REJECTED — a
 prohibition is itself the ratified position, see §2). `FB-RAT-DIST-003` is **DEFERRED**

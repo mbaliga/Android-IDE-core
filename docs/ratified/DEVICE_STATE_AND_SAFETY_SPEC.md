@@ -1,6 +1,6 @@
 # Device State & Safety Spec — the `devices` domain
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED for `FB-RAT-DEV-001` through `FB-RAT-DEV-009` (all ACCEPTED). `FB-RAT-DEV-010`
 is **EXPERIMENTAL** (cross-reference `docs/non_ratified/EXPERIMENTAL_DECISIONS.md`, owned by
@@ -361,7 +361,7 @@ Following `COMMON_CONVENTIONS.md` §11's eight-class table, applied to this doma
 
 ## 10. Schema + fixture inventory
 
-All five files below are draft 2020-12, all carry a `$comment` LICENSE-PENDING marker, all
+All five files below are draft 2020-12, all carry a `$comment` licence marker, all
 `Draft202012Validator.check_schema()`-clean. See the WP-1 handoff report (this domain's final
 message) for the full validation transcript.
 
