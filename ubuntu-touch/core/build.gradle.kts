@@ -68,6 +68,8 @@ sqldelight {
     databases {
         create("SearchDatabase") {
             packageName.set("dev.fonebrew.data.search")
+            // The Android plugin picks this from the oldest Android; here it has to be said.
+            dialect("app.cash.sqldelight:sqlite-3-38-dialect:${libs.versions.sqldelight.get()}")
             srcDirs(repo.resolve("core-engine/src/main/sqldelight"))
         }
     }
@@ -76,6 +78,7 @@ sqldelight {
 dependencies {
     "storeImplementation"(libs.kotlinx.coroutines.core)
     "storeImplementation"(libs.androidx.room.runtime)
+    "storeImplementation"("org.json:json:20240303")
     "kspStore"(libs.androidx.room.compiler)
 
     implementation(libs.kotlinx.coroutines.core)
