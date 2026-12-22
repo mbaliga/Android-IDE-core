@@ -29,7 +29,7 @@ class ChatViewModelFirstModelTest {
     @Test fun `picking the stand-in by name lets it answer`() = runTest(main.dispatcher) {
         val vm = ChatHarness(specs = listOf(ECHO_A, ECHO_B)).newViewModel(); observe(vm); settle()
 
-        vm.selectModel(ECHO_B.id); settle()
+        vm.switchModel(ECHO_B.id); settle()
 
         assertFalse(vm.uiState.value.sendWaitsForModel)
     }
