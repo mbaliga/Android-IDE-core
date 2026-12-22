@@ -7,9 +7,9 @@ import org.junit.Test
 
 class ConversationCardMenuTest {
 
-    @Test fun `a plain chat offers star, rename, project and archive`() {
+    @Test fun `a plain chat offers star, rename, project, its record and archive`() {
         val items = conversationCardMenuItems(bookmarked = false, hasLineageSource = false)
-        assertEquals(listOf("toggle_star", "rename", "assign_project", "archive"), items.map { it.id })
+        assertEquals(listOf("toggle_star", "rename", "assign_project", "record", "archive"), items.map { it.id })
         assertEquals("Star", items[0].label)
     }
 

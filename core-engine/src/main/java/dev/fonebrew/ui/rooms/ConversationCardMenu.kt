@@ -15,5 +15,6 @@ internal fun conversationCardMenuItems(
     add(HyleContextMenuItem(id = "rename", label = "Rename"))
     add(HyleContextMenuItem(id = "assign_project", label = "Put in a project"))
     if (hasLineageSource) add(HyleContextMenuItem(id = "open_source", label = "Open the chat it came from"))
+    add(HyleContextMenuItem(id = "record", label = "See its record"))
     add(HyleContextMenuItem(id = "archive", label = if (archived) "Bring back" else "Archive"))
 }

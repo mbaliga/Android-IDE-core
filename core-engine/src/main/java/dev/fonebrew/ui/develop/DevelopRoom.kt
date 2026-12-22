@@ -63,6 +63,8 @@ fun DevelopRoom(
      *  [onTabRequestConsumed], the same one-shot shape as ChatScreen's findRequest. */
     tabRequest: Int? = null,
     onTabRequestConsumed: () -> Unit = {},
+    /** Opens a chat by where it starts, for a run carried on as one. */
+    onOpenChat: ((rootId: String) -> Unit)? = null,
 ) {
     BackHandler(onBack = onClose)
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
@@ -80,6 +82,11 @@ fun DevelopRoom(
     // Folding the phone shut takes the workbench away: land on the project it was showing.
     if (tabs.none { it.first == tab }) tab = DEVELOP_TAB_PROJECT
     val pages = rememberSaveableStateHolder()
+    var runs by rememberSaveable { mutableStateOf(false) }
+    if (runs) {
+        dev.fonebrew.ui.rooms.RunsScreen(onBack = { runs = false }, onOpenChat = onOpenChat)
+        return
+    }
 
     RoomWithTabs(
         title = "Develop",
@@ -100,7 +107,11 @@ fun DevelopRoom(
                     when (tab) {
                         DEVELOP_TAB_PROJECT -> dev.fonebrew.ui.develop.project.ProjectFacet()
                         DEVELOP_TAB_HARDWARE -> HardwareFacet(onOpenTerminal = { tab = DEVELOP_TAB_TERMINAL })
-                        DEVELOP_TAB_AGENT -> AgentFacet()
+                        DEVELOP_TAB_AGENT -> {
+                            AgentFacet()
+                            Spacer(Modifier.height(20.dp))
+                            dev.fonebrew.ui.rooms.SettingsLink("Past runs", { runs = true })
+                        }
                         DEVELOP_TAB_AUDIT -> AuditFacet(onRunPrompt = { prompt ->
                             // Audit is a to-do list: "Run" fires the check as a prompt in Chat (§7.4).
                             container.sharedIntake.offer(dev.fonebrew.data.Intake(text = prompt, source = "audit"))

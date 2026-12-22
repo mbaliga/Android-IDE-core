@@ -305,6 +305,8 @@ fun LoopRoom(
     onInitialDocConsumed: () -> Unit = {},
     /** Starts a chat that answers from a document; null hides the way there. */
     onAskDocument: ((DocRef) -> Unit)? = null,
+    /** Opens a chat by where it starts, for a run carried on as one. */
+    onOpenChat: ((rootId: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val container = (context.applicationContext as FonebrewApp).container
@@ -375,6 +377,7 @@ fun LoopRoom(
     var pendingEdge by remember { mutableStateOf<Pair<String, String>?>(null) } // gateway edge awaiting a label
     var showSave by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var showRuns by rememberSaveable { mutableStateOf(false) }
     var showDistill by remember { mutableStateOf(false) }
     // The document maker: open, and on which document if one was already chosen.
     var makingFrom by remember { mutableStateOf(if (initialDocId != null) MakingFrom(initialDocId) else null) }
@@ -761,6 +764,22 @@ fun LoopRoom(
         work.job = container.workScope.launch {
             val jobId = container.backgroundJobs.start(ranName.ifBlank { "Loop" }, "loop")
             dev.fonebrew.service.GenerationService.start(context.applicationContext, "loop")
+            val record = dev.fonebrew.domain.record.LoopRunRecording(
+                container.runRecords.begin(
+                    dev.fonebrew.domain.record.RunStart(
+                        id = UUID.randomUUID().toString(), kind = dev.fonebrew.domain.record.RunKind.LOOP, title = ranName.ifBlank { "Untitled loop" },
+                        objective = ranObjective.takeIf { it.isNotBlank() }?.let { dev.fonebrew.domain.record.Words.of(it) },
+                        app = "Fonebrew", appVersion = container.appVersion, startedAt = System.currentTimeMillis(),
+                        limits = buildMap {
+                            budget?.maxSteps?.let { put("max_steps", it.toLong()) }; budget?.maxTokensTotal?.let { put("max_tokens", it) }
+                            budget?.maxWallMs?.let { put("max_ms", it) }; budget?.maxSpendMinor?.let { put("max_cost_minor", it) }
+                        },
+                    ),
+                ),
+                identify = { id -> container.identify(id?.let { mid -> runnable.firstOrNull { it.id == mid } } ?: runnable.firstOrNull()) },
+                currency = { container.pricingStore.currencyCode.value },
+            )
+            record.allowed(confirmation)
             runCatching {
                 // Both caches key on spec.id and are populated exactly once per spec per run, so
                 // `engineFor(spec)` (a fresh CloudEngine instance on every call — EngineProvider.kt)
@@ -858,12 +877,13 @@ fun LoopRoom(
                     objective = ranObjective,
                     params = params,
                     budget = budget,
-                    onStep = { step -> work.steps = work.steps + step },
+                    onStep = { step -> work.steps = work.steps + step; record.step(step) },
                     onEvent = onRunEvent,
                     confirmation = confirmation,
                 ).let { Triple(it, recordingPolicy, fallback) }
             }.fold(
                 { (result, recordingPolicy, fallback) ->
+                    record.finish(result)
                     work.result = result
                     work.ranNodeIds = result.steps.map { it.nodeId }.toSet()
                     work.steps = result.steps
@@ -903,7 +923,7 @@ fun LoopRoom(
                     }
                     container.backgroundJobs.finish(jobId)
                 },
-                { work.error = if (it is kotlinx.coroutines.CancellationException) "You stopped it." else it.message; container.backgroundJobs.finish(jobId, failed = true) },
+                { if (it is kotlinx.coroutines.CancellationException) record.stopped() else record.failed(it.message); work.error = if (it is kotlinx.coroutines.CancellationException) "You stopped it." else it.message; container.backgroundJobs.finish(jobId, failed = true) },
             )
             work.running = false
             work.job = null
@@ -928,6 +948,8 @@ fun LoopRoom(
                 onAsk = onAskDocument?.let { ask -> { doc -> makingFrom = null; ask(doc) } },
                 onDescribe = { makingFrom = null; showDistill = true },
             )
+        } else if (inLibrary && showRuns) {
+            dev.fonebrew.ui.rooms.RunsScreen(onBack = { showRuns = false }, onOpenChat = onOpenChat)
         } else if (inLibrary) {
             LoopLibrary(
                 // §13's autosave slot is a reserved recovery carrier, not a loop the user picked.
@@ -946,6 +968,7 @@ fun LoopRoom(
                 onImport = { showImportPackage = true },
                 onPush = ::pushLoops,
                 onPull = ::pullLoops,
+                onPastRuns = { showRuns = true },
             )
         } else {
             Column(Modifier.fillMaxSize()) {

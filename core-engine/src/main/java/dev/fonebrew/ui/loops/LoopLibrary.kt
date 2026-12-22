@@ -79,6 +79,7 @@ internal fun LoopLibrary(
     onImport: () -> Unit,
     onPush: () -> Unit,
     onPull: () -> Unit,
+    onPastRuns: () -> Unit = {},
 ) {
     val c = LocalHyleColors.current
     var starting by remember { mutableStateOf(false) }
@@ -137,6 +138,7 @@ internal fun LoopLibrary(
     }
     if (more) {
         ChatSheet({ more = false }) {
+            SheetRow("Past runs", HyleGlyph.RETRY, "What each one did, and where", onClick = { more = false; onPastRuns() })
             SheetRow("Send to your Git host", HyleGlyph.UP, onClick = { more = false; onPush() })
             SheetRow("Get from your Git host", HyleGlyph.DOWN, onClick = { more = false; onPull() })
         }

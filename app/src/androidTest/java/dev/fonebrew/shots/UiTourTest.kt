@@ -33,6 +33,18 @@ import dev.fonebrew.domain.ledger.LedgerEntry
 import dev.fonebrew.domain.ledger.Provenance
 import dev.fonebrew.domain.ledger.Status
 import dev.fonebrew.domain.ledger.Tier
+import dev.fonebrew.domain.record.ApprovalDecision
+import dev.fonebrew.domain.record.Cost
+import dev.fonebrew.domain.record.CostSource
+import dev.fonebrew.domain.record.Fate
+import dev.fonebrew.domain.record.FileAct
+import dev.fonebrew.domain.record.Place
+import dev.fonebrew.domain.record.RunEvent
+import dev.fonebrew.domain.record.RunKind
+import dev.fonebrew.domain.record.RunStart
+import dev.fonebrew.domain.record.TokenSource
+import dev.fonebrew.domain.record.ToolStatus
+import dev.fonebrew.domain.record.Words
 import dev.fonebrew.domain.voice.VoicePhase
 import dev.fonebrew.ui.MainActivity
 import dev.fonebrew.voicepreview.showVoicePreview
@@ -137,6 +149,7 @@ class UiTourTest {
         seedChats()
         stop("02-chat-reply") { room("Chats"); tap("Plan a weekend in Hampi") }
         seedDocument()
+        seedRuns()
         stop("02-chat-document") { room("Chats"); tap("How often is a scaffold inspected?") }
         stop("02-chat-document-places") { tap("Read page 2 of Site safety plan") }
         back()
@@ -184,6 +197,12 @@ class UiTourTest {
         stop("07-loops") { room("Loops") }
         stop("07-loops-from-document") { tap("Weekly scaffold check"); tap("Steps") }
         back()
+        stop("07-runs") { tap("More for loops"); tap("Past runs") }
+        stop("07-runs-one") { tap("Take the extra one out of the word count") }
+        stop("07-runs-one-save") { tap("More for this run"); tap("Save as a file") }
+        back()
+        back()
+        back()
         stop("07-loops-new") { tap("New loop") }
         stop("07-loops-document") { tap("From a document") }
         stop("07-loops-document-chosen") { tap("Site safety plan") }
@@ -205,6 +224,37 @@ class UiTourTest {
             scenario?.onActivity { showVoicePreview(it, phase, words) }
         }
         assertTrue("only $taken screenshots taken", taken >= MIN_SHOTS)
+    }
+
+    /** A finished run by the agent and a session from another tool, written the way the app writes them. */
+    private fun seedRuns() = kotlinx.coroutines.runBlocking {
+        if (container.runRecords.open("tour-run") != null) return@runBlocking
+        val now = System.currentTimeMillis()
+        val run = container.runRecords.begin(
+            RunStart("tour-run", RunKind.AGENT, "Agent on notes", Words.of("Take the extra one out of the word count"), "Fonebrew", container.appVersion, now - 7_200_000, "notes", "main"),
+        )
+        fun answer(step: Int, words: String, place: Place) = run.record(
+            RunEvent.ModelTurn(
+                step, model = if (place == Place.DEVICE) "Qwen3 4B" else "Llama 3.3 70B", provider = if (place == Place.CLOUD) "groq" else null, place = place,
+                host = if (place == Place.CLOUD) "api.groq.com" else null, inputTokens = 900L * step, outputTokens = 60, tokens = if (place == Place.CLOUD) TokenSource.REPORTED else TokenSource.COUNTED,
+                cost = if (place == Place.CLOUD) Cost(CostSource.PRICE_LIST, 2, "INR") else Cost.FREE, output = Words.of(words), at = now - 7_200_000 + step * 9_000L,
+            ),
+        )
+        answer(1, "I'll read the counter first.", Place.DEVICE)
+        run.record(RunEvent.ToolUse(1, "read_file", arguments = Words.of("path=src/count.py"), status = ToolStatus.OK, result = Words.of("src/count.py, 9 lines")))
+        answer(2, "The extra one is on line two. I'll take it out and run the test.", Place.CLOUD)
+        run.record(RunEvent.Approval("run_command", "write_local", "python -m unittest", ApprovalDecision.ALLOWED_ONCE, step = 2))
+        run.record(RunEvent.ToolUse(2, "run_command", arguments = Words.of("python -m unittest"), status = ToolStatus.OK, result = Words.of("Ran 1 test\n\nOK"), exitCode = 0))
+        run.record(RunEvent.ContextPart(2, "tool_result", "run_command", Fate.SHORTENED, 16_400, 12_000, why = "over the size one result may take"))
+        run.record(RunEvent.FileTouch("src/count.py", FileAct.MODIFIED, diff = Words.of("-    return len(words) + 1\n+    return len(words)")))
+        run.record(RunEvent.CommitMade("3b1c9d2e5f60718293a4", "main", Words.of("Count words once")))
+        run.record(RunEvent.Ended("finished"))
+        container.runRecords.settle()
+        container.runRecords.import(
+            """{"timestamp":"2026-08-10T20:05:00.101Z","type":"session_meta","payload":{"id":"c-1","cwd":"/home/me/boat","cli_version":"0.130.0","model_provider":"openai"}}
+              |{"timestamp":"2026-08-10T20:05:01.101Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Make the boat float"}]}}
+              |{"timestamp":"2026-08-10T20:05:09.101Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"It floats."}]}}""".trimMargin().byteInputStream(),
+        )
     }
 
     /** Two real chats on the real tree, so the rooms are photographed with something in them. */
@@ -267,6 +317,6 @@ class UiTourTest {
 
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 40
+        const val MIN_SHOTS = 43
     }
 }
