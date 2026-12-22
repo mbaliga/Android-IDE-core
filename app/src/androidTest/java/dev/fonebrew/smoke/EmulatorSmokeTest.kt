@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
@@ -192,8 +193,10 @@ class EmulatorSmokeTest {
         compose.onAllNodes(tab("Chats")).onLast().performClick()
         waitFor("search button") { isPresent(tab("Search everything")) }
         compose.onAllNodes(tab("Search everything")).onLast().performClick()
-        waitFor("search box") { isPresent(hasSetTextAction()) }
-        compose.onAllNodes(hasSetTextAction()).onLast().performTextInput("How often is a scaffold inspected?")
+        // Search takes the typing by itself; the chat behind it has a box too.
+        val box = hasSetTextAction() and isFocused()
+        waitFor("search box, ready to type in") { isPresent(box) }
+        compose.onNode(box).performTextInput("How often is a scaffold inspected?")
         val ask = hasText("Answer it from my chats and documents") and hasClickAction()
         waitFor("the offer to answer") { isPresent(ask) }
         compose.onNode(ask).performClick()
