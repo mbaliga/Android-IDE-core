@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.asystemofcells.interactionmode.InteractionMode
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.di.AppContainer
@@ -126,6 +127,24 @@ class EmulatorSmokeTest {
         // Only the assistant bubble contains "echo: " - the user bubble holds the raw input.
         waitFor("assistant turn 'echo: smokeping'") { isPresent(hasText("echo: smokeping", substring = true)) }
         assertNoNativeEngineLoaded("after an Echo send")
+    }
+
+    // (b2) With nothing typed the button starts a spoken conversation. The screen opens and closes
+    // whether or not this Android has a recognizer; where it has none, it says so instead of failing.
+    @Test
+    fun voiceModeOpensAndCloses() {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(target, android.Manifest.permission.RECORD_AUDIO)
+        seedRegularWithEcho()
+        launch()
+        val talk = hasContentDescription("Talk with it") and hasClickAction()
+        val end = hasContentDescription("End") and hasClickAction()
+        waitFor("Talk button") { isPresent(talk) }
+        compose.onAllNodes(talk).onLast().performClick()
+        waitFor("voice screen") { isPresent(end) }
+        compose.onAllNodes(end).onLast().performClick()
+        waitFor("back in the chat") { !isPresent(end) && isPresent(hasSetTextAction()) }
+        assertNoNativeEngineLoaded("after voice mode")
     }
 
     // (c) Every top-level destination of the Regular shell composes once.
