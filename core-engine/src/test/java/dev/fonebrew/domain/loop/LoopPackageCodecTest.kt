@@ -1,4 +1,4 @@
-// LICENSE-PENDING — see docs/non_ratified/LICENSE_PENDING.md
+// SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.domain.loop
 
 import dev.fonebrew.contracts.loops.FindingSeverity

@@ -1,6 +1,6 @@
 # Common Conventions — the `foundations` domain
 
-> **License:** `LICENSE-PENDING` — see `docs/non_ratified/LICENSE_PENDING.md`.
+> **License:** `Apache-2.0` — see `LICENSING.md`.
 
 **Status:** RATIFIED. **Scope:** the shared contract vocabulary every other domain in the
 Fonebrew constellation builds on — normative language, identity, versioning, time, integrity,
