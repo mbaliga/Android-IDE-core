@@ -98,16 +98,22 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     var target by rememberSaveable(project.id) { mutableStateOf(if (termux && !test.startsWith("sh ")) "termux" else "phone") }
     var steps by rememberSaveable(project.id) { mutableStateOf(AgentBudgets.DEFAULT_WORK_STEPS) }
     var needsName by remember { mutableStateOf(false) }
+    val phoneChooses = choices.works && modelId == dev.fonebrew.data.Chooser.MODEL_ID && container.chooser.ready()
     val spec = runnable.firstOrNull { it.id == modelId }
-    val priced = remember(modelId) { spec?.let(container::isPriced) ?: true }
+    // What a run might use in the cloud, so its limit is settled before it starts.
+    val cloud = if (phoneChooses) container.chooser.seats().filter { it.cloud }.mapNotNull { s -> runnable.firstOrNull { it.id == s.modelId } } else listOfNotNull(spec?.takeIf { !it.isOnDevice })
+    val priced = remember(modelId, cloud) { cloud.all(container::isPriced) }
 
     HyleField(objective, { objective = it }, label = "What should it do?", singleLine = false, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(8.dp))
     Text("Model", style = MaterialTheme.typography.labelMedium)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Written work is what it can be let loose on; suggesting stays with a model picked by name.
+        if (choices.works && container.chooser.ready()) WireButton("This phone chooses", selected = phoneChooses, onClick = { modelId = dev.fonebrew.data.Chooser.MODEL_ID })
         runnable.forEach { s -> WireButton((if (s.isOnDevice) "⌂ " else "☁ ") + s.displayName, selected = s.id == modelId, onClick = { modelId = s.id }) }
     }
-    if (spec == null && AgentModelDefault.needsExplicitCloudChoice(runnable)) Hint("A ☁ model gets the files the agent reads. Pick one to go on.")
+    if (phoneChooses && cloud.isNotEmpty()) Hint("It may choose ☁ ${cloud.joinToString(" or ") { it.displayName.removePrefix("☁").trim() }}, which then gets the files the agent reads.")
+    if (spec == null && !phoneChooses && AgentModelDefault.needsExplicitCloudChoice(runnable)) Hint("A ☁ model gets the files the agent reads. Pick one to go on.")
     Spacer(Modifier.height(8.dp))
     SettingsChoice("How it works", listOf(true to "Does the work", false to "Only suggests"), choices.works, { container.agentChoices.set(choices.copy(works = it)) })
     if (!choices.works) {
@@ -131,7 +137,7 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
         info = "The app always watches for signs that a run is going wrong, such as repeating itself or making a test check less. " +
             "With this on, a model on this phone is also asked now and then whether the work is still what you asked for. That takes time and battery.",
     )
-    if (spec?.isOnDevice == false) SpendLimitField(choices.spendLimitMinor, choices.noSpendLimit, currency, priced) { limit, none ->
+    if (cloud.isNotEmpty()) SpendLimitField(choices.spendLimitMinor, choices.noSpendLimit, currency, priced) { limit, none ->
         container.agentChoices.set(choices.copy(spendLimitMinor = limit, noSpendLimit = none))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -141,20 +147,20 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     }
     Spacer(Modifier.height(10.dp))
     fun go() {
-        val s = spec ?: return
+        val id = if (phoneChooses) dev.fonebrew.data.Chooser.MODEL_ID else spec?.id ?: return
         askToNotify()
         container.projectAgentWork.start(
             ProjectAgentWork.Ask(
-                project, objective.trim(), s.id, s.isOnDevice,
+                project, objective.trim(), id, cloud.isEmpty(),
                 WorkOrders(choices.withoutAsking, test.trim().ifEmpty { null }, target, choices.withoutAsking, choices.withoutAsking),
                 choices.ownBranch,
-                AgentBudgets(maxSteps = steps, maxContextBytes = 2_000_000, maxSpendMinor = if (s.isOnDevice) null else choices.spendLimitMinor),
+                AgentBudgets(maxSteps = steps, maxContextBytes = 2_000_000, maxSpendMinor = if (cloud.isEmpty()) null else choices.spendLimitMinor),
                 askJudge = choices.askJudge,
             ),
         )
     }
-    val spendingOk = spec?.isOnDevice != false || (choices.spendingSettled && (priced || choices.noSpendLimit))
-    HylePill("Start", onClick = { if (c.identity == null) needsName = true else go() }, enabled = objective.isNotBlank() && spec != null && spendingOk)
+    val spendingOk = cloud.isEmpty() || (choices.spendingSettled && (priced || choices.noSpendLimit))
+    HylePill("Start", onClick = { if (c.identity == null) needsName = true else go() }, enabled = objective.isNotBlank() && (spec != null || phoneChooses) && spendingOk)
     if (needsName) { Spacer(Modifier.height(8.dp)); CommitName { needsName = false; go() } }
 }
 
@@ -177,6 +183,7 @@ private fun engineOf(now: ProjectAgentWork.State): EngineBadge {
 private fun RunningPanel(work: ProjectAgentWork, now: ProjectAgentWork.State) {
     Text(now.ask?.objective.orEmpty(), style = MaterialTheme.typography.titleSmall)
     Hint(listOfNotNull(now.status, now.branch?.let { "on $it" }).joinToString(" "))
+    now.chosen?.let { Hint(it) }
     Spacer(Modifier.height(8.dp))
     when (val q = now.question) {
         is ProjectAgentWork.Question.Allow -> { AllowPanel(q.request, now.ask?.orders, onAnswer = work::answer); Spacer(Modifier.height(8.dp)) }
@@ -241,6 +248,7 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     Text(now.ask?.objective.orEmpty(), style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(4.dp))
     Hint(now.status ?: o.words)
+    now.chosen?.let { Hint(it) }
     o.summary?.takeIf { it.isNotBlank() }?.let { Spacer(Modifier.height(6.dp)); Text(it, style = MaterialTheme.typography.bodyMedium) }
     Spacer(Modifier.height(8.dp))
     SettingsNote(if (files == 0) "No files are different from before." else "$files file${if (files == 1) "" else "s"} changed (+${o.changes.stat.added} −${o.changes.stat.removed})")

@@ -7,6 +7,7 @@ import dev.fonebrew.data.loop.OkHttpLoopTransport
 import dev.fonebrew.di.AppContainer
 import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNode
+import dev.fonebrew.domain.choose.ToAnswer
 import dev.fonebrew.domain.docs.DocLoopKeys
 import dev.fonebrew.domain.docs.DocSearch
 import dev.fonebrew.domain.docs.GroundedGenerator
@@ -83,9 +84,38 @@ class LoopRunner(private val container: AppContainer, context: Context) {
 
     fun modelOf(node: BpmnNode, models: List<ModelSpec> = models()): ModelSpec? = models.of(node.ext["model"])
 
-    /** The cloud models [graph] would use. Empty means everything stays on this phone. */
-    fun cloudModels(graph: BpmnGraph, models: List<ModelSpec> = models()): List<ModelSpec> =
-        LoopSpending.modelSteps(graph).mapNotNull { modelOf(it, models) }.filterNot { it.isOnDevice }.distinctBy { it.id }
+    private fun open(graph: BpmnGraph) = LoopSpending.modelSteps(graph).filter { it.ext["model"].isNullOrBlank() }
+
+    /**
+     * The cloud models [graph] could use. Empty means everything stays on this phone. Where this phone
+     * chooses for the steps that name none, every cloud model it may choose counts; a run nobody is watching
+     * never gets one that way.
+     */
+    fun cloudModels(graph: BpmnGraph, models: List<ModelSpec> = models(), attended: Boolean = true): List<ModelSpec> {
+        val chooses = container.chooser.ready() && open(graph).isNotEmpty()
+        val named = LoopSpending.modelSteps(graph).filterNot { chooses && it.ext["model"].isNullOrBlank() }.mapNotNull { modelOf(it, models) }
+        val chosen = if (chooses && attended) container.chooser.seats().filter { it.cloud }.mapNotNull { s -> models.firstOrNull { it.id == s.modelId } } else emptyList()
+        return (named + chosen).filterNot { it.isOnDevice }.distinctBy { it.id }
+    }
+
+    /** Has this phone choose a model for each step that names none, before the first one runs, and writes each choice down. */
+    private suspend fun chooseModels(ask: LoopAsk, record: LoopRunRecording): LoopAsk {
+        val chooser = container.chooser
+        if (!chooser.ready()) return ask
+        val open = open(ask.graph).mapTo(HashSet()) { it.id }
+        if (open.isEmpty()) return ask
+        return ask.copy(graph = ask.graph.copy(nodes = ask.graph.nodes.map { n ->
+            if (n.id !in open) return@map n
+            val v = chooser.choose(
+                ToAnswer(
+                    "One step of a longer job. The job: ${ask.objective.take(600)}\nThe step: ${n.name}. ${n.ext["systemPrompt"].orEmpty()}",
+                    stayHere = if (ask.attended) null else "nobody is watching this run",
+                ),
+            )
+            record.note(v.toChoice("the model for ${n.name.ifBlank { "a step" }}"))
+            v.seat?.let { n.copy(ext = n.ext + ("model" to it.modelId)) } ?: n
+        }))
+    }
 
     /** Why [ask] can't start now, or null. */
     fun refusal(ask: LoopAsk): String? {
@@ -93,7 +123,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         return when {
             work.running -> "${work.name.ifBlank { "Another loop" }} is running. One runs at a time."
             models.isEmpty() && LoopSpending.modelSteps(ask.graph).isNotEmpty() -> "There is no model to run it."
-            else -> LoopSpending.refusal(cloudModels(ask.graph, models).map { it.displayName }, ask.budget?.maxSpendMinor, ask.noSpendLimit)
+            else -> LoopSpending.refusal(cloudModels(ask.graph, models, ask.attended).map { it.displayName }, ask.budget?.maxSpendMinor, ask.noSpendLimit)
         }
     }
 
@@ -150,7 +180,8 @@ class LoopRunner(private val container: AppContainer, context: Context) {
 
         return try {
             val policy = RecordingGatewayPolicy()
-            val result = walk(ask, runnable, fallback, policy, record, ::hold)
+            val settled = chooseModels(ask, record)
+            val result = walk(settled, runnable, fallback, policy, record, ::hold)
             // A run the person stopped is kept like any other.
             withContext(NonCancellable) {
                 record.finish(result)

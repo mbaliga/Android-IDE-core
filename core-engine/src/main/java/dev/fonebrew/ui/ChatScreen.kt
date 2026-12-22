@@ -237,6 +237,8 @@ fun ChatScreen(
     var input by remember(draftKey) { mutableStateOf(viewModel.draft()) }
     LaunchedEffect(draftKey, input) { viewModel.keepDraft(draftKey, input) }
     val unanswered by viewModel.unanswered.collectAsState()
+    val cloudSuggestion by viewModel.cloudSuggestion.collectAsState()
+    val givenBack by viewModel.givenBack.collectAsState()
     var showModelSheet by remember { mutableStateOf(false) }
     var showPlus by remember { mutableStateOf(false) }
     val appContext = LocalContext.current.applicationContext
@@ -749,7 +751,8 @@ fun ChatScreen(
                                 entropyColoring = entropyColoring,
                                 imageMode = state.imageMode,
                                 object3dMode = state.object3dMode,
-                                watched = state.models.find { it.id == state.activeModelId }?.watched ?: false,
+                                watched = state.answeringInCloud,
+                                deciding = state.deciding,
                             )
                         }
                     }
@@ -914,6 +917,11 @@ fun ChatScreen(
             onDismiss = { showModelSheet = false },
             download = { sizes(Modifier, "Get a model") },
         )
+    }
+
+    LaunchedEffect(givenBack) { givenBack?.let { if (input.isBlank()) input = it; viewModel.tookBack() } }
+    cloudSuggestion?.let { s ->
+        dev.fonebrew.ui.chat.CloudSuggestionSheet(s, onGo = viewModel::acceptCloud, onStay = viewModel::stayHere, onDismiss = viewModel::dropSuggestion)
     }
 
     if (talking) VoiceScreen(viewModel, onClose = { talking = false })
@@ -1634,6 +1642,7 @@ private fun StreamingBubble(
     imageMode: Boolean,
     object3dMode: Boolean = false,
     watched: Boolean = false,
+    deciding: Boolean = false,
 ) {
     val c = LocalHyleColors.current
     val said = remember(tokens.size) { Thinking.split(tokens.joinToString("") { it.text }) }
@@ -1642,6 +1651,7 @@ private fun StreamingBubble(
     val waiting = when {
         imageMode -> "Making the image. On this phone it can take a minute"
         object3dMode -> "Making the 3D object"
+        deciding -> "Choosing who answers"
         phase == GenPhase.LOADING -> "Getting the model ready. The first time takes longest"
         tokens.isEmpty() -> "Thinking"
         said.open -> "Working it out"
@@ -1826,6 +1836,7 @@ private fun MessageTurn(
                 // "sources" is only ever non-empty when the provider's tool actually returned one.
                 webSearch = step.node.metadata[Conversations.WEB_SEARCH_KEY] == "true",
                 free = step.node.metadata[Conversations.FREE_KEY],
+                chosen = step.node.metadata[Conversations.CHOSEN_KEY],
                 searchPaused = step.node.metadata[Conversations.SEARCH_PAUSED_KEY] == "true",
                 sources = Sources.decode(step.node.metadata[Conversations.SOURCES_KEY]),
                 places = DocMetadata.decodePlaces(step.node.metadata[DocMetadata.PLACES_KEY]),
@@ -1944,6 +1955,8 @@ private fun MessageBubble(
     webSearch: Boolean = false,
     /** Set on an answer that used a free allowance: who was asked and why. */
     free: String? = null,
+    /** Set on an answer from a model that this phone chose: how it came to that. */
+    chosen: String? = null,
     searchPaused: Boolean = false,
     sources: List<Source> = emptyList(),
     /** Where in the chat's documents this reply was given to read. */
@@ -2098,6 +2111,10 @@ private fun MessageBubble(
                     Column(if (highlighted && !fromUser) Modifier.padding(10.dp) else Modifier) {
                         if (watched) {
                             CloudLine(webSearch, free)
+                            Spacer(Modifier.height(if (chosen == null) 8.dp else 2.dp))
+                        }
+                        if (chosen != null) {
+                            Text(chosen, style = MaterialTheme.typography.bodySmall, color = c.textMid)
                             Spacer(Modifier.height(8.dp))
                         }
                         // W1: user-node photo attachments render as a thumbnail row above the

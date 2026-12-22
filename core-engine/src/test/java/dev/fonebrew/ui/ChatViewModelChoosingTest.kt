@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.fonebrew.ui
+
+import dev.fonebrew.data.Chooser
+import dev.fonebrew.domain.Role
+import dev.fonebrew.domain.tree.Conversations
+import dev.fonebrew.ui.chatharness.CLOUD_SPEC
+import dev.fonebrew.ui.chatharness.ChatHarness
+import dev.fonebrew.ui.chatharness.LOCAL_SPEC
+import dev.fonebrew.ui.chatharness.MainDispatcherRule
+import dev.fonebrew.ui.chatharness.observe
+import dev.fonebrew.ui.chatharness.ofRole
+import dev.fonebrew.ui.chatharness.settle
+import dev.fonebrew.ui.chatharness.toks
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** A model on this phone picks who answers, and nothing goes to the cloud before the person has said so. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChatViewModelChoosingTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    private val h = ChatHarness(specs = listOf(LOCAL_SPEC, CLOUD_SPEC))
+    private val local get() = h.extraEngines.getValue(LOCAL_SPEC.id)
+
+    private fun TestScope.open(says: String): ChatViewModel {
+        local.script = toks(says); h.cloud.script = toks("from ", "afar")
+        h.chooser.setOn(true)
+        h.chooser.let(h.chooser.everyone().single { it.cloud }, true)
+        return h.newViewModel().also { observe(it); settle(); it.switchModel(Chooser.MODEL_ID); settle() }
+    }
+
+    @Test fun `it asks before the cloud gets a word, and says afterwards who chose`() = runTest(main.dispatcher) {
+        val vm = open("2")
+        assertTrue(vm.uiState.value.choosing)
+        vm.send("prove it"); settle()
+        assertEquals(0, h.cloud.generateCalls)
+        assertNotNull(vm.cloudSuggestion.value)
+        assertTrue(h.nodes().isEmpty())
+        vm.acceptCloud(); settle()
+        assertNull(vm.cloudSuggestion.value)
+        assertEquals(1, h.cloud.generateCalls)
+        val answer = h.nodes().ofRole(Role.ASSISTANT).single()
+        assertEquals("from afar", answer.content)
+        assertEquals(CLOUD_SPEC.id, answer.modelId)
+        assertTrue(answer.metadata[Conversations.CHOSEN_KEY].orEmpty().contains("on this phone chose"))
+        assertTrue(vm.uiState.value.choosing)
+    }
+
+    @Test fun `it can stay here, or go back to the box unsent`() = runTest(main.dispatcher) {
+        val vm = open("2")
+        vm.send("prove it"); settle()
+        vm.dropSuggestion(); settle()
+        assertEquals("prove it", vm.givenBack.value)
+        assertTrue(h.nodes().isEmpty())
+        vm.send("prove it"); settle()
+        vm.stayHere(); settle()
+        assertEquals(0, h.cloud.generateCalls)
+        assertEquals(LOCAL_SPEC.id, h.nodes().ofRole(Role.ASSISTANT).single().modelId)
+        assertTrue(h.nodes().ofRole(Role.ASSISTANT).single().metadata[Conversations.CHOSEN_KEY].orEmpty().contains("kept this on the phone"))
+    }
+
+    @Test fun `with no need to ask it goes straight on, except for a password`() = runTest(main.dispatcher) {
+        h.chooser.setAskFirst(false)
+        val vm = open("2")
+        vm.send("prove it"); settle()
+        assertEquals(1, h.cloud.generateCalls)
+        vm.send("my password is hunter2222"); settle()
+        assertEquals(1, h.cloud.generateCalls)
+        assertEquals(LOCAL_SPEC.id, h.nodes().last().modelId)
+    }
+
+    @Test fun `trying again chooses again`() = runTest(main.dispatcher) {
+        val vm = open("1")
+        vm.send("hello"); settle()
+        val first = h.nodes().ofRole(Role.ASSISTANT).single()
+        assertEquals(LOCAL_SPEC.id, first.modelId)
+        local.script = toks("2")
+        vm.tryAgain(first.id); settle()
+        assertNotNull(vm.cloudSuggestion.value)
+        vm.acceptCloud(); settle()
+        assertEquals(listOf(LOCAL_SPEC.id, CLOUD_SPEC.id), h.nodes().ofRole(Role.ASSISTANT).map { it.modelId })
+    }
+
+    @Test fun `turned off, or with one model left, the chat's stand-in answers as any model does`() = runTest(main.dispatcher) {
+        val vm = open("2")
+        h.chooser.let(h.chooser.everyone().single { it.cloud }, false)
+        settle()
+        assertFalse(vm.uiState.value.choosing)
+        vm.send("hello"); settle()
+        assertEquals(LOCAL_SPEC.id, h.nodes().ofRole(Role.ASSISTANT).single().modelId)
+        assertNull(h.nodes().ofRole(Role.ASSISTANT).single().metadata[Conversations.CHOSEN_KEY])
+    }
+}

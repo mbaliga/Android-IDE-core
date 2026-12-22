@@ -137,7 +137,8 @@ internal class ChatHarness(
 
     private val providers = ProviderStore(context)
     private val locals = LocalModelStore(context)
-    private val registry = ModelRegistry(providers, locals, devSpecs = specs)
+    private val registry = ModelRegistry(providers, locals, devSpecs = specs, standIn = { chooser.standIn() })
+    val chooser: dev.fonebrew.data.Chooser by lazy { dev.fonebrew.data.Chooser(context, { specs }, { null }, { engines.bySpecId[it.id] }) }
     val markerDao = FakeMarkerDao()
     private val delegationDao = FakeDelegationDao()
     private val delegationStore = DelegationStore(delegationDao)
@@ -178,6 +179,7 @@ internal class ChatHarness(
             documents = documents,
             chatLimits = dev.fonebrew.data.ChatLimitStore(context),
             pickUp = dev.fonebrew.data.PickUpStore(context),
+            chooser = chooser,
         )
     }
 
