@@ -61,4 +61,20 @@ class ToolGrammarTest {
             "<<<TOOL finish>>>\nsummary: x\n---\nmore\n<<<END>>>", "<<<TOOL read_file>>>\npath: a\nstart: one\n<<<END>>>", "I will stop here.\n",
         )) assertFalse(bad, fits.matches(bad))
     }
+
+    @Test fun `a body may be markup, or all of it set in, as a piece of a function is`() {
+        for (good in listOf("<html>\n<b>x</b>\n</html>", "    return x", "\t<b>x</b>", "`x`", "a\n``\nb"))
+            assertTrue(good, fits.matches("<<<TOOL commit>>>\n---\n$good\n<<<END>>>"))
+        assertTrue(fits.matches("<<<TOOL swap>>>\npath: a.py\n---\n    return x\n=======\n    return y\n<<<END>>>"))
+        for (bad in listOf("", "   ", "<<<END", "\n\n")) assertFalse(bad, fits.matches("<<<TOOL commit>>>\n---\n$bad\n<<<END>>>"))
+    }
+
+    @Test fun `a fence can stand only in a Markdown file`() {
+        fun swap(path: String) = "<<<TOOL swap>>>\npath: $path\n---\n```sh\nls\n```\n=======\n```sh\nls -l\n```\n<<<END>>>"
+        assertTrue(fits.matches(swap("docs/read.me.MD")))
+        assertFalse(fits.matches(swap("a.sh")))
+        assertFalse(fits.matches(swap("a.md.sh")))
+        assertFalse(fits.matches("```tool\n<<<TOOL list_dir>>>\n<<<END>>>"))
+        assertTrue(fits.matches("`slugify` is missing.\n<<<TOOL list_dir>>>\n<<<END>>>"))
+    }
 }
