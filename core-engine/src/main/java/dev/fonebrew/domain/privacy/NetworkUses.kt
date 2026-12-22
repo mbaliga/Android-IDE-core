@@ -32,7 +32,7 @@ object NetworkUses {
     val ALL: List<NetworkUse> = listOf(
         NetworkUse(
             "cloud-model", "A cloud model answers",
-            "You send a message, or start a loop or the agent, with a cloud model picked.",
+            "You send a message, or start a loop or the agent, with a cloud model picked. A loop you gave a time and a spending limit starts by itself.",
             "The provider you added, at its address in Settings, Models.",
             "Your message, the earlier messages and files the answer needs, and your key for that provider.",
             Reach.INTERNET,
@@ -102,7 +102,7 @@ object NetworkUses {
         ),
         NetworkUse(
             "loop-web", "A loop with a web step",
-            "You start a loop that has one. Its sites are listed before it starts, and it can reach no others.",
+            "You start a loop that has one. Its sites are listed before it starts, and it can reach no others. One that runs by itself stops and asks you first.",
             "The sites on that list.",
             "What that step says it sends. Never a key or a cookie.",
             Reach.INTERNET,

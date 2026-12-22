@@ -92,7 +92,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         val models = modelsFor(ask)
         return when {
             work.running -> "${work.name.ifBlank { "Another loop" }} is running. One runs at a time."
-            models.isEmpty() -> "There is no model to run it."
+            models.isEmpty() && LoopSpending.modelSteps(ask.graph).isNotEmpty() -> "There is no model to run it."
             else -> LoopSpending.refusal(cloudModels(ask.graph, models).map { it.displayName }, ask.budget?.maxSpendMinor, ask.noSpendLimit)
         }
     }
@@ -122,7 +122,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
 
     private suspend fun go(ask: LoopAsk): GraphRunResult? {
         val runnable = modelsFor(ask)
-        val fallback = runnable.first()
+        val fallback = runnable.firstOrNull()
         val jobId = container.backgroundJobs.start(ask.name.ifBlank { "Loop" }, TAG)
         GenerationService.start(app, TAG)
         val budget = ask.budget
@@ -178,7 +178,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
     }
 
     private suspend fun walk(
-        ask: LoopAsk, runnable: List<ModelSpec>, fallback: ModelSpec, policy: RecordingGatewayPolicy, record: LoopRunRecording,
+        ask: LoopAsk, runnable: List<ModelSpec>, fallback: ModelSpec?, policy: RecordingGatewayPolicy, record: LoopRunRecording,
         hold: suspend (LoopQuestion) -> Boolean,
     ): GraphRunResult {
         // One engine for each model in a run: a cloud engine holds the usage of its own last answer.
@@ -206,12 +206,12 @@ class LoopRunner(private val container: AppContainer, context: Context) {
             ask.objective,
             gate = if (ask.attended) CourseGate { hold(LoopQuestion.Course(it)) } else CourseGate.STOP,
             note = record::note,
-            judge = { if (container.agentChoices.state.value.askJudge) container.judgeFor(spec ?: fallback, engine ?: engineOf(fallback)) else null },
+            judge = { spec?.takeIf { container.agentChoices.state.value.askJudge }?.let { container.judgeFor(it, engineOf(it)) } },
         )
 
         return GraphRunner(
             generatorFor = { node ->
-                val s = runnable.of(node.ext["model"]) ?: fallback
+                val s = runnable.of(node.ext["model"]) ?: error("There is no model to run this step.")
                 engine = engineOf(s); spec = s
                 // A step made from a document answers from it: the passages it needs are looked up each time it runs.
                 node.ext[DocLoopKeys.DOC_ID]?.let(sources::get)?.let { doc ->
@@ -278,7 +278,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
     }
 
     /** Keeps the run in the tree with every step, and what it used in the ledger. */
-    private suspend fun keep(ask: LoopAsk, result: GraphRunResult, runnable: List<ModelSpec>, fallback: ModelSpec) {
+    private suspend fun keep(ask: LoopAsk, result: GraphRunResult, runnable: List<ModelSpec>, fallback: ModelSpec?) {
         if (result.steps.isEmpty()) return
         val runId = UUID.randomUUID().toString()
         val nodes = GraphRunLog.toNodes(
@@ -290,7 +290,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
             result = result, treeNodes = nodes, loopId = ask.loopId, runId = runId, projectId = null, timestampMillis = System.currentTimeMillis(),
             pricingBook = container.pricingStore.book.value,
             // A step that names no model ran on [fallback], and is priced as that one.
-            resolveTokenizerId = { id -> (runnable.of(id) ?: fallback).tokenizerId },
+            resolveTokenizerId = { id -> (runnable.of(id) ?: fallback)?.tokenizerId },
         ).forEach { container.ledgerStore.append(it) }
         work.note = "Kept in Tree, with every step"
     }

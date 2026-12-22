@@ -42,8 +42,8 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
 
     fun of(loopId: String): LoopTiming? = _kept.value.firstOrNull { it.loopId == loopId }
 
-    /** Turns that went by before now don't count. */
-    fun set(t: LoopTiming) { put(t.copy(handled = System.currentTimeMillis())); schedule() }
+    /** Turns that went by before [since] don't count. */
+    fun set(t: LoopTiming, since: Long = System.currentTimeMillis()) { put(t.copy(handled = since)); schedule() }
 
     fun switch(loopId: String, on: Boolean) { of(loopId)?.let { set(it.copy(on = on)) } }
 

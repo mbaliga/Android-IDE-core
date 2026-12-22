@@ -9,10 +9,12 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -108,6 +110,11 @@ class UiTourTest {
         runCatching { compose.waitForIdle() }
     }
 
+    private fun hold(label: String) {
+        byLabel(label).performTouchInput { longClick() }
+        runCatching { compose.waitForIdle() }
+    }
+
     private fun back() {
         shell("input keyevent 4")
         // Under test the screen only redraws when asked to settle. Without this a second back
@@ -196,6 +203,14 @@ class UiTourTest {
         back()
         stop("07-loops") { room("Loops") }
         stop("07-loops-from-document") { tap("Weekly scaffold check"); tap("Steps") }
+        back()
+        stop("07-loops-try") { hold("Weekly scaffold check"); tap("Try it out"); tap("What it is told") }
+        back()
+        back()
+        stop("07-loops-by-itself") { hold("Weekly scaffold check"); tap("Run by itself") }
+        back()
+        stop("07-loops-templates") { tap("New loop"); tap("From a template") }
+        stop("07-loops-review") { tap("Weigh up a choice") }
         back()
         stop("07-runs") { tap("More for loops"); tap("Past runs") }
         stop("07-runs-one") { tap("Take the extra one out of the word count") }
@@ -317,6 +332,6 @@ class UiTourTest {
 
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 43
+        const val MIN_SHOTS = 47
     }
 }
