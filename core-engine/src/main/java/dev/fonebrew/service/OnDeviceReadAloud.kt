@@ -38,7 +38,8 @@ class OnDeviceReadAloud(
 
     init {
         engine = TextToSpeech(context.applicationContext) { status ->
-            available = status == TextToSpeech.SUCCESS
+            // Null only if the callback beats the constructor, which the platform does on failure.
+            available = status == TextToSpeech.SUCCESS && engine?.useOfflineVoice() == true
             onAvailabilityKnown(available)
             if (available) {
                 pendingSpeak?.invoke()
