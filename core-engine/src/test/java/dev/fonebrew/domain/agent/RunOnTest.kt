@@ -20,4 +20,10 @@ class RunOnTest {
         assertEquals(-1, RunOn.from((1..200).joinToString("\n") { "        self.assertEqual(page($it), $it)" }))
         assertEquals(-1, RunOn.from("a line that is long enough to matter, and is then said a second time\n".repeat(5)))
     }
+
+    @Test fun `a whole function said again and again counts as well`() {
+        val piece = "---\nreplace with:\ndef page(items, number, size):\n    start = (number - 1) * size\n    return items[start:start + size]\n\n\ndef page_count(items, size):\n    return len(items) // size + (1 if len(items) % size != 0 else 0)\n"
+        assertTrue(RunOn.from("path: pages.py\n" + piece.repeat(4)) in 1..(piece.length * 2))
+        assertEquals(-1, RunOn.from(piece.repeat(2)))
+    }
 }
