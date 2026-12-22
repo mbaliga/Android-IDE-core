@@ -1,0 +1,9 @@
+// CI only. Maven Central answers shared runners with "429 Too Many Requests", and Gradle fails the
+// build on that instead of trying the next repository. This puts Google's own mirror of Maven Central
+// first; it serves the same files, and anything it does not have yet still comes from Central. The
+// repositories in the settings files, which every other build uses, are unchanged.
+beforeSettings { settings ->
+    def mirror = { it.name = 'centralMirror'; it.url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+    settings.pluginManagement.repositories { maven(mirror) }
+    settings.dependencyResolutionManagement.repositories { maven(mirror) }
+}

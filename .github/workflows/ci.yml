@@ -83,6 +83,9 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      - name: Use the Maven Central mirror
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
+
       - name: Set up Android SDK
         # Puts cmdline-tools (sdkmanager) on PATH — it is installed on ubuntu-latest
         # but not exported by default, which is why a bare `sdkmanager` is not found.
@@ -187,6 +190,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Use the Maven Central mirror
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/central-mirror.init.gradle ~/.gradle/init.d/
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
