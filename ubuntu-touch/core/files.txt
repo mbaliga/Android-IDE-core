@@ -95,6 +95,7 @@ main core-engine/src/main/java/dev/fonebrew/data/OnPhoneWriter.kt
 main core-engine/src/main/java/dev/fonebrew/data/PickUpStore.kt
 main core-engine/src/main/java/dev/fonebrew/data/PricingStore.kt
 main core-engine/src/main/java/dev/fonebrew/data/ProjectAgentWork.kt
+main core-engine/src/main/java/dev/fonebrew/data/ProviderModels.kt
 main core-engine/src/main/java/dev/fonebrew/data/ProviderStore.kt
 main core-engine/src/main/java/dev/fonebrew/data/ReceiptStore.kt
 main core-engine/src/main/java/dev/fonebrew/data/RemoteHostStore.kt
@@ -102,6 +103,7 @@ main core-engine/src/main/java/dev/fonebrew/data/SdModelStore.kt
 main core-engine/src/main/java/dev/fonebrew/data/SessionStore.kt
 main core-engine/src/main/java/dev/fonebrew/data/SharedIntake.kt
 main core-engine/src/main/java/dev/fonebrew/data/TaskStore.kt
+main core-engine/src/main/java/dev/fonebrew/data/ThemePackAssets.kt
 main core-engine/src/main/java/dev/fonebrew/data/ThreadMarkerStore.kt
 main core-engine/src/main/java/dev/fonebrew/data/ThreadObserver.kt
 main core-engine/src/main/java/dev/fonebrew/data/backup/CopyOfEverything.kt
