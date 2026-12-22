@@ -814,7 +814,22 @@ class AppContainer(context: Context) {
     val organiser: dev.fonebrew.data.organise.Organiser by lazy {
         dev.fonebrew.data.organise.Organiser(workScope, repository, sessionStore, dev.fonebrew.data.organise.OrganiseStore(context), onPhoneWriter)
     }
-    fun startOrganiser() = organiser.watch(chatBusy) { sessionStore.activeLeafId.value }
+    fun startOrganiser(context: Context) { organiser.watch(chatBusy) { sessionStore.activeLeafId.value }; organiser.schedule(context) }
+
+    /** Chats and loops sent to one Git host by themselves, when a person turned that on. */
+    val gitCopiesByItself: dev.fonebrew.data.backup.GitCopiesByItself by lazy {
+        dev.fonebrew.data.backup.GitCopiesByItself(context, { id ->
+            val h = gitHostStore.hosts.value.firstOrNull { it.id == id }
+            when {
+                h == null -> Result.failure(IllegalStateException("that host isn't connected any more"))
+                !gitHostStore.canSignIn(h) -> Result.failure(IllegalStateException("it needs a token"))
+                else -> {
+                    val token = gitHostStore.token(id).orEmpty()
+                    gitBackup.backUp(h, token).mapCatching { loopSyncRepo.push(h to token).getOrThrow(); Unit }
+                }
+            }
+        })
+    }
 
     val branchNoteStore: dev.fonebrew.data.BranchNoteStore by lazy { dev.fonebrew.data.BranchNoteStore(context) }
 
