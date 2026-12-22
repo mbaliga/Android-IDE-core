@@ -245,6 +245,7 @@ fun RegularShell() {
                         onOpenLoops = { showLoops = true },
                         tabRequest = developTabRequest,
                         onTabRequestConsumed = { developTabRequest = null },
+                        onOpenChat = { root -> chatViewModel.openConversation(root); destination = RegularDestination.CHAT },
                     )
                     RegularDestination.SETTINGS -> SettingsRoom(
                         onShowSpatialMap = { container.sessionStore.setSpatialMapSeen(false) },
@@ -280,6 +281,7 @@ fun RegularShell() {
                     initialDocId = pendingDocId,
                     onInitialDocConsumed = { pendingDocId = null },
                     onAskDocument = { doc -> chatViewModel.askAbout(doc); showLoops = false; destination = RegularDestination.CHAT },
+                    onOpenChat = { root -> chatViewModel.openConversation(root); showLoops = false; destination = RegularDestination.CHAT },
                 )
             }
         }

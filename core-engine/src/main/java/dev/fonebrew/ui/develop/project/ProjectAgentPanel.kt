@@ -97,6 +97,7 @@ fun ProjectAgentPanel(c: ProjectController, project: ProjectRecord, ws: ProjectW
                             override fun onStep(step: AgentStep, totals: dev.fonebrew.domain.agent.RunTotals) { steps += "step ${step.number}: ${step.calls.joinToString { it.tool ?: "?" }}" }
                         },
                         gate,
+                        subject = AgentRepoRunner.Subject(project.name),
                     ) { reg ->
                         ProjectGitTools.register(reg, container.projectGit, c.path(project)) { container.gitAccessStore.identity() }
                         dev.fonebrew.domain.project.ProjectRunTools.register(reg, container.commandService)
@@ -148,6 +149,8 @@ fun ProjectAgentPanel(c: ProjectController, project: ProjectRecord, ws: ProjectW
                         if (approved.isEmpty) { status = "nothing approved; nothing was changed" }
                         else {
                             val results = ProjectEditApplier(ws, container.draftJournal).apply(approved)
+                            val done = results.filterIsInstance<ProjectEditApplier.Result.Applied>().map { it.path }.toSet()
+                            runner.recordApplied(proposal?.recordId, approved, dev.fonebrew.domain.record.AgentRunRecording.written(approved).filter { it.path in done })
                             applied.clear()
                             results.forEach { r ->
                                 applied += when (r) {

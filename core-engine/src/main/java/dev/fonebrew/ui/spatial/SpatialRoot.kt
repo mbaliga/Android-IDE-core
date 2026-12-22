@@ -474,6 +474,7 @@ fun SpatialRoot() {
                         onOpenLoops = { controller.open(SpatialTarget.LOOPS) },
                         tabRequest = developTabRequest,
                         onTabRequestConsumed = { developTabRequest = null },
+                        onOpenChat = { root -> chatViewModel.openConversation(root); controller.closeAll() },
                     )
                 }
             }
@@ -612,6 +613,7 @@ fun SpatialRoot() {
                     initialDocId = pendingDocId,
                     onInitialDocConsumed = { pendingDocId = null },
                     onAskDocument = { doc -> chatViewModel.askAbout(doc); controller.closeAll() },
+                    onOpenChat = { root -> chatViewModel.openConversation(root); controller.closeAll() },
                 )
             }
         }

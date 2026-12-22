@@ -1,12 +1,21 @@
 package dev.fonebrew.domain.agent
 
 import dev.fonebrew.domain.Role
+import dev.fonebrew.domain.record.ApprovalDecision
+import dev.fonebrew.domain.record.Cost
+import dev.fonebrew.domain.record.CostSource
+import dev.fonebrew.domain.record.Fate
+import dev.fonebrew.domain.record.RunEvent
+import dev.fonebrew.domain.record.TokenSource
+import dev.fonebrew.domain.record.Words
 import kotlinx.coroutines.CancellationException
 
 /** Live hooks for the UI. Called on the caller's coroutine. */
 interface AgentObserver {
     fun onStepStart(number: Int) {}
     fun onStep(step: AgentStep, totals: RunTotals) {}
+    /** What the step log leaves out: the reply itself, what the model was fed, and who allowed what. */
+    fun onEvent(event: RunEvent) {}
 }
 
 /**
@@ -68,6 +77,14 @@ class AgentSession(
                 break
             }
             totals = totals.plus(reply.usage)
+            observer.onEvent(
+                RunEvent.ModelTurn(
+                    step = n, inputTokens = reply.usage?.inputTokens, outputTokens = reply.usage?.outputTokens,
+                    tokens = reply.usage?.let { if (it.estimated) TokenSource.ESTIMATED else TokenSource.REPORTED } ?: TokenSource.UNKNOWN,
+                    cost = reply.usage?.costMinor?.let { Cost(CostSource.PRICE_LIST, it) } ?: Cost.UNKNOWN,
+                    output = Words.of(reply.text),
+                ),
+            )
 
             if (cancel.isCancelled) {
                 val s = AgentStep(n, emptyList(), reply.usage, "cancelled mid-step; reply discarded, nothing run")
@@ -95,11 +112,21 @@ class AgentSession(
                     d = d.toByteArray(Charsets.UTF_8).copyOf(budgets.maxResultBytes).toString(Charsets.UTF_8) +
                         "\n[truncated at ${budgets.maxResultBytes} bytes]"
                 }
+                var fate = if (d === data) Fate.INCLUDED else Fate.SHORTENED
                 var block = ToolResultFormat.wrap(tool, subject, ok, d)
                 if (contextBytes + bytes(feedback.toString()) + bytes(block) > budgets.maxContextBytes) {
                     byteLimitHit = true
+                    fate = Fate.LEFT_OUT
                     block = ToolResultFormat.wrap(tool, subject, false, "context byte budget exhausted; this result was omitted")
                 }
+                observer.onEvent(
+                    RunEvent.ContextPart(
+                        step = n, part = "tool_result", name = tool, fate = fate,
+                        bytesBefore = bytes(data).toLong(), bytesAfter = if (fate == Fate.LEFT_OUT) 0 else bytes(d).toLong(),
+                        why = when (fate) { Fate.SHORTENED -> "over the size one result may take"; Fate.LEFT_OUT -> "no room left for it"; else -> null },
+                        text = Words.of(data),
+                    ),
+                )
                 feedback.append(block).append('\n')
             }
 
@@ -141,7 +168,10 @@ class AgentSession(
                         val allowed = when (consent) {
                             Consent.AUTO -> true
                             Consent.DENY -> false
-                            Consent.PER_CALL -> gate.approve(ConsentRequest(v.spec.name, v.spec.effect, argsSummary))
+                            Consent.PER_CALL -> gate.approve(ConsentRequest(v.spec.name, v.spec.effect, argsSummary)).also { yes ->
+                                val said = if (yes) ApprovalDecision.ALLOWED_ONCE else ApprovalDecision.REFUSED
+                                observer.onEvent(RunEvent.Approval(v.spec.name, v.spec.effect.name.lowercase(), argsSummary, said, step = n))
+                            }
                         }
                         if (!allowed) {
                             val why = if (consent == Consent.DENY) "this kind of tool (${v.spec.effect}) is denied" else "you did not approve this call"

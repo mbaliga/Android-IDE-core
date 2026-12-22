@@ -64,6 +64,7 @@ import dev.fonebrew.ui.ChatViewModel
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.SheetRow
 import dev.fonebrew.domain.library.Conversations as LibConversations
+import kotlinx.coroutines.launch
 
 private enum class ChatsTab(val label: String) {
     ALL("All"), STARRED("Starred"), PROJECTS("Projects"), IMAGES("Images"), ARCHIVED("Archived")
@@ -116,6 +117,13 @@ fun ChatsRoom(
     var picked by remember { mutableStateOf<Picked?>(null) }
     var renaming by remember { mutableStateOf<Conversations.Summary?>(null) }
     var filing by remember { mutableStateOf<String?>(null) }
+    var runOpen by rememberSaveable { mutableStateOf<String?>(null) }
+    val container = (LocalContext.current.applicationContext as FonebrewApp).container
+
+    runOpen?.let { run ->
+        RunsScreen(onBack = { runOpen = null }, openAt = run, onOpenChat = { root -> runOpen = null; viewModel.openConversation(root); onClose() })
+        return
+    }
 
     // Reorders through the JVM-tested library path; RECENT is already the list's own order.
     fun sorted(list: List<Conversations.Summary>): List<Conversations.Summary> {
@@ -252,6 +260,7 @@ fun ChatsRoom(
                         "rename" -> renaming = (p as Picked.Chat).summary
                         "assign_project" -> filing = id
                         "open_source" -> source?.let { viewModel.openConversation(it.srcRootId); onClose() }
+                        "record" -> container.workScope.launch { runOpen = container.chatRecords.write(id, (p as Picked.Chat).summary.title) }
                         "archive" -> session.toggleArchived(id)
                     }
                 })
@@ -307,6 +316,7 @@ private fun glyphFor(action: String): HyleGlyph = when (action) {
     "rename" -> HyleGlyph.EDIT
     "assign_project" -> HyleGlyph.DOCUMENT
     "open_source" -> HyleGlyph.TREE
+    "record" -> HyleGlyph.INFO
     else -> HyleGlyph.DOWN
 }
 

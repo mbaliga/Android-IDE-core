@@ -613,6 +613,32 @@ class AppContainer(context: Context) {
             },
         )
 
+    val appVersion: String? = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+
+    /** One open-format file for every agent and loop run (docs/format/run-record.md), kept on this phone. */
+    val runRecords: dev.fonebrew.data.record.RunRecords by lazy {
+        dev.fonebrew.data.record.RunRecords(
+            dir = java.io.File(context.filesDir, "runs"),
+            secrets = {
+                providerStore.providers.value.mapNotNull { providerStore.apiKey(it.id) } + gitHostStore.hosts.value.mapNotNull { gitHostStore.token(it.id) } +
+                    gitAccessStore.logins.value.mapNotNull { gitAccessStore.loginSecret(it.host) }
+            },
+        )
+    }
+
+    /** A chat written down as a run, and a run carried on as a chat. */
+    val chatRecords: dev.fonebrew.data.record.ChatRecords by lazy {
+        dev.fonebrew.data.record.ChatRecords(
+            repository, ledgerStore, receiptStore, threadMarkerStore, runRecords,
+            identify = { id -> identify(id?.let(modelRegistry::byId)).let { if (id != null && it.place == dev.fonebrew.domain.record.Place.UNKNOWN) it.copy(model = id) else it } },
+            currency = { pricingStore.currencyCode.value }, appVersion = appVersion,
+        )
+    }
+
+    /** Who a record says answered. */
+    fun identify(spec: dev.fonebrew.domain.model.ModelSpec?): dev.fonebrew.domain.record.ModelIdentity =
+        dev.fonebrew.data.record.ModelIdentities.of(spec, spec?.providerId?.let(providerStore::byId))
+
     // Agentic repo loop (IA: agentic-ide #1): read repo → model proposes a ChangeSet → review → commit.
     // Graph-wave lane D: `repository` is wired so a successful commit mints a queryable
     // CommitAnchor node into the real message tree (dev.fonebrew.data.AgentRepoRunner's own KDoc).
@@ -622,6 +648,10 @@ class AppContainer(context: Context) {
             appendLedger = { ledgerStore.append(it) },
             priceFor = { pricingStore.book.value.priceFor(it) },
             recordFreeTier = { providerId, tokensIn, tokensOut -> freeTierUsageStore.record(providerId, tokensIn, tokensOut) },
+            writeDown = dev.fonebrew.data.AgentRepoRunner.RunWriting(
+                begin = { runRecords.begin(it) }, addTo = { id, events -> runRecords.addTo(id, events) },
+                identify = { identify(it) }, currency = { pricingStore.currencyCode.value }, appVersion = appVersion,
+            ),
         )
 
     // Concurrent work in progress elsewhere in the app (a Loop run, the Agent proposing a
