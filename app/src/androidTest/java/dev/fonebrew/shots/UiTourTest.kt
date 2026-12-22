@@ -63,7 +63,7 @@ class UiTourTest {
 
     private fun shot(name: String) {
         runCatching { compose.waitForIdle() }
-        Thread.sleep(700)
+        Thread.sleep(1_400) // a slow emulator can still be showing the screen before
         shell("screencap -p $DIR/$name.png")
         taken++
     }
@@ -132,6 +132,9 @@ class UiTourTest {
         back()
 
         stop("03-settings") { room("Settings") }
+        stop("03-settings-cloud") { tap("Models"); tap("Cloud, your key") }
+        stop("03-settings-cloud-key") { tap("Groq") }
+        tap("On this phone")
         for (t in listOf("Models", "Dev", "About")) stop("03-settings-${t.lowercase()}") { tap(t) }
         back()
         stop("04-todo") { room("To-do") }

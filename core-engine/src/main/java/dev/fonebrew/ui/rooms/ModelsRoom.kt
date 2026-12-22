@@ -206,9 +206,7 @@ private fun DeviceFitLine() {
     val device = dev.fonebrew.data.DeviceInfo.read(LocalContext.current)
     val ramGb = "%.1f".format(device.totalRamBytes / 1_000_000_000.0)
     Text(
-        "This device: $ramGb GB RAM · " +
-            (if (device.arm64) "arm64-v8a" else device.abis.joinToString()) +
-            "  ·  fit is a RAM safety check, not a speed promise.",
+        "This phone has $ramGb GB of memory" + if (device.arm64) "" else " (${device.abis.joinToString()})",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 20.dp),
@@ -513,17 +511,17 @@ private fun DownloadAction(
     val c = LocalHyleColors.current
     val progress = state?.progress
     when {
-        downloaded -> Text("on device", style = MaterialTheme.typography.labelMedium, color = c.success)
+        downloaded -> Text("On this phone", style = MaterialTheme.typography.labelMedium, color = c.success)
         // Never coerce a null downloadUrl into "available" — the catalog's own honesty rule.
         !available -> Text(
-            "not available in this build — no verified mirror yet",
+            "No checked download address yet",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         state?.paused == true -> Column {
             LinearProgressIndicator(progress = { progress?.fraction ?: 0f }, modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("paused · ${((progress?.fraction ?: 0f) * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                Text("Paused · ${((progress?.fraction ?: 0f) * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
                 TextButton(onClick = onResume) { Text("Resume") }
                 TextButton(onClick = onCancel) { Text("Cancel") }
             }
@@ -534,7 +532,7 @@ private fun DownloadAction(
             // Coverflow's CoverflowHeight) — capped here so a long/wrapping message can't push
             // the Retry/Dismiss row past the card's visible bounds.
             Text(
-                "failed: ${progress?.error}",
+                "Couldn't finish: ${progress?.error}",
                 style = MaterialTheme.typography.labelSmall,
                 color = c.error,
                 maxLines = 2,

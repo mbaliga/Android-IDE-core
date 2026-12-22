@@ -119,7 +119,7 @@ internal fun SettingsNote(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun InfoMark(about: String, onClick: () -> Unit) {
+internal fun InfoMark(about: String, onClick: () -> Unit) {
     HyleGlyphButton(HyleGlyph.INFO, "About $about", onClick, tint = LocalHyleColors.current.textMid, glyphSize = 18.dp)
 }
 
