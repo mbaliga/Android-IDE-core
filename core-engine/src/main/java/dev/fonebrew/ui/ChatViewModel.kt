@@ -362,9 +362,10 @@ class ChatViewModel(
     }
 
     private suspend fun pickUpWhereItStopped(store: PickUpStore) {
+        val left = store.unfinished // now, before a new question can put its own here
         kotlinx.coroutines.yield() // called from init: let the rest of this object be built first
-        store.unfinished?.let { u ->
-            store.unfinished = null
+        left?.let { u ->
+            if (store.unfinished?.id == u.id) store.unfinished = null
             val asked = repository.node(u.parentId)
             when {
                 asked == null || repository.node(u.id) != null -> Unit
