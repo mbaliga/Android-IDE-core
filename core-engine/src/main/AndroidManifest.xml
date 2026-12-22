@@ -265,6 +265,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Android's job scheduler is the only caller: a loop the owner set a time for is due. -->
+        <service
+            android:name="dev.fonebrew.service.LoopJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <service
             android:name="dev.fonebrew.service.WorkdeckService"
             android:exported="false"

@@ -150,6 +150,8 @@ private fun stopLabel(reason: String): Pair<String, String> = when {
     reason == "budget:tokens" -> "⏸" to "Token budget reached"
     reason == "budget:steps" -> "⏸" to "Step budget reached"
     reason == "budget:wall" -> "⏸" to "Time budget reached"
+    reason.startsWith(GraphRunner.OFF_COURSE) -> "⏸" to "Left its course: ${reason.removePrefix(GraphRunner.OFF_COURSE).trim()}"
+    reason.startsWith(GraphRunner.REFUSED) -> "⏹" to "You said no to ${reason.removePrefix(GraphRunner.REFUSED).trim()}"
     reason.startsWith("missing params:") -> "⚠" to reason.removePrefix("missing params:").trim().let { "Missing: $it" }
     else -> "⚠" to reason
 }
@@ -360,6 +362,11 @@ fun LoopRoom(
     var savedNote by remember { mutableStateOf<String?>(null) }
     // P3: run sheet (params + budget) + live streaming step list + a cancellable run job.
     var showRunSheet by remember { mutableStateOf(false) }
+    /** What the loop was told, while a trial of it is on screen. */
+    var trying by remember { mutableStateOf<Map<String, String>?>(null) }
+    var timing by remember { mutableStateOf<Loop?>(null) }
+    var showTimings by rememberSaveable { mutableStateOf(false) }
+    val timings by container.loopsByThemselves.kept.collectAsState()
     // Live run view: a pure fold over the GraphRunner event stream (RunViewReducer). `nowMs` only
     // exists so elapsed times tick while a run is in flight.
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -369,7 +376,7 @@ fun LoopRoom(
     }
 
     val egressMemory = remember { LoopEgressMemory(context) }
-    val currency = remember { dev.fonebrew.domain.cost.CurrencyPref.DEFAULT }
+    val currency by container.pricingStore.currencyCode.collectAsState()
     var configNodeId by remember { mutableStateOf<String?>(null) }
     var menuNodeId by remember { mutableStateOf<String?>(null) }
     var addAt by remember { mutableStateOf<Offset?>(null) }
@@ -718,217 +725,18 @@ fun LoopRoom(
         draftLifecycle = (DraftLifecycleMachine.apply(draftLifecycle, DraftLifecycleMachine.Event.AcceptEdit) as? DraftLifecycleMachine.Result.Advanced)?.state ?: draftLifecycle
     }
 
-    /** Starts the run (CORE_PHASES.md P3): streams each [GraphStep] into [liveSteps] via
-     *  `onStep`, then — win, budget-stopped, or cancelled alike — tree-logs the run
-     *  ([GraphRunLog]) and writes its ledger rows ([GraphRunLedger]), tagged `surface = "loop"`
-     *  so they're legible apart from Chat usage. A refuse-to-start (missing params) or an
-     *  immediate structural stop (no start event) writes nothing — there's no step to log.
-     *  Also records every gateway auto-choice ([RecordingGatewayPolicy], WP8, owner decision 2's
-     *  GATEWAY_AUTO surface) and brackets the whole run with [dev.fonebrew.data.BackgroundJobs]
-     *  so it shows up wherever the app surfaces in-flight background work. */
+    /** Starts the loop on screen. [dev.fonebrew.ui.loops.LoopRunner] does the running, so it goes on when this room closes. */
     fun startRun(params: Map<String, String>, budget: LoopBudget?, confirmation: RunConfirmation) {
-        // Remember what the user just confirmed so the next sheet can flag NEW hosts. (The gate
-        // itself is GraphRunner's: it refuses any tool/host outside [confirmation].)
-        egressMemory.remember(loopId, confirmation.hosts)
         if (work.running) return
-        work.clear()
-        work.owner = loopId ?: draftToken; work.name = loopName; work.budget = budget; work.running = true
-        // Read once, now: the editor can move on to another loop while this one works.
-        val ranLoopId = loopId
-        val ranName = loopName
-        val ranObjective = objective
-        val ranNodes = nodes.toList()
-        val ranEdges = edges.toList()
         askToNotify()
         forkedThisRun = false; runForkNote = null // §9: a fresh run gets its own fork-once gate
-        // Token deltas can arrive many times a second; folding each into Compose state would
-        // thrash recomposition. Coalesce consecutive deltas for the same step and flush at most
-        // every ~80ms — and always before any other event, so ordering is never disturbed.
-        var pendingDelta: RunProgress.StepDelta? = null
-        var lastFlush = 0L
-        fun flushDelta() {
-            pendingDelta?.let { work.view = RunViewReducer.reduce(work.view, it) }
-            pendingDelta = null
-            lastFlush = System.currentTimeMillis()
-        }
-        val onRunEvent: suspend (RunProgress) -> Unit = { ev ->
-            if (ev is RunProgress.StepDelta) {
-                val p = pendingDelta
-                pendingDelta = if (p != null && p.stepIndex == ev.stepIndex) p.copy(text = p.text + ev.text, t = ev.t) else { flushDelta(); ev }
-                if (System.currentTimeMillis() - lastFlush >= 80) flushDelta()
-            } else {
-                flushDelta()
-                work.view = RunViewReducer.reduce(work.view, ev)
-            }
-        }
-        work.job = container.workScope.launch {
-            val jobId = container.backgroundJobs.start(ranName.ifBlank { "Loop" }, "loop")
-            dev.fonebrew.service.GenerationService.start(context.applicationContext, "loop")
-            val record = dev.fonebrew.domain.record.LoopRunRecording(
-                container.runRecords.begin(
-                    dev.fonebrew.domain.record.RunStart(
-                        id = UUID.randomUUID().toString(), kind = dev.fonebrew.domain.record.RunKind.LOOP, title = ranName.ifBlank { "Untitled loop" },
-                        objective = ranObjective.takeIf { it.isNotBlank() }?.let { dev.fonebrew.domain.record.Words.of(it) },
-                        app = "Fonebrew", appVersion = container.appVersion, startedAt = System.currentTimeMillis(),
-                        limits = buildMap {
-                            budget?.maxSteps?.let { put("max_steps", it.toLong()) }; budget?.maxTokensTotal?.let { put("max_tokens", it) }
-                            budget?.maxWallMs?.let { put("max_ms", it) }; budget?.maxSpendMinor?.let { put("max_cost_minor", it) }
-                        },
-                    ),
-                ),
-                identify = { id -> container.identify(id?.let { mid -> runnable.firstOrNull { it.id == mid } } ?: runnable.firstOrNull()) },
-                currency = { container.pricingStore.currencyCode.value },
-            )
-            record.allowed(confirmation)
-            runCatching {
-                // Both caches key on spec.id and are populated exactly once per spec per run, so
-                // `engineFor(spec)` (a fresh CloudEngine instance on every call — EngineProvider.kt)
-                // is only ever invoked once for a given spec; genFor's EngineGenerator always wraps
-                // THAT cached instance, never a second one tokenCounter below couldn't see.
-                val engineCache = HashMap<String, dev.fonebrew.inference.InferenceEngine>()
-                fun engineForSpec(spec: ModelSpec) = engineCache.getOrPut(spec.id) { container.engineProvider.engineFor(spec)!! }
-                val cache = HashMap<String, EngineGenerator>()
-                fun genFor(spec: ModelSpec) = cache.getOrPut(spec.id) {
-                    EngineGenerator(engineForSpec(spec), spec.modelPath, spec.contextWindow)
-                }
-                val fallback = runnable.first()
-                val graph = toBpmnGraph(ranLoopId ?: "loop", ranName, ranNodes, ranEdges)
-                // Every document the steps work from, found before the first step: a run that would
-                // have to stop halfway for a missing one does not start.
-                val sources = HashMap<String, DocSearch>()
-                for (n in graph.nodes) {
-                    val docId = n.ext[DocLoopKeys.DOC_ID]?.takeIf { it !in sources } ?: continue
-                    sources[docId] = container.documentStore.search(docId)
-                        ?: error("This loop works from ${n.ext[DocLoopKeys.DOC_TITLE] ?: "a document"}, which isn't on this phone any more. Add it again and run it then.")
-                }
-                // THREAD_TOPOLOGY_PLAN.md WP8: capture every gateway auto-choice this run makes
-                // (owner decision 2's GATEWAY_AUTO surface) — see RecordingGatewayPolicy's KDoc
-                // for why persisting happens below, after the run, rather than mid-choose.
-                val recordingPolicy = RecordingGatewayPolicy()
-                // P3 gap closed (docs/HANDOFF-CURRENT.md, asoc-reachability audit 2026-09-15): a
-                // real tokenCounter, wired the SAME honesty rule ChatViewModel.send() already
-                // applies to a chat turn (~ChatViewModel.kt:962-980) — a cloud engine's own
-                // provider-reported usage (CloudEngine.lastUsage, authoritative -> estimated =
-                // false) when it has one, else the executing engine's OWN tokenizer
-                // (InferenceEngine.countTokens — real per-model counts, on-device or cloud-coarse
-                // alike, never a value this app invents) flagged estimated = true, exactly like an
-                // on-device chat turn's ledger row. `currentStepEngine` is set by `generatorFor`
-                // the instant it resolves a step's engine, immediately before that engine's
-                // `.complete()` call runs; GraphRunner invokes `tokenCounter` right after that
-                // same step completes and walks one step at a time (never concurrently), so the
-                // var still names the right engine when tokenCounter reads it.
-                var currentStepEngine: dev.fonebrew.inference.InferenceEngine? = null
-                var currentStepSpec: ModelSpec? = null
-                GraphRunner(
-                    generatorFor = { bn ->
-                        val spec = bn.ext["model"]?.let { mid -> runnable.firstOrNull { it.id == mid } } ?: fallback
-                        currentStepEngine = engineForSpec(spec)
-                        currentStepSpec = spec
-                        // A step made from a document answers from the document: the passages it needs
-                        // are looked up again each time it runs.
-                        bn.ext[DocLoopKeys.DOC_ID]?.let(sources::get)?.let { doc ->
-                            GroundedGenerator(genFor(spec), doc, DocLoopKeys.sections(bn.ext), Grounding.budget(spec.contextWindow, used = 900), ranObjective)
-                        } ?: genFor(spec)
-                    },
-                    // Tool nodes (docs/design/loop-tools.md): the only network edge is OkHttp behind
-                    // LoopHttpTransport; search reads the on-device index. Nothing else is registered.
-                    tools = LoopTools.registry(
-                        transport = OkHttpLoopTransport(),
-                        searcher = { q, limit ->
-                            val now = System.currentTimeMillis()
-                            container.searchRepository
-                                .search(dev.fonebrew.domain.search.query.QueryParser.parse(q, now), now, limit)
-                                .map { WorkspaceHit(it.doc.kind.name.lowercase(), it.doc.title, it.doc.snippet) }
-                        },
-                        commands = container.commandService,
-                    ),
-                    // Money: on-device = zero; a cloud step is priced from provider-reported usage via
-                    // the user's explicit PricingBook price, else Unknown (which stops a money-budgeted run).
-                    stepCost = StepCostResolver { _, _ ->
-                        val cloud = currentStepEngine as? dev.fonebrew.inference.cloud.CloudEngine
-                        StepPricing.price(
-                            isCloud = cloud != null,
-                            usage = cloud?.lastUsage?.takeIf { it.totalTokens > 0 },
-                            tokenizerId = currentStepSpec?.tokenizerId,
-                            book = container.pricingStore.book.value,
-                        )
-                    },
-                    gatewayPolicy = recordingPolicy,
-                    tokenCounter = { system, user, output ->
-                        val engine = currentStepEngine
-                        val cloudEngine = engine as? dev.fonebrew.inference.cloud.CloudEngine
-                        val cloudUsage = cloudEngine?.lastUsage?.takeIf { it.totalTokens > 0 }
-                        when {
-                            engine == null -> null
-                            cloudUsage != null -> StepTokens(cloudUsage.inputTokens, cloudUsage.outputTokens, estimated = false)
-                            else -> {
-                                val inCount = runCatching { engine.countTokens("$system\n$user") }.getOrNull()
-                                val outCount = runCatching { engine.countTokens(output) }.getOrNull()
-                                if (inCount != null && outCount != null) {
-                                    StepTokens(inCount.toLong(), outCount.toLong(), estimated = true)
-                                } else {
-                                    null // the engine truly reported nothing — never invent a count
-                                }
-                            }
-                        }
-                    },
-                ).run(
-                    graph = graph,
-                    objective = ranObjective,
-                    params = params,
-                    budget = budget,
-                    onStep = { step -> work.steps = work.steps + step; record.step(step) },
-                    onEvent = onRunEvent,
-                    confirmation = confirmation,
-                ).let { Triple(it, recordingPolicy, fallback) }
-            }.fold(
-                { (result, recordingPolicy, fallback) ->
-                    record.finish(result)
-                    work.result = result
-                    work.ranNodeIds = result.steps.map { it.nodeId }.toSet()
-                    work.steps = result.steps
-                    if (result.steps.isNotEmpty()) {
-                        val runId = UUID.randomUUID().toString()
-                        val treeNodes = GraphRunLog.toNodes(
-                            objective = ranObjective, result = result, loopRunId = runId, loopId = ranLoopId,
-                            now = System.currentTimeMillis(), idGen = { UUID.randomUUID().toString() },
-                        )
-                        treeNodes.forEach { container.repository.insert(it) }
-                        val entries = GraphRunLedger.toEntries(
-                            result = result, treeNodes = treeNodes, loopId = ranLoopId, runId = runId,
-                            projectId = null, timestampMillis = System.currentTimeMillis(),
-                            // Cost epic, last mile: price a loop-run's cloud steps through the
-                            // same PricingBook a chat turn uses, keyed by each step's real
-                            // engine tokenizer id (not the raw ModelSpec.id GraphStep carries).
-                            // A node with no per-node model override carries `step.model = null`
-                            // (LoopRoom.kt:139/203) — but it still actually executed on [fallback]
-                            // (the `?: fallback` in `generatorFor` above), so pricing resolution
-                            // mirrors that exact execution-time fallback rather than silently
-                            // reading a null/unmatched id as on-device (real cloud spend was
-                            // being recorded as estCostMinor=0 via UsagePricing.ON_DEVICE).
-                            pricingBook = container.pricingStore.book.value,
-                            resolveTokenizerId = { id ->
-                                (id?.let { mid -> runnable.firstOrNull { it.id == mid } } ?: fallback).tokenizerId
-                            },
-                        )
-                        entries.forEach { container.ledgerStore.append(it) }
-                        work.note = "Kept in Tree, with every step"
-                    }
-                    for (choice in recordingPolicy.recorded) {
-                        container.delegationRecorder.record(
-                            kind = DelegationKind.GATEWAY_AUTO,
-                            chosenRef = choice.chosenEdgeRef,
-                            alternatives = choice.alternativeRefs,
-                        )
-                    }
-                    container.backgroundJobs.finish(jobId)
-                },
-                { if (it is kotlinx.coroutines.CancellationException) record.stopped() else record.failed(it.message); work.error = if (it is kotlinx.coroutines.CancellationException) "You stopped it." else it.message; container.backgroundJobs.finish(jobId, failed = true) },
-            )
-            work.running = false
-            work.job = null
-            dev.fonebrew.service.GenerationService.stop(context.applicationContext, "loop")
-        }
+        // Read once, now: the editor can move on to another loop while this one works.
+        container.loopRunner.start(
+            LoopAsk(
+                owner = loopId ?: draftToken, loopId = loopId, name = loopName, objective = objective, graph = currentGraph(),
+                params = params, budget = budget, noSpendLimit = container.agentChoices.state.value.noSpendLimit, confirmation = confirmation,
+            ),
+        )
     }
 
     // Back leaves the editor for the list, then the list for Chat. The draft stays as it is either way.
@@ -948,6 +756,10 @@ fun LoopRoom(
                 onAsk = onAskDocument?.let { ask -> { doc -> makingFrom = null; ask(doc) } },
                 onDescribe = { makingFrom = null; showDistill = true },
             )
+        } else if (trying != null) {
+            LoopTrialScreen(loopName, remember { currentGraph() }, objective, trying.orEmpty(), onBack = { trying = null })
+        } else if (inLibrary && showTimings) {
+            LoopTimingsScreen(onChange = { timing = it }, onBack = { showTimings = false })
         } else if (inLibrary && showRuns) {
             dev.fonebrew.ui.rooms.RunsScreen(onBack = { showRuns = false }, onOpenChat = onOpenChat)
         } else if (inLibrary) {
@@ -960,7 +772,7 @@ fun LoopRoom(
                 runningId = work.owner.takeIf { work.running },
                 onOpen = ::loadLoop,
                 onDuplicate = { store.duplicate(it.id) },
-                onDelete = { store.delete(it.id) },
+                onDelete = { store.delete(it.id); container.loopsByThemselves.remove(it.id) },
                 onContinueDraft = { pendingRecovery?.let(::restoreFromAutosave) },
                 onFromDocument = { makingFrom = MakingFrom(null) },
                 onBlank = { startBlank() },
@@ -969,6 +781,11 @@ fun LoopRoom(
                 onPush = ::pushLoops,
                 onPull = ::pullLoops,
                 onPastRuns = { showRuns = true },
+                question = work.question, onAnswer = work::answer,
+                timings = timings.filter { it.on }.associate { it.loopId to dev.fonebrew.domain.loop.LoopSchedule.line(it) },
+                onTry = { loadLoop(it); trying = emptyMap() },
+                onTiming = { timing = it },
+                onTimings = { showTimings = true },
             )
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -1006,6 +823,7 @@ fun LoopRoom(
                     }
                 }
                 if (work.running && !mine) ComposerNotice("${work.name.ifBlank { "Another loop" }} is running. One runs at a time.", "Stop it") { work.stop() }
+                work.question?.takeIf { mine }?.let { q -> Box(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) { LoopQuestionPanel(q, work::answer) } }
                 savedNote?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 24.dp))
                 }
@@ -1026,7 +844,7 @@ fun LoopRoom(
                         Text(
                             "Imported from “${prov["importedLoopId"]}” v${prov["importedSemanticVersion"]} " +
                                 "(${prov["importedSignatureState"]?.lowercase()?.replace('_', ' ')}) " +
-                                "on ${prov["importedOn"]}.",
+                                "on ${prov["importedOn"]?.substringBefore('T')}.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 24.dp),
@@ -1370,26 +1188,17 @@ fun LoopRoom(
         }
     }
 
-    // ── Run sheet (P3): auto-generated params form + optional budget, refuse-to-start ────
+    timing?.let { LoopTimingSheet(it, onDismiss = { timing = null }) }
+
+    // The last look before a run: what it needs, what it reaches, what it may spend.
     if (showRunSheet) {
-        val graphForScan = toBpmnGraph(loopId ?: "loop", loopName, nodes.toList(), edges.toList())
-        val importedLoop = nodes.any { it.provenanceExt.containsKey("importedFrom") }
-        val cloudSteps = nodes.any { n ->
-            !isEvent(n.kind) && !n.kind.name.contains("GATEWAY") && !n.isTool &&
-                ((n.modelId?.let { mid -> runnable.firstOrNull { it.id == mid } } ?: runnable.firstOrNull())?.isOnDevice == false)
-        }
-        RunSheetDialog(
-            paramKeys = LoopParams.scan(graphForScan, objective),
-            planFor = { p -> RunPlan.of(graphForScan, LoopTools.describeOnly, p) },
+        RunSheet(
+            name = loopName, graph = remember { currentGraph() }, objective = objective,
             lastConfirmedHosts = egressMemory.lastConfirmed(loopId),
-            imported = importedLoop,
-            hasCloudSteps = cloudSteps,
-            currencyCode = currency,
+            imported = nodes.any { it.provenanceExt.containsKey("importedFrom") },
             onDismiss = { showRunSheet = false },
-            onRun = { params, budget, confirmation ->
-                showRunSheet = false
-                startRun(params, budget, confirmation)
-            },
+            onTry = { params -> showRunSheet = false; trying = params },
+            onRun = { a -> showRunSheet = false; startRun(a.params, a.budget, a.confirmation) },
         )
     }
 
@@ -1843,107 +1652,6 @@ private fun BudgetBar(usedFraction: Float, modifier: Modifier = Modifier) {
         }
         val tickX = size.width - 1.dp.toPx()
         drawLine(colors.cyan, Offset(tickX, 0f), Offset(tickX, size.height), strokeWidth = 2.dp.toPx())
-    }
-}
-
-/**
- * Run sheet (CORE_PHASES.md P3): an auto-generated field per `${key}` the graph references,
- * plus optional budget fields. Refuse-to-start is inline — missing keys are listed and Run
- * stays disabled, so a run either has everything it needs or the sheet says exactly what's
- * absent (mirrors [GraphRunner.run]'s own refusal, before ever starting the coroutine).
- */
-@Composable
-private fun RunSheetDialog(
-    paramKeys: List<String>,
-    planFor: (Map<String, String>) -> RunPlan,
-    lastConfirmedHosts: Set<String>?,
-    imported: Boolean,
-    hasCloudSteps: Boolean,
-    currencyCode: String,
-    onDismiss: () -> Unit,
-    onRun: (params: Map<String, String>, budget: LoopBudget?, confirmation: RunConfirmation) -> Unit,
-) {
-    var values by remember { mutableStateOf(paramKeys.associateWith { "" }) }
-    var stepsText by remember { mutableStateOf("") }
-    var wallSecText by remember { mutableStateOf("") }
-    var spendText by remember { mutableStateOf("") }
-    var confirmed by remember { mutableStateOf(false) }
-    val missing = paramKeys.filter { values[it].isNullOrBlank() }
-
-    // The plan is recomputed from the CURRENT param values, and any change withdraws the
-    // confirmation: what the user ticked is exactly what will run (hosts can depend on params).
-    val currentParams = values.filterValues { it.isNotBlank() }
-    val plan = planFor(currentParams)
-    val sheet = RunConfirmationPresenter.present(plan, lastConfirmedHosts, imported, hasCloudSteps)
-    val spendMinor = BudgetInput.majorToMinor(spendText, currencyCode)
-    val spendInvalid = spendText.isNotBlank() && spendMinor == null
-    val budgetPreview = LoopBudget(
-        maxSteps = stepsText.toIntOrNull(),
-        maxWallMs = wallSecText.toLongOrNull()?.times(1000L),
-        maxSpendMinor = spendMinor,
-    )
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
-            Column(
-                Modifier.padding(16.dp).fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("Run", style = MaterialTheme.typography.titleMedium)
-                if (paramKeys.isNotEmpty()) {
-                    Text(
-                        "This loop uses \${…} placeholders — fill them in below.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    for (key in paramKeys) {
-                        HyleField(
-                            values[key].orEmpty(),
-                            { values = values + (key to it); confirmed = false },
-                            label = key,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (missing.isNotEmpty()) {
-                        Text(
-                            "Missing: ${missing.joinToString(", ")}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LocalHyleColors.current.violet, // never red (§1.4)
-                        )
-                    }
-                    HorizontalDivider()
-                }
-                RunConfirmationBlock(sheet, confirmed, { confirmed = it })
-                if (sheet.needed) HorizontalDivider()
-                Text("Budget (optional)", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "The step that would exceed a limit is never started.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                HyleField(stepsText, { stepsText = it.filter(Char::isDigit) }, label = "Max steps", modifier = Modifier.fillMaxWidth())
-                HyleField(wallSecText, { wallSecText = it.filter(Char::isDigit) }, label = "Max wall time (seconds)", modifier = Modifier.fillMaxWidth())
-                HyleField(spendText, { spendText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = "Max spend ($currencyCode)", modifier = Modifier.fillMaxWidth())
-                if (spendInvalid) {
-                    Text("⚠ Enter an amount in $currencyCode with no more decimals than the currency has.", style = MaterialTheme.typography.labelSmall, color = LocalHyleColors.current.violet)
-                }
-                BudgetEnforcementPresenter.lines(budgetPreview.takeIf { !it.isEmpty }).forEach {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Spacer(Modifier.width(8.dp))
-                    HylePill(
-                        "Run",
-                        enabled = missing.isEmpty() && !spendInvalid && !sheet.blocked && (!sheet.needed || confirmed),
-                        onClick = {
-                            val confirmation = if (sheet.needed) RunConfirmation.accepting(plan) else RunConfirmation.NONE
-                            onRun(currentParams, budgetPreview.takeIf { !it.isEmpty }, confirmation)
-                        },
-                    )
-                }
-            }
-        }
     }
 }
 

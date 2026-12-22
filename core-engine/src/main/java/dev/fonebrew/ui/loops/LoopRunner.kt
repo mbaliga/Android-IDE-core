@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.fonebrew.ui.loops
+
+import android.content.Context
+import dev.fonebrew.data.loop.LoopEgressMemory
+import dev.fonebrew.data.loop.OkHttpLoopTransport
+import dev.fonebrew.di.AppContainer
+import dev.fonebrew.domain.bpmn.BpmnGraph
+import dev.fonebrew.domain.bpmn.BpmnNode
+import dev.fonebrew.domain.docs.DocLoopKeys
+import dev.fonebrew.domain.docs.DocSearch
+import dev.fonebrew.domain.docs.GroundedGenerator
+import dev.fonebrew.domain.docs.Grounding
+import dev.fonebrew.domain.drift.CourseGate
+import dev.fonebrew.domain.loop.GraphRunLedger
+import dev.fonebrew.domain.loop.GraphRunLog
+import dev.fonebrew.domain.loop.GraphRunResult
+import dev.fonebrew.domain.loop.GraphRunner
+import dev.fonebrew.domain.loop.LoopBudget
+import dev.fonebrew.domain.loop.LoopCourse
+import dev.fonebrew.domain.loop.LoopSpending
+import dev.fonebrew.domain.loop.LoopTools
+import dev.fonebrew.domain.loop.RecordingGatewayPolicy
+import dev.fonebrew.domain.loop.RunConfirmation
+import dev.fonebrew.domain.loop.RunProgress
+import dev.fonebrew.domain.loop.RunViewReducer
+import dev.fonebrew.domain.loop.StepCostResolver
+import dev.fonebrew.domain.loop.StepPricing
+import dev.fonebrew.domain.loop.StepTokens
+import dev.fonebrew.domain.loop.WorkspaceHit
+import dev.fonebrew.domain.model.ModelSpec
+import dev.fonebrew.domain.record.LoopRunRecording
+import dev.fonebrew.domain.record.RunKind
+import dev.fonebrew.domain.record.RunStart
+import dev.fonebrew.domain.record.Words
+import dev.fonebrew.domain.search.query.QueryParser
+import dev.fonebrew.domain.thread.DelegationKind
+import dev.fonebrew.inference.EngineGenerator
+import dev.fonebrew.inference.InferenceEngine
+import dev.fonebrew.inference.cloud.CloudEngine
+import dev.fonebrew.service.GenerationService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/** One loop to run, with everything the person settled about it. */
+data class LoopAsk(
+    /** The saved loop's id, or an unsaved draft's own token. */
+    val owner: String,
+    val loopId: String?,
+    val name: String,
+    val objective: String,
+    val graph: BpmnGraph,
+    val params: Map<String, String> = emptyMap(),
+    val budget: LoopBudget? = null,
+    /** The person said in words that this run may go without a limit. */
+    val noSpendLimit: Boolean = false,
+    val confirmation: RunConfirmation = RunConfirmation.NONE,
+    /** False when nobody started it by hand: a run that leaves its course then ends without asking. */
+    val attended: Boolean = true,
+)
+
+/**
+ * Runs loops. Every way of starting one ends here, so the spending limit, the watch on its course and the
+ * record of what it did hold for all of them. One runs at a time: two would share a model and both crawl.
+ */
+class LoopRunner(private val container: AppContainer, context: Context) {
+    private val app = context.applicationContext
+    private val egress = LoopEgressMemory(app)
+    private val work get() = container.loopRun
+
+    val busy: Boolean get() = work.running
+
+    fun models(): List<ModelSpec> = container.modelRegistry.allSpecs().filter { container.engineProvider.isRunnable(it) }
+
+    /** What [ask] can use. A run nobody is watching turns to this phone first for a step that names no model. */
+    private fun modelsFor(ask: LoopAsk) = if (ask.attended) models() else models().sortedBy { !it.isOnDevice }
+
+    /** The model a step runs on: the one it names, or the first there is. */
+    private fun List<ModelSpec>.of(id: String?): ModelSpec? = id?.let { mid -> firstOrNull { it.id == mid } } ?: firstOrNull()
+
+    fun modelOf(node: BpmnNode, models: List<ModelSpec> = models()): ModelSpec? = models.of(node.ext["model"])
+
+    /** The cloud models [graph] would use. Empty means everything stays on this phone. */
+    fun cloudModels(graph: BpmnGraph, models: List<ModelSpec> = models()): List<ModelSpec> =
+        LoopSpending.modelSteps(graph).mapNotNull { modelOf(it, models) }.filterNot { it.isOnDevice }.distinctBy { it.id }
+
+    /** Why [ask] can't start now, or null. */
+    fun refusal(ask: LoopAsk): String? {
+        val models = modelsFor(ask)
+        return when {
+            work.running -> "${work.name.ifBlank { "Another loop" }} is running. One runs at a time."
+            models.isEmpty() -> "There is no model to run it."
+            else -> LoopSpending.refusal(cloudModels(ask.graph, models).map { it.displayName }, ask.budget?.maxSpendMinor, ask.noSpendLimit)
+        }
+    }
+
+    /** Starts [ask] and says whether it did. [onEnd] hears how it went, null when it broke off. */
+    fun start(ask: LoopAsk, onEnd: (GraphRunResult?) -> Unit = {}): Boolean {
+        val no = refusal(ask)
+        if (work.running) return false
+        work.clear()
+        work.owner = ask.owner; work.name = ask.name; work.budget = ask.budget
+        if (no != null) { work.error = no; return false }
+        // So the next run sheet can point out an address that wasn't there last time. The gate is GraphRunner's.
+        egress.remember(ask.loopId, ask.confirmation.hosts)
+        ask.loopId?.let(container.loopStore::get)?.let { container.loopStore.save(it.copy(lastRunAt = System.currentTimeMillis())) }
+        work.running = true
+        work.job = container.workScope.launch {
+            var result: GraphRunResult? = null
+            try { result = go(ask) } finally {
+                work.running = false
+                work.job = null
+                GenerationService.stop(app, TAG)
+                onEnd(result)
+            }
+        }
+        return true
+    }
+
+    private suspend fun go(ask: LoopAsk): GraphRunResult? {
+        val runnable = modelsFor(ask)
+        val fallback = runnable.first()
+        val jobId = container.backgroundJobs.start(ask.name.ifBlank { "Loop" }, TAG)
+        GenerationService.start(app, TAG)
+        val budget = ask.budget
+        val record = LoopRunRecording(
+            container.runRecords.begin(
+                RunStart(
+                    id = UUID.randomUUID().toString(), kind = RunKind.LOOP, title = ask.name.ifBlank { "Untitled loop" },
+                    objective = ask.objective.takeIf { it.isNotBlank() }?.let { Words.of(it) },
+                    app = "Fonebrew", appVersion = container.appVersion, startedAt = System.currentTimeMillis(),
+                    limits = buildMap {
+                        budget?.maxSteps?.let { put("max_steps", it.toLong()) }; budget?.maxTokensTotal?.let { put("max_tokens", it) }
+                        budget?.maxWallMs?.let { put("max_ms", it) }; budget?.maxSpendMinor?.let { put("max_cost_minor", it) }
+                    },
+                ),
+            ),
+            identify = { id -> container.identify(runnable.of(id)) },
+            currency = { container.pricingStore.currencyCode.value },
+        )
+        record.allowed(ask.confirmation)
+
+        suspend fun hold(q: LoopQuestion): Boolean {
+            container.backgroundJobs.waiting(jobId, true)
+            return try { work.ask(q) } finally { container.backgroundJobs.waiting(jobId, false) }
+        }
+
+        return try {
+            val policy = RecordingGatewayPolicy()
+            val result = walk(ask, runnable, fallback, policy, record, ::hold)
+            // A run the person stopped is kept like any other.
+            withContext(NonCancellable) {
+                record.finish(result)
+                work.result = result
+                work.ranNodeIds = result.steps.map { it.nodeId }.toSet()
+                work.steps = result.steps
+                keep(ask, result, runnable, fallback)
+                for (choice in policy.recorded) {
+                    container.delegationRecorder.record(kind = DelegationKind.GATEWAY_AUTO, chosenRef = choice.chosenEdgeRef, alternatives = choice.alternativeRefs)
+                }
+            }
+            container.backgroundJobs.finish(jobId, failed = !result.reachedEnd)
+            result
+        } catch (e: CancellationException) {
+            record.stopped()
+            work.error = "You stopped it."
+            container.backgroundJobs.finish(jobId, failed = true)
+            null
+        } catch (e: Throwable) {
+            record.failed(e.message)
+            work.error = e.message ?: "It stopped with an error."
+            container.backgroundJobs.finish(jobId, failed = true)
+            null
+        }
+    }
+
+    private suspend fun walk(
+        ask: LoopAsk, runnable: List<ModelSpec>, fallback: ModelSpec, policy: RecordingGatewayPolicy, record: LoopRunRecording,
+        hold: suspend (LoopQuestion) -> Boolean,
+    ): GraphRunResult {
+        // One engine for each model in a run: a cloud engine holds the usage of its own last answer.
+        val engines = HashMap<String, InferenceEngine>()
+        fun engineOf(spec: ModelSpec) = engines.getOrPut(spec.id) { container.engineProvider.engineFor(spec)!! }
+        val generators = HashMap<String, EngineGenerator>()
+        fun generatorOf(spec: ModelSpec) = generators.getOrPut(spec.id) { EngineGenerator(engineOf(spec), spec.modelPath, spec.contextWindow) }
+
+        // Every document the steps work from, found before the first step: a run that would have to stop
+        // halfway for a missing one does not start.
+        val sources = HashMap<String, DocSearch>()
+        for (n in ask.graph.nodes) {
+            val docId = n.ext[DocLoopKeys.DOC_ID]?.takeIf { it !in sources } ?: continue
+            sources[docId] = container.documentStore.search(docId)
+                ?: error("This loop works from ${n.ext[DocLoopKeys.DOC_TITLE] ?: "a document"}, which isn't on this phone any more. Add it again and run it then.")
+        }
+
+        // Set when a step's model is chosen. The runner walks one step at a time, so these still name the
+        // right one when it asks what the step used and cost.
+        var engine: InferenceEngine? = null
+        var spec: ModelSpec? = null
+        fun usage() = (engine as? CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 }
+
+        val course = LoopCourse(
+            ask.objective,
+            gate = if (ask.attended) CourseGate { hold(LoopQuestion.Course(it)) } else CourseGate.STOP,
+            note = record::note,
+            judge = { if (container.agentChoices.state.value.askJudge) container.judgeFor(spec ?: fallback, engine ?: engineOf(fallback)) else null },
+        )
+
+        return GraphRunner(
+            generatorFor = { node ->
+                val s = runnable.of(node.ext["model"]) ?: fallback
+                engine = engineOf(s); spec = s
+                // A step made from a document answers from it: the passages it needs are looked up each time it runs.
+                node.ext[DocLoopKeys.DOC_ID]?.let(sources::get)?.let { doc ->
+                    GroundedGenerator(generatorOf(s), doc, DocLoopKeys.sections(node.ext), Grounding.budget(s.contextWindow, used = 900), ask.objective)
+                } ?: generatorOf(s)
+            },
+            // The only way out to the network is OkHttp behind LoopHttpTransport (docs/design/loop-tools.md).
+            tools = LoopTools.registry(
+                transport = OkHttpLoopTransport(),
+                searcher = { q, limit ->
+                    val now = System.currentTimeMillis()
+                    container.searchRepository.search(QueryParser.parse(q, now), now, limit).map { WorkspaceHit(it.doc.kind.name.lowercase(), it.doc.title, it.doc.snippet) }
+                },
+                commands = container.commandService,
+            ),
+            // A cloud step costs what its provider says it used at the price the person set. Without a price it is unknown, never a guess.
+            stepCost = StepCostResolver { _, _ -> StepPricing.price(isCloud = engine is CloudEngine, usage = usage(), tokenizerId = spec?.tokenizerId, book = container.pricingStore.book.value) },
+            gatewayPolicy = policy,
+            tokenCounter = { system, user, output ->
+                val e = engine
+                val said = usage()
+                when {
+                    e == null -> null
+                    said != null -> StepTokens(said.inputTokens, said.outputTokens, estimated = false)
+                    else -> {
+                        val into = runCatching { e.countTokens("$system\n$user") }.getOrNull()
+                        val out = runCatching { e.countTokens(output) }.getOrNull()
+                        if (into != null && out != null) StepTokens(into.toLong(), out.toLong(), estimated = true) else null
+                    }
+                }
+            },
+            course = { step -> course.after(step, nameOf(ask.graph.node(step.nodeId), step.role)) },
+            // Nobody saw a run sheet for a run that started by itself, so it asks when it gets there.
+            mayUse = if (ask.attended) null else { use -> hold(LoopQuestion.Step(use)).also { record.asked(use, it) } },
+        ).run(
+            graph = ask.graph, objective = ask.objective, params = ask.params, budget = ask.budget,
+            onStep = { step -> work.steps = work.steps + step; record.step(step) },
+            onEvent = follow(),
+            confirmation = ask.confirmation,
+        )
+    }
+
+    private fun nameOf(node: BpmnNode?, role: String) = node?.name?.ifBlank { null } ?: role
+
+    /** Shows the run as it goes. Words arrive many times a second, so they are drawn at most every 80 ms and always before what follows. */
+    private fun follow(): suspend (RunProgress) -> Unit {
+        var pending: RunProgress.StepDelta? = null
+        var drawn = 0L
+        fun draw() {
+            pending?.let { work.view = RunViewReducer.reduce(work.view, it) }
+            pending = null
+            drawn = System.currentTimeMillis()
+        }
+        return { ev ->
+            if (ev is RunProgress.StepDelta) {
+                val p = pending
+                pending = if (p != null && p.stepIndex == ev.stepIndex) p.copy(text = p.text + ev.text, t = ev.t) else { draw(); ev }
+                if (System.currentTimeMillis() - drawn >= 80) draw()
+            } else {
+                draw()
+                work.view = RunViewReducer.reduce(work.view, ev)
+            }
+        }
+    }
+
+    /** Keeps the run in the tree with every step, and what it used in the ledger. */
+    private suspend fun keep(ask: LoopAsk, result: GraphRunResult, runnable: List<ModelSpec>, fallback: ModelSpec) {
+        if (result.steps.isEmpty()) return
+        val runId = UUID.randomUUID().toString()
+        val nodes = GraphRunLog.toNodes(
+            objective = ask.objective, result = result, loopRunId = runId, loopId = ask.loopId,
+            now = System.currentTimeMillis(), idGen = { UUID.randomUUID().toString() },
+        )
+        nodes.forEach { container.repository.insert(it) }
+        GraphRunLedger.toEntries(
+            result = result, treeNodes = nodes, loopId = ask.loopId, runId = runId, projectId = null, timestampMillis = System.currentTimeMillis(),
+            pricingBook = container.pricingStore.book.value,
+            // A step that names no model ran on [fallback], and is priced as that one.
+            resolveTokenizerId = { id -> (runnable.of(id) ?: fallback).tokenizerId },
+        ).forEach { container.ledgerStore.append(it) }
+        work.note = "Kept in Tree, with every step"
+    }
+
+    private companion object { const val TAG = "loop" }
+}
