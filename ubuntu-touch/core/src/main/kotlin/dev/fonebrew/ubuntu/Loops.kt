@@ -147,7 +147,8 @@ internal fun Rooms.loops(wire: Wire) {
     val past = HashMap<String, EditHistory<BpmnGraph>>()
     val turned = MutableStateFlow(0)
     fun history(id: String) = past.getOrPut(id) { EditHistory() }
-    fun change(l: Loop, to: BpmnGraph) { history(l.id).apply { settle(graph(l)); settle(to) }; keep(l, to); turned.value++ }
+    // What is kept is what reads back from the file, so a loop that is only read again is never a change.
+    fun change(l: Loop, to: BpmnGraph) { history(l.id).settle(graph(l)); keep(l, to); store.get(l.id)?.let { history(l.id).settle(graph(it)) }; turned.value++ }
     val lastParams = HashMap<String, Map<String, String>>()
 
     wire.topic("loop") { a ->
