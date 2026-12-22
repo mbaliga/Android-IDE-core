@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
@@ -148,9 +149,13 @@ class UiTourTest {
 
         stop("02-search") {
             room("Chats"); tap("Search everything")
-            compose.onAllNodes(hasSetTextAction()).onLast().performTextInput("which day is quieter")
+            // Search takes the typing by itself; the chat behind it has a box too.
+            val box = hasSetTextAction() and isFocused()
+            compose.waitUntil(8_000) { compose.onAllNodes(box).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(box).performTextInput("which day is quieter")
         }
-        back()
+        // Its own way back: the key would put the keyboard away first.
+        runCatching { tap("Back") }
         back()
 
         stop("03-settings") { room("Settings") }

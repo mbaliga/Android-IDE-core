@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -131,12 +130,14 @@ fun SearchOverlay(
     }
     // Esc closes, Ctrl+S saves, Ctrl+Enter opens the first result. Plain Enter and Tab stay the field's.
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
 
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(enabled = answer != null) { viewModel.leaveAnswer() }
+        // In here, not beside the dialog: its content is put together later than this function, and asking
+        // for focus before the box exists closes the app.
+        LaunchedEffect(Unit) { focus.requestFocus() }
         Surface(
-            modifier = Modifier.fillMaxSize().focusRequester(focus).focusTarget().onPreviewKeyEvent { event ->
+            modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
                     event.key == Key.Escape -> { if (answer != null) viewModel.leaveAnswer() else dismiss(); true }
@@ -150,7 +151,7 @@ fun SearchOverlay(
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     HyleGlyphButton(HyleGlyph.BACK, "Back", { if (answer != null) viewModel.leaveAnswer() else dismiss() })
-                    HyleField(state.queryText, viewModel::onQueryChange, placeholder = "Search, or ask a question", modifier = Modifier.weight(1f))
+                    HyleField(state.queryText, viewModel::onQueryChange, placeholder = "Search, or ask a question", modifier = Modifier.weight(1f), fieldModifier = Modifier.focusRequester(focus))
                     HyleGlyphButton(HyleGlyph.INFO, if (state.operatorsExpanded) "Hide ways to narrow it down" else "Ways to narrow it down", viewModel::toggleOperators, tint = c.textMid, glyphSize = 18.dp)
                 }
                 Column(Modifier.padding(horizontal = 24.dp)) {
