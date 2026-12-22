@@ -2,6 +2,7 @@ package dev.fonebrew.inference.cloud
 
 import dev.fonebrew.domain.cloud.CloudProvider
 import dev.fonebrew.domain.cloud.ProviderKind
+import dev.fonebrew.domain.cost.UseMeter
 import dev.fonebrew.inference.InferenceEngine
 
 object CloudEngineFactory {
@@ -19,9 +20,10 @@ object CloudEngineFactory {
         provider: CloudProvider,
         apiKey: String,
         webSearchEnabled: Boolean = false,
+        meter: UseMeter? = null,
     ): InferenceEngine = when (provider.kind) {
         ProviderKind.OPENAI_COMPATIBLE -> OpenAiCompatEngine(provider, apiKey)
         ProviderKind.ANTHROPIC -> AnthropicEngine(provider, apiKey, webSearchEnabled)
         ProviderKind.GEMINI -> GeminiEngine(provider, apiKey, webSearchEnabled)
-    }
+    }.also { it.meter = meter }
 }

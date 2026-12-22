@@ -1111,7 +1111,7 @@ fun LoopRoom(
                             caption,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (running || graphResult != null || connectingFrom != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                            modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 24.dp, vertical = 8.dp),
                         )
 
                         // First-run empty state (asoc-reachability audit item 4, 2026-09-15):
