@@ -133,4 +133,15 @@ class BulkSelectionTest {
         assertTrue(w.action.destructive)
         assertEquals(listOf("a", "b", "c"), w.affectedIds)
     }
+
+    @Test fun `starring several stars the rest, and unstars only when all already are`() {
+        val two = BulkSelection(setOf("a", "b"))
+        assertEquals(setOf("b"), two.toSwitch(setOf("a", "c")))
+        assertEquals(setOf("a", "b"), two.toSwitch(setOf("a", "b", "c")))
+        assertEquals(emptySet<String>(), BulkSelection().toSwitch(setOf("a")))
+    }
+
+    @Test fun `a chat that left the list is no longer chosen`() {
+        assertEquals(setOf("b"), BulkSelection(setOf("a", "b")).within(listOf("b", "c")).selected)
+    }
 }

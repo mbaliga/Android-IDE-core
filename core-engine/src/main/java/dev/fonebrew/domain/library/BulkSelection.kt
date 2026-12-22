@@ -41,6 +41,12 @@ data class BulkSelection(val selected: Set<String> = emptySet()) {
      */
     fun selectAll(idsInView: List<String>): BulkSelection = BulkSelection(idsInView.toSet())
 
+    /** The chosen ones a switch still has to change: if every one already is in [on], all of them go off; otherwise the rest go on. */
+    fun toSwitch(on: Set<String>): Set<String> = if (selected.isNotEmpty() && on.containsAll(selected)) selected else selected - on
+
+    /** Leaves out what is no longer in the view, so nothing off the screen is changed. */
+    fun within(idsInView: Collection<String>): BulkSelection = BulkSelection(selected intersect idsInView.toSet())
+
     /** Clear the selection (leave multi-select mode / "Done"). */
     fun clear(): BulkSelection = BulkSelection(emptySet())
 }

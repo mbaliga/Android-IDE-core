@@ -2,6 +2,8 @@
 
 package dev.fonebrew.ui.rooms
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,11 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +59,7 @@ import com.asystemofcells.hyle.cells.rememberHyleHaptics
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.domain.MessageNode
+import dev.fonebrew.domain.library.BulkSelection
 import dev.fonebrew.domain.library.ConvSort
 import dev.fonebrew.domain.library.ConversationProjection
 import dev.fonebrew.domain.search.query.ChatsPreset
@@ -67,6 +73,7 @@ import dev.fonebrew.data.docs.AddResult
 import dev.fonebrew.ui.docs.chatAsDocument
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.SheetRow
+import dev.fonebrew.ui.chat.SheetTitle
 import dev.fonebrew.domain.library.Conversations as LibConversations
 import kotlinx.coroutines.launch
 
@@ -123,6 +130,8 @@ fun ChatsRoom(
     var picked by remember { mutableStateOf<Picked?>(null) }
     var renaming by remember { mutableStateOf<Conversations.Summary?>(null) }
     var filing by remember { mutableStateOf<String?>(null) }
+    /** Not null while several chats are being chosen. */
+    var several by remember { mutableStateOf<BulkSelection?>(null) }
     var runOpen by rememberSaveable { mutableStateOf<String?>(null) }
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
 
@@ -176,16 +185,18 @@ fun ChatsRoom(
             active = conv.rootId == current,
             starred = conv.rootId in starred,
             enabled = !busy,
-            onOpen = { viewModel.openConversation(conv.rootId); onClose() },
-            onMore = { picked = Picked.Chat(conv) },
+            chosen = several?.let { conv.rootId in it.selected },
+            onOpen = { val s = several; if (s != null) several = s.toggle(conv.rootId) else { viewModel.openConversation(conv.rootId); onClose() } },
+            onMore = { if (several == null) picked = Picked.Chat(conv) },
         )
     }
+    BackHandler(enabled = several != null) { several = null }
 
     RoomWithTabs(
         title = "Chats",
         tabs = tabs.map { it.label },
         selected = tabs.indexOf(tab),
-        onSelect = { tab = tabs[it] },
+        onSelect = { tab = tabs[it]; several = null },
         actions = {
             HyleGlyphButton(HyleGlyph.SEARCH, "Search everything", onOpenSearch)
             if (conversations.isNotEmpty()) HyleGlyphButton(HyleGlyph.EDIT, "Tidy up", { tidying = true })
@@ -216,7 +227,7 @@ fun ChatsRoom(
                 LazyColumn(
                     state = rememberLazyListState(),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 104.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (several == null) 104.dp else 160.dp),
                     verticalArrangement = Arrangement.spacedBy(if (tab == ChatsTab.IMAGES) 20.dp else 2.dp),
                 ) {
                     when (tab) {
@@ -244,7 +255,18 @@ fun ChatsRoom(
                     }
                 }
             }
-            Row(Modifier.align(Alignment.BottomEnd).padding(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            several?.let { s ->
+                val inView = list.map { it.rootId }
+                SeveralBar(
+                    s.within(inView), inView, starred, archived = tab == ChatsTab.ARCHIVED,
+                    projects = projects, modifier = Modifier.align(Alignment.BottomCenter),
+                    onChange = { several = it },
+                    onStar = { ids -> ids.forEach(session::toggleBookmark) },
+                    onArchive = { ids -> ids.forEach(session::toggleArchived); several = null },
+                    onProject = { ids, name -> ids.forEach { session.setConversationProject(it, name) }; several = null },
+                )
+            }
+            if (several == null) Row(Modifier.align(Alignment.BottomEnd).padding(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HylePill("Incognito", container::openIncognito, enabled = !busy, secondary = true, height = 56.dp)
                 HylePill("New chat", { viewModel.newChat(); onClose() }, enabled = !busy, glyph = HyleGlyph.ADD, height = 56.dp)
             }
@@ -280,6 +302,7 @@ fun ChatsRoom(
                         "rename" -> renaming = (p as Picked.Chat).summary
                         "assign_project" -> filing = id
                         "open_source" -> source?.let { viewModel.openConversation(it.srcRootId); onClose() }
+                        "several" -> several = BulkSelection(setOf(id))
                         "record" -> container.workScope.launch { runOpen = container.chatRecords.write(id, (p as Picked.Chat).summary.title) }
                         "loop" -> container.workScope.launch {
                             val tree = container.repository.tree()
@@ -355,7 +378,48 @@ private fun glyphFor(action: String): HyleGlyph = when (action) {
     "open_source" -> HyleGlyph.TREE
     "record" -> HyleGlyph.INFO
     "loop" -> HyleGlyph.LOOP
+    "several" -> HyleGlyph.CHECK
     else -> HyleGlyph.DOWN
+}
+
+/** What can be done with several chats at once. Only chats on the screen's list are ever counted or changed. */
+@Composable
+private fun SeveralBar(
+    chosen: BulkSelection,
+    inView: List<String>,
+    starred: Set<String>,
+    archived: Boolean,
+    projects: Map<String, String>,
+    modifier: Modifier,
+    onChange: (BulkSelection?) -> Unit,
+    onStar: (Set<String>) -> Unit,
+    onArchive: (Set<String>) -> Unit,
+    onProject: (Set<String>, String?) -> Unit,
+) {
+    val c = LocalHyleColors.current
+    var filing by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(28.dp)).background(c.raised).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (chosen.isEmpty) "Tap the chats you want" else "${chosen.count} chosen",
+                style = MaterialTheme.typography.bodyLarge, color = c.textHigh, modifier = Modifier.weight(1f),
+            )
+            if (chosen.count < inView.size) HylePill("All", { onChange(chosen.selectAll(inView)) }, tone = HylePillTone.TEXT)
+            HylePill("Done", { onChange(null) }, tone = HylePillTone.TEXT)
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val unstar = !chosen.isEmpty && starred.containsAll(chosen.selected)
+            HylePill(if (unstar) "Remove star" else "Star", { onStar(chosen.toSwitch(starred)) }, enabled = !chosen.isEmpty, secondary = true)
+            HylePill("Put in a project", { filing = true }, enabled = !chosen.isEmpty, secondary = true)
+            HylePill(if (archived) "Bring back" else "Archive", { onArchive(chosen.selected) }, enabled = !chosen.isEmpty, secondary = true)
+        }
+    }
+    if (filing) NameSheet(
+        title = if (chosen.count == 1) "Put it in a project" else "Put ${chosen.count} chats in a project", initial = "",
+        existing = projects.values.distinct().sorted(), clearLabel = "Take them out".takeIf { chosen.selected.any(projects::containsKey) },
+        onSet = { onProject(chosen.selected, it); filing = false },
+        onDismiss = { filing = false },
+    )
 }
 
 @Composable
@@ -367,6 +431,8 @@ private fun ChatRow(
     active: Boolean,
     starred: Boolean,
     enabled: Boolean,
+    /** While several are being chosen: whether this one is. */
+    chosen: Boolean? = null,
     onOpen: () -> Unit,
     onMore: () -> Unit,
 ) {
@@ -376,14 +442,18 @@ private fun ChatRow(
         Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(20.dp))
             .combinedClickable(enabled = enabled, role = Role.Button, onClick = onOpen, onLongClick = { haptics.tap(); onMore() })
             .semantics {
-                selected = active
-                customActions = listOf(CustomAccessibilityAction("Star, rename or file") { onMore(); true })
+                selected = chosen ?: active
+                if (chosen != null) stateDescription = if (chosen) "Chosen" else "Not chosen"
+                else customActions = listOf(CustomAccessibilityAction("Star, rename or file") { onMore(); true })
             }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ConversationMarker(mark, pulse, active)
+        if (chosen != null) Box(
+            Modifier.size(24.dp).clip(CircleShape).background(if (chosen) c.textHigh else c.inset), contentAlignment = Alignment.Center,
+        ) { if (chosen) HyleGlyphIcon(HyleGlyph.CHECK, c.ink, size = 16.dp) }
+        else ConversationMarker(mark, pulse, active)
         Column(Modifier.weight(1f)) {
             Text(
                 title, style = MaterialTheme.typography.bodyLarge, color = c.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -428,15 +498,6 @@ private fun GroupName(text: String) {
     Text(
         text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LocalHyleColors.current.textHigh,
         modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 4.dp).semantics { heading() },
-    )
-}
-
-@Composable
-private fun SheetTitle(text: String) {
-    Text(
-        text, style = MaterialTheme.typography.titleMedium, color = LocalHyleColors.current.textHigh, maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() },
     )
 }
 

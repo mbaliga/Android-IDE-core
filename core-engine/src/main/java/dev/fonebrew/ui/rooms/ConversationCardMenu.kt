@@ -17,6 +17,7 @@ internal fun conversationCardMenuItems(
     add(HyleContextMenuItem(id = "assign_project", label = "Put in a project"))
     if (hasLineageSource) add(HyleContextMenuItem(id = "open_source", label = "Open the chat it came from"))
     if (canMakeLoop) add(HyleContextMenuItem(id = "loop", label = "Make a loop from it"))
+    add(HyleContextMenuItem(id = "several", label = "Choose several"))
     add(HyleContextMenuItem(id = "record", label = "See its record"))
     add(HyleContextMenuItem(id = "archive", label = if (archived) "Bring back" else "Archive"))
 }
