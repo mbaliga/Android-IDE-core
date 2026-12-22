@@ -164,6 +164,7 @@ class ProjectAgentWork(
                     if (ask.askJudge) judge(spec, engine) else null,
                 )
             },
+            opening = { work?.opening(ask.objective) ?: dev.fonebrew.domain.agent.Opening.NONE },
         ) { view ->
             ProjectWork(
                 ask.project.id, path, view, ProjectEditApplier(files, journal(), saveOpenBuffers = true), git, commands(), identity, ask.orders,

@@ -53,6 +53,23 @@ class ToolProtocolTest {
         ToolCallParser.parse("<<<TOOL a>>>\n<<<TOOL b>>>\n<<<END>>>")
     }
 
+    @Test fun `the ways models write a call elsewhere are read too`() {
+        assertEquals("list_dir", ToolCallParser.parse("<<<TOOL list_dir()>>>\n<<<END>>>").calls.single().name)
+        assertEquals(mapOf("path" to "a b.kt", "end" to "4"), ToolCallParser.parse("<<<TOOL read_file(path=\"a b.kt\", end: 4)>>>\n<<<END>>>").calls.single().args)
+    }
+
+    @Test fun `words in the wrong place are moved only when there is one place for them`() {
+        val r = ToolRegistry()
+            .register(ToolSpec("finish", SideEffect.READ_LOCAL, "d", listOf(ParamSpec("summary"))) { ToolResult.ok("") })
+            .register(ToolSpec("commit", SideEffect.WRITE_LOCAL, "d", takesBody = true) { ToolResult.ok("") })
+            .register(ToolSpec("read", SideEffect.READ_LOCAL, "d", listOf(ParamSpec("path"), ParamSpec("other"))) { ToolResult.ok("") })
+        assertEquals(RawCall(0, "finish", mapOf("summary" to "It works. Done."), null), r.settle(RawCall(0, "finish", emptyMap(), "It works.\nDone.\n")))
+        assertEquals(RawCall(0, "commit", emptyMap(), "Fix it"), r.settle(RawCall(0, "commit", mapOf("message" to "Fix it"), null)))
+        assertEquals(RawCall(0, "finish", mapOf("summary" to "x"), null), r.settle(RawCall(0, "finish", mapOf("body" to "x"), null)))
+        val unsure = RawCall(0, "read", mapOf("file" to "a"), null)
+        assertEquals(unsure, r.settle(unsure))
+    }
+
     private val reg = ToolRegistry().register(
         ToolSpec("t", SideEffect.READ_LOCAL, "d", listOf(ParamSpec("p"), ParamSpec("n", ParamType.INT, required = false))) { ToolResult.ok("ran") },
     ).register(ToolSpec("b", SideEffect.READ_LOCAL, "d", takesBody = true) { ToolResult.ok("ran") })

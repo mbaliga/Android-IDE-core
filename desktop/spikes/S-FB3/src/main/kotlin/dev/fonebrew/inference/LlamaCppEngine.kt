@@ -21,7 +21,7 @@ class LlamaCppEngine {
     fun countTokens(handle: Long, text: String): Int = nativeCountTokens(handle, text.toByteArray(Charsets.UTF_8))
     fun requestStop(handle: Long) = nativeRequestStop(handle)
     fun generate(handle: Long, sink: TokenSink) = nativeGenerate(
-        handle, arrayOf("user"), arrayOf("hi".toByteArray()), floatArrayOf(0.8f, 0.95f, 40f, 0.05f, 1.1f, 8f), sink, null, null,
+        handle, arrayOf("user"), arrayOf("hi".toByteArray()), floatArrayOf(0.8f, 0.95f, 40f, 0.05f, 1.1f, 8f), sink, null, null, null,
     )
 
     private external fun nativeLoadModel(modelPath: String, contextSize: Int): Long
@@ -35,6 +35,7 @@ class LlamaCppEngine {
         sink: TokenSink,
         sessionLoadPath: String?,
         sessionSavePath: String?,
+        grammar: String?,
     )
     private external fun nativeRequestStop(handle: Long)
 

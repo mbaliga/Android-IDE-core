@@ -13,6 +13,7 @@ import dev.fonebrew.domain.agent.ConsentPolicy
 import dev.fonebrew.domain.agent.ConsentRequest
 import dev.fonebrew.domain.agent.SessionOutcome
 import dev.fonebrew.domain.agent.StopReason
+import dev.fonebrew.domain.agent.Opening
 import dev.fonebrew.domain.agent.TurnLimits
 import dev.fonebrew.domain.agent.TurnReply
 import dev.fonebrew.domain.agent.TurnUsage
@@ -88,19 +89,50 @@ class ProjectWorkTest {
         notMine: Set<String> = emptySet(),
         budgets: AgentBudgets = AgentBudgets(),
         usage: TurnUsage? = null,
+        phone: Boolean = false,
     ): SessionOutcome = runBlocking {
         val files = PrivateProjectWorkspace("p", dir)
         val view = AgentWorkspace(ProjectAgentRepo(files), budgets)
         work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, shell, { me }, orders, notMine, { drafts.get(it) != null })
         var i = 0
         val turns = object : AgentTurnSource {
-            override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits) = TurnReply(replies[minOf(i++, replies.size - 1)], usage)
+            override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply { told = messages.map { it.text }; asked = limits; return TurnReply(replies[minOf(i++, replies.size - 1)], usage) }
         }
         AgentSession(
             work.registry(), turns, budgets, ConsentPolicy(allowedForRun = orders.allowedTools), gate,
             observer = object : AgentObserver { override fun onEvent(event: RunEvent) { events += event } },
-            mode = AgentMode.WORK, course = CourseWatch(RunWatcher(objective = PracticeProject.OBJECTIVE)),
-        ).run(PracticeProject.OBJECTIVE, emptyMap(), view)
+            mode = AgentMode.WORK, course = CourseWatch(RunWatcher(objective = PracticeProject.OBJECTIVE)), oneCall = phone,
+        ).run(PracticeProject.OBJECTIVE, emptyMap(), view, if (phone) work.opening(PracticeProject.OBJECTIVE) else Opening.NONE)
+    }
+
+    private var told: List<String> = emptyList()
+    private var asked: TurnLimits? = null
+
+    @Test fun `a phone's model starts with the files and the failing tests in hand, and makes one call a turn`() {
+        val made = tool("run_tests") + "\n<<<RESULT run_tests ok the tests passed>>>\n" + tool("commit", body = "made up")
+        val out = go(fix, made, tool("commit", body = "Take the discount off as a percentage"), finish, phone = true)
+        assertEquals(StopReason.FINISHED, out.stop)
+        assertEquals(listOf("replace_in_file", "run_tests", "commit", "finish"), out.steps.map { it.calls.single().tool })
+        assertTrue(told[1].contains("price.sh\nREADME.md\ntest.sh") || told[1].contains("README.md"))
+        assertTrue(told[1].contains("echo \$((price - off))"))
+        assertTrue(told[1].contains("FAILED: 200 with 25% off should be 150"))
+        assertTrue(told.any { it.contains("From the app: Run the tests now.") } && told.any { it.contains("From the app: The tests pass. Commit now.") })
+        assertTrue(told[0].contains("<<<TOOL replace_in_file>>>\npath: notes.txt"))
+        assertTrue(asked!!.oneCall && asked!!.grammar!!.contains("replace_in_file"))
+        assertEquals(listOf("sh test.sh", "sh test.sh"), ran)
+    }
+
+    @Test fun `nothing runs before the first turn that would have needed a question`() {
+        go(finish, orders = WorkOrders(testCommand = PracticeProject.TEST_COMMAND), phone = true)
+        assertTrue(ran.isEmpty())
+        assertTrue(told[1].contains("price.sh"))
+    }
+
+    @Test fun `it is told once when it ends half way, and may end after that`() {
+        val out = go(fix, finish, phone = true)
+        assertEquals(StopReason.FINISHED, out.stop)
+        assertTrue(out.steps[1].calls.single().summary.contains("haven't run the tests since"))
+        assertEquals(CallStatus.OK, out.steps[2].calls.single().status)
     }
 
     private val fix = tool("replace_in_file", "path" to "price.sh", body = "echo \$((price - off))\n=======\necho \$((price - price * off / 100))")
