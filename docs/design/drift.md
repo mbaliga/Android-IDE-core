@@ -13,7 +13,7 @@ time. Every sign is a plain fact and not a guess at why:
 | Doing the same thing again | the same call with the same result three times and no change between |
 | The same test failure after several fixes | three failing runs that say the same, with changes between them |
 | Undoing and redoing its own changes | a file back at an earlier text twice |
-| Making the tests check less | an edit to a test file that takes checks out or skips one |
+| Making the tests check less | an edit to a test file that takes checks out or skips one, or, right after a failure, changes what one expects |
 | Changing files outside what you asked about | a write outside the paths the run was given |
 | Several steps with nothing new | six steps without a new file, change or result |
 
