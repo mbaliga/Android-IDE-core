@@ -15,6 +15,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.asystemofcells.interactionmode.InteractionMode
 import dev.fonebrew.FonebrewApp
+import dev.fonebrew.domain.MessageNode
+import dev.fonebrew.domain.Role
 import dev.fonebrew.ui.MainActivity
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -78,39 +80,81 @@ class UiTourTest {
         Thread.sleep(500)
     }
 
+    /** Rooms are reached the way anyone reaches them by tap: the map, then the room's name. */
+    private fun room(name: String) {
+        tap("Open the map")
+        tap(name)
+    }
+
     @Test
     fun tour() {
         shell("mkdir -p $DIR")
-        container.sessionStore.setOnboardingDone()
-        container.sessionStore.setSpatialMapSeen(true)
         container.interactionMode.setMode(InteractionMode.ASOC)
+        container.sessionStore.setSpatialMapSeen(true)
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        Thread.sleep(3_000)
-
-        stop("01-chat") {}
-        stop("02-conversations") { tap("Open chats") }
+        Thread.sleep(4_000)
+        if (!container.sessionStore.onboardingDone.value) {
+            stop("00-welcome-1") {}
+            stop("00-welcome-2") { tap("Next") }
+            stop("00-welcome-3") { tap("Not now") }
+            stop("01-chat-new") { tap("Start chatting") }
+        } else {
+            stop("01-chat-new") {}
+        }
+        stop("01-chat-model") { tap("No model yet") }
         back()
-        stop("03-settings") { tap("Open settings") }
+        stop("01-chat-add") { tap("Add to this message") }
+        back()
+        stop("01-map") { tap("Open the map") }
+        back()
+
+        seedChats()
+        stop("02-chat-reply") { room("Chats"); tap("Plan a weekend in Hampi") }
+        stop("02-chats") { room("Chats") }
+        stop("02-chats-projects") { tap("Projects") }
+        back()
+
+        stop("03-settings") { room("Settings") }
         for (t in listOf("Models", "Dev", "About")) stop("03-settings-${t.lowercase()}") { tap(t) }
         back()
-        stop("04-product") { tap("Open project") }
+        stop("04-todo") { room("Project") }
         back()
-        stop("05-develop") { tap("Open develop") }
-        for (t in listOf("Files", "Project", "Hardware", "Agent", "Terminal", "Workbench", "Audit")) {
-            stop("05-develop-${t.lowercase()}") { tap(t) }
-        }
+        stop("05-develop") { room("Develop") }
+        for (t in listOf("Agent", "Terminal", "Hardware", "Audit")) stop("05-develop-${t.lowercase()}") { tap(t) }
         back()
-        stop("06-tree") { tap("Tree") }
+        stop("06-tree") { room("Tree") }
+        for (t in listOf("Family", "Commits", "Builds")) stop("06-tree-${t.lowercase()}") { tap(t) }
         back()
-        stop("07-loops") { tap("Open develop"); tap("Loops ▸") }
+        stop("07-loops") { room("Loops") }
+        stop("07-loops-new") { tap("New loop") }
+        stop("07-loops-steps") { tap("Draw it yourself"); tap("Steps") }
+        stop("07-loops-map") { tap("Map") }
+        back()
         back()
         container.interactionMode.setMode(InteractionMode.REGULAR)
         stop("08-regular-chat") {}
         assertTrue("only $taken screenshots taken", taken >= MIN_SHOTS)
     }
 
+    /** Two real chats on the real tree, so the rooms are photographed with something in them. */
+    private fun seedChats() = kotlinx.coroutines.runBlocking {
+        val now = System.currentTimeMillis()
+        suspend fun add(id: String, parent: String?, role: Role, text: String, ago: Long) = container.repository.insert(
+            MessageNode(id = id, parentId = parent, role = role, content = text, createdAt = now - ago, modelId = if (role == Role.ASSISTANT) "local:qwen3-4b" else null),
+        )
+        if (container.repository.tree().allNodes().any { it.id == "tour-1" }) return@runBlocking
+        add("tour-1", null, Role.USER, "Plan a weekend in Hampi", 5_400_000)
+        add("tour-2", "tour-1", Role.ASSISTANT, "Two days is enough for the main ruins.\n\n**Saturday:** Virupaksha temple at sunrise, then the bazaar.\n\n**Sunday:** Vittala temple early, before the heat.", 5_300_000)
+        add("tour-3", "tour-2", Role.USER, "Which day is quieter?", 5_200_000)
+        add("tour-4", "tour-3", Role.ASSISTANT, "Sunday morning, if you're at Vittala by seven.", 5_100_000)
+        add("tour-5", null, Role.USER, "Turn these notes into a checklist", 90_000_000)
+        add("tour-6", "tour-5", Role.ASSISTANT, "- Book the hall\n- Confirm the caterer\n- Print the badges", 89_000_000)
+        container.sessionStore.setConversationProject("tour-5", "Launch day")
+        container.sessionStore.toggleBookmark("tour-1")
+    }
+
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 6
+        const val MIN_SHOTS = 20
     }
 }
