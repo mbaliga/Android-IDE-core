@@ -588,6 +588,9 @@ class AppContainer(context: Context) {
         dev.fonebrew.data.FreeAllowanceStore(context, providerStore, freeTierUsageStore, freeTierStore::catalog)
     }
 
+    /** What was in hand when the app was last closed. */
+    val pickUpStore: dev.fonebrew.data.PickUpStore by lazy { dev.fonebrew.data.PickUpStore(context) }
+
     /** The most each chat may take from the cloud. */
     val chatLimitStore: dev.fonebrew.data.ChatLimitStore by lazy { dev.fonebrew.data.ChatLimitStore(context) }
 

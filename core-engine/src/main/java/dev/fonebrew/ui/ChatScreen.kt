@@ -232,13 +232,18 @@ fun ChatScreen(
     // (not a bare remember{} here — same class of bug as the composer-draft-text bug this
     // codebase already fixed once).
     val pendingAttachments by viewModel.pendingAttachments.collectAsState()
-    var input by rememberSaveable { mutableStateOf("") }
+    // Kept as it is typed, and for each chat by itself, so nothing half-written is lost with the app.
+    val draftKey by viewModel.draftKey.collectAsState()
+    var input by remember(draftKey) { mutableStateOf(viewModel.draft()) }
+    LaunchedEffect(draftKey, input) { viewModel.keepDraft(draftKey, input) }
+    val unanswered by viewModel.unanswered.collectAsState()
     var showModelSheet by remember { mutableStateOf(false) }
     var showPlus by remember { mutableStateOf(false) }
     val appContext = LocalContext.current.applicationContext
     val documentStore = remember { (appContext as dev.fonebrew.FonebrewApp).container.documentStore }
     val documents by documentStore.documents.collectAsState()
-    var talking by rememberSaveable { mutableStateOf(false) }
+    // Not picked up again after the app was closed: a microphone should never open by itself.
+    var talking by remember { mutableStateOf(false) }
     var showDocuments by remember { mutableStateOf(false) }
     var readingPlaces by remember { mutableStateOf<List<DocPlace>?>(null) }
     val documentAdder = rememberDocumentAdder(documentStore) { viewModel.addDocument(it.ref()) }
@@ -504,12 +509,20 @@ fun ChatScreen(
     }
     // Asked for with the next measure and not as a scroll now: the list hasn't measured what was just
     // added, so a scroll would find nothing below and leave the new words out of sight.
+    var returnTo by remember { mutableStateOf(viewModel.placeToReturnTo()) }
     LaunchedEffect(state.steps.size, state.steps.firstOrNull()?.node?.id) {
+        val place = returnTo?.takeIf { state.steps.isNotEmpty() }?.also { returnTo = null }
+        val at = place?.let { p -> state.steps.indexOfFirst { it.node.id == p.nodeId } } ?: -1
+        if (at >= 0) { following = false; listState.requestScrollToItem(at, place!!.offset); return@LaunchedEffect }
         following = true
         if (state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
     }
     LaunchedEffect(state.streamingTokens.size, state.genPhase, state.councilCards.size) {
         if (following && state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { if (following || listState.isScrollInProgress) null else listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { at -> if (!listState.isScrollInProgress && returnTo == null) viewModel.keepPlace(at?.let { viewModel.uiState.value.steps.getOrNull(it.first)?.node?.id }, at?.second ?: 0) }
     }
     // The keyboard opening takes half the list away; the newest words stay in the half that is left.
     LaunchedEffect(listState) {
@@ -832,6 +845,10 @@ fun ChatScreen(
             when {
                 state.offersModel && !state.standInChosen && state.steps.isNotEmpty() ->
                     ComposerNotice("There is no model on this phone to answer.", "Get one") { showModelSheet = true }
+                unanswered != null && unanswered == state.steps.lastOrNull()?.node?.id && state.genPhase == GenPhase.IDLE ->
+                    ComposerNotice("The app was closed before this was answered.", "Ask again") { viewModel.answerNow() }
+                state.steps.lastOrNull()?.node?.metadata?.get(Conversations.INTERRUPTED_KEY) == "true" && state.genPhase == GenPhase.IDLE && state.engineAvailable ->
+                    ComposerNotice("The app was closed while this was being written.", "Go on") { viewModel.goOn() }
                 state.unavailableReason != null ->
                     ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { showModelSheet = true }
                 spendNotice != null -> ComposerNotice(spendNotice, if (spendReached) "Choose" else "Change") { showLimit = true }

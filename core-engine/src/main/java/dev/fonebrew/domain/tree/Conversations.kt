@@ -84,6 +84,9 @@ object Conversations {
      *  mid-turn (W2 — e.g. Anthropic's `stop_reason:"pause_turn"` hitting its round cap). */
     const val SEARCH_PAUSED_KEY = "searchPaused"
 
+    /** On an answer cut off because the app was closed while it was being written. */
+    const val INTERRUPTED_KEY = "interrupted"
+
     /** On an answer that used a provider's free allowance: who was asked and why, in a sentence. */
     const val FREE_KEY = "freeAllowance"
 

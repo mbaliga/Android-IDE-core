@@ -24,6 +24,7 @@ import dev.fonebrew.data.KvCacheStore
 import dev.fonebrew.data.LocalModelStore
 import dev.fonebrew.data.MessageTreeRepository
 import dev.fonebrew.data.ModelDownloader
+import dev.fonebrew.data.PickUpStore
 import dev.fonebrew.data.ProviderStore
 import dev.fonebrew.data.Intake
 import dev.fonebrew.data.SdModelStore
@@ -87,6 +88,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -336,7 +338,66 @@ class ChatViewModel(
     private val documents: DocumentLookup? = null,
     private val chatLimits: dev.fonebrew.data.ChatLimitStore? = null,
     private val freeAllowance: dev.fonebrew.data.FreeAllowanceStore? = null,
+    private val pickUp: PickUpStore? = null,
 ) : ViewModel() {
+
+    /** The question an answer was cut off for before a word of it was written, when the app was closed. */
+    private val _unanswered = MutableStateFlow<String?>(null)
+    val unanswered: StateFlow<String?> = _unanswered.asStateFlow()
+
+    /** Which chat the message box belongs to: its first message, or [PickUpStore.NEW]. */
+    val draftKey: StateFlow<String> get() = _draftKey
+    private val _draftKey = MutableStateFlow(PickUpStore.NEW)
+    private var carryDraft = false
+    fun draft(): String = pickUp?.draft(_draftKey.value).orEmpty()
+    fun keepDraft(chat: String, text: String) { pickUp?.setDraft(chat, text) }
+
+    /** Where someone was reading when the app was closed; given once, and only for the chat that is open. */
+    fun placeToReturnTo(): PickUpStore.Place? = pickUp?.place?.takeIf { it.leafId == activeLeafId.value }
+    fun keepPlace(nodeId: String?, offset: Int) {
+        val leaf = activeLeafId.value
+        pickUp?.place = if (nodeId == null || leaf == null) null else PickUpStore.Place(leaf, nodeId, offset)
+    }
+
+    private suspend fun pickUpWhereItStopped(store: PickUpStore) {
+        kotlinx.coroutines.yield() // called from init: let the rest of this object be built first
+        store.unfinished?.let { u ->
+            store.unfinished = null
+            val asked = repository.node(u.parentId)
+            when {
+                asked == null || repository.node(u.id) != null -> Unit
+                u.text.isBlank() -> if (repository.tree().childrenOf(u.parentId).isEmpty()) _unanswered.value = u.parentId
+                else -> {
+                    repository.insert(
+                        Nodes.child(
+                            asked, Role.ASSISTANT, u.text.trim(), u.at, modelId = u.modelId,
+                            metadata = mapOf("stopped" to "true", Conversations.INTERRUPTED_KEY to "true"), idGen = { u.id },
+                        ),
+                    )
+                    if (activeLeafId.value == u.parentId) moveLeaf(u.id)
+                }
+            }
+        }
+        val root = activeLeafId.value?.let { Conversations.rootOf(repository.tree(), it) } ?: PickUpStore.NEW
+        _draftKey.value = root
+        store.documents(root)?.let { transient.value = transient.value.copy(documents = it) }
+        viewModelScope.launch {
+            combine(activeLeafId, repository.observeTree()) { leaf, tree -> if (leaf == null) PickUpStore.NEW else Conversations.rootOf(tree, leaf) }
+                .collect { key ->
+                    if (key == null || key == _draftKey.value) return@collect // the new message hasn't reached the tree yet
+                    if (carryDraft && _draftKey.value == PickUpStore.NEW) store.moveDraft(PickUpStore.NEW, key)
+                    carryDraft = false
+                    _draftKey.value = key
+                }
+        }
+        viewModelScope.launch { transient.map { it.documents }.distinctUntilChanged().collect { store.setDocuments(_draftKey.value, it) } }
+        viewModelScope.launch { _pendingAttachments.collect { l -> store.photos = l.map { PickUpStore.Photo(it.id, it.path, it.mime) } } }
+    }
+
+    /** Has the model go on with an answer that was cut off. What it wrote stays where it is. */
+    fun goOn() = send("Go on from where you stopped.")
+
+    fun answerNow() { _unanswered.value = null; regenerate() }
 
     /** Content routed in from share / text-selection / assist (§7). */
     val intake: StateFlow<Intake?> get() = sharedIntake.pending
@@ -377,6 +438,7 @@ class ChatViewModel(
         viewModelScope.launch {
             val leaf = activeLeafId.value
             if (leaf != null && repository.node(leaf) == null) moveLeaf(null)
+            pickUp?.let { pickUpWhereItStopped(it) }
         }
         // When a download lands and no real model is active yet, adopt it. On-device
         // only — DefaultModelPolicy never resolves to a cloud model.
@@ -512,6 +574,7 @@ class ChatViewModel(
     /** Start a fresh conversation: the next send becomes a new root in the tree. */
     fun newChat() {
         if (transient.value.genPhase != GenPhase.IDLE) return
+        carryDraft = false
         moveLeaf(null)
         transient.value = transient.value.copy(
             context = null,
@@ -898,13 +961,16 @@ class ChatViewModel(
      *  strip above the composer. Lives here rather than a bare `remember{}` in ChatScreen — the
      *  same class of bug as the composer-draft-text one this codebase already has (W3), which
      *  this is deliberately not repeating. Cleared on successful send. */
-    private val _pendingAttachments = MutableStateFlow<List<PendingAttachment>>(emptyList())
+    private val _pendingAttachments = MutableStateFlow(
+        pickUp?.photos.orEmpty().filter { File(it.path).exists() }.map { PendingAttachment(it.id, it.path, it.mime) },
+    )
     val pendingAttachments: StateFlow<List<PendingAttachment>> = _pendingAttachments.asStateFlow()
 
     /** Set by [newCameraCaptureUri] just before the camera intent launches; consumed by
      *  [onCameraCaptureResult] when it returns. Single in-flight capture at a time, which
      *  matches the composer's own one-sheet-at-a-time flow. */
-    private var pendingCameraPath: String? = null
+    private var pendingCameraPath: String? = pickUp?.camera
+        set(p) { field = p; pickUp?.camera = p }
 
     /** A fresh `content://` Uri under the attachments dir (this app's own [AttachmentStore]
      *  authority, shared with [dev.fonebrew.data.ApkInstaller]'s FileProvider precedent) for
@@ -1027,6 +1093,7 @@ class ChatViewModel(
         // Honest "most used" signal for the Conversations room: count the open here, where the
         // user actually opens a chat (on-device only; nothing leaves the device).
         session.recordConversationOpen(rootId)
+        carryDraft = false
         transient.value = transient.value.copy(documents = null)
         viewModelScope.launch {
             val tree = repository.tree()
@@ -1053,6 +1120,8 @@ class ChatViewModel(
         spokenNext = false
         val trimmed = text.trim()
         if (trimmed.isEmpty() || transient.value.genPhase != GenPhase.IDLE) return
+        if (activeLeafId.value == null) carryDraft = true
+        pickUp?.let { p -> if (p.draft(_draftKey.value).trim() == trimmed) p.setDraft(_draftKey.value, "") }
         if (dev.fonebrew.ui.components.isShellEscape(trimmed)) { sendShellEscape(trimmed); return }
         if (transient.value.imageMode) { sendImage(trimmed); return }
         if (transient.value.object3dMode) { sendObject3d(trimmed, transient.value.object3dScope); return }
@@ -1180,6 +1249,9 @@ class ChatViewModel(
         // (it sits outside this try, so it can't be caught). This is the dev-Echo send crash.
         if (isLocal) startGenerationService()
         stopRequested = false
+        _unanswered.value = null
+        fun keepSoFar(text: String) { pickUp?.unfinished = PickUpStore.Unfinished(assistantId, userNode.id, spec.id, text, System.currentTimeMillis()) }
+        keepSoFar("")
         try {
             // Load the active model (idempotent; a local GGUF may take several
             // seconds — shown as the "loading model" phase).
@@ -1210,9 +1282,11 @@ class ChatViewModel(
             val path = grounded.path
             val genStart = System.currentTimeMillis()
             val tokens = mutableListOf<GeneratedToken>()
+            var keptAt = genStart
             collectCancellable {
                 engine.generate(path, SamplingParams(), loadPath, savePath).collect { token ->
                     tokens += token
+                    System.currentTimeMillis().let { now -> if (now - keptAt >= KEEP_EVERY_MS) { keptAt = now; keepSoFar(tokens.joinToString("") { it.text }) } }
                     transient.value = transient.value.copy(
                         stream = StreamState(tokens = tokens.toList(), isGenerating = true),
                     )
@@ -1318,6 +1392,8 @@ class ChatViewModel(
                 genPhase = GenPhase.IDLE,
             )
         } finally {
+            // Not when the whole chat is being taken down with the app: then it is what gets picked up.
+            if (viewModelScope.isActive) pickUp?.unfinished = null
             if (isLocal) stopGenerationService()
         }
     }
@@ -2716,6 +2792,9 @@ class ChatViewModel(
          *  tokens (plan note), so this stays conservative for now. */
         private const val ATTACHMENT_MAX_EDGE = 2048
 
+        /** How often an answer being written is put aside, in case Android closes the app. */
+        private const val KEEP_EVERY_MS = 2_000L
+
         private const val REWRITE_SYSTEM =
             "You improve user prompts. Output ONLY the rewritten prompt — clearer, " +
                 "specific, with role/format/constraints where useful. No preamble, no commentary."
@@ -2768,6 +2847,7 @@ class ChatViewModel(
                     documents = c.documentStore,
                     chatLimits = c.chatLimitStore,
                     freeAllowance = c.freeAllowanceStore,
+                    pickUp = c.pickUpStore,
                 )
             }
         }
