@@ -8,7 +8,8 @@ name: Agent with a real model
 on:
   workflow_dispatch:
   push:
-    branches: ["**"]
+    # Six runners for up to an hour, so other branches ask for it by hand.
+    branches: ["claude/fonebrew-agent"]
     paths:
       - ".github/workflows/agent-real-model.yml"
       - "core-engine/src/test/java/dev/fonebrew/data/project/RealModelAgentTest.kt"
@@ -87,6 +88,6 @@ jobs:
           FONEBREW_MODEL_WINDOW: "8192"
           FONEBREW_MODEL_REPORT: /tmp/report.md
         run: |
+          touch /tmp/report.md.talk; tail -f /tmp/report.md.talk &
           ./gradlew --no-daemon :core-engine:testFullDebugUnitTest --tests '*RealModelAgentTest*'
           { echo "### ${{ matrix.model.name }}"; cat /tmp/report.md; } | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "::group::What was said"; cat /tmp/report.md.talk; echo "::endgroup::"
