@@ -11,6 +11,7 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -88,7 +89,10 @@ class UiTourTest {
     }
 
     private fun tap(label: String) {
-        byLabel(label).performClick()
+        val node = byLabel(label)
+        // A page stays where it was scrolled to, and a tap on something out of sight lands nowhere.
+        runCatching { node.performScrollTo() }
+        node.performClick()
         runCatching { compose.waitForIdle() }
     }
 
@@ -261,6 +265,6 @@ class UiTourTest {
 
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 20
+        const val MIN_SHOTS = 40
     }
 }

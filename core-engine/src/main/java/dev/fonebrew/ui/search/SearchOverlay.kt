@@ -135,13 +135,14 @@ fun SearchOverlay(
     }
     // Esc closes, Ctrl+S saves, Ctrl+Enter opens the first result. Plain Enter and Tab stay the field's.
     val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
 
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(enabled = answer != null) { viewModel.leaveAnswer() }
         // In here, not beside the dialog: its content is put together later than this function, and asking
         // for focus before the box exists closes the app.
         LaunchedEffect(Unit) { focus.requestFocus() }
+        // The dialog is a window of its own, and only its own controller can put its keyboard away.
+        val keyboard = LocalSoftwareKeyboardController.current
         Surface(
             modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
