@@ -53,6 +53,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 private const val LIMIT_STEPS = LoopTrial.HARD_CAP
 
@@ -144,7 +145,7 @@ internal fun Rooms.loops(wire: Wire) {
     wire.op("loops.delete") { a -> val id = a.must("id"); if (c.loopRun.running && c.loopRun.owner == id) say("It is running. Stop it first."); c.loopsByThemselves.remove(id); store.delete(id) }
 
     // ---- one loop
-    val past = HashMap<String, EditHistory<BpmnGraph>>()
+    val past = ConcurrentHashMap<String, EditHistory<BpmnGraph>>()
     val turned = MutableStateFlow(0)
     fun history(id: String) = past.getOrPut(id) { EditHistory() }
     // What is kept is what reads back from the file, so a loop that is only read again is never a change.
@@ -160,7 +161,7 @@ internal fun Rooms.loops(wire: Wire) {
             val models = c.loopRunner.models().filter { it.runtime != dev.fonebrew.domain.model.Runtime.ECHO_DEV }
             val missing = models.isEmpty() && g.nodes.any { Drawn.kind(it) == "step" }
             val t = c.loopsByThemselves.of(id)
-            val h = history(id).also { it.settle(g) }
+            val h = history(id) // Only read here. This runs beside the changes, and may still hold the loop from before one.
             val clouds = cloud(g)
             obj(
                 "id" to id, "name" to l.name, "goal" to goal, "ready" to (problems.isEmpty() && !missing), "problems" to problems,

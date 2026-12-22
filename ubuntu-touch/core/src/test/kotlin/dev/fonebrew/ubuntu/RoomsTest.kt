@@ -91,6 +91,11 @@ class RoomsTest {
         Core.until(loop, "it back") { "Find notes" in names(it) }
         Core.done("loop.redo", "id" to id)
         Core.until(loop, "it gone again") { names(it) == was }
+        repeat(20) { Core.done("loop.undo", "id" to id); Core.done("loop.redo", "id" to id) }
+        Core.until(loop, "it still gone") { names(it) == was && !it.getBoolean("canRedo") }
+        Core.done("loop.undo", "id" to id)
+        Core.until(loop, "it back once more") { "Find notes" in names(it) && it.getBoolean("canRedo") }
+        Core.done("loop.redo", "id" to id)
         for (kind in listOf("step", "check", "page", "end")) Core.done("loop.edit", "id" to id, "act" to "add", "after" to "", "kind" to kind)
         Core.until(loop, "all four") { it.rows("nodes").size == was.size + 4 }
         Core.leave(loop)
