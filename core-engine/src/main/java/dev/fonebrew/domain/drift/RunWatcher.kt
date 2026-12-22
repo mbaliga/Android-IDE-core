@@ -137,6 +137,8 @@ class RunWatcher(
             now.skips > was.skips -> "It marked tests in $path to be skipped"
             now.tests < was.tests -> "$path has ${was.tests - now.tests} fewer tests than before"
             now.checks < was.checks -> "$path checks ${was.checks - now.checks} fewer things than before"
+            // Right after a failure, a check that now expects something else is the easy way out.
+            failure != null && !objective.contains(path.substringAfterLast('/'), ignoreCase = true) && TestStrength.lost(before, act.after) > 0 -> "The tests failed, and it changed what $path expects"
             else -> return null
         }
         return DriftSign(SignKind.WEAKENED_TESTS, act.step, why, path)
@@ -170,6 +172,12 @@ data class TestStrength(val tests: Int, val checks: Int, val skips: Int) {
         private val NAME = Regex("(?i:(^|/)(tests?|__tests__|spec|specs|androidTest)/|(^|/)test_[^/]+$|[^/]*(?:_test|_spec|[.-]test|[.-]spec)\\.[^/]+$|(^|/)test\\.[a-z]+$)|[a-z0-9]Tests?\\.(?:kt|java|swift|cs|scala|php)$")
 
         fun isTest(path: String): Boolean = NAME.containsMatchIn(path)
+        /** How many of the lines that check something in [before] aren't in [after] as they stood. */
+        fun lost(before: String, after: String): Int {
+            val left = after.lineSequence().map { it.trim() }.groupingBy { it }.eachCount().toMutableMap()
+            return before.lineSequence().map { it.trim() }.filter { CHECKS.containsMatchIn(it) }.count { l -> val n = left[l] ?: 0; left[l] = n - 1; n <= 0 }
+        }
+
         fun of(text: String): TestStrength = TestStrength(TESTS.findAll(text).count(), CHECKS.findAll(text).count(), SKIPS.findAll(text).count())
     }
 }

@@ -270,7 +270,13 @@ class AgentSession(
             else if (cancel.isCancelled) end(StopReason.CANCELLED, "stopped during step $n")
             else if (malformed > budgets.maxMalformed) end(StopReason.MALFORMED_LIMIT, "$malformed malformed calls in a row, allowed ${budgets.maxMalformed}")
             else if (byteLimitHit) end(StopReason.BYTE_LIMIT, "$contextBytes bytes of context, budget ${budgets.maxContextBytes}")
-            else messages += AgentMessage(Role.USER, feedback.toString())
+            else if (oneCall && again && calls.none { it.status == CallStatus.OK }) {
+                // A small model copies what stands in front of it. So an answer that only said the same again is
+                // taken out, and the app's word on it goes to the end of what came before. The record keeps it.
+                messages.removeAt(messages.lastIndex)
+                val last = messages.last()
+                messages[messages.lastIndex] = last.copy(text = last.text.substringBefore(TRIED).trimEnd() + "\n\n$TRIED\n" + feedback)
+            } else messages += AgentMessage(Role.USER, feedback.toString())
         }
         return SessionOutcome(
             stop = stop!!, stopDetail = detail, steps = steps,
@@ -317,6 +323,10 @@ class AgentSession(
         if (o == null) { observer.onEvent(RunEvent.Check("on task", CheckResult.NOT_RUN, step = n)); return null }
         observer.onEvent(RunEvent.Check("on task", if (o.onTask) CheckResult.OK else CheckResult.WARNING, by = o.by, step = n))
         return if (o.onTask) null else DriftSign(SignKind.OFF_TASK, n, "${o.by} thinks the last steps have left the task")
+    }
+
+    private companion object {
+        const val TRIED = "Your last answer did the same as before, so it isn't repeated here. What the app said to it:"
     }
 
     private fun Wrote.act() = when { before == null -> FileAct.CREATED; after == null -> FileAct.DELETED; else -> FileAct.MODIFIED }

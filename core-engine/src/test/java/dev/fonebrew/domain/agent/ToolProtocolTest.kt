@@ -141,4 +141,9 @@ class ToolProtocolTest {
         assertFalse(asked)
         assertFalse("rm" in ran)
     }
+
+    @Test fun `an end mark with some of its marks missing still ends the block, and nothing else does`() {
+        for (end in listOf("END>>>", "<END>>>", " <<<END>>>", "<<<END>>")) assertEquals("Fix it\n---", ToolCallParser.parse("<<<TOOL commit>>>\n---\nFix it\n---\n$end").calls.single().body)
+        for (not in listOf("END", "end>>>", "THE END>>>", "<<<END", "END;")) assertTrue(not, ToolCallParser.parse("<<<TOOL commit>>>\n---\nFix it\n$not").calls.isEmpty())
+    }
 }
