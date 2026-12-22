@@ -65,6 +65,14 @@ class ChatWordsTest {
         assertEquals("Write now, send later", composerPlaceholder(waiting))
     }
 
+    @Test fun `with nothing typed and one model ready it offers to talk`() {
+        assertTrue(offersTalk(ready, " "))
+        assertFalse(offersTalk(ready, "hello"))
+        assertFalse(offersTalk(waiting, ""))
+        assertFalse(offersTalk(ready.copy(councilEnabled = true), ""))
+        assertFalse(offersTalk(ready.copy(imageMode = true), ""))
+    }
+
     @Test fun `spoken words join what was typed with one space`() {
         assertEquals("hello", appendSpoken("", " hello "))
         assertEquals("say hello", appendSpoken("say", "hello"))

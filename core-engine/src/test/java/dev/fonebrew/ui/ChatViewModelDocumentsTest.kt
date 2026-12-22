@@ -63,6 +63,17 @@ class ChatViewModelDocumentsTest {
         assertTrue(vm.uiState.value.documents.isEmpty())
     }
 
+    @Test fun `a spoken message asks for a short answer without changing what was said`() = runTest(main.dispatcher) {
+        val h = harness(); val vm = h.newViewModel(); observe(vm); settle()
+        vm.switchModel(ECHO_A.id); settle()
+        assertTrue(vm.sendSpoken("What is next?")); settle()
+        assertTrue(h.echoA.prompts.last().last().content.startsWith("What is next?\n\n(Said out loud"))
+        assertEquals("What is next?", vm.uiState.value.steps.first().node.content)
+        vm.send("And typed?"); settle()
+        assertEquals("And typed?", h.echoA.prompts.last().last().content)
+        assertFalse(vm.sendSpoken("  "))
+    }
+
     @Test fun `a document that is gone is named, not skipped in silence`() = runTest(main.dispatcher) {
         val h = harness(); val vm = h.newViewModel(); observe(vm); settle()
         vm.askAbout(DocRef("gone", "Old notes")); settle()

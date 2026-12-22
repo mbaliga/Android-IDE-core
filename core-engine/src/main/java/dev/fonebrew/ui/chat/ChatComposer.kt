@@ -42,6 +42,11 @@ fun canSend(state: ChatUiState, text: String): Boolean =
     text.isNotBlank() && state.genPhase == GenPhase.IDLE &&
         (state.imageMode || state.object3dMode || (state.engineAvailable && !state.sendWaitsForModel))
 
+/** True when the button at the end starts a spoken conversation: one model, ready, nothing typed. */
+fun offersTalk(state: ChatUiState, text: String): Boolean =
+    text.isBlank() && state.genPhase == GenPhase.IDLE && !state.imageMode && !state.object3dMode && !state.councilEnabled &&
+        state.engineAvailable && !state.sendWaitsForModel
+
 /**
  * One capsule for everything a turn needs. The field never locks: you can write the next message
  * while a reply is still arriving, or your first one while a model downloads.
@@ -55,6 +60,8 @@ fun ChatComposer(
     onAdd: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    /** Opens voice mode; it takes the send button's place while there is nothing to send. */
+    onTalk: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val busy = state.genPhase != GenPhase.IDLE
@@ -82,6 +89,8 @@ fun ChatComposer(
             if (busy) {
                 // An image or 3D render has no stopping point, so the button says so by being off.
                 HyleGlyphButton(HyleGlyph.STOP, "Stop", onStop, enabled = !generationMode, fill = c.textHigh, tint = c.ink)
+            } else if (offersTalk(state, text) && !dictation.listening) {
+                HyleGlyphButton(HyleGlyph.TALK, "Talk with it", onTalk, fill = c.inset)
             } else {
                 val ready = canSend(state, text)
                 HyleGlyphButton(
