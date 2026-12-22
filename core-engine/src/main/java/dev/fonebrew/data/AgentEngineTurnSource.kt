@@ -52,7 +52,10 @@ class AgentEngineTurnSource(
             sb.append(it.text)
             tokens++
             if (limits.oneCall && opened < 0) opened = sb.indexOf(ToolCallParser.OPEN)
-            val said = opened >= 0 && sb.indexOf(ToolCallParser.END, maxOf(opened, sb.length - it.text.length - ToolCallParser.END.length)) >= 0
+            val said = opened >= 0 && (
+                sb.indexOf(ToolCallParser.END, maxOf(opened, sb.length - it.text.length - ToolCallParser.END.length)) >= 0 ||
+                    ('>' in it.text && ToolCallParser.endsBlock(sb.substring(sb.lastIndexOf('\n') + 1)))
+            )
             // A paid model is left alone: it doesn't do this, and its answer is already on the bill.
             if (spec.isOnDevice && !said && tokens % LOOK_EVERY == 0) ranOn = RunOn.from(sb)
             !(said || ranOn >= 0 || cancel.isCancelled || tokens >= limits.maxOutputTokens || sb.length >= limits.maxOutputBytes)

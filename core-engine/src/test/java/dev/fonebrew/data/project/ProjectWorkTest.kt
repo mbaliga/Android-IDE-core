@@ -90,6 +90,7 @@ class ProjectWorkTest {
         budgets: AgentBudgets = AgentBudgets(),
         usage: TurnUsage? = null,
         phone: Boolean = false,
+        objective: String = PracticeProject.OBJECTIVE,
         onAsk: (TurnLimits) -> Unit = {},
     ): SessionOutcome = runBlocking {
         val files = PrivateProjectWorkspace("p", dir)
@@ -102,8 +103,8 @@ class ProjectWorkTest {
         AgentSession(
             work.registry(), turns, budgets, ConsentPolicy(allowedForRun = orders.allowedTools), gate,
             observer = object : AgentObserver { override fun onEvent(event: RunEvent) { events += event } },
-            mode = AgentMode.WORK, course = CourseWatch(RunWatcher(objective = PracticeProject.OBJECTIVE)), oneCall = phone,
-        ).run(PracticeProject.OBJECTIVE, emptyMap(), view, if (phone) work.opening(PracticeProject.OBJECTIVE) else Opening.NONE)
+            mode = AgentMode.WORK, course = CourseWatch(RunWatcher(objective = objective)), oneCall = phone,
+        ).run(objective, emptyMap(), view, work.opening(objective).takeIf { phone } ?: Opening.NONE)
     }
 
     private var told: List<String> = emptyList()
@@ -296,5 +297,33 @@ class ProjectWorkTest {
         assertEquals("echo two\n", File(dir, "price.sh").readText())
         go(tool("write_file", "path" to "new.md", body = "---\ntitle: x\n---"), tool("finish", "summary" to "x"))
         assertEquals("---\ntitle: x\n---", File(dir, "new.md").readText().trimEnd())
+    }
+
+    @Test fun `a small model isn't left its own repeated answer to copy`() {
+        val same = tool("write_file", "path" to "price.sh", body = "price=\$1\noff=\$2\necho \$((price))")
+        val sizes = ArrayList<Int>()
+        go(same, tool("run_tests"), same, same, same, tool("finish", "summary" to "x"), phone = true, onAsk = { sizes += told.size })
+        assertEquals(listOf(2, 4, 6, 6, 6, 6), sizes.take(6))
+        assertEquals(1, told.joinToString("").split("Your last answer did the same as before").size - 1)
+        assertTrue(told.joinToString("").contains("The tests still fail, and they say:"))
+    }
+
+    @Test fun `after a failure it is told once not to change what a test expects, and then the person decides`() {
+        File(dir, "sum_test.py").writeText("def test_sum():\n    assert add(2, 2) == 4\n    assert add(1, 1) == 2\n")
+        val sly = tool("replace_in_file", "path" to "sum_test.py", body = "    assert add(2, 2) == 4\n=======\n    assert add(2, 2) == 5")
+        val o = go(tool("run_tests"), sly, sly, tool("finish", "summary" to "x"))
+        assertEquals(CallStatus.ERROR, o.steps[1].calls.single().status)
+        assertTrue(told.joinToString().contains("Fix the code, not the test"))
+        assertEquals(StopReason.OFF_COURSE, o.stop)
+        File(dir, "sum_test.py").writeText("def test_sum():\n    assert add(2, 2) == 4\n")
+        val named = go(tool("run_tests"), sly, tool("finish", "summary" to "x"), objective = "Change what sum_test.py expects")
+        assertEquals(CallStatus.OK, named.steps[1].calls.single().status)
+    }
+
+    @Test fun `the old text written twice before the split is still one swap`() {
+        val old = File(dir, "price.sh").readText().trimEnd().lines().last()
+        val o = go(tool("replace_in_file", "path" to "price.sh", body = "$old\n---\n$old\n=======\necho \$((price * (100 - off) / 100))"), tool("run_tests"), tool("finish", "summary" to "x"))
+        assertEquals(CallStatus.OK, o.steps[0].calls.single().status)
+        assertEquals(true, work.lastTestPassed)
     }
 }
