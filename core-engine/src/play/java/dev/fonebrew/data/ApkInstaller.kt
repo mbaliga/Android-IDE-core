@@ -32,8 +32,15 @@ class ApkInstaller(@Suppress("UNUSED_PARAMETER") context: Context) {
         onProgress(Progress(0L, 0L, error = "APK install not available in this build"))
     }
 
+    /** No-op in the play flavor: nothing is verified and nothing is installed. */
+    @Suppress("UNUSED_PARAMETER")
+    fun verify(apkFile: File, claim: dev.fonebrew.domain.builds.ApkClaim? = null): dev.fonebrew.domain.builds.InstallDecision =
+        dev.fonebrew.domain.builds.InstallDecision(null, null)
+
     /** No-op in the play flavor. */
-    fun launchInstall(apkFile: File) = Unit
+    @Suppress("UNUSED_PARAMETER")
+    fun launchInstall(apkFile: File, claim: dev.fonebrew.domain.builds.ApkClaim? = null): dev.fonebrew.domain.builds.InstallDecision =
+        dev.fonebrew.domain.builds.InstallDecision(null, null)
 
     /** No-op in the play flavor. */
     fun discardPart(fileName: String) = Unit

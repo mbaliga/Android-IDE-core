@@ -31,39 +31,28 @@ import dev.fonebrew.contracts.execution.TerminationCause
 import dev.fonebrew.contracts.execution.Timings
 import dev.fonebrew.contracts.execution.VerificationState
 import dev.fonebrew.data.GitTransport
+import dev.fonebrew.domain.builds.CiRunJournal
+import dev.fonebrew.domain.builds.CiRunRecord
 import dev.fonebrew.domain.builds.CiTrigger
+import dev.fonebrew.domain.builds.MemoryCiRunJournal
 import dev.fonebrew.domain.builds.WorkflowRun
 import dev.fonebrew.domain.contracts.Digest
 import dev.fonebrew.domain.contracts.IdGenerator
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
+import dev.fonebrew.domain.git.GitRequest
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.IOException
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * The `GITHUB_ACTIONS` / `GITEA_ACTIONS` [ExecutionProvider] (WP-5), against **recorded HTTP
- * fixtures in tests, never a live network call** (the WP-5 brief's own words) -- an adapter over
- * the already-real `domain/builds/CiTrigger` request-builders/parsers (dispatch + list-runs, both
- * pure) and `data/GitTransport` (the `open class` this codebase's own tests already override for
- * fake HTTP -- see `CiTrigger`'s doc comment: "network execution stays in GitTransport"). One
- * class serves both target types since `CiTrigger` already abstracts the GitHub/Gitea header
- * difference; `host.kind` picks which one this instance's [descriptor] declares.
- *
- * `operation.command` is the workflow file name or numeric id (e.g. `"ci.yml"`);
- * `workingRevision` is the ref to dispatch on branch (defaults to the host's configured branch).
- *
- * **Honest limitation, not hidden:** GitHub/Gitea's `workflow_dispatch` API returns no run id
- * directly -- [start] must poll `listRuns` to *find* the just-dispatched run by matching
- * workflow+branch+recency, a best-effort correlation (both APIs offer no stronger idempotency key
- * for this). If no matching run is found within [correlationAttempts] polls, the handle stays
- * `RUNNING` with an unresolved run id and [observe]/[reconnect] keep trying.
- */
+/** GitHub Actions dispatch with exact run correlation. Gitea lacks a verified equivalent. */
 class CiActionsExecutionProvider(
     private val host: GitHost,
     private val token: String,
@@ -72,171 +61,213 @@ class CiActionsExecutionProvider(
     private val correlationAttempts: Int = 5,
     private val idGenerator: () -> String = { "exec_" + IdGenerator.generate() },
     private val now: () -> Instant = Instant::now,
+    private val journal: CiRunJournal = MemoryCiRunJournal(),
 ) : ExecutionProvider {
+    private val supported = host.kind == GitHostKind.GITHUB
+    private val repository = "${host.owner}/${host.repo}"
+    private val preparedRequests = ConcurrentHashMap<String, ExecutionRequest>()
 
     override val descriptor = ExecutionProviderDescriptor(
         providerId = "ci-actions-${host.kind.name.lowercase()}",
-        supportedTargetTypes = listOf(
-            if (host.kind == GitHostKind.GITHUB) ExecutionTargetType.GITHUB_ACTIONS else ExecutionTargetType.GITEA_ACTIONS
-        ),
+        supportedTargetTypes = listOf(if (supported) ExecutionTargetType.GITHUB_ACTIONS else ExecutionTargetType.GITEA_ACTIONS),
         capabilityManifest = CapabilityManifest(
             manifestId = "cap_ci-actions-provider", subjectKind = CapabilitySubjectKind.EXECUTION,
-            supportedOperations = listOf("CI_DISPATCH"), limits = emptyMap(),
-            versions = CapabilityVersions(subjectVersion = "1.0.0")
-        )
+            supportedOperations = if (supported) listOf("CI_DISPATCH") else emptyList(), limits = emptyMap(),
+            versions = CapabilityVersions(subjectVersion = "2.0.0"),
+        ),
     )
-
-    private class Run(
-        val requestId: String, val targetId: String, val handleId: String, val workflowId: String, val ref: String,
-        val queuedAtUtc: Instant, val dispatchedAtUtc: Instant, val reconnectToken: String,
-        @Volatile var runId: Long? = null, @Volatile var state: ExecutionState = ExecutionState.RUNNING,
-        @Volatile var lastKnownRun: WorkflowRun? = null,
-    )
-
-    private val preparedRequests = ConcurrentHashMap<String, ExecutionRequest>()
-    private val runsByHandle = ConcurrentHashMap<String, Run>()
-    private val handleByReconnectToken = ConcurrentHashMap<String, String>()
 
     override suspend fun prepare(request: ExecutionRequest): PreparedExecution {
-        require(request.operation.command.isNotBlank()) { "CiActionsExecutionProvider.prepare: empty workflowId." }
-        require(request.sideEffectExternal) { "CiActionsExecutionProvider: a CI dispatch is always external (FB-RAT-EXE-008) -- sideEffectExternal must be true." }
+        require(supported) { "Exact Actions run correlation is unavailable for this provider" }
+        require(request.operation.command.isNotBlank()) { "Workflow ID is required" }
+        require(request.sideEffectExternal) { "CI dispatch must declare an external side effect" }
         preparedRequests[request.id] = request
         return PreparedExecution(requestId = request.id, targetId = request.targetId, preparedAtUtc = now())
     }
 
     override suspend fun start(prepared: PreparedExecution): ExecutionHandle {
-        val request = preparedRequests[prepared.requestId]
-            ?: error("CiActionsExecutionProvider.start: no prepare()d request for id '${prepared.requestId}'.")
-        val workflowId = request.operation.command
-        val ref = request.workingRevision ?: host.branch
+        val request = preparedRequests.remove(prepared.requestId) ?: error("No prepared CI request")
+        require(prepared.targetId == request.targetId)
 
-        val handleId = idGenerator()
-        val startedAt = now()
-        val reconnectTok = "rt_" + IdGenerator.generate()
-        val run = Run(
-            requestId = request.id, targetId = request.targetId, handleId = handleId, workflowId = workflowId, ref = ref,
-            queuedAtUtc = prepared.preparedAtUtc, dispatchedAtUtc = startedAt, reconnectToken = reconnectTok
+        val workflow = metadata(CiTrigger.workflow(host, token, request.operation.command))
+            .optLong("id").also { require(it > 0) { "Invalid workflow ID" } }
+        val actor = metadata(CiTrigger.actor(host, token)).optLong("id")
+            .also { require(it > 0) { "The Actions token did not resolve to a user" } }
+        val revision = request.workingRevision ?: host.branch
+        val pinnedSource = revision.takeIf(CiTrigger::isCommitSha)?.lowercase()
+        val ref = (if (pinnedSource == null) revision else host.branch).removePrefix("refs/heads/")
+        require(ref.isNotBlank() && !ref.startsWith("refs/")) { "A dispatch branch is required" }
+        val head = resolveCommit(ref)
+        val source = if (pinnedSource == null || pinnedSource == head) head else resolveCommit(pinnedSource)
+        require(pinnedSource == null || source == pinnedSource) { "The requested commit did not resolve" }
+
+        val run = CiRunRecord(
+            hostId = host.id, repository = repository, requestId = request.id, targetId = request.targetId,
+            handleId = idGenerator(), reconnectToken = "ci_" + newNonce(), workflowId = workflow,
+            ref = ref, sourceSha = source, dispatchHeadSha = head, actorId = actor, nonce = newNonce(),
+            queuedAt = prepared.preparedAtUtc, dispatchedAt = now(), grantId = request.authorityGrant.grantId,
         )
-        runsByHandle[handleId] = run
-        handleByReconnectToken[reconnectTok] = handleId
+        withContext(Dispatchers.IO) { journal.save(run) }
 
-        val dispatchResp = transport.execute(CiTrigger.dispatch(host, workflowId, ref, token))
-        require(dispatchResp.code in 200..299) { "CiActionsExecutionProvider: dispatch failed, HTTP ${dispatchResp.code}: ${dispatchResp.body}" }
-
-        correlateRunId(run)
-
-        return ExecutionHandle(
-            handleId = handleId, requestId = request.id, targetId = request.targetId, state = ExecutionState.RUNNING,
-            enteredStateAtUtc = startedAt,
-            heartbeat = Heartbeat(heartbeatIntervalSeconds = 5, lastHeartbeatUtc = startedAt, missedConsecutive = 0),
-            cancellationMode = CancellationMode.UNSUPPORTED, // no cancel-run request builder exists in CiTrigger yet -- honest, not guessed.
-            reconnectToken = ReconnectToken(token = reconnectTok, issuedAtUtc = startedAt)
-        )
-    }
-
-    /** Best-effort: the most recent run for [Run.workflowId]/[Run.ref] created at/after dispatch time. */
-    private suspend fun correlateRunId(run: Run) {
-        if (run.runId != null) return
-        val resp = transport.execute(CiTrigger.listRuns(host, token, workflowId = run.workflowId, branch = run.ref))
-        if (resp.code !in 200..299) return
-        val matched = CiTrigger.parseRuns(resp.body, host.kind).firstOrNull()
-        if (matched != null) {
-            run.runId = matched.id
-            run.lastKnownRun = matched
+        val response = execute(CiTrigger.dispatchCorrelated(host, workflow.toString(), ref, token, run.nonce, source))
+        if (response != null && response.code in 400..499 && response.code !in setOf(408, 429)) {
+            error("Actions dispatch rejected (HTTP ${response.code})")
         }
+        // An outage after sending the POST has an ambiguous outcome. Never dispatch again.
+        val current = refresh(run)
+        return handle(run, current)
     }
 
-    override fun observe(handle: ExecutionHandle): Flow<ExecutionEvent> = callbackFlow {
-        val run = runsByHandle[handle.handleId] ?: run { close(); return@callbackFlow }
-
-        val job = launch(Dispatchers.IO) {
-            var attempts = 0
-            while (run.runId == null && attempts < correlationAttempts) {
-                correlateRunId(run)
-                if (run.runId == null) { attempts++; delay(pollIntervalMillis) }
-            }
-            var lastStatus: String? = null
-            while (true) {
-                val resp = transport.execute(CiTrigger.listRuns(host, token, workflowId = run.workflowId, branch = run.ref))
-                if (resp.code in 200..299) {
-                    val runs = CiTrigger.parseRuns(resp.body, host.kind)
-                    val current = runs.firstOrNull { it.id == run.runId } ?: runs.firstOrNull()
-                    if (current != null) {
-                        run.lastKnownRun = current
-                        if (current.status != lastStatus) {
-                            lastStatus = current.status
-                            trySend(ExecutionEvent.StateChanged(handle.handleId, now(), run.state, "CI run status: ${current.status}"))
-                        }
-                        if (current.conclusion != null) {
-                            val finishedAt = now()
-                            // A CI dispatch's external side effect (triggering the run) already
-                            // happened before this outcome is even known -- unlike a local process
-                            // that can fail before touching anything, a failed CI run is
-                            // FAILED_SIDE_EFFECTS_POSSIBLE, never FAILED_SAFE (mid-run artifacts,
-                            // partial deploys, etc. may have occurred).
-                            val success = current.conclusion == "success"
-                            val exitState = if (success) ExecutionExitState.SUCCEEDED_UNVERIFIED else ExecutionExitState.FAILED_SIDE_EFFECTS_POSSIBLE
-                            run.state = if (success) ExecutionState.SUCCEEDED_UNVERIFIED else ExecutionState.FAILED_SIDE_EFFECTS_POSSIBLE
-                            trySend(ExecutionEvent.ReceiptReady(handle.handleId, finishedAt, buildReceipt(run, exitState, finishedAt, current)))
-                            close()
-                            return@launch
-                        }
-                    }
+    override fun observe(handle: ExecutionHandle): Flow<ExecutionEvent> = flow {
+        val initial = lookup(handle.reconnectToken?.token) ?: return@flow
+        if (initial.handleId != handle.handleId || initial.requestId != handle.requestId ||
+            initial.targetId != handle.targetId
+        ) return@flow
+        var missed = 0
+        var lastStatus: String? = null
+        while (missed < correlationAttempts.coerceAtLeast(1)) {
+            val run = lookup(initial.reconnectToken) ?: return@flow
+            val current = refresh(run)
+            if (current == null) {
+                missed++
+            } else {
+                missed = 0
+                if (current.status != lastStatus) {
+                    lastStatus = current.status
+                    emit(ExecutionEvent.StateChanged(run.handleId, now(), ExecutionState.RUNNING, "CI run status: ${current.status}"))
                 }
-                delay(pollIntervalMillis)
+                val exit = exitState(current)
+                if (exit != null) {
+                    val finished = now()
+                    emit(ExecutionEvent.ReceiptReady(run.handleId, finished, buildReceipt(run, exit, finished, current)))
+                    return@flow
+                }
             }
+            if (missed < correlationAttempts.coerceAtLeast(1)) delay(pollIntervalMillis)
         }
-        awaitClose { job.cancel() }
+        emit(ExecutionEvent.StateChanged(initial.handleId, now(), ExecutionState.TARGET_STATE_UNKNOWN, UNKNOWN))
     }
 
     override suspend fun cancel(handle: ExecutionHandle, mode: CancelMode): CancelResult {
-        // Honest per FB-RAT-EXE-003: this provider declared cancellationMode=UNSUPPORTED up
-        // front (start()) -- a caller should never reach this expecting success, but the
-        // contract still requires a well-formed, honest CancelResult if one is called anyway.
-        return CancelResult(accepted = false, knownStoppedDescription = "cancellation is UNSUPPORTED for CiActionsExecutionProvider -- no run-cancel request builder exists yet", resultingState = ExecutionState.RUNNING)
+        val run = lookup(handle.reconnectToken?.token)
+        if (run == null || run.handleId != handle.handleId || run.requestId != handle.requestId) {
+            return CancelResult(false, "CI run correlation is unavailable", ExecutionState.TARGET_STATE_UNKNOWN)
+        }
+        val current = refresh(run)
+            ?: return CancelResult(false, UNKNOWN, ExecutionState.TARGET_STATE_UNKNOWN)
+        val terminal = state(current)
+        if (terminal.isTerminal) return CancelResult(false, "CI run has completed", terminal)
+        val response = execute(CiTrigger.cancel(host, token, current.id))
+        val accepted = response?.code == 202
+        if (accepted) update(run.reconnectToken) { it.copy(cancelAccepted = true) }
+        val description = if (accepted) "Cancellation accepted, waiting for the run to stop" else "Cancellation was not confirmed"
+        val resultingState = if (accepted) ExecutionState.RUNNING else ExecutionState.TARGET_STATE_UNKNOWN
+        return CancelResult(accepted, description, resultingState)
     }
 
     override suspend fun reconnect(token: ReconnectTokenHandle): ExecutionHandle? {
-        val handleId = handleByReconnectToken[token.token] ?: return null
-        val run = runsByHandle[handleId] ?: return null
-        if (run.runId == null) correlateRunId(run)
-        val stillUnresolved = run.runId == null
+        val run = lookup(token.token) ?: return null
+        val current = refresh(run)
+        return handle(run, current, reconnect = true)
+    }
 
-        return if (stillUnresolved) {
-            ExecutionHandle(
-                handleId = run.handleId, requestId = run.requestId, targetId = run.targetId, state = ExecutionState.TARGET_STATE_UNKNOWN,
-                enteredStateAtUtc = now(), heartbeat = Heartbeat(heartbeatIntervalSeconds = 5),
-                cancellationMode = CancellationMode.UNSUPPORTED, stateReason = "dispatched run could not yet be correlated to a run id",
-                reconnectToken = ReconnectToken(token = run.reconnectToken, issuedAtUtc = run.dispatchedAtUtc),
-                reconnectAttempt = ReconnectAttempt(attemptedAtUtc = now(), outcome = ReconnectOutcome.UNREACHABLE_UNKNOWN)
-            )
-        } else {
-            ExecutionHandle(
-                handleId = run.handleId, requestId = run.requestId, targetId = run.targetId, state = run.state,
-                enteredStateAtUtc = now(), heartbeat = Heartbeat(heartbeatIntervalSeconds = 5),
-                cancellationMode = CancellationMode.UNSUPPORTED,
-                reconnectToken = ReconnectToken(token = run.reconnectToken, issuedAtUtc = run.dispatchedAtUtc),
-                reconnectAttempt = ReconnectAttempt(attemptedAtUtc = now(), outcome = ReconnectOutcome.ESTABLISHED)
-            )
+    private suspend fun refresh(run: CiRunRecord): WorkflowRun? {
+        run.runId?.let { id ->
+            val response = execute(CiTrigger.run(host, token, id))
+            return response?.takeIf { it.code == 200 }?.let { CiTrigger.parseRun(it.body) }?.takeIf(run::matches)
+        }
+        val response = execute(CiTrigger.correlatedRuns(host, token, run.workflowId.toString(), run.ref, run.dispatchHeadSha))
+        if (response?.code != 200) return null
+        val match = CiTrigger.parseRuns(response.body, host.kind).filter(run::matches).singleOrNull() ?: return null
+        val stored = update(run.reconnectToken) { previous ->
+            if (previous.runId == null) previous.copy(runId = match.id) else previous
+        }
+        return match.takeIf { stored?.runId == match.id }
+    }
+
+    private suspend fun lookup(reconnectToken: String?): CiRunRecord? = withContext(Dispatchers.IO) {
+        reconnectToken?.let(journal::find)?.takeIf { it.hostId == host.id && it.repository == repository && supported }
+    }
+
+    private suspend fun update(reconnectToken: String, transform: (CiRunRecord) -> CiRunRecord): CiRunRecord? =
+        withContext(Dispatchers.IO) {
+            synchronized(journal) {
+                journal.find(reconnectToken)?.let { previous -> transform(previous).also(journal::save) }
+            }
+        }
+
+    private suspend fun execute(request: GitRequest): GitTransport.Resp? =
+        try {
+            transport.execute(request)
+        } catch (_: IOException) {
+            null
+        }
+
+    private suspend fun metadata(request: GitRequest): JSONObject {
+        val response = execute(request)
+        require(response?.code == 200) { "Actions metadata unavailable" }
+        return JSONObject(response.body)
+    }
+
+    private suspend fun resolveCommit(ref: String): String =
+        metadata(CiTrigger.commit(host, token, ref)).optString("sha").lowercase()
+            .also { require(CiTrigger.isCommitSha(it)) { "GitHub did not resolve a full commit SHA" } }
+
+    private fun handle(run: CiRunRecord, current: WorkflowRun?, reconnect: Boolean = false): ExecutionHandle =
+        ExecutionHandle(
+            handleId = run.handleId, requestId = run.requestId, targetId = run.targetId,
+            state = current?.let(::state) ?: ExecutionState.TARGET_STATE_UNKNOWN,
+            enteredStateAtUtc = now(), heartbeat = Heartbeat(heartbeatIntervalSeconds = 5),
+            cancellationMode = CancellationMode.COOPERATIVE,
+            stateReason = current?.conclusion ?: if (current == null) UNKNOWN else null,
+            reconnectToken = ReconnectToken(run.reconnectToken, issuedAtUtc = run.dispatchedAt),
+            reconnectAttempt = if (!reconnect) null else ReconnectAttempt(
+                attemptedAtUtc = now(),
+                outcome = if (current != null) ReconnectOutcome.ESTABLISHED else ReconnectOutcome.UNREACHABLE_UNKNOWN,
+            ),
+        )
+
+    private fun exitState(run: WorkflowRun): ExecutionExitState? {
+        if (run.status != "completed" || run.conclusion.isNullOrBlank()) return null
+        return when (run.conclusion) {
+            "success" -> ExecutionExitState.SUCCEEDED_UNVERIFIED
+            "cancelled" -> ExecutionExitState.CANCELLED
+            else -> ExecutionExitState.FAILED_SIDE_EFFECTS_POSSIBLE
         }
     }
 
-    private fun buildReceipt(run: Run, exitState: ExecutionExitState, finishedAt: Instant, workflowRun: WorkflowRun): ExecutionReceipt {
-        val request = preparedRequests[run.requestId]
-        val targetType = if (host.kind == GitHostKind.GITHUB) ExecutionTargetType.GITHUB_ACTIONS else ExecutionTargetType.GITEA_ACTIONS
-        return ExecutionReceipt(
-            receiptId = "rcpt_" + IdGenerator.generate(), requestId = run.requestId, handleId = run.handleId,
-            targetSnapshot = TargetSnapshot(id = run.targetId, type = targetType, displayName = workflowRun.workflowName, trust = TargetTrust.TRUSTED, arch = "n/a"),
-            revision = run.ref, capsuleDigest = Digest.ofUtf8("${run.workflowId}@${run.ref}"),
-            timings = Timings(queuedAtUtc = run.queuedAtUtc, finishedAtUtc = finishedAt, startedAtUtc = run.dispatchedAtUtc),
-            exitState = exitState,
-            logs = ExecutionLogs(redactionApplied = false, excerpt = "CI run ${workflowRun.id}: ${workflowRun.status}/${workflowRun.conclusion} -- ${workflowRun.htmlUrl}"),
-            resourceSummary = ResourceSummary(), outputs = emptyList(), sideEffects = listOf(
-                dev.fonebrew.contracts.execution.SideEffect(description = "Dispatched CI workflow run ${workflowRun.id} on ${host.displayName}", external = true, reversible = false)
-            ),
-            verification = ReceiptVerification(state = VerificationState.NOT_PERFORMED),
-            provenance = ExecutionProvenance(sourceLocation = "ci-actions-execution-provider", projectRevision = run.ref, initiatingPrincipal = request?.authorityGrant?.grantId ?: "unknown"),
-            terminationCause = TerminationCause.NORMAL
-        )
+    private fun state(run: WorkflowRun): ExecutionState = when (exitState(run)) {
+        ExecutionExitState.SUCCEEDED_UNVERIFIED -> ExecutionState.SUCCEEDED_UNVERIFIED
+        ExecutionExitState.CANCELLED -> ExecutionState.CANCELLED
+        ExecutionExitState.FAILED_SIDE_EFFECTS_POSSIBLE -> ExecutionState.FAILED_SIDE_EFFECTS_POSSIBLE
+        else -> ExecutionState.RUNNING
+    }
+
+    private fun buildReceipt(
+        run: CiRunRecord,
+        exit: ExecutionExitState,
+        finishedAt: Instant,
+        workflowRun: WorkflowRun,
+    ): ExecutionReceipt = ExecutionReceipt(
+        receiptId = "rcpt_" + IdGenerator.generate(), requestId = run.requestId, handleId = run.handleId,
+        targetSnapshot = TargetSnapshot(id = run.targetId, type = ExecutionTargetType.GITHUB_ACTIONS,
+            displayName = workflowRun.name, trust = TargetTrust.TRUSTED, arch = "n/a"),
+        revision = run.sourceSha, capsuleDigest = Digest.ofUtf8("${run.workflowId}@${run.sourceSha}"),
+        timings = Timings(queuedAtUtc = run.queuedAt, finishedAtUtc = finishedAt, startedAtUtc = run.dispatchedAt),
+        exitState = exit,
+        logs = ExecutionLogs(redactionApplied = false, excerpt = "CI run ${workflowRun.id}: ${workflowRun.status}/${workflowRun.conclusion} -- ${workflowRun.htmlUrl}"),
+        resourceSummary = ResourceSummary(), outputs = emptyList(), sideEffects = listOf(
+            dev.fonebrew.contracts.execution.SideEffect(description = "Dispatched CI workflow run ${workflowRun.id} on ${host.displayName}", external = true, reversible = false),
+        ),
+        verification = ReceiptVerification(state = VerificationState.NOT_PERFORMED),
+        provenance = ExecutionProvenance(sourceLocation = "ci-actions-execution-provider", projectRevision = run.sourceSha,
+            initiatingPrincipal = run.grantId),
+        terminationCause = if (exit == ExecutionExitState.CANCELLED) TerminationCause.USER_CANCELLED else TerminationCause.NORMAL,
+    )
+
+    private fun newNonce(): String = UUID.randomUUID().toString().replace("-", "")
+
+    private companion object {
+        const val UNKNOWN = "The exact dispatched CI run could not be verified"
     }
 }

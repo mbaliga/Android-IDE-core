@@ -78,7 +78,13 @@ class NativePtyBackend private constructor(
 
         /** Spawns [spec] on a pty and starts the reader thread feeding [io]. Throws if the spawn fails. */
         fun launch(spec: PtySpec, size: TermSize, io: SessionIo, inspector: ProcInspector = ProcInspector()): NativePtyBackend {
-            val r = NativePty.spawnEx(spec.cmd, spec.argv.toTypedArray(), spec.env, spec.cwd, size.rows, size.cols)
+            // A build without this phone's native code can't open a shell. That is a message on the
+            // terminal, not a crash: linkage failures are Errors, which no caller would catch.
+            val r = try {
+                NativePty.spawnEx(spec.cmd, spec.argv.toTypedArray(), spec.env, spec.cwd, size.rows, size.cols)
+            } catch (e: LinkageError) {
+                throw IllegalStateException("this build has no terminal for this phone's processor", e)
+            }
             check(r.size == 2 && r[0] >= 0 && r[1] > 0) { "pty spawn failed (see logcat tag fonebrew-pty)" }
             val pfd = ParcelFileDescriptor.adoptFd(r[0])
             val backend = NativePtyBackend(pfd, FileOutputStream(pfd.fileDescriptor), r[0], r[1], inspector)

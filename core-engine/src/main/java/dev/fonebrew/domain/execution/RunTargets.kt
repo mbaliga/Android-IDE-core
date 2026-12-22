@@ -47,6 +47,19 @@ sealed interface RunTarget {
         override val provenance: ProvenanceState = ProvenanceState.LOCAL
     }
 
+    /**
+     * The user's own Termux on this phone: a real Linux userland (compilers, interpreters), reached
+     * through RUN_COMMAND. Same device and same capability as [Local]; its own [targetId], so a grant
+     * for one never covers the other.
+     */
+    data object Termux : RunTarget {
+        override val targetId: String = "termux-local"
+        override val label: String = "Termux (this phone)"
+        override val executionTargetType: ExecutionTargetType = ExecutionTargetType.LOCAL_ANDROID
+        override val capabilityId: String = "fb.exec.local_process"
+        override val provenance: ProvenanceState = ProvenanceState.LOCAL
+    }
+
     /** A saved, SSH-reachable machine (homelab runner, Pi, ...) -- [RemoteHostStore]'s own list. */
     data class Ssh(val host: RemoteHost) : RunTarget {
         override val targetId: String = "ssh:${host.alias}"
@@ -74,10 +87,12 @@ object RunTargetCatalog {
      *  already sorts them. No target is ever synthesized past what the caller actually has. */
     fun list(
         localAvailable: Boolean = true,
+        termuxAvailable: Boolean = false,
         sshHosts: List<RemoteHost> = emptyList(),
         ciHosts: List<GitHost> = emptyList(),
     ): List<RunTarget> = buildList {
         if (localAvailable) add(RunTarget.Local)
+        if (termuxAvailable) add(RunTarget.Termux)
         sshHosts.forEach { add(RunTarget.Ssh(it)) }
         ciHosts.forEach { add(RunTarget.Ci(it)) }
     }

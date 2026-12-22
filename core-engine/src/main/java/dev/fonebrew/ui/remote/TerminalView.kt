@@ -1,6 +1,16 @@
 package dev.fonebrew.ui.remote
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +47,14 @@ import dev.fonebrew.domain.remote.term.Cell
 import dev.fonebrew.domain.remote.term.ScreenBuffer
 import dev.fonebrew.domain.remote.term.Sgr
 import dev.fonebrew.domain.remote.term.TermColor
+import dev.fonebrew.domain.remote.term.TerminalModes
+import dev.fonebrew.data.terminal.AndroidKeyMap
+import dev.fonebrew.domain.terminal.KeyEvent as TermKeyEvent
+import dev.fonebrew.domain.terminal.MouseAction
+import dev.fonebrew.domain.terminal.MouseButton
+import dev.fonebrew.domain.terminal.MouseEvent
+import dev.fonebrew.domain.terminal.TerminalGeometry
+import dev.fonebrew.domain.terminal.TerminalRowLayout
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -130,6 +148,19 @@ fun TerminalView(
     modifier: Modifier = Modifier,
     version: Int = 0,
     onGridMeasured: ((rows: Int, cols: Int) -> Unit)? = null,
+    /**
+     * Raw keyboard input. When non-null the grid is a focus target: tap it (or Tab to it) and a
+     * hardware keyboard types straight into the program (arrows, F-keys, Ctrl-chords, Alt-prefixes)
+     * through [dev.fonebrew.domain.terminal.KeyEncoder] for the program's current [modes]. Return
+     * false for a key the session did not take. Ctrl+K stays with the app (global search); Ctrl+Shift+V pastes.
+     */
+    onKey: ((TermKeyEvent) -> Boolean)? = null,
+    /** Pasted text (Ctrl+Shift+V, hardware keyboard). The session sanitises and brackets it for the program. */
+    onPaste: ((String) -> Unit)? = null,
+    /** Mouse events, sent only while the program asked for mouse reporting (see [modes]). Return true if sent. */
+    onMouse: ((MouseEvent) -> Boolean)? = null,
+    /** The program's terminal modes; decides whether pointer input is reported instead of scrolling. */
+    modes: TerminalModes? = null,
 ) {
     val style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
     val measurer = rememberTextMeasurer()
@@ -200,10 +231,62 @@ fun TerminalView(
         report(rows, cols)
     }
 
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val keyInput = onKey != null
+    val mouseReporting = modes != null && onMouse != null && modes.mouseTracking != dev.fonebrew.domain.remote.term.MouseTracking.NONE
+    val grid = screen.let { it.rowsSnapshot().size to (it.rowsSnapshot().firstOrNull()?.size ?: 0) }
+
     Box(
         modifier
             .background(TerminalBg, RoundedCornerShape(8.dp))
             .onSizeChanged { panelPx = it }
+            .then(
+                if (!keyInput) Modifier else Modifier
+                    .border(1.dp, if (focused) TerminalFg.copy(alpha = 0.6f) else Color.Transparent, RoundedCornerShape(8.dp))
+                    .focusRequester(focus)
+                    .onFocusChanged { focused = it.isFocused }
+                    .focusable()
+                    .onPreviewKeyEvent { ev ->
+                        if (!focused || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        val nk = ev.nativeKeyEvent
+                        if (AndroidKeyMap.isAppChord(nk.keyCode, nk.metaState)) return@onPreviewKeyEvent false
+                        if (AndroidKeyMap.isPasteChord(nk.keyCode, nk.metaState)) {
+                            clipboard.getText()?.text?.takeIf { it.isNotEmpty() }?.let { onPaste?.invoke(it) }
+                            return@onPreviewKeyEvent true
+                        }
+                        val mapped = AndroidKeyMap.map(nk.keyCode, nk.unicodeChar, nk.metaState) ?: return@onPreviewKeyEvent false
+                        onKey?.invoke(mapped) == true
+                    },
+            )
+            .then(
+                // Pointer reporting only while the program asked for it; otherwise the grid scrolls and selects as before.
+                if (!mouseReporting) Modifier.pointerInput(keyInput) { if (keyInput) detectTapGestures { focus.requestFocus() } }
+                else Modifier.pointerInput(cellPx, padPx, backRows.size, grid) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull() ?: continue
+                            val cell = TerminalGeometry.cellAt(
+                                ch.position.x, ch.position.y, cellPx.width, cellPx.height, padPx,
+                                hScroll.value, vScroll.value, backRows.size, grid.first, grid.second,
+                            ) ?: continue
+                            val (row, col) = cell
+                            val sent = when (ev.type) {
+                                PointerEventType.Press -> onMouse?.invoke(MouseEvent(MouseAction.PRESS, MouseButton.LEFT, col, row))
+                                PointerEventType.Release -> onMouse?.invoke(MouseEvent(MouseAction.RELEASE, MouseButton.LEFT, col, row))
+                                PointerEventType.Scroll -> {
+                                    val dy = ev.changes.first().scrollDelta.y
+                                    if (dy == 0f) false else onMouse?.invoke(MouseEvent(MouseAction.PRESS, if (dy < 0) MouseButton.WHEEL_UP else MouseButton.WHEEL_DOWN, col, row))
+                                }
+                                else -> false
+                            }
+                            if (sent == true) ev.changes.forEach { it.consume() }
+                        }
+                    }
+                },
+            )
             .padding(GridPadding),
     ) {
         SelectionContainer {
@@ -282,23 +365,9 @@ private fun spanFor(sgr: Sgr, inverted: Boolean): SpanStyle {
  * when nothing overflows.
  */
 private fun rowAnnotatedString(row: List<Cell>, cursorCol: Int): AnnotatedString = buildAnnotatedString {
-    val lastInk = row.indexOfLast { it.char != ' ' || it.sgr != Sgr.DEFAULT }
-    val end = maxOf(lastInk, cursorCol) + 1
-    if (end <= 0) {
-        // A blank line still has to occupy a line box, or the grid would silently close up.
-        append(" ")
-        return@buildAnnotatedString
-    }
-    var i = 0
-    while (i < end) {
-        val sgr = row[i].sgr
-        val atCursor = i == cursorCol
-        var runEnd = i + 1
-        if (!atCursor) {
-            while (runEnd < end && runEnd != cursorCol && row[runEnd].sgr == sgr) runEnd++
-        }
-        val text = buildString { for (k in i until runEnd) append(row[k].char) }
-        withStyle(spanFor(sgr, inverted = atCursor)) { append(text) }
-        i = runEnd
+    // Whole graphemes, wide characters once, continuation cells skipped (TerminalRowLayout is the
+    // JVM-tested rule set), then one span per run of identical attributes.
+    for (run in TerminalRowLayout.runs(row, cursorCol)) {
+        withStyle(spanFor(run.sgr, inverted = run.atCursor)) { append(run.text) }
     }
 }

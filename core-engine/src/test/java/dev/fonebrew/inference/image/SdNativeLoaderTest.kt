@@ -57,7 +57,7 @@ class SdNativeLoaderTest {
     }
 
     @Test fun `a real load failure is returned, not thrown`() {
-        val boom = UnsatisfiedLinkError("no libaarso_sd")
+        val boom = UnsatisfiedLinkError("no libfonebrew_sd")
         val failure = SdNativeLoader.attempt(
             cpu = { CpuFeatureCheck.evaluate(core(full)) },
             loadLibrary = { throw boom },

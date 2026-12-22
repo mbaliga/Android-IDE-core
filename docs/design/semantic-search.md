@@ -55,7 +55,7 @@ VectorStore impl: SqliteVectorStore (own file semantic-vectors.db)
 
 ## 3. Native bridge
 
-`llama_embed_jni.cpp`, compiled into the existing `aarso_llama` target (one added
+`llama_embed_jni.cpp`, compiled into the existing `fonebrew_llama` target (one added
 `target_sources` line; `-march` flags and the android-31 platform pin untouched). JNI class
 `dev.fonebrew.embedding.LlamaEmbedNative` (a plain class with `external fun`s; nothing R8 would
 rename, and the release build stays unminified).
@@ -187,7 +187,7 @@ for arm64-v8a (task named in the lane report).
 
 - Native: `:core-engine:externalNativeBuildFullDebug` was run through gslot. `core-engine`'s own
   CMake configure and build (`configureCMakeDebug[arm64-v8a]`, `buildCMakeDebug[arm64-v8a]`)
-  succeeded and `libaarso_llama.so` (arm64-v8a) exports `Java_dev_fonebrew_embedding_LlamaEmbedNative_native{Load,Embed,Dim,Pooling,Unload}`
+  succeeded and `libfonebrew_llama.so` (arm64-v8a) exports `Java_dev_fonebrew_embedding_LlamaEmbedNative_native{Load,Embed,Dim,Pooling,Unload}`
   (checked with `llvm-nm -D`). The aggregate task itself exited non-zero only because the
   `sdengine` submodule (`stable-diffusion.cpp`) is not checked out in this lane's worktree - a
   different module, not touched here. The library compiling is all that was verified; it has not

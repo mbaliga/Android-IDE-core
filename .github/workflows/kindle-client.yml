@@ -1,0 +1,75 @@
+name: Kindle Workdeck client
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "kindle-client/**"
+      - ".github/workflows/kindle-client.yml"
+  pull_request:
+    paths:
+      - "kindle-client/**"
+      - ".github/workflows/kindle-client.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-cross-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host protocol tests
+        run: make -C kindle-client test
+      - name: Install ARM hard-float cross toolchain
+        run: |
+          # No armhf multiarch: adding it makes apt demand matching amd64/armhf zlib1g versions,
+          # which the runner image no longer satisfies. Install only the amd64-hosted cross
+          # compiler and build the one library the static client needs (zlib) from a pinned,
+          # checksummed source tarball.
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+      - name: Build static armhf zlib
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/zlib-src" && cd "$RUNNER_TEMP/zlib-src"
+          curl -sSfL -o zlib.tgz https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+          echo "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23  zlib.tgz" | sha256sum -c -
+          tar xzf zlib.tgz && cd zlib-1.3.1
+          CC=arm-linux-gnueabihf-gcc AR=arm-linux-gnueabihf-ar RANLIB=arm-linux-gnueabihf-ranlib \
+            ./configure --static --prefix="$RUNNER_TEMP/zlib-armhf"
+          make -j"$(nproc)" install
+      - name: Build static KOA3 client
+        run: |
+          make -C kindle-client clean
+          # The Makefile compiles with CFLAGS only, so point the cross gcc at the zlib prefix via
+          # C_INCLUDE_PATH (headers) and an explicit -L (library) instead of editing the donor Makefile.
+          export C_INCLUDE_PATH="$RUNNER_TEMP/zlib-armhf/include"
+          make -C kindle-client CC=arm-linux-gnueabihf-gcc LDFLAGS="-static -L$RUNNER_TEMP/zlib-armhf/lib"
+          arm-linux-gnueabihf-strip kindle-client/build/workdeck-client
+          file kindle-client/build/workdeck-client
+      - name: Generate fail-closed client manifest
+        run: |
+          bytes=$(stat -c %s kindle-client/build/workdeck-client)
+          digest=$(sha256sum kindle-client/build/workdeck-client | cut -d' ' -f1)
+          jq -n --arg digest "$digest" --argjson bytes "$bytes" '{
+            schemaVersion: 1,
+            manifestVersion: 1,
+            clientVersion: "0.1.0",
+            protocolVersion: 1,
+            architecture: "arm-linux-gnueabihf",
+            sha256: $digest,
+            sizeBytes: $bytes,
+            supportedProfileIds: ["kindle-oasis-3-koa3"],
+            supportedFirmware: [{minimumInclusive:"5.17.1.0.3",maximumInclusive:"5.17.1.0.3"}]
+          }' > kindle-client/build/workdeck-client.manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workdeck-client-koa3-armhf
+          path: |
+            kindle-client/build/workdeck-client
+            kindle-client/build/workdeck-client.manifest.json
+          if-no-files-found: error
+          retention-days: 14

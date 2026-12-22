@@ -1,10 +1,33 @@
 package dev.fonebrew.data
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+import dev.fonebrew.domain.builds.ArtifactDownloadException
+import dev.fonebrew.domain.builds.ArtifactVerificationException
+import dev.fonebrew.domain.builds.BuildArtifactActions
+import dev.fonebrew.domain.builds.BuildArtifactRequest
+import dev.fonebrew.domain.builds.BuildArtifactStore
+import dev.fonebrew.domain.builds.StoredBuildArtifact
+import dev.fonebrew.domain.builds.StoredBuildArtifacts
+import dev.fonebrew.domain.git.GitHostKind
+
 import dev.fonebrew.domain.builds.Build
 import dev.fonebrew.domain.builds.BuildsApi
 import dev.fonebrew.domain.builds.ChecksSummary
+import dev.fonebrew.domain.builds.FileCiRunJournal
+import dev.fonebrew.domain.execution.CiActionsExecutionProvider
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
+import java.io.File
 
 /**
  * Data-layer facade over [BuildsApi]: fetches app-distribution artefacts from the
@@ -34,6 +57,14 @@ class BuildsRepo(
      */
     constructor(transport: GitTransport, hostStore: GitHostStore) :
         this(transport, hostStore::token)
+
+    /** Use the application's private files directory so reconnect survives process death. */
+    fun ciExecutionProvider(host: GitHost, appFilesDir: File): CiActionsExecutionProvider? {
+        val token = tokenProvider(host.id) ?: return null
+        return CiActionsExecutionProvider(
+            host, token, transport, journal = FileCiRunJournal(File(appFilesDir, "ci-runs")),
+        )
+    }
 
     /**
      * List all APK builds visible on [host] under the current token.
@@ -85,7 +116,89 @@ class BuildsRepo(
      */
     fun findApkUrl(build: Build): String? = build.downloadUrl.takeIf { it.isNotBlank() }
 
+    /** Revalidate the exact Actions run and keep verified bytes in internal app storage. */
+    suspend fun retrieveArtifact(
+        context: Context,
+        host: GitHost,
+        request: BuildArtifactRequest,
+    ): StoredBuildArtifacts = retrieveArtifact(context.filesDir, host, request, ARTIFACT_HTTP)
+
+    internal suspend fun retrieveArtifact(
+        appFilesDir: java.io.File,
+        host: GitHost,
+        request: BuildArtifactRequest,
+        client: OkHttpClient,
+    ): StoredBuildArtifacts = withContext(Dispatchers.IO) {
+        require(host.kind == GitHostKind.GITHUB) { "Verified Actions artifacts require a GitHub host" }
+        require(request.repository.equals("${host.owner}/${host.repo}", ignoreCase = true))
+        val token = tokenProvider(host.id)
+            ?: throw ArtifactDownloadException(401, "GitHub credentials are required for artifact retrieval")
+        val run = transport.execute(BuildArtifactActions.run(host, token, request.runId))
+        BuildArtifactActions.checkStatus(run.code)
+        BuildArtifactActions.requireSuccessfulRun(run.body, request)
+        val artifacts = transport.execute(BuildArtifactActions.list(host, token, request.runId))
+        BuildArtifactActions.checkStatus(artifacts.code)
+        val archive = BuildArtifactActions.archive(artifacts.body, request)
+
+        val download = BuildArtifactActions.download(host, token, request.artifactId)
+        val http = Request.Builder().url(download.url).apply {
+            download.headers.forEach { (name, value) -> header(name, value) }
+        }.build()
+        val scope = currentCoroutineContext()
+        client.newCall(http).execute().use { response ->
+            BuildArtifactActions.checkStatus(response.code)
+            val body = response.body ?: throw ArtifactVerificationException("Artifact response was empty")
+            body.byteStream().use { bytes ->
+                BuildArtifactStore(appFilesDir.resolve("build-artifacts")).receive(
+                    request, bytes, archive.size, archive.sha256, scope::ensureActive,
+                )
+            }
+        }
+    }
+
+    /**
+     * I09: the retrieval request for a self-build run this phone dispatched ([record] comes from the durable
+     * journal). Fetches only the run's artifact list; [retrieveArtifact] then revalidates the whole run.
+     */
+    suspend fun selfBuildRequest(host: GitHost, record: dev.fonebrew.domain.builds.CiRunRecord): BuildArtifactRequest =
+        withContext(Dispatchers.IO) {
+            require(host.kind == GitHostKind.GITHUB && record.hostId == host.id) { "This run belongs to a different host" }
+            val token = tokenProvider(host.id)
+                ?: throw ArtifactDownloadException(401, "GitHub credentials are required for artifact retrieval")
+            val runId = record.runId ?: throw ArtifactVerificationException("This run has no confirmed run ID yet; nothing can be fetched")
+            val listed = transport.execute(BuildArtifactActions.list(host, token, runId))
+            BuildArtifactActions.checkStatus(listed.code)
+            dev.fonebrew.domain.builds.SelfBuild.artifactRequest(record, listed.body)
+        }
+
+    /** Every CI run this phone dispatched and journaled, newest first. */
+    fun journaledRuns(appFilesDir: File): List<dev.fonebrew.domain.builds.CiRunRecord> =
+        FileCiRunJournal(File(appFilesDir, "ci-runs")).records()
+
+    /** Launch the system picker with this intent and pass its selected URI to [exportArtifact]. */
+    fun artifactExportIntent(artifact: StoredBuildArtifact): Intent =
+        Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = artifact.entry.type.mimeType
+            putExtra(Intent.EXTRA_TITLE, artifact.entry.name)
+        }
+
+    suspend fun exportArtifact(context: Context, artifact: StoredBuildArtifact, destination: Uri) {
+        withContext(Dispatchers.IO) {
+            val scope = currentCoroutineContext()
+            artifact.exportTo(
+                openOutput = {
+                    context.contentResolver.openOutputStream(destination, "wt")
+                        ?: throw IOException("Could not open the selected destination")
+                },
+                checkCancelled = scope::ensureActive,
+            )
+        }
+    }
+
     private companion object {
+        val ARTIFACT_HTTP = OkHttpClient.Builder().followSslRedirects(false).build()
+
         /** Branch name used for the dist-branch pattern (`apk-dist` in this repo). */
         const val DIST_BRANCH = "apk-dist"
     }

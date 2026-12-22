@@ -151,7 +151,7 @@ less actually rendering correctly; mouse reporting feel; arm64 behaviour of the 
   pipes real shell output from a host pty (`script`) through the parser (skipped where `script` is
   missing). A host pty is not Android's pty: that stays owner-verified.
 - Native: `pty_exec.cpp` was compiled for arm64-v8a / android-31 with the NDK 28.2 toolchain and the
-  same two CMake statements the module uses (`add_library(aarso_pty SHARED pty_exec.cpp)` +
+  same two CMake statements the module uses (`add_library(fonebrew_pty SHARED pty_exec.cpp)` +
   `log`), clean with -Wall -Wextra; all eight `Java_dev_fonebrew_data_remote_NativePty_*` symbols are
   exported. AGP exposes only whole-ABI CMake tasks (`buildCMakeDebug[arm64-v8a]`, which also builds
   llama.cpp, and the submodule is not checked out in lane worktrees), so the Gradle-driven native
