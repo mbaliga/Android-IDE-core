@@ -8,9 +8,10 @@ Rationale the form may ask you to confirm:
   preferences live in app-private storage (Room/SharedPreferences/files) on the
   device. Nothing is transmitted to the developer — there is no backend.
 - **Sharing**: none. No analytics, ads, or crash-reporting SDKs (verify:
-  `gradle/libs.versions.toml` — Compose, Room, OkHttp, ML Kit [full flavor
-  only, on-device], a markdown renderer).
-- **Network traffic exists only as user actions**: (1) model downloads the user
+  `gradle/libs.versions.toml`, and `:app:checkNoTrackers`, which fails the
+  build if one appears). Words in pictures are read by Tesseract on the phone.
+- **Network traffic exists only as user actions** (the whole list:
+  `docs/network.md`), chiefly: (1) model downloads the user
   taps (Hugging Face URLs), (2) requests to cloud AI providers the user has
   configured with their own API key — chat content goes to that provider, by
   explicit per-use choice, under that provider's policy. The app marks every
