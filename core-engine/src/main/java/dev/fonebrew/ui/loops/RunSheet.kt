@@ -87,7 +87,7 @@ internal fun RunSheet(
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Run ${name.ifBlank { "this loop" }}", style = MaterialTheme.typography.headlineSmall, color = LocalHyleColors.current.textHigh, modifier = Modifier.semantics { heading() })
             keys.forEach { key ->
-                HyleField(values[key].orEmpty(), { values = values + (key to it); confirmed = false }, label = key.replace('_', ' '), modifier = Modifier.fillMaxWidth())
+                HyleField(values[key].orEmpty(), { values = values + (key to it); confirmed = false }, label = key.replace('_', ' '), singleLine = false, modifier = Modifier.fillMaxWidth())
             }
             RunConfirmationBlock(sheet, confirmed, { confirmed = it })
             if (cloud.isNotEmpty()) {
