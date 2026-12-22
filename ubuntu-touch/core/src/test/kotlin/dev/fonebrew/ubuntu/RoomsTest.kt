@@ -21,7 +21,7 @@ class RoomsTest {
         val s = Core.until(chat, "the answer") { c -> !c.optBoolean("writing") && c.rows("steps").any { it.optString("text").startsWith("Four") } }
         assertEquals("Make me a study plan", s.rows("steps").first().getString("text"))
         assertTrue("it came all at once", Core.written(chat).contains("evenings"))
-        assertTrue(s.toString().contains("<b>evenings</b>"))
+        assertEquals("Four <b>evenings</b>, then an early night.", s.rows("steps").last().rows("blocks").single().getString("h"))
         val chats = Core.watch("chats")
         Core.until(chats, "the chat") { "study plan" in it.toString() }
         Core.leave(chat); Core.leave(chats)
@@ -35,7 +35,7 @@ class RoomsTest {
         Model.says = { "Second words" }
         Core.done("chat.again", "id" to one.getString("id"))
         val two = Core.until(chat, "the second") { c -> !c.optBoolean("writing") && "Second words" in c.toString() }.rows("steps").last()
-        Core.done("chat.version", "id" to two.getString("id"), "step" to -1)
+        Core.done("chat.version", "id" to two.getJSONObject("fork").getString("id"), "step" to -1)
         Core.until(chat, "the first again") { "First words" in it.toString() }
         Core.leave(chat)
     }
@@ -166,8 +166,13 @@ class RoomsTest {
         val chat = Core.watch("chat"); Core.done("chat.new"); Core.done("chat.send", "text" to "The zanzibar ferry leaves at nine")
         Core.until(chat, "an answer") { c -> !c.optBoolean("writing") && c.rows("steps").size >= 2 }
         val s = Core.watch("search")
-        Core.done("search.type", "text" to "zanzibar")
-        Core.until(s, "the chat") { "ferry" in it.toString() }
+        // What was said a moment ago is read into the index a little later, so it is looked for again.
+        var tries = 0
+        while (true) {
+            Core.done("search.type", "text" to "zanzibar")
+            try { Core.until(s, "the chat", 3) { "ferry" in it.toString() }; break } catch (e: AssertionError) { if (++tries == 6) throw e }
+            Core.done("search.type", "text" to ""); Core.until(s, "nothing looked for") { it.getString("text").isEmpty() }; Thread.sleep(300)
+        }
         Core.done("search.left"); Core.leave(s); Core.leave(chat)
     }
 
