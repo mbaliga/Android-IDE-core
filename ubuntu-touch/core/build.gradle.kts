@@ -56,7 +56,9 @@ kotlin.sourceSets {
 // The Android app's own assets, under a folder the shim's AssetManager reads.
 val assets by tasks.registering(Sync::class) {
     from(repo.resolve("core-engine/src/main/assets")) { include("model_catalog.json", "free_tiers.json", "loops/**", "extensions/**") }
-    into(layout.buildDirectory.dir("assets/assets"))
+    val to = layout.buildDirectory.dir("assets/assets")
+    into(to)
+    doLast { to.get().asFile.let { d -> File(d, "names.txt").writeText(d.walk().filter { it.isFile && it.name != "names.txt" }.map { it.relativeTo(d).invariantSeparatorsPath }.sorted().joinToString("\n")) } }
 }
 sourceSets.main { resources.srcDir(files(layout.buildDirectory.dir("assets")).builtBy(assets)) }
 
