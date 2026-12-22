@@ -139,6 +139,10 @@ class RoomsTest {
         val s = Core.until(project, "the commit") { it.rows("changes").isEmpty() && it.rows("log").isNotEmpty() }
         assertEquals("First", s.rows("log").first().getString("line"))
         assertTrue(Core.done("project.find", "id" to id, "words" to "two").rows().any { it.getString("path") == "src/a.txt" })
+        val back = Core.done("project.delete", "id" to id, "path" to "src/a.txt").getString("back")
+        Core.until(project, "it gone") { it.rows("changes").any { c -> c.getString("path") == "src/a.txt" } }
+        Core.done("project.putBack", "id" to id, "back" to back)
+        Core.until(project, "it back") { it.rows("changes").isEmpty() }
         assertFalse("a path out of the project", Core.ask("project.open", "id" to id, "path" to "../../keep.key").getBoolean("ok"))
         Core.leave(project)
     }

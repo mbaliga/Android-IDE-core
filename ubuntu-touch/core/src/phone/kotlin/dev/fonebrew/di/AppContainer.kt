@@ -186,7 +186,10 @@ class AppContainer(context: Context) {
         ),
     )
     val projectRegistry by lazy { dev.fonebrew.data.project.ProjectRegistry(File(files, "projects")) }
-    val draftJournal by lazy { dev.fonebrew.data.project.FileDraftJournal(File(files, "projects/drafts")) }
+    fun draftJournal(p: dev.fonebrew.data.project.ProjectRecord) = File(files, "projects/drafts").let { dev.fonebrew.data.project.FileDraftJournal(File(it, p.id), shared = it) }
+    fun projectFiles(p: dev.fonebrew.data.project.ProjectRecord) = dev.fonebrew.domain.project.ProjectFiles(
+        p.id, p.name, projectRegistry.directoryOf(p), dev.fonebrew.domain.workspace.files.Trash(projectRegistry.trashOf(p)), draftJournal(p),
+    )
     val projectGit by lazy { dev.fonebrew.domain.project.ProjectGit(gitClient) }
     fun projectWorkspace(p: dev.fonebrew.data.project.ProjectRecord): dev.fonebrew.domain.project.ProjectWorkspace =
         dev.fonebrew.data.project.PrivateProjectWorkspace(p.id, projectRegistry.directoryOf(p))
@@ -249,7 +252,7 @@ class AppContainer(context: Context) {
     val projectAgentWork: ProjectAgentWork by lazy {
         ProjectAgentWork(
             workScope, agentRepoRunner, projectGit, pathOf = { projectRegistry.directoryOf(it).absolutePath }, workspaceOf = ::projectWorkspace,
-            journal = { draftJournal }, commands = { commandService }, identity = { gitAccessStore.identity() },
+            journalOf = ::draftJournal, commands = { commandService }, identity = { gitAccessStore.identity() },
             allowCommands = { runSessionDriver.grant(dev.fonebrew.domain.execution.RunTarget.Local, dev.fonebrew.domain.execution.LaunchSource.AGENT) },
             judge = ::judgeFor, jobs = backgroundJobs, chooser = chooser, keepAlive = { on -> hold(on, "agent-project") },
         )
