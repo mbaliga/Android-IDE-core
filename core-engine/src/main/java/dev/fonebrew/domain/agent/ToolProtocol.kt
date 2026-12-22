@@ -107,10 +107,14 @@ data class ToolResult(
     val next: String? = null,
     /** After a call that went wrong: the tool that will do instead. A model held to a grammar can't pick the first one again until that one has worked. */
     val instead: String? = null,
+    /** The model did something it had already done, so its next answer should be allowed to differ more. */
+    val again: Boolean = false,
 ) {
     companion object {
-        fun ok(summary: String, data: String = "", wrote: Wrote? = null, committed: String? = null, next: String? = null) = ToolResult(true, summary, data, wrote, committed, next)
-        fun error(message: String, data: String = message, next: String? = null, instead: String? = null) = ToolResult(false, message, data, next = next, instead = instead)
+        fun ok(summary: String, data: String = "", wrote: Wrote? = null, committed: String? = null, next: String? = null, again: Boolean = false) =
+            ToolResult(true, summary, data, wrote, committed, next, again = again)
+        fun error(message: String, data: String = message, next: String? = null, instead: String? = null, again: Boolean = false) =
+            ToolResult(false, message, data, next = next, instead = instead, again = again)
     }
 }
 

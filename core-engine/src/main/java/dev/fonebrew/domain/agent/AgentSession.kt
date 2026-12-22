@@ -139,6 +139,7 @@ class AgentSession(
             val feedback = StringBuilder()
             val signs = mutableListOf<DriftSign>()
             var byteLimitHit = false
+            var again = reply.ranOn
             val malformedBefore = malformed
 
             fun feed(tool: String, subject: String, ok: Boolean, data: String) {
@@ -165,12 +166,16 @@ class AgentSession(
                 feedback.append(block).append('\n')
             }
 
-            if (parsed.isEmpty) {
+            if (reply.ranOn && parsed.calls.isEmpty()) {
+                malformed++
+                calls += StepCall("(none)", "", CallStatus.ERROR, "it kept repeating itself, so it was stopped")
+                feed("agent", "stopped", false, "You were repeating yourself, so the app stopped you and nothing was run. Say in one line what you will do, then write one tool block and end it.")
+            } else if (parsed.isEmpty) {
                 malformed++
                 calls += StepCall("(none)", "", CallStatus.ERROR, "no tool block in the reply")
                 feed("agent", "no tool call", false, "Your reply contained no tool block. Reply with a tool block, written exactly as shown at the start.")
             }
-            for (e in parsed.errors) {
+            for (e in if (reply.ranOn) emptyList() else parsed.errors) {
                 malformed++
                 calls += StepCall(e.tool ?: "(unknown)", "", CallStatus.ERROR, e.message)
                 feed(e.tool ?: "agent", "malformed call", false, e.message)
@@ -227,6 +232,7 @@ class AgentSession(
                             calls += StepCall(raw.name, argsSummary, if (r.ok) CallStatus.OK else CallStatus.ERROR, r.summary)
                             feed(raw.name, r.summary, r.ok, r.data.ifEmpty { r.summary })
                             r.next?.let { feedback.append("From the app: ").append(it).append('\n') }
+                            if (r.again) again = true
                             if (oneCall) {
                                 val before = closed.keys.toSet()
                                 if (r.ok) closed.values.removeAll { it == raw.name } else r.instead?.let { closed[raw.name] = it }
@@ -243,7 +249,7 @@ class AgentSession(
                 }
             }
             if (executed > 0 && malformed == malformedBefore) malformed = 0
-            shakeUp = false
+            shakeUp = again
             contextBytes += bytes(feedback.toString())
             val step = AgentStep(n, calls, reply.usage, note)
             steps += step
@@ -251,7 +257,7 @@ class AgentSession(
             if (!finished && !cancel.isCancelled && course != null) {
                 course.watcher.endOfStep(n)?.let(signs::add)
                 if (n % course.judgeEvery == 0) offTask(course, objective, steps, n)?.let(signs::add)
-                shakeUp = signs.isNotEmpty()
+                shakeUp = shakeUp || signs.isNotEmpty()
                 for (sign in signs) {
                     val ask = course.needsPerson(sign)
                     val goOn = !ask || course.gate.mayGoOn(sign)

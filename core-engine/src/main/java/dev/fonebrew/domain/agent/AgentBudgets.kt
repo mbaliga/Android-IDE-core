@@ -90,7 +90,8 @@ data class TurnLimits(
  *  [costMinor] null = unknown (never shown as zero); 0 = on-device. */
 data class TurnUsage(val inputTokens: Long, val outputTokens: Long, val estimated: Boolean, val costMinor: Long?)
 
-data class TurnReply(val text: String, val usage: TurnUsage? = null)
+/** [ranOn]: the model was saying one thing over and over, so it was stopped and [text] ends there. */
+data class TurnReply(val text: String, val usage: TurnUsage? = null, val ranOn: Boolean = false)
 
 /** The only model seam: given the transcript so far, produce the model's next turn. */
 fun interface AgentTurnSource {
