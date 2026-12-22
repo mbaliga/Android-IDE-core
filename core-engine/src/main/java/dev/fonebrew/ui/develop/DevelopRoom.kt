@@ -417,7 +417,19 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
             Text(output, style = MaterialTheme.typography.labelSmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
         }
     }
+    if (usbAvailable) FlipperSection {
+        val term = container.terminalSession
+        if (term.mode.value != dev.fonebrew.data.remote.TerminalSessionHolder.FLIPPER) term.switchTo(dev.fonebrew.data.remote.TerminalSessionHolder.FLIPPER)
+        onOpenTerminal()
+    }
 }
+
+/** The Flipper's own command line, in the terminal. That is all this build does with one. */
+@Composable
+private fun FlipperSection(onOpen: () -> Unit) = dev.fonebrew.ui.rooms.SettingsSection(
+    "Flipper Zero",
+    info = "Plug it in with a USB cable. You type commands to it and read what it answers. Whatever the terminal is running now ends when you switch to it. Putting apps or firmware on a Flipper isn't in this build.",
+) { dev.fonebrew.ui.rooms.SettingsLink("Open its console", onOpen) }
 
 /**
  * Direct-USB flashing (agentic-ide #4) — the on-phone panel. Lists attached USB devices, takes a
