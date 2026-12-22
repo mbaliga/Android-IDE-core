@@ -5,6 +5,7 @@ import dev.fonebrew.domain.git.AgentTarget
 import dev.fonebrew.domain.git.GitBranchApi
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
+import dev.fonebrew.domain.git.title
 
 /** Pre-run size meter for the picked context. Glyph + label, never hue. Token figure is always an estimate. */
 object ContextMeter {
@@ -50,9 +51,10 @@ class PublishPlan internal constructor(
     val isDirect: Boolean get() = choice is PublishChoice.Direct
 
     fun describe(): String = when (choice) {
-        is PublishChoice.Direct -> "Direct commit to ${host.owner}/${host.repo} @ $targetBranch on ${host.displayName}"
+        is PublishChoice.Direct -> "Direct commit to ${host.title} @ $targetBranch on ${host.displayName}"
         is PublishChoice.BranchAndPr ->
-            "New branch $targetBranch from $baseBranch, then a ${if (draft) "draft " else ""}pull request into $baseBranch (${host.owner}/${host.repo} on ${host.displayName})"
+            "New branch $targetBranch from $baseBranch" +
+                (host.kind.mergeRequestName?.let { ", then a ${if (draft) "draft " else ""}$it into $baseBranch" } ?: "") + " (${host.title} on ${host.displayName})"
     }
 }
 
@@ -74,21 +76,25 @@ object PublishPlanner {
         data class NotReady(val reason: String) : PlanResult
     }
 
-    /** Draft flag is not available on Gitea/Forgejo (A1b host matrix): non-draft there, said plainly. */
-    fun draftSupported(host: GitHost) = host.kind == GitHostKind.GITHUB
+    /** Draft flag is not available on Gitea/Forgejo (A1b host matrix) or used on Bitbucket: non-draft there, said plainly. */
+    fun draftSupported(host: GitHost) = host.kind == GitHostKind.GITHUB || host.kind == GitHostKind.GITLAB
 
     fun sheet(host: GitHost, objective: String, shortId: String): SheetModel {
         val draft = draftSupported(host)
         val where = AgentTarget.label(host)
+        val request = host.kind.mergeRequestName
         return SheetModel(
             direct = Option(
                 "Commit directly to ${host.branch}",
                 "A direct commit: the change lands on ${host.branch} at once, with no pull request. $where",
             ),
             branchPr = Option(
-                "New branch + ${if (draft) "draft " else ""}pull request",
-                "Commits to a new branch from ${host.branch}, then opens a ${if (draft) "draft " else ""}pull request into ${host.branch}." +
-                    if (draft) "" else " ${host.kind.label} has no draft flag, so the pull request is not a draft.",
+                if (request == null) "New branch" else "New branch + ${if (draft) "draft " else ""}$request",
+                "Commits to a new branch from ${host.branch}" + when {
+                    request == null -> ". A plain Git address has no pull requests, so it stops there."
+                    draft -> ", then opens a draft $request into ${host.branch}."
+                    else -> ", then opens a $request into ${host.branch}. ${host.kind.label} has no draft flag here, so the $request is not a draft."
+                },
             ),
             suggestedBranch = GitBranchApi.suggestName(objective, shortId),
             baseBranch = host.branch,

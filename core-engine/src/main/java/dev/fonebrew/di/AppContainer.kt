@@ -416,8 +416,17 @@ class AppContainer(context: Context) {
      *  thin REST transport that talks only to the user's host. */
     val gitHostStore: dev.fonebrew.data.GitHostStore = dev.fonebrew.data.GitHostStore(context)
     val gitTransport: dev.fonebrew.data.GitTransport = dev.fonebrew.data.GitTransport()
-    val gitBackup: dev.fonebrew.data.GitBackup by lazy { dev.fonebrew.data.GitBackup(repository, gitTransport) }
-    val gitBrowse: dev.fonebrew.data.GitBrowse = dev.fonebrew.data.GitBrowse(gitTransport)
+    /** The newest version of each connected repository, for hosts read and written with Git alone. */
+    val gitMirrors: dev.fonebrew.data.GitMirrors by lazy {
+        dev.fonebrew.data.GitMirrors(java.io.File(context.applicationContext.cacheDir, "git")) { host, token ->
+            gitClientWith(dev.fonebrew.data.gitcore.GitHostCredentialProvider({ listOf(host) }, { token }))
+        }
+    }
+    /** For work a person started that goes on after they leave the screen: sending and bringing back chats. */
+    val syncScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    val nodePages: dev.fonebrew.domain.sync.NodePages by lazy { dev.fonebrew.data.RoomNodePages(database.nodeSyncDao(), repository) }
+    val gitBackup: dev.fonebrew.data.GitBackup by lazy { dev.fonebrew.data.GitBackup(nodePages, gitMirrors) }
+    val gitBrowse: dev.fonebrew.data.GitBrowse by lazy { dev.fonebrew.data.GitBrowse(gitTransport, gitMirrors) }
     /** HTTPS logins, SSH keys and the pending host-key decision for project Git (Keystore-encrypted). */
     val gitAccessStore: dev.fonebrew.data.project.GitAccessStore by lazy { dev.fonebrew.data.project.GitAccessStore(context) }
 
@@ -428,11 +437,15 @@ class AppContainer(context: Context) {
      *  use); an unknown or CHANGED key is refused and surfaced through [gitAccessStore.pendingTrust] for
      *  the user to decide. Runtime is owner-verified. */
     val gitClient: dev.fonebrew.domain.gitcore.client.GitClient by lazy {
+        gitClientWith(dev.fonebrew.data.gitcore.GitHostCredentialProvider({ gitHostStore.hosts.value }, { gitHostStore.token(it) }))
+    }
+
+    private fun gitClientWith(tokens: dev.fonebrew.domain.gitcore.transport.CredentialProvider) =
         dev.fonebrew.domain.gitcore.client.GitClient(
             dev.fonebrew.domain.gitcore.JvmFileSystem(),
             dev.fonebrew.data.gitcore.GitTransports(
                 credentials = dev.fonebrew.domain.project.ChainedCredentialProvider(
-                    dev.fonebrew.data.gitcore.GitHostCredentialProvider({ gitHostStore.hosts.value }, { gitHostStore.token(it) }),
+                    tokens,
                     dev.fonebrew.domain.project.SavedHttpsCredentialProvider({ gitAccessStore.logins.value }, { gitAccessStore.loginSecret(it) }),
                 ),
                 sshKeys = dev.fonebrew.domain.project.SavedSshKeyProvider({ gitAccessStore.keys.value }, { gitAccessStore.keyMaterial(it) }),
@@ -440,7 +453,6 @@ class AppContainer(context: Context) {
                 hostKeyPolicy = dev.fonebrew.domain.project.PromptingHostKeyPolicy { gitAccessStore.setPendingTrust(it) },
             ),
         )
-    }
 
     /** Projects: Git working trees in app-private storage (not shared storage; see ProjectWorkspace). */
     val projectRegistry: dev.fonebrew.data.project.ProjectRegistry by lazy {
@@ -456,8 +468,7 @@ class AppContainer(context: Context) {
         dev.fonebrew.data.project.PrivateProjectWorkspace(p.id, projectRegistry.directoryOf(p))
     val buildsRepo: BuildsRepo = BuildsRepo(gitTransport, gitHostStore)
     /** Push/pull loop .bpmn files to the user's Git host (P6 made real). */
-    val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo =
-        dev.fonebrew.data.LoopSyncRepo(gitTransport, gitHostStore, loopStore)
+    val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo by lazy { dev.fonebrew.data.LoopSyncRepo(gitMirrors, gitHostStore, loopStore) }
     /** PARKED (2026-09-15): re-verified still unread — the Project-room Kanban board over a Git
      *  host's issues (domain/pm/IssueBoard.kt) is built + JVM-tested but has no UI reader yet,
      *  awaiting the board surface docs/design/project-management.md names. Lazy so it costs
@@ -653,6 +664,7 @@ class AppContainer(context: Context) {
                 begin = { runRecords.begin(it) }, addTo = { id, events -> runRecords.addTo(id, events) },
                 identify = { identify(it) }, currency = { pricingStore.currencyCode.value }, appVersion = appVersion,
             ),
+            mirrors = { gitMirrors },
         )
 
     // Concurrent work in progress elsewhere in the app (a Loop run, the Agent proposing a

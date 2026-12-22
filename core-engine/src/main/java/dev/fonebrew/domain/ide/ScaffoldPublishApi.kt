@@ -2,7 +2,6 @@ package dev.fonebrew.domain.ide
 
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
-import dev.fonebrew.domain.git.GitHostKind
 import dev.fonebrew.domain.git.GitRequest
 import org.json.JSONObject
 
@@ -53,13 +52,7 @@ object ScaffoldPublishApi {
     }
 
     private fun headers(host: GitHost, token: String): Map<String, String> = mapOf(
-        "Authorization" to when (host.kind) {
-            GitHostKind.GITHUB -> "Bearer $token"
-            GitHostKind.GITEA -> "token $token"
-        },
-        "Accept" to when (host.kind) {
-            GitHostKind.GITHUB -> "application/vnd.github+json"
-            GitHostKind.GITEA -> "application/json"
-        },
+        "Authorization" to host.kind.authorization(token),
+        "Accept" to host.kind.accept,
     )
 }

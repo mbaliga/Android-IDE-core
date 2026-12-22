@@ -822,77 +822,91 @@ private fun GitConnect() {
             CiPanel(h, store.token(h.id).orEmpty(), transport) { ciOpen = false }
         }
         var showActions by remember(h.id) { mutableStateOf(false) }
-        SettingsLink(h.displayName, { showActions = true }, "${h.owner}/${h.repo}" + if (store.hasToken(h.id)) "" else ", needs a token")
+        SettingsLink(h.displayName, { showActions = true }, h.kind.label + ", " + (if (h.kind == GitHostKind.PLAIN) h.branch else "${h.owner}/${h.repo}") + if (store.canSignIn(h)) "" else ", needs a token")
         status?.let { SettingsNote(it) }
         if (showActions) {
             GitHostActionsSheet(
-                title = h.displayName,
+                title = h.displayName, hasBuilds = h.kind.hasBuilds,
                 onTest = {
                     showActions = false
-                    val token = store.token(h.id)
-                    if (token.isNullOrBlank()) {
+                    val token = store.token(h.id).orEmpty()
+                    if (!store.canSignIn(h)) {
                         status = "Add a token first."
                     } else {
                         status = "Checking"
-                        scope.launch { status = transport.testConnection(h, token).fold({ "Connected." }, { "Couldn't connect: ${it.message}" }) }
+                        scope.launch {
+                            val r = if (h.kind.usesGitForFiles) dev.fonebrew.data.kept { container.gitMirrors.look(h, token) } else transport.testConnection(h, token)
+                            status = r.fold({ "Connected." }, { "Couldn't connect: ${it.message}" })
+                        }
                     }
                 },
                 onBackUp = {
                     showActions = false
-                    val token = store.token(h.id)
-                    if (token.isNullOrBlank()) {
+                    val token = store.token(h.id).orEmpty()
+                    if (!store.canSignIn(h)) {
                         status = "Add a token first."
                     } else {
-                        status = "Saving your chats there"
-                        scope.launch {
-                            status = container.gitBackup.backUp(h, token).fold(
-                                { "Saved. ${it.created} new, ${it.skipped} already there" +
-                                    (if (it.failed > 0) ", ${it.failed} didn't go through" else "") + "." },
-                                { "That didn't work: ${it.message}" },
+                        status = "Saving your chats and loops there"
+                        // Goes on when this screen closes. If the app does, the next time carries on from there.
+                        container.syncScope.launch {
+                            status = container.gitBackup.backUp(h, token) { done -> status = "Saving, $done messages so far" }.fold(
+                                { sent ->
+                                    container.loopSyncRepo.push(h to token).fold(
+                                        { loops -> dev.fonebrew.domain.sync.GitSyncWords.sent(sent, loops) },
+                                        { "Your chats are saved. The loops didn't go: ${it.message}" },
+                                    )
+                                },
+                                { dev.fonebrew.domain.sync.GitSyncWords.stopped(it) },
                             )
                         }
                     }
                 },
                 onPull = {
                     showActions = false
-                    val token = store.token(h.id)
-                    if (token.isNullOrBlank()) {
+                    val token = store.token(h.id).orEmpty()
+                    if (!store.canSignIn(h)) {
                         status = "Add a token first."
                     } else {
-                        status = "Bringing chats back"
-                        scope.launch {
-                            status = container.gitBackup.pull(h, token).fold(
-                                { "Done. ${it.imported} new here, ${it.alreadyHad} you already had" +
-                                    (if (it.orphans > 0) ", ${it.orphans} left out" else "") + "." },
-                                { "That didn't work: ${it.message}" },
+                        status = "Looking at what is there"
+                        container.syncScope.launch {
+                            status = container.gitBackup.pull(h, token) { done, of -> status = "Bringing them here, $done of $of" }.fold(
+                                { got ->
+                                    container.loopSyncRepo.pull(h to token).fold(
+                                        { loops -> dev.fonebrew.domain.sync.GitSyncWords.received(got, loops) },
+                                        { dev.fonebrew.domain.sync.GitSyncWords.received(got, 0) + " The loops didn't come: ${it.message}" },
+                                    )
+                                },
+                                { dev.fonebrew.domain.sync.GitSyncWords.stopped(it) },
                             )
                         }
                     }
                 },
                 onBrowse = {
                     showActions = false
-                    if (store.token(h.id).isNullOrBlank()) status = "Add a token first." else browsing = true
+                    if (!store.canSignIn(h)) status = "Add a token first." else browsing = true
                 },
                 onCi = {
                     showActions = false
-                    if (store.token(h.id).isNullOrBlank()) status = "Add a token first." else ciOpen = true
+                    if (!store.canSignIn(h)) status = "Add a token first." else ciOpen = true
                 },
                 onRemove = {
                     showActions = false
                     store.remove(h.id)
+                    container.syncScope.launch { container.gitMirrors.remove(h.id) }
                 },
                 onDismiss = { showActions = false },
             )
         }
     }
     Text(if (hosts.isEmpty()) "Add a host" else "Add another", style = MaterialTheme.typography.titleSmall)
-    GitConnectForm(newId = store.newId(), transport = transport) { host, token -> store.upsert(host, token) }
+    GitConnectForm(newId = store.newId(), transport = transport, look = container.gitMirrors::look) { host, token -> store.upsert(host, token) }
 }
 
 /** What can be done with a connected Git host. Taking it out asks first, since its token goes too. */
 @Composable
 private fun GitHostActionsSheet(
     title: String,
+    hasBuilds: Boolean,
     onTest: () -> Unit,
     onBackUp: () -> Unit,
     onPull: () -> Unit,
@@ -916,10 +930,10 @@ private fun GitHostActionsSheet(
                 HylePill("Take me back", onDismiss, tone = HylePillTone.TEXT)
             }
         } else {
-            dev.fonebrew.ui.chat.SheetRow("Save my chats there", HyleGlyph.UP, "Only what isn't there yet", onClick = onBackUp)
-            dev.fonebrew.ui.chat.SheetRow("Bring chats from there", HyleGlyph.DOWN, "Changes nothing you have here", onClick = onPull)
+            dev.fonebrew.ui.chat.SheetRow("Save my chats and loops there", HyleGlyph.UP, "Only what isn't there yet", onClick = onBackUp)
+            dev.fonebrew.ui.chat.SheetRow("Bring chats and loops from there", HyleGlyph.DOWN, "Changes nothing you have here", onClick = onPull)
             dev.fonebrew.ui.chat.SheetRow("Look through its files", HyleGlyph.SEARCH, onClick = onBrowse)
-            dev.fonebrew.ui.chat.SheetRow("Its builds and checks", HyleGlyph.LOOP, onClick = onCi)
+            if (hasBuilds) dev.fonebrew.ui.chat.SheetRow("Its builds and checks", HyleGlyph.LOOP, onClick = onCi)
             dev.fonebrew.ui.chat.SheetRow("Check the connection", HyleGlyph.INFO, onClick = onTest)
             dev.fonebrew.ui.chat.SheetRow("Remove", HyleGlyph.DELETE, onClick = { removing = true })
         }
@@ -950,11 +964,11 @@ private fun BuildsSection() {
         return
     }
 
-    for (host in hosts) {
+    for (host in hosts.filter { it.kind.hasBuilds }) {
         var builds by remember(host.id) { mutableStateOf<List<Build>?>(null) }
         var loadError by remember(host.id) { mutableStateOf<String?>(null) }
         LaunchedEffect(host.id) {
-            val token = store.token(host.id) ?: run { loadError = "no token"; return@LaunchedEffect }
+            if (!store.hasToken(host.id)) { loadError = "no token"; return@LaunchedEffect }
             builds = runCatching { container.buildsRepo.listBuilds(host) }
                 .onFailure { loadError = it.message }
                 .getOrDefault(emptyList())
@@ -1215,11 +1229,11 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        val wResp = transport.execute(CiTrigger.listWorkflows(host, token))
-        if (wResp.code in 200..299) {
-            workflows = CiTrigger.parseWorkflows(wResp.body)
-            selectedWorkflow = workflows.firstOrNull { it.state == "active" } ?: workflows.firstOrNull()
-        }
+        val fixed = CiTrigger.fixedWorkflows(host.kind)
+        val wResp = if (fixed == null) transport.execute(CiTrigger.listWorkflows(host, token)) else null
+        if (fixed != null) workflows = fixed
+        else if (wResp != null && wResp.code in 200..299) workflows = CiTrigger.parseWorkflows(wResp.body)
+        selectedWorkflow = workflows.firstOrNull { it.state == "active" } ?: workflows.firstOrNull()
         val rResp = transport.execute(CiTrigger.listRuns(host, token))
         if (rResp.code in 200..299) runs = CiTrigger.parseRuns(rResp.body, host.kind)
         status = if (workflows.isEmpty() && runs.isEmpty()) "no workflows or runs found" else ""
@@ -1273,7 +1287,8 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
                                         val r2 = transport.execute(CiTrigger.listRuns(host, token))
                                         if (r2.code in 200..299) runs = CiTrigger.parseRuns(r2.body, host.kind)
                                     } else {
-                                        status = "✗ ${resp.code} — add `on: workflow_dispatch:` to the workflow"
+                                        status = if (host.kind == GitHostKind.GITHUB || host.kind == GitHostKind.GITEA) "✗ ${resp.code}. The workflow needs an `on: workflow_dispatch:` line."
+                                        else "✗ ${resp.code}. ${host.kind.label} didn't start it. Check that the repository has a pipeline and the token may run it."
                                     }
                                     triggering = false
                                 }
@@ -1355,6 +1370,7 @@ private enum class ConnectStep { TOKEN, REPO_PICK }
 private fun GitConnectForm(
     newId: String,
     transport: GitTransport,
+    look: suspend (GitHost, String) -> dev.fonebrew.domain.gitcore.client.RemoteListing,
     onSave: (GitHost, String) -> Unit,
 ) {
     var step        by remember { mutableStateOf(ConnectStep.TOKEN) }
@@ -1368,29 +1384,73 @@ private fun GitConnectForm(
     var connecting  by remember { mutableStateOf(false) }
     var connectErr  by remember { mutableStateOf<String?>(null) }
     var repoSearch  by remember { mutableStateOf("") }
+    var address     by remember { mutableStateOf("") }
+    var signInName  by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     fun reset() {
         step = ConnectStep.TOKEN; token = ""; baseUrl = ""; repoSearch = ""
         selected = null; resolvedUser = null; repoList = emptyList(); connectErr = null
+        address = ""; signInName = ""; authorEmail = ""
+    }
+
+    /** Bitbucket and a plain address name one repository, so asking Git for its branches is the whole check. */
+    fun connectByAddress() {
+        val named = if (kind == GitHostKind.BITBUCKET) dev.fonebrew.domain.git.RepoAddress.bitbucket(address) else null
+        val name = if (kind == GitHostKind.PLAIN) dev.fonebrew.domain.git.RepoAddress.plainName(address) else named?.let { "${it.owner}/${it.repo}" }
+        if (name == null) {
+            connectErr = if (kind == GitHostKind.BITBUCKET) "Use the repository's address, like bitbucket.org/you/notes." else "Git can't use that address. It should look like https://example.org/you/notes.git or git@example.org:you/notes.git."
+            return
+        }
+        val who = signInName.trim()
+        val host = GitHost(
+            id = newId, displayName = name, kind = kind, baseUrl = if (kind == GitHostKind.PLAIN) address.trim() else "",
+            owner = named?.owner ?: who, repo = named?.repo ?: name, branch = "main",
+            authorName = who.ifBlank { authorEmail.trim().substringBefore('@') }, authorEmail = authorEmail.trim(),
+        )
+        connecting = true; connectErr = null
+        scope.launch {
+            dev.fonebrew.data.kept { look(host, token.trim()) }.fold(
+                { found ->
+                    val branch = found.head?.removePrefix("refs/heads/")
+                        ?: found.refs.map { it.name.removePrefix("refs/heads/") }.let { all -> all.firstOrNull { it == "main" || it == "master" } ?: all.firstOrNull { "/" !in it && it != "HEAD" } }
+                    onSave(host.copy(branch = branch ?: "main"), token.trim())
+                    reset()
+                },
+                { connectErr = it.message },
+            )
+            connecting = false
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (step) {
 
             ConnectStep.TOKEN -> {
-                SettingsChoice(null, GitHostKind.entries.map { it to it.label }, kind) { kind = it }
-                if (kind.needsBaseUrl) {
+                SettingsChoice(null, GitHostKind.entries.map { it to it.label }, kind) { kind = it; connectErr = null }
+                val byAddress = kind == GitHostKind.BITBUCKET || kind == GitHostKind.PLAIN
+                if (byAddress) {
+                    DesktopHyleField(
+                        address, { address = it },
+                        label = "Repository address", mandatory = true,
+                        placeholder = if (kind == GitHostKind.BITBUCKET) "bitbucket.org/you/notes" else "https://example.org/you/notes.git",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (kind == GitHostKind.PLAIN) {
+                        DesktopHyleField(signInName, { signInName = it }, label = "Name you sign in with", modifier = Modifier.fillMaxWidth())
+                    }
+                    DesktopHyleField(authorEmail, { authorEmail = it }, label = "Git email", mandatory = true, modifier = Modifier.fillMaxWidth())
+                } else if (kind.needsBaseUrl || kind == GitHostKind.GITLAB) {
                     DesktopHyleField(
                         baseUrl, { baseUrl = it },
-                        label = "Address", mandatory = true,
-                        placeholder = "https://gitea.example.com",
+                        label = if (kind == GitHostKind.GITLAB) "Your own server, if not gitlab.com" else "Address", mandatory = kind.needsBaseUrl,
+                        placeholder = if (kind == GitHostKind.GITLAB) "https://gitlab.example.com" else "https://gitea.example.com",
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 DesktopHyleField(
                     token, { token = it },
-                    label = "Access token", mandatory = true,
+                    label = if (kind == GitHostKind.PLAIN) "Password or token" else "Access token", mandatory = kind != GitHostKind.PLAIN,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1398,9 +1458,11 @@ private fun GitConnectForm(
                 connectErr?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
+                if (kind == GitHostKind.PLAIN) SettingsNote("For an address that starts with git@ or ssh://, the key you saved under Develop, Project is used.")
                 HylePill(
                     "Connect",
                     onClick = {
+                        if (byAddress) { connectByAddress(); return@HylePill }
                         connecting = true; connectErr = null
                         val url = baseUrl.trim()
                         scope.launch {
@@ -1420,7 +1482,8 @@ private fun GitConnectForm(
                             step = ConnectStep.REPO_PICK; connecting = false
                         }
                     },
-                    enabled = !connecting && token.isNotBlank() && (!kind.needsBaseUrl || baseUrl.isNotBlank()),
+                    enabled = !connecting && if (byAddress) address.isNotBlank() && authorEmail.isNotBlank() && (token.isNotBlank() || kind == GitHostKind.PLAIN)
+                    else token.isNotBlank() && (!kind.needsBaseUrl || baseUrl.isNotBlank()),
                 )
             }
 

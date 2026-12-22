@@ -57,6 +57,8 @@ object GitBranchApi {
             GitHostKind.GITHUB -> "git/refs" to JSONObject().put("ref", "refs/heads/$name").put("sha", baseSha)
             // old_ref_name: "Name of the old branch/tag/commit to create from" (Forgejo/Gitea swagger).
             GitHostKind.GITEA -> "branches" to JSONObject().put("new_branch_name", name).put("old_ref_name", baseSha)
+            // Here a branch is made by pushing it (RepoMirror), with its first commit already on it.
+            GitHostKind.GITLAB, GitHostKind.BITBUCKET, GitHostKind.PLAIN -> return GitBuild.Unsupported(host.kind, "a branch by web request")
         }
         return GitBuild.Ready(GitRequest("POST", "${repoBase(host)}/$path", headers(host, token, json = true), body.toString()))
     }
@@ -66,7 +68,7 @@ object GitBranchApi {
         GitPublishSupport.parseObject(status, body, setOf(201), "create-branch") { o ->
             when (host.kind) {
                 GitHostKind.GITHUB -> o.optString("ref").removePrefix("refs/heads/").takeIf { it.isNotEmpty() && o.optString("ref").startsWith("refs/heads/") }
-                GitHostKind.GITEA -> o.optString("name").takeIf { it.isNotEmpty() }
+                else -> o.optString("name").takeIf { it.isNotEmpty() }
             }
         }
 }

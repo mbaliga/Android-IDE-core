@@ -2,6 +2,7 @@ package dev.fonebrew.data.gitcore
 
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
+import dev.fonebrew.domain.git.remoteUrl
 import dev.fonebrew.domain.gitcore.transport.Credential
 import dev.fonebrew.domain.gitcore.transport.CredentialProvider
 import dev.fonebrew.domain.gitcore.transport.CredentialRequest
@@ -24,12 +25,19 @@ class GitHostCredentialProvider(
         val flavor = when (h.kind) {
             GitHostKind.GITHUB -> GitHostFlavor.GITHUB
             GitHostKind.GITEA -> GitHostFlavor.fromHost(request.host).takeIf { it != GitHostFlavor.OTHER } ?: GitHostFlavor.GITEA
+            GitHostKind.GITLAB -> GitHostFlavor.GITLAB
+            GitHostKind.BITBUCKET -> GitHostFlavor.BITBUCKET
+            GitHostKind.PLAIN -> GitHostFlavor.OTHER
         }
-        return Credential(flavor.tokenUsername(request.usernameHint ?: h.owner.takeIf { it.isNotBlank() }), token)
+        // GitLab and Bitbucket want their own fixed name beside a token, never the group it lives in.
+        val account = if (h.kind == GitHostKind.GITLAB || h.kind == GitHostKind.BITBUCKET) null else h.owner.takeIf { it.isNotBlank() }
+        return Credential(flavor.tokenUsername(request.usernameHint ?: account), token)
     }
 
     private fun hostOf(h: GitHost): String? = when (h.kind) {
         GitHostKind.GITHUB -> "github.com"
-        GitHostKind.GITEA -> try { java.net.URI(h.baseUrl).host } catch (_: Exception) { null }
+        GitHostKind.BITBUCKET -> "bitbucket.org"
+        GitHostKind.GITEA, GitHostKind.GITLAB, GitHostKind.PLAIN ->
+            try { (dev.fonebrew.domain.gitcore.transport.RemoteUrl.parse(h.remoteUrl) as? dev.fonebrew.domain.gitcore.transport.RemoteUrl.Http)?.host } catch (_: Exception) { null }
     }
 }

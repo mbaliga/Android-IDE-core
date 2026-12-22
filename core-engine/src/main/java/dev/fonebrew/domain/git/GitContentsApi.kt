@@ -29,6 +29,9 @@ object GitContentsApi {
     fun apiBase(host: GitHost): String = when (host.kind) {
         GitHostKind.GITHUB -> "https://api.github.com"
         GitHostKind.GITEA -> host.baseUrl.trimEnd('/') + "/api/v1"
+        GitHostKind.GITLAB -> host.baseUrl.ifBlank { host.kind.defaultBaseUrl }.trimEnd('/') + "/api/v4"
+        GitHostKind.BITBUCKET -> "https://api.bitbucket.org/2.0"
+        GitHostKind.PLAIN -> error("a plain Git address has no web API")
     }
 
     /** GET the repo's branches — also the cheapest "does my token/URL work?" probe. */
@@ -94,14 +97,8 @@ object GitContentsApi {
     private fun repoBase(host: GitHost) = "${apiBase(host)}/repos/${host.owner}/${host.repo}"
 
     private fun commonHeaders(host: GitHost, token: String): Map<String, String> = mapOf(
-        "Authorization" to when (host.kind) {
-            GitHostKind.GITHUB -> "Bearer $token"
-            GitHostKind.GITEA -> "token $token"
-        },
-        "Accept" to when (host.kind) {
-            GitHostKind.GITHUB -> "application/vnd.github+json"
-            GitHostKind.GITEA -> "application/json"
-        },
+        "Authorization" to host.kind.authorization(token),
+        "Accept" to host.kind.accept,
     )
 
     /** Encode each path segment but keep the slashes that structure the repo path. */

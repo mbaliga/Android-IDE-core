@@ -1,5 +1,6 @@
 package dev.fonebrew.ui.rooms
 
+import dev.fonebrew.domain.git.title
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -145,31 +146,32 @@ fun TreeRoom(
         actions = { HyleGlyphButton(HyleGlyph.MORE, "More for this chat's tree", { more = true }) },
     ) { contentBlock() }
 
+    val saveFiles = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { to ->
+        if (to != null) container.syncScope.launch {
+            note = dev.fonebrew.data.kept {
+                val n = context.contentResolver.openOutputStream(to, "wt")!!.use { dev.fonebrew.domain.sync.TreeZip.write(container.nodePages, it) { done -> note = "Saving, $done messages so far" } }
+                "Saved $n messages."
+            }.getOrElse { "That didn't save. " + it.message.orEmpty() }
+        }
+    }
     if (more) {
         val host = hosts.firstOrNull()
         ChatSheet({ more = false }) {
             SheetRow(
                 "Back up to your Git host", HyleGlyph.UP,
-                host?.let { "${it.owner}/${it.repo}" } ?: "Connect one in Settings, Dev",
+                host?.title ?: "Connect one in Settings, Dev",
                 enabled = host != null,
                 onClick = {
                     more = false
-                    if (host != null) scope.launch {
-                        val token = container.gitHostStore.token(host.id)
-                        note = if (token == null) "Your sign-in for ${host.repo} is missing. Add it again in Settings, Dev."
-                        else container.gitBackup.backUp(host, token).fold({ "Backed up to ${host.repo}." }, { "The backup didn't go through: ${it.message}" })
+                    if (host != null) container.syncScope.launch {
+                        note = if (!container.gitHostStore.canSignIn(host)) "Your sign-in for ${host.repo} is missing. Add it again in Settings, Dev."
+                        else container.gitBackup.backUp(host, container.gitHostStore.token(host.id).orEmpty()) { note = "Backing up, $it messages so far" }
+                            .fold({ dev.fonebrew.domain.sync.GitSyncWords.sent(it, 0) }, { dev.fonebrew.domain.sync.GitSyncWords.stopped(it) })
                     }
                 },
             )
             SheetRow("Hand this chat to another assistant", HyleGlyph.COPY, "A plain text summary to share", enabled = rows.isNotEmpty(), onClick = { more = false; handoff = buildHandoff(rows) })
-            SheetRow("Share every chat as files", HyleGlyph.DOCUMENT, onClick = {
-                more = false
-                scope.launch {
-                    val files = dev.fonebrew.domain.sync.TreeArchive.write(container.repository.tree().allNodes())
-                    val blob = files.entries.joinToString("\n\n") { "// ${it.key}\n${it.value}" }
-                    shareText(context, "Fonebrew tree export", blob)
-                }
-            })
+            SheetRow("Save every chat as files", HyleGlyph.DOCUMENT, "A zip with one open file for each message", onClick = { more = false; saveFiles.launch("fonebrew-chats.zip") })
         }
     }
 

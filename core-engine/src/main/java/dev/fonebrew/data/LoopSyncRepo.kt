@@ -1,69 +1,54 @@
 package dev.fonebrew.data
 
 import dev.fonebrew.domain.bpmn.BpmnArchive
-import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.LoopConfigBpmn
 import dev.fonebrew.domain.sync.LoopSync
-import org.json.JSONObject
 
 /**
- * Wires the pure [LoopSync] request builders through [GitTransport] to actually push/pull loop
- * `.bpmn` files to the user's Git host (P6 made real). Loops are open BPMN you own — this keeps
- * a folder of them in your repo. Network round-trips are **owner-verified** (no host in CI); the
- * pure path/plan logic is JVM-tested in `LoopSyncTest`.
+ * Loops to and from the user's own Git host as `loops/<id>.bpmn`, with Git itself, so it works with
+ * any server. Sending is one commit with the loops that changed. Bringing back adds the ones that
+ * aren't here and never touches one that is.
  */
 class LoopSyncRepo(
-    private val transport: GitTransport,
+    private val mirrors: GitMirrors,
     private val gitHostStore: GitHostStore,
     private val loopStore: LoopStore,
 ) {
-    private fun hostAndToken(): Pair<GitHost, String> {
-        val host = gitHostStore.hosts.value.firstOrNull() ?: error("connect a Git host first (Settings, Dev)")
-        val token = gitHostStore.token(host.id) ?: error("no token for ${host.displayName}")
-        return host to token
+    private fun first(): Pair<GitHost, String> {
+        val host = gitHostStore.hosts.value.firstOrNull() ?: error("Connect a Git host first, in Settings, Dev.")
+        if (!gitHostStore.canSignIn(host)) error("${host.displayName} needs a token.")
+        return host to gitHostStore.token(host.id).orEmpty()
     }
 
-    /** Push every local loop that carries BPMN (create or update by sha). Returns the count. */
-    suspend fun push(): Result<Int> = runCatching {
-        val (host, token) = hostAndToken()
-        var n = 0
+    /** Sends every loop that has a diagram and differs from what is there. Returns how many went. */
+    suspend fun push(to: Pair<GitHost, String>? = null): Result<Int> = kept {
+        val (host, token) = to ?: first()
+        val mirror = mirrors.of(host, token).also { it.refresh() }
+        val changed = LinkedHashMap<String, ByteArray?>()
         for (loop in loopStore.loops.value) {
-            if (loop.bpmnXml == null) continue
-            val sha = existingSha(host, token, LoopSync.pathFor(loop.id))
-            val put = transport.execute(LoopSync.push(host, loop, sha, token))
-            if (put.code !in 200..299) error("push '${loop.name}': HTTP ${put.code}")
-            n++
+            val xml = loop.bpmnXml?.toByteArray() ?: continue
+            val path = LoopSync.pathFor(loop.id)
+            if (mirror.read(path)?.contentEquals(xml) != true) changed[path] = xml
         }
-        n
+        if (changed.isNotEmpty()) mirror.commit(changed, if (changed.size == 1) "Save 1 loop" else "Save ${changed.size} loops")
+        changed.size
     }
 
-    /** Pull remote loops not held locally into the [LoopStore]. Returns the count added. */
-    suspend fun pull(): Result<Int> = runCatching {
-        val (host, token) = hostAndToken()
-        val list = transport.execute(LoopSync.list(host, token))
-        if (list.code == 404) return@runCatching 0 // no loops/ dir yet
-        if (list.code !in 200..299) error("list loops: HTTP ${list.code}")
-
-        val remoteIds = LoopSync.parseLoopIds(list.body)
-        val localIds = loopStore.loops.value.map { it.id }.toSet()
+    /** Adds the loops there that aren't here. Returns how many came. */
+    suspend fun pull(from: Pair<GitHost, String>? = null): Result<Int> = kept {
+        val (host, token) = from ?: first()
+        val mirror = mirrors.of(host, token).also { it.refresh() }
+        val ids = mirror.names(LoopSync.LOOPS_DIR).mapNotNull { LoopSync.idForPath("${LoopSync.LOOPS_DIR}/$it") }
         var n = 0
-        for (id in LoopSync.toPull(localIds, remoteIds)) {
-            val get = transport.execute(LoopSync.fetch(host, id, token))
-            if (get.code !in 200..299) continue
-            val xml = decodeContentsBody(get.body) ?: continue
-            val name = runCatching { LoopConfigBpmn.fromGraph(BpmnArchive.read(xml)).name }.getOrNull()
-            loopStore.save(Loop(id = id, name = name?.ifBlank { id } ?: id, bpmnXml = xml))
+        for (id in LoopSync.toPull(loopStore.loops.value.map { it.id }.toSet(), ids)) {
+            val xml = mirror.read(LoopSync.pathFor(id))?.toString(Charsets.UTF_8) ?: continue
+            // A file that isn't a loop diagram stays where it is.
+            val name = runCatching { LoopConfigBpmn.fromGraph(BpmnArchive.read(xml)).name }.getOrNull() ?: continue
+            loopStore.save(Loop(id = id, name = name.ifBlank { id }, bpmnXml = xml))
             n++
         }
         n
-    }
-
-    /** The blob sha of a file if it already exists, else null (→ create). */
-    private suspend fun existingSha(host: GitHost, token: String, path: String): String? {
-        val r = transport.execute(GitContentsApi.getFile(host, path, token))
-        if (r.code !in 200..299) return null
-        return runCatching { JSONObject(r.body).optString("sha").ifBlank { null } }.getOrNull()
     }
 }

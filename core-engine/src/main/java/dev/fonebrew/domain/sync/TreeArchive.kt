@@ -39,13 +39,19 @@ object TreeArchive {
     /** Serialize [nodes] to a map of repo-relative path → file content. */
     fun write(nodes: List<MessageNode>): Map<String, String> {
         val out = LinkedHashMap<String, String>()
-        out[MANIFEST_PATH] = JSONObject()
-            .put("format", "fonebrew-tree")
-            .put("version", FORMAT_VERSION)
-            .toString(2)
+        out[MANIFEST_PATH] = manifest()
         for (n in nodes) out["$NODES_DIR${n.id}.json"] = nodeToJson(n)
         return out
     }
+
+    /** The manifest, as [write] puts it. */
+    fun manifest(): String = JSONObject().put("format", "fonebrew-tree").put("version", FORMAT_VERSION).toString(2)
+
+    /** One node as its own file: name inside [NODES_DIR_PATH] and content. */
+    fun nodeFile(n: MessageNode): Pair<String, String> = "${n.id}.json" to nodeToJson(n)
+
+    /** One node file's message, or null when the file isn't one. */
+    fun readNode(json: String): MessageNode? = runCatching { nodeFromJson(json) }.getOrNull()
 
     /** Read back every node file in [files] (ignores the manifest and anything else). */
     fun read(files: Map<String, String>): List<MessageNode> =

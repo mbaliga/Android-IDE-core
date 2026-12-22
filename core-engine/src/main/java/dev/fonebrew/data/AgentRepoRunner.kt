@@ -36,6 +36,7 @@ import dev.fonebrew.domain.record.Words
 import dev.fonebrew.domain.git.AgentTarget
 import dev.fonebrew.domain.git.CiState
 import dev.fonebrew.domain.git.GitHost
+import dev.fonebrew.domain.git.title
 import dev.fonebrew.domain.ledger.LedgerCapture
 import dev.fonebrew.domain.ledger.LedgerEntry
 import dev.fonebrew.domain.ledger.Tier
@@ -81,6 +82,8 @@ class AgentRepoRunner(
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
     /** Where a run is written down as it goes. The default keeps nothing. */
     private val writeDown: RunWriting = RunWriting(),
+    /** For hosts whose files come by Git. */
+    private val mirrors: () -> GitMirrors? = { null },
 ) {
     /** [log] is the multi-step run log kept with the proposal (null for the single-shot [propose]).
      *  [recordId] names the run's record, so what a person does with the proposal can join it. */
@@ -108,13 +111,18 @@ class AgentRepoRunner(
 
     private fun hostAndToken(): Pair<GitHost, String>? {
         val host = (target() as? AgentTarget.Resolution.Resolved)?.host ?: return null
-        val token = hostStore.token(host.id) ?: return null
-        return host to token
+        if (!hostStore.canSignIn(host)) return null
+        return host to hostStore.token(host.id).orEmpty()
+    }
+
+    private fun signIn(host: GitHost): String {
+        if (!hostStore.canSignIn(host)) error("no token for ${host.displayName}")
+        return hostStore.token(host.id).orEmpty()
     }
 
     /** A read-only view of the resolved target's repo (for the context picker); null until a host is resolved. */
     fun repoView(): dev.fonebrew.domain.agent.AgentRepo? =
-        hostAndToken()?.let { (host, token) -> AgentContentsRepo(transport, host, token) }
+        hostAndToken()?.let { (host, token) -> agentRepoFor(transport, mirrors(), host, token) }
 
     /** True when any Git host is connected (the target may still need choosing - see [target]). */
     val hasHost: Boolean get() = hostStore.hosts.value.isNotEmpty()
@@ -122,7 +130,7 @@ class AgentRepoRunner(
     /** Read [paths] from the connected repo (the model's read-set — shown to the user). */
     suspend fun read(paths: List<String>): Map<String, String> {
         val (host, token) = hostAndToken() ?: return emptyMap() // ambiguous/none: the UI gates Run on target()
-        val browse = GitBrowse(transport)
+        val browse = GitBrowse(transport, mirrors())
         val out = LinkedHashMap<String, String>()
         for (p in paths) browse.read(host, token, p).getOrNull()?.let { out[p] = it }
         return out
@@ -199,7 +207,7 @@ class AgentRepoRunner(
 
     /** One squashed commit (per-file fallback) on [host]'s branch, then the tree anchors. */
     private suspend fun commitTo(host: GitHost, token: String, changeSet: ChangeSet, message: String): List<String> =
-        AgentPublisher(transport, treeRepository, clock, idGen).commitTo(host, token, changeSet, message)
+        AgentPublisher(transport, treeRepository, clock, idGen, mirrors()).commitTo(host, token, changeSet, message)
 
     /**
      * The multi-step agent (docs/design/agent-multistep.md). Reads and proposes only: the returned
@@ -218,8 +226,8 @@ class AgentRepoRunner(
     ): Result<Proposal> = runCatching {
         val (host, token) = hostAndToken() ?: error("no Git host selected - choose which host the agent targets")
         runAgentOn(
-            AgentContentsRepo(transport, host, token), objective, picks, modelId, budgets, cancel, observer, gate,
-            subject = Subject("${host.owner}/${host.repo}", host.branch),
+            agentRepoFor(transport, mirrors(), host, token), objective, picks, modelId, budgets, cancel, observer, gate,
+            subject = Subject(host.title, host.branch),
         ).getOrThrow()
     }
 
@@ -288,7 +296,7 @@ class AgentRepoRunner(
         listOf(RunEvent.Approval("changes", "write_local", approved.effective.joinToString(", ") { it.path }, ApprovalDecision.ALLOWED_ONCE)) + what,
     )
 
-    private val publisher by lazy { AgentPublisher(transport, treeRepository, clock, idGen) }
+    private val publisher by lazy { AgentPublisher(transport, treeRepository, clock, idGen, mirrors()) }
 
     /**
      * Apply an explicit [PublishPlan] (only [dev.fonebrew.domain.agent.PublishPlanner] builds one,
@@ -298,7 +306,7 @@ class AgentRepoRunner(
         val resolved = (target() as? AgentTarget.Resolution.Resolved)?.host
             ?: error("no Git host selected - choose which host to publish to")
         check(resolved.id == plan.host.id) { "the target host changed since review; start the publish again" }
-        val token = hostStore.token(resolved.id) ?: error("no token for ${resolved.displayName}")
+        val token = signIn(resolved)
         publisher.publish(resolved, token, plan, message, engine, summary).also { o ->
             recordApplied(
                 recordId, plan.approved,
@@ -309,14 +317,14 @@ class AgentRepoRunner(
 
     /** ONE explicit CI check (the user tapped Check CI): never polls. See [AgentPublisher.checkCi]. */
     suspend fun checkCi(host: GitHost, sha: String): Result<CiState> = runCatching {
-        val token = hostStore.token(host.id) ?: error("no token for ${host.displayName}")
+        val token = signIn(host)
         publisher.checkCi(host, token, sha)
     }
 
     /** Starts a workflow only for a prepared [DispatchRequest] the user confirmed; refuses otherwise. */
     suspend fun runWorkflow(request: DispatchRequest, confirmed: Boolean): Result<Unit> = runCatching {
         check(confirmed) { "workflow run not confirmed" }
-        val token = hostStore.token(request.host.id) ?: error("no token for ${request.host.displayName}")
+        val token = signIn(request.host)
         publisher.runWorkflow(request, token, confirmed)
     }
 
