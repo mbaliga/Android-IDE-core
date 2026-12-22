@@ -149,7 +149,10 @@ class WorksOfflineTest {
                 assertTrue(container.projectGit.status(dir.path).files.isEmpty())
                 assertTrue(container.projectGit.status(dir.path).branch!!.startsWith("agent/"))
             }
-            assertTrue("the failing tests' own words reached the model", heard[1].contains("FAILED: 100 with 10% off should be 90"))
+            assertTrue(
+                "the failing tests' own words didn't reach the model, which was asked ${heard.size} times: ${heard.map { it.length to it.takeLast(900) }}",
+                heard[1].contains("FAILED: 100 with 10% off should be 90"),
+            )
             assertNull("still no network at the end", net.activeNetwork)
             tap("Look at the changes")
             waitFor("the changes", hasText("price.sh", substring = true))
