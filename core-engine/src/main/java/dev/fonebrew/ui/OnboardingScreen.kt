@@ -38,10 +38,10 @@ import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.DeviceInfo
 import dev.fonebrew.domain.catalog.ModelCatalogMapper
 import dev.fonebrew.domain.catalog.ModelSizing
+import dev.fonebrew.flavor.GeminiNano
 import dev.fonebrew.flavor.InvocationFeatures
 import dev.fonebrew.ui.chat.ModelSizes
 import dev.fonebrew.ui.mode.InteractionModeOptions
-import dev.fonebrew.ui.onboarding.AiCoreAvailability
 import kotlinx.coroutines.launch
 
 /**
@@ -140,7 +140,7 @@ private fun ModelPage(onUseKey: () -> Unit) {
     val downloads by container.downloadCenter.active.collectAsState()
     val builtInOn by container.sessionStore.aiCoreEnabled.collectAsState()
     var builtIn by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { builtIn = AiCoreAvailability.probe(context.applicationContext) }
+    LaunchedEffect(Unit) { builtIn = GeminiNano.worksHere(context.applicationContext) }
 
     if (builtIn) {
         PageTitle("Your phone has a model already")

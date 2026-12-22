@@ -49,7 +49,7 @@ enum class Runtime {
     LOCAL_GGUF,
 
     /** The phone's own on-device Gemini Nano via Android's AICore system service — only on a
-     *  narrow device set; [dev.fonebrew.ui.onboarding.AiCoreAvailability] gates before this is ever
+     *  narrow device set; `flavor.GeminiNano` gates before this is ever
      *  offered. On-device, never watched — same footing as [LOCAL_GGUF]. */
     AICORE_NANO,
 
