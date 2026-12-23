@@ -29,7 +29,7 @@ class SarifResultsTest {
           "level": "error",
           "message": { "text": "Hardcoded credential-shaped string detected." },
           "locations": [
-            { "physicalLocation": { "artifactLocation": { "uri": "app/src/main/java/dev/aarso/data/Config.kt" }, "region": { "startLine": 42 } } }
+            { "physicalLocation": { "artifactLocation": { "uri": "app/src/main/java/dev/fonebrew/data/Config.kt" }, "region": { "startLine": 42 } } }
           ],
           "properties": {
             "scannerName": "Gitleaks",
@@ -47,7 +47,7 @@ class SarifResultsTest {
         assertEquals("Gitleaks", result.scannerName)
         assertEquals("generic-api-key", result.ruleIdFromProperties)
         assertEquals("01J9F0000000000000000PT2", result.provingTestRef)
-        assertEquals("app/src/main/java/dev/aarso/data/Config.kt", result.locationUris.single())
+        assertEquals("app/src/main/java/dev/fonebrew/data/Config.kt", result.locationUris.single())
         assertEquals("error", result.level)
     }
 

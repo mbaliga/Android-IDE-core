@@ -104,8 +104,8 @@ class SearchQueryFacetTest {
     }
 
     @Test fun `project facet filters to one project`() {
-        val rows = listOf(row("a", projectId = "Aarso"), row("b", projectId = "Hyle"), row("c"))
-        assertEquals(listOf("a"), search(rows, "gradle project:aarso"))
+        val rows = listOf(row("a", projectId = "Fonebrew"), row("b", projectId = "Hyle"), row("c"))
+        assertEquals(listOf("a"), search(rows, "gradle project:fonebrew"))
     }
 
     @Test fun `model facet matches a substring of a namespaced model id`() {

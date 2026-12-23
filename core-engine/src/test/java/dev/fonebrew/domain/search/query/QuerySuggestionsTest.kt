@@ -7,7 +7,7 @@ import org.junit.Test
 class QuerySuggestionsTest {
 
     private val values = QuerySuggestions.IndexedValues(
-        projects = listOf("aarso", "hyle"),
+        projects = listOf("fonebrew", "hyle"),
         models = listOf("cloud:anthropic/claude-x", "local:qwen3"),
     )
 

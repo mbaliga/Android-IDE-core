@@ -34,7 +34,7 @@ class ConversationFacetFilterTest {
     @Test fun `is orphan matches only conversations with no project`() {
         val node = QueryParser.parse("is:orphan").root
         assertTrue(matches(node, projectId = null))
-        assertFalse(matches(node, projectId = "Aarso"))
+        assertFalse(matches(node, projectId = "Fonebrew"))
     }
 
     @Test fun `has image matches only image conversations`() {
@@ -51,7 +51,7 @@ class ConversationFacetFilterTest {
 
     @Test fun `negated is orphan is the PROJECTS preset`() {
         val node = QueryParser.parse("-is:orphan").root
-        assertTrue(matches(node, projectId = "Aarso"))
+        assertTrue(matches(node, projectId = "Fonebrew"))
         assertFalse(matches(node, projectId = null))
     }
 

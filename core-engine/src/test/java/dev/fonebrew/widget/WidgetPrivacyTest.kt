@@ -104,4 +104,12 @@ class WidgetPrivacyTest {
         val store = WidgetPrivacyStore(read = { throw IllegalStateException("prefs gone") }, write = { _, _ -> })
         assertEquals(WidgetPrivacy.OFF, store.state.value)
     }
+
+    @Test
+    fun `what was chosen before the app was renamed comes along, once, and never over a newer choice`() {
+        val old = mapOf(WidgetPrivacyStore.KEY_TASKS to true, WidgetPrivacyStore.KEY_LOOPS to false, "something else" to "x")
+        assertEquals(mapOf(WidgetPrivacyStore.KEY_TASKS to true, WidgetPrivacyStore.KEY_LOOPS to false), WidgetPrivacyStore.carryOver(old, emptySet()))
+        assertEquals(mapOf(WidgetPrivacyStore.KEY_LOOPS to false), WidgetPrivacyStore.carryOver(old, setOf(WidgetPrivacyStore.KEY_TASKS)))
+        assertTrue(WidgetPrivacyStore.carryOver(emptyMap<String, Any>(), emptySet()).isEmpty())
+    }
 }
