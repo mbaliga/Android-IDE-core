@@ -211,7 +211,7 @@ struct AgentPane: View {
         if let q = a.question { QuestionCard(q: q) { s.app.develop.answerAgent(yes: $0) }.padding(.top, 14) }
         if a.done {
             if let w = a.words { Reply(blocks: Blocks.shared.of(markdown: w)).padding(.top, 14) }
-            ForEach(a.facts, id: \.self) { Text($0).small().padding(.top, 4) }
+            Each(a.facts) { Text($0).small().padding(.top, 4) }
             if !a.diffs.isEmpty {
                 Part("What changed")
                 ForEach(a.diffs) { d in HStack(spacing: 14) { Button { diff = d } label: { VStack(alignment: .leading, spacing: 3) { Text(d.path).body15().lineLimit(1); Text("\(d.word), \(d.added) added, \(d.removed) removed").small() }.frame(maxWidth: .infinity, alignment: .leading) }.plain(); Button { Sounds.toggle(!d.kept); s.app.develop.keepFile(path: d.path, on: !d.kept) } label: { Disc(on: d.kept).frame(width: 48, height: 48) }.plain().says("Keep \(d.path)").accessibilityValue(d.kept ? "On" : "Off") }.frame(minHeight: 60) }

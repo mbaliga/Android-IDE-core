@@ -10,7 +10,7 @@ struct ChatView: View {
     private var c: ChatState { s.chat.now }
     var body: some View {
         VStack(spacing: 0) {
-            Top(c.turns.isEmpty ? "New chat" : c.title, line: c.needsModel ? "No model yet" : "\(c.model), \(c.place)", cloud: c.needsModel ? nil : c.cloud, tapLine: { picking = true }) {
+            Top(c.turns.isEmpty ? "New chat" : c.title, line: c.needsModel ? "No model yet" : "\(c.place.prefix(1).uppercased() + c.place.dropFirst()), \(c.model)", cloud: c.needsModel ? nil : c.cloud, tapLine: { picking = true }) {
                 Button { way.sheet = .me } label: { Text("Me").font(.jakarta(13, .semibold)).foregroundStyle(Hyle.text).frame(width: 40, height: 40).background(Hyle.surface, in: Circle()).frame(width: 44, height: 44) }.plain().says("Me: what you did here, and what left this \(here)")
             }
             if c.needsModel && c.turns.isEmpty { FirstModel() } else { Thread() }
@@ -104,7 +104,7 @@ struct Turn: View {
     var body: some View {
         if t.mine {
             VStack(alignment: .trailing, spacing: 8) {
-                ForEach(t.pictures, id: \.self) { KeptPicture(path: $0, most: 220) }
+                Each(t.pictures) { KeptPicture(path: $0, most: 220) }
                 if !t.text.isEmpty {
                     Text(t.text).body15().padding(.horizontal, 18).padding(.vertical, 13).background(Hyle.raised, in: UnevenRoundedRectangle(topLeadingRadius: 24, bottomLeadingRadius: 24, bottomTrailingRadius: 6, topTrailingRadius: 24, style: .continuous)).frame(maxWidth: 300, alignment: .trailing)
                         .onLongPressGesture { Sounds.tap(); more() }.accessibilityAction(named: "More") { more() }
@@ -113,7 +113,7 @@ struct Turn: View {
             }.frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(t.pictures, id: \.self) { KeptPicture(path: $0) }
+                Each(t.pictures) { KeptPicture(path: $0) }
                 Reply(blocks: t.blocks)
                 if let line = s.app.chat.placesLine(turn: t) { Button { place = t.places.first } label: { Label(line, systemImage: "text.book.closed").font(.jakarta(13, .medium, .footnote)).foregroundStyle(Hyle.violetText).frame(minHeight: 36) }.plain() }
                 if let n = [t.note, t.cost].compactMap({ $0 }).joined(separator: "  ·  ").nilIfEmpty { Text(n).small() }

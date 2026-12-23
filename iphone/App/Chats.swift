@@ -106,7 +106,7 @@ struct SearchView: View {
                         if !a.sources.isEmpty { Part("From") ; ForEach(Array(a.sources.enumerated()), id: \.offset) { _, h in Line(h.title, h.snippet, action: { open(h) }, left: { Text(h.detail).font(.jakarta(13, .semibold)).foregroundStyle(Hyle.mid).frame(width: 24) }) } }
                         Words("Back to the list") { s.app.search.leaveAnswer() }
                     } else {
-                        ForEach(x.hits) { h in Button { Sounds.tap(); open(h) } label: { VStack(alignment: .leading, spacing: 4) { Text(h.title).body15().lineLimit(1); if !h.snippet.isEmpty { Text(h.snippet).font(.jakarta(14)).foregroundStyle(Hyle.mid).lineLimit(2).multilineTextAlignment(.leading) }; Text(h.detail).small() }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12) }.plain() }
+                        ForEach(Array(x.hits.enumerated()), id: \.offset) { _, h in Button { Sounds.tap(); open(h) } label: { VStack(alignment: .leading, spacing: 4) { Text(h.title).body15().lineLimit(1); if !h.snippet.isEmpty { Text(h.snippet).font(.jakarta(14)).foregroundStyle(Hyle.mid).lineLimit(2).multilineTextAlignment(.leading) }; Text(h.detail).small() }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12) }.plain() }
                         if x.none { Empty1(title: "Nothing here has those words") }
                     }
                 }.padding(.horizontal, 24).padding(.vertical, 12).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)

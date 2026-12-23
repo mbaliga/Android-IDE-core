@@ -269,3 +269,10 @@ struct MenuLine: View {
         }.plain()
     }
 }
+
+/// Lines of text one under another. Two may be the same, which ForEach on its own can't tell apart.
+struct Each<Row: View>: View {
+    let lines: [String]; let row: (String) -> Row
+    init(_ lines: [String], @ViewBuilder row: @escaping (String) -> Row) { self.lines = lines; self.row = row }
+    var body: some View { ForEach(Array(lines.enumerated()), id: \.offset) { _, x in row(x) } }
+}

@@ -71,7 +71,7 @@ struct RunCard: View {
             }
             if let e = r.error { Text(e).small(Hyle.taken) }
             if !r.answer.isEmpty { Part("What came out"); Reply(blocks: r.answer) }
-            ForEach(r.summary, id: \.self) { Text($0).small() }
+            Each(r.summary) { Text($0).small() }
         }
     }
 }
@@ -96,9 +96,9 @@ struct RunPage: View {
             Page(x.name) {
                 ForEach(x.blanks) { b in Field(b.title.prefix(1).uppercased() + b.title.dropFirst(), text: Binding(get: { values[b.id] ?? "" }, set: { values[b.id] = $0 }), lines: 5).padding(.bottom, 10) }
                 Text(x.headline).body15(Hyle.mid)
-                ForEach(x.tools, id: \.self) { Text($0).body15().padding(.top, 6) }
-                ForEach(x.hosts, id: \.self) { h in HStack(spacing: 8) { Image(systemName: "globe").foregroundStyle(Hyle.mid); Text(h).body15() }.padding(.top, 6) }
-                ForEach(x.warnings, id: \.self) { w in Label(w, systemImage: "exclamationmark.triangle").font(.jakarta(14)).foregroundStyle(Hyle.taken).padding(.top, 8) }
+                Each(x.tools) { Text($0).body15().padding(.top, 6) }
+                Each(x.hosts) { h in HStack(spacing: 8) { Image(systemName: "globe").foregroundStyle(Hyle.mid); Text(h).body15() }.padding(.top, 6) }
+                Each(x.warnings) { w in Label(w, systemImage: "exclamationmark.triangle").font(.jakarta(14)).foregroundStyle(Hyle.taken).padding(.top, 8) }
                 if let c = x.cloud {
                     HStack(spacing: 8) { WhereDot(cloud: true); Text("\(c) answers in the cloud").body15() }.padding(.top, 14)
                     Field("The most it may spend, in \(x.currency)", text: $limit, keyboard: .decimalPad, plain: true).padding(.top, 8)
@@ -196,7 +196,7 @@ struct ImportPage: View {
         Page(it.name.isEmpty ? "A loop" : it.name) {
             if let p = it.problem { Empty1(title: "This can't be brought in", detail: p) } else {
                 Text(it.signedBy).body15(Hyle.mid)
-                Part("What it can reach"); if it.reaches.isEmpty { Text("Nothing outside this \(here)").body15() }; ForEach(it.reaches, id: \.self) { Text($0).body15().padding(.vertical, 4) }
+                Part("What it can reach"); if it.reaches.isEmpty { Text("Nothing outside this \(here)").body15() }; Each(it.reaches) { Text($0).body15().padding(.vertical, 4) }
                 Part("Its steps"); ForEach(Array(it.steps.enumerated()), id: \.offset) { i, t in Text("\(i + 1). \(t)").body15().padding(.vertical, 4) }
                 Capsule1(title: "Bring it in") { s.app.loops.bringIn(path: path) { _ in dismiss() } }.padding(.top, 20)
             }

@@ -31,12 +31,13 @@ final class Tour: XCTestCase {
         tap("map"); snap("02 Map"); tap("Close the map")
         tap("who"); snap("03 Who answers")
         app.buttons.matching(NSPredicate(format: "identifier == 'model'")).firstMatch.tap()
-        write("Plan a **quiet** Sunday:\n- a walk\n- soup", in: "box"); snap("04 Writing"); tap("Send")
+        write("Plan a quiet Sunday\n\n- a walk by the **river**\n- soup", in: "box"); snap("04 Writing"); tap("Send")
         XCTAssert(app.buttons["Read aloud"].waitForExistence(timeout: 30)); snap("05 Answer")
         tap("More"); snap("06 What you can do with an answer"); tap("Close")
         tap("Try again"); XCTAssert(app.staticTexts["2 of 2"].waitForExistence(timeout: 30)); snap("07 Two answers")
         go("Tree"); snap("08 Tree"); go("Chats"); snap("09 Conversations")
         go("Search"); write("sunday", in: "search"); sleep(2); snap("10 Search")
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Plan a quiet Sunday'")).firstMatch.waitForExistence(timeout: 5), "search finds the chat")
     }
 
     func testRooms() {
