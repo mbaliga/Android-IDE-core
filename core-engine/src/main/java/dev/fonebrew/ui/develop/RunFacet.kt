@@ -94,6 +94,8 @@ fun RunPanel() {
             return@LaunchedEffect
         }
         val host = container.gitHostStore.hosts.value.firstOrNull() ?: return@LaunchedEffect
+        // Looking would mean fetching the whole branch there, and nobody asked for that yet.
+        if (host.kind.usesGitForFiles) return@LaunchedEffect
         val token = container.gitHostStore.token(host.id) ?: return@LaunchedEffect
         container.gitBrowse.list(host, token, "").onSuccess { entries -> RunCommandPresets.detect(entries.map { it.name })?.let { command = it } }
     }

@@ -43,5 +43,22 @@ object TreeBackup {
         return ImportPlan(ordered, remaining.toList())
     }
 
+    /**
+     * The same order from ids alone, for a history too long to hold: every id in [parents] (id to
+     * parent) that can be added, a parent always before its children. Ids whose parent is in neither
+     * place are left out. Takes one pass, however long or branchy the history is.
+     */
+    fun order(parents: Map<String, String?>, existingIds: Set<String>): List<String> {
+        val children = HashMap<String, MutableList<String>>()
+        val out = ArrayList<String>(parents.size)
+        for ((id, parent) in parents) {
+            if (id in existingIds) continue
+            if (parent == null || parent in existingIds) out += id else children.getOrPut(parent) { ArrayList(1) } += id
+        }
+        var i = 0
+        while (i < out.size) children.remove(out[i++])?.let { out += it }
+        return out
+    }
+
     data class ImportPlan(val toInsert: List<MessageNode>, val orphans: List<MessageNode>)
 }

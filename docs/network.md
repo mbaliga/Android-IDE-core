@@ -24,6 +24,12 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 - To: The 3D provider you added. The finished file is only taken from that provider's own address.
 - What: What you asked for, and your key for that provider.
 
+### A cloud provider makes a video
+
+- When: You ask for a video and tap the button with its price. Fonebrew then asks how it is going until it is done, also after you reopen the app.
+- To: The video provider you added, and the address it gives for the finished file, which doesn't get your key.
+- What: What you asked for, the picture it starts from if you chose one, and your key for that provider.
+
 ### Which models a provider has
 
 - When: You tap to see a provider's models while adding it.
@@ -50,7 +56,7 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### Your Git host
 
-- When: You connect one, then browse, clone, pull, push, publish, back up, run its builds or get a build from it. The agent asks you before it pulls or pushes.
+- When: You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. The agent asks you before it pulls or pushes.
 - To: The host you added.
 - What: Your sign-in for that host, and the files and messages you push.
 
@@ -116,7 +122,7 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### The phone's own speech
 
-- When: You dictate, talk, or have an answer read aloud.
+- When: You dictate, talk, have an answer read aloud, or attach a video with sound.
 - To: Android's speech on this phone. Fonebrew asks for the offline kind only. Android may fetch a language pack itself.
 - What: Nothing from Fonebrew.
 

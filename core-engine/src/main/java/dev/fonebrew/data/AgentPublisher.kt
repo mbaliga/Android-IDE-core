@@ -28,6 +28,7 @@ class AgentPublisher(
     private val treeRepository: MessageTreeRepository? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val idGen: () -> String = { java.util.UUID.randomUUID().toString() },
+    private val mirrors: GitMirrors? = null,
 ) {
     data class Outcome(
         val branch: String,
@@ -42,6 +43,7 @@ class AgentPublisher(
 
     /** One squashed commit (per-file fallback) on [host]'s branch, then the tree anchors. */
     suspend fun commitTo(host: GitHost, token: String, changeSet: ChangeSet, message: String): List<String> {
+        if (host.kind.usesGitForFiles) return commitByGit(host, token, changeSet, message, host.branch)
         val ids = AgentRepoRunner.squashedCommit(transport, host, token, changeSet, message)
             .getOrElse { AgentRepoRunner.perFileCommit(transport, host, token, changeSet, message).getOrThrow() }
         AgentRepoRunner.recordCommitAnchors(treeRepository, host, ids, message, clock, idGen)
@@ -49,15 +51,34 @@ class AgentPublisher(
     }
 
     /**
+     * One commit made and pushed with Git, on top of what the agent read. [onto] may be a branch that
+     * isn't there yet: it appears with this commit on it. Someone else's newer push is never written
+     * over; it is said, and nothing changes on the host.
+     */
+    private suspend fun commitByGit(host: GitHost, token: String, changeSet: ChangeSet, message: String, onto: String): List<String> {
+        val mirror = (mirrors ?: error("Git isn't set up here.")).of(host, token)
+        mirror.ready()
+        val files = changeSet.effective.associate { it.path to if (it.op == dev.fonebrew.domain.diff.ChangeOp.DELETE) null else it.newText.toByteArray() }
+        require(files.isNotEmpty()) { "nothing to commit" }
+        val id = mirror.commit(files, message, onto) ?: error("the files on ${host.displayName} already read that way")
+        return listOf(id).also { AgentRepoRunner.recordCommitAnchors(treeRepository, host.copy(branch = onto), it, message, clock, idGen) }
+    }
+
+    /**
      * Direct = one commit on the host's branch. BranchAndPr = create the branch from the base head,
      * commit onto it, open the pull request. A failure midway states exactly what already exists on
      * the host; nothing is rolled back or deleted automatically.
      */
-    suspend fun publish(host: GitHost, token: String, plan: PublishPlan, message: String, engine: EngineBadge, summary: String?): Outcome =
-        when (plan.choice) {
+    suspend fun publish(host: GitHost, token: String, plan: PublishPlan, message: String, engine: EngineBadge, summary: String?): Outcome {
+        return when (plan.choice) {
             is PublishChoice.Direct -> Outcome(host.branch, commitTo(host, token, plan.approved, message), null, null)
             is PublishChoice.BranchAndPr -> {
                 val name = plan.targetBranch
+                if (host.kind.usesGitForFiles) {
+                    val ids = commitByGit(host, token, plan.approved, message, name)
+                    val (pr, problem) = if (host.kind.mergeRequestName == null) null to null else openPullRequest(host, token, plan, name, message, engine, summary)
+                    return Outcome(name, ids, pr, problem?.let { "branch $name and its commit exist, but the ${host.kind.mergeRequestName} was not opened: $it" })
+                }
                 val head = AgentRepoRunner.parseRefSha(exec(GitTreeApi.getRef(host, token)))
                 val created = send(GitBranchApi.createBranch(host, name, head, token))
                 when (val r = GitBranchApi.parseCreated(host, created.code, created.body)) {
@@ -71,21 +92,27 @@ class AgentPublisher(
                 } catch (e: Exception) {
                     error("branch $name was created on ${host.displayName} but the commit failed (${e.message?.take(160)}); the empty branch is left in place")
                 }
-                val body = GitPullRequestApi.body(engine.name, engine.cloud, summary)
-                val (pr, problem) = try {
-                    val resp = send(GitPullRequestApi.create(host, message.take(200), body, name, plan.baseBranch, token, draft = plan.draft))
-                    when (val r = GitPullRequestApi.parseCreated(resp.code, resp.body)) {
-                        is GitApiResult.Ok -> r.value to null
-                        is GitApiResult.Err -> null to "${r.error.kind} ${r.error.message}".trim()
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    null to (e.message?.take(160) ?: "request failed")
-                }
+                val (pr, problem) = openPullRequest(host, token, plan, name, message, engine, summary)
                 Outcome(name, ids, pr, problem?.let { "branch $name and its commit exist, but the pull request was not opened: $it" })
             }
         }
+    }
+
+    /** The request, or why it could not be opened. The commit is already there either way. */
+    private suspend fun openPullRequest(
+        host: GitHost, token: String, plan: PublishPlan, head: String, message: String, engine: EngineBadge, summary: String?,
+    ): Pair<GitPullRequestApi.PullRequest?, String?> = try {
+        val body = GitPullRequestApi.body(engine.name, engine.cloud, summary)
+        val resp = send(GitPullRequestApi.create(host, message.take(200), body, head, plan.baseBranch, token, draft = plan.draft))
+        when (val r = GitPullRequestApi.parseCreated(resp.code, resp.body)) {
+            is GitApiResult.Ok -> r.value to null
+            is GitApiResult.Err -> null to "${r.error.kind} ${r.error.message}".trim()
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null to (e.message?.take(160) ?: "request failed")
+    }
 
     /**
      * ONE explicit CI check (the user tapped Check CI): never polls. GitHub: check runs and the

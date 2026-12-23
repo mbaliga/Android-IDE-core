@@ -1,6 +1,9 @@
 package dev.fonebrew.domain.builds
 
+import dev.fonebrew.domain.git.GitActionsApi
+import dev.fonebrew.domain.git.GitApiResult
 import dev.fonebrew.domain.git.GitContentsApi
+import dev.fonebrew.domain.git.GitPublishSupport
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
 import dev.fonebrew.domain.git.GitRequest
@@ -22,15 +25,18 @@ object BuildsApi {
 
     // ---- request builders ----
 
-    /** GET the repo's releases (each carries the APK assets). Same path on both hosts. */
+    /** GET the repo's releases (each carries the APK assets). Bitbucket has none and keeps such files under downloads. */
     fun listReleases(host: GitHost, token: String): GitRequest =
-        GitRequest("GET", "${repoBase(host)}/releases", headers(host, token), null)
+        GitRequest("GET", "${repoBase(host)}/" + (if (host.kind == GitHostKind.BITBUCKET) "downloads" else "releases"), headers(host, token), null)
 
     /** GET the CI verdict for a commit/branch ref. GitHub = check-runs; Gitea = combined status. */
     fun checks(host: GitHost, ref: String, token: String): GitRequest {
         val path = when (host.kind) {
             GitHostKind.GITHUB -> "commits/${enc(ref)}/check-runs"
             GitHostKind.GITEA -> "commits/${enc(ref)}/status"
+            GitHostKind.GITLAB -> "repository/commits/${enc(ref)}/statuses"
+            GitHostKind.BITBUCKET -> "commit/${enc(ref)}/statuses"
+            GitHostKind.PLAIN -> error("a plain Git address has no builds")
         }
         return GitRequest("GET", "${repoBase(host)}/$path", headers(host, token), null)
     }
@@ -39,6 +45,7 @@ object BuildsApi {
 
     /** All `.apk` assets across the repo's releases, newest-release-first as returned. */
     fun parseReleases(json: String): List<Build> {
+        if (json.trimStart().startsWith("{")) return parseDownloads(json)
         val arr = JSONArray(json)
         val out = ArrayList<Build>()
         for (i in 0 until arr.length()) {
@@ -46,6 +53,16 @@ object BuildsApi {
             val version = rel.optString("tag_name").ifEmpty { rel.optString("name") }
             val branch = rel.optString("target_commitish")
             val created = rel.optString("published_at").ifEmpty { rel.optString("created_at") }
+            rel.optJSONObject("assets")?.optJSONArray("links")?.let { links ->
+                // GitLab: a release carries links, each with a name and an address, and no size.
+                for (j in 0 until links.length()) {
+                    val l = links.getJSONObject(j)
+                    val name = l.optString("name")
+                    val url = l.optString("direct_asset_url").ifEmpty { l.optString("url") }
+                    if (!name.endsWith(".apk", ignoreCase = true) && !url.endsWith(".apk", ignoreCase = true)) continue
+                    out.add(Build("${l.opt("id") ?: "$version/$name"}", version.ifEmpty { name }, name, "", rel.optString("released_at").ifEmpty { created }, url, 0L, BuildSource.RELEASE_ASSET))
+                }
+            }
             val assets = rel.optJSONArray("assets") ?: continue
             for (j in 0 until assets.length()) {
                 val a = assets.getJSONObject(j)
@@ -66,6 +83,15 @@ object BuildsApi {
             }
         }
         return out
+    }
+
+    /** Bitbucket's downloads: a page of files with a name, a size and a self link that is the file. */
+    private fun parseDownloads(json: String): List<Build> {
+        val arr = JSONObject(json).optJSONArray("values") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optString("name").endsWith(".apk", ignoreCase = true) }.map { o ->
+            val name = o.optString("name")
+            Build(name, name.removeSuffix(".apk"), name, "", o.optString("created_on"), o.optJSONObject("links")?.optJSONObject("self")?.optString("href").orEmpty(), o.optLong("size"), BuildSource.RELEASE_ASSET)
+        }
     }
 
     /** APK files on a dist-branch, from a contents-API directory listing (`GitContentsApi.listDir`). */
@@ -98,6 +124,10 @@ object BuildsApi {
     fun parseChecks(json: String, kind: GitHostKind): ChecksSummary = when (kind) {
         GitHostKind.GITHUB -> parseGithubCheckRuns(json)
         GitHostKind.GITEA -> parseGiteaStatus(json)
+        else -> when (val r = GitActionsApi.parseCombinedStatus(200, json)) {
+            is GitApiResult.Ok -> GitActionsApi.ciState(null, r.value).let { summarise(it.passing, it.failing, it.pending) }
+            is GitApiResult.Err -> ChecksSummary.NONE
+        }
     }
 
     private fun parseGithubCheckRuns(json: String): ChecksSummary {
@@ -142,17 +172,11 @@ object BuildsApi {
 
     private val FAILED_CONCLUSIONS = setOf("failure", "timed_out", "cancelled", "action_required")
 
-    private fun repoBase(host: GitHost) = "${GitContentsApi.apiBase(host)}/repos/${host.owner}/${host.repo}"
+    private fun repoBase(host: GitHost) = GitPublishSupport.repoBase(host)
 
     private fun headers(host: GitHost, token: String): Map<String, String> = mapOf(
-        "Authorization" to when (host.kind) {
-            GitHostKind.GITHUB -> "Bearer $token"
-            GitHostKind.GITEA -> "token $token"
-        },
-        "Accept" to when (host.kind) {
-            GitHostKind.GITHUB -> "application/vnd.github+json"
-            GitHostKind.GITEA -> "application/json"
-        },
+        "Authorization" to host.kind.authorization(token),
+        "Accept" to host.kind.accept,
     )
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")

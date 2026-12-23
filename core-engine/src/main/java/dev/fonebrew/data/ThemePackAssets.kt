@@ -4,8 +4,7 @@ import android.content.Context
 import dev.fonebrew.domain.extension.ThemePackCatalog
 
 /** Reads the theme packs bundled under `assets/extensions/themes/` and hands them to the pure
- *  [ThemePackCatalog]. Only bundled packs exist today; user-installed packs arrive with the
- *  install flow (docs/design/extensions.md §6). */
+ *  [ThemePackCatalog]. The ones a person added are in [InstalledThemes]. */
 object ThemePackAssets {
     private const val DIR = "extensions/themes"
 

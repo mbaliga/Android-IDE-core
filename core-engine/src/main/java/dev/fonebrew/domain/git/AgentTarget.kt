@@ -23,5 +23,5 @@ object AgentTarget {
     }
 
     /** What the user sees before Run and before Commit: host name, repo and branch. */
-    fun label(host: GitHost): String = "${host.displayName} · ${host.owner}/${host.repo} @ ${host.branch}"
+    fun label(host: GitHost): String = "${host.displayName} · ${host.title} @ ${host.branch}"
 }

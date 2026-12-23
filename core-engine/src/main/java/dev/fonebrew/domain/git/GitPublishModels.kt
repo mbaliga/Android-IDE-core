@@ -32,25 +32,26 @@ internal object GitPublishSupport {
 
     fun headers(host: GitHost, token: String, json: Boolean = false): Map<String, String> {
         val base = mapOf(
-            "Authorization" to when (host.kind) {
-                GitHostKind.GITHUB -> "Bearer $token"
-                GitHostKind.GITEA -> "token $token"
-            },
-            "Accept" to when (host.kind) {
-                GitHostKind.GITHUB -> "application/vnd.github+json"
-                GitHostKind.GITEA -> "application/json"
-            },
+            "Authorization" to host.kind.authorization(token),
+        "Accept" to host.kind.accept,
         )
         return if (json) base + ("Content-Type" to "application/json") else base
     }
 
-    fun repoBase(host: GitHost) = "${GitContentsApi.apiBase(host)}/repos/${enc(host.owner)}/${enc(host.repo)}"
+    /** The host's own path to one repository. GitLab takes `group/sub/repo` as one encoded piece. */
+    fun repoBase(host: GitHost) = "${GitContentsApi.apiBase(host)}/" + when (host.kind) {
+        GitHostKind.GITLAB -> "projects/${enc("${host.owner}/${host.repo}")}"
+        GitHostKind.BITBUCKET -> "repositories/${enc(host.owner)}/${enc(host.repo)}"
+        else -> "repos/${enc(host.owner)}/${enc(host.repo)}"
+    }
 
     fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     /** Maps a non-success status (and best-effort body) to a typed error. */
     fun error(status: Int, body: String): GitApiError {
-        val msg = runCatching { JSONObject(body).optString("message") }.getOrDefault("").take(MAX_MESSAGE)
+        // GitHub, Gitea and GitLab answer { "message": .. }; Bitbucket { "error": { "message": .. } }.
+        val msg = runCatching { JSONObject(body).let { o -> o.optJSONObject("error")?.optString("message") ?: o.optString("message") } }
+            .getOrDefault("").take(MAX_MESSAGE)
         val kind = when {
             status == 401 -> GitApiErrorKind.UNAUTHORIZED
             status == 429 -> GitApiErrorKind.RATE_LIMITED

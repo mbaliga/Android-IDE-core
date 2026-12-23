@@ -17,6 +17,7 @@ class NetworkUsesTest {
         "inference/cloud/CloudEngine.kt" to listOf("cloud-model"),
         "inference/image/CloudImageEngines.kt" to listOf("cloud-picture"),
         "inference/object3d/CloudObject3dEngines.kt" to listOf("cloud-3d"),
+        "inference/video/OkHttpVideoNet.kt" to listOf("cloud-video"),
         "data/ProviderModels.kt" to listOf("provider-models"),
         "data/ModelDownloader.kt" to listOf("model-download"),
         "data/ModelCatalogUpdater.kt" to listOf("model-list"),

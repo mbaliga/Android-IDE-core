@@ -36,4 +36,13 @@ class GitHostCredentialProviderTest {
         val c = p.credentialFor(req("github.com"))
         assertNotNull(c); assertFalse(c.toString().contains("GITHUBTOKEN"))
     }
+
+    @Test fun gitLabAndBitbucketGetTheirFixedNameAndNeverTheGroup() {
+        val more = listOf(host("gl", GitHostKind.GITLAB, "", "group/sub"), host("bb", GitHostKind.BITBUCKET, "", "team"), host("own", GitHostKind.PLAIN, "https://box.example.org/n.git", "me"))
+        val q = GitHostCredentialProvider({ more }, { "T-$it" })
+        assertEquals("oauth2" to "T-gl", q.credentialFor(req("gitlab.com"))!!.let { it.username to it.password() })
+        assertEquals("x-token-auth" to "T-bb", q.credentialFor(req("bitbucket.org"))!!.let { it.username to it.password() })
+        assertEquals("me" to "T-own", q.credentialFor(req("box.example.org"))!!.let { it.username to it.password() })
+        assertNull(q.credentialFor(req("api.bitbucket.org")))
+    }
 }

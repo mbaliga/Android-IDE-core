@@ -100,6 +100,7 @@ import dev.fonebrew.data.entity.VersionEntity
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messageNodeDao(): MessageNodeDao
+    abstract fun nodeSyncDao(): dev.fonebrew.data.dao.NodeSyncDao
     abstract fun tokenCountDao(): TokenCountDao
     abstract fun embeddingDao(): EmbeddingDao
     abstract fun ledgerDao(): LedgerDao

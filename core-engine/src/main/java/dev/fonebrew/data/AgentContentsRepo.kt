@@ -55,3 +55,31 @@ class AgentContentsRepo(
         RepoOutcome.Failed(e.message?.take(120) ?: e::class.java.simpleName)
     }
 }
+
+/**
+ * The same view where files come by Git ([dev.fonebrew.domain.git.GitHostKind.usesGitForFiles]). The
+ * branch is fetched once, before the first look, and stays as it was for the whole run.
+ */
+class AgentMirrorRepo(private val mirror: dev.fonebrew.domain.git.RepoMirror) : AgentRepo {
+    private val fetched = kotlinx.coroutines.sync.Mutex()
+    private var fresh = false
+
+    private suspend fun <T> look(body: suspend () -> T?): RepoOutcome<T> = try {
+        fetched.lock()
+        try { if (!fresh) { mirror.refresh(); fresh = true } } finally { fetched.unlock() }
+        body()?.let { RepoOutcome.Ok(it) } ?: RepoOutcome.Missing
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        RepoOutcome.Failed(e.message?.take(120) ?: e::class.java.simpleName)
+    }
+
+    override suspend fun list(path: String): RepoOutcome<List<RepoEntry>> =
+        look { mirror.list(path)?.map { RepoEntry(name = it.name, path = it.path, isDir = it.isDir, size = it.size) } }
+
+    override suspend fun read(path: String): RepoOutcome<String> = look { mirror.read(path)?.toString(Charsets.UTF_8) }
+}
+
+/** The right view of [host] for the agent. */
+internal fun agentRepoFor(transport: GitTransport, mirrors: GitMirrors?, host: GitHost, token: String): AgentRepo =
+    if (host.kind.usesGitForFiles) AgentMirrorRepo((mirrors ?: error("Git isn't set up here.")).of(host, token)) else AgentContentsRepo(transport, host, token)

@@ -20,6 +20,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.asystemofcells.interactionmode.InteractionMode
+import dev.fonebrew.data.video.VideoJobs
+import dev.fonebrew.domain.extension.ThemeColors
+import dev.fonebrew.domain.extension.ThemeFile
+import dev.fonebrew.domain.video.VideoProviderKind
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.docs.AddResult
 import dev.fonebrew.docs.SamplePdf
@@ -172,6 +176,10 @@ class UiTourTest {
         stop("02-chat-voice") { tap("Skeptic") }
         back()
         back()
+        seedVideo()
+        stop("02-chat-video") { room("Chats"); tap("A boat leaving harbor at dawn") }
+        stop("02-chat-video-new") { tap("Add to this message"); tap("A video") }
+        back()
         stop("02-chats") { room("Chats") }
         stop("02-chats-projects") { tap("Projects") }
         stop("02-chats-tidy") { tap("Tidy up") }
@@ -191,9 +199,12 @@ class UiTourTest {
 
         stop("03-settings") { room("Settings") }
         stop("03-settings-copies") { byLabel("Every week").performScrollTo() }
+        stop("03-settings-theme") { tap("Sea") }
+        back()
         stop("03-settings-cloud") { tap("Models"); tap("Cloud, your key") }
         stop("03-settings-cloud-key") { tap("Groq") }
-        runCatching { tap("On this phone") }
+        stop("03-settings-video") { tap("Video") }
+        runCatching { tap("Text"); tap("On this phone") }
         for (t in listOf("Models", "Dev", "About")) stop("03-settings-${t.lowercase()}") { tap(t) }
         stop("03-settings-model-list") { tap("Models"); byLabel("Get the newest").performScrollTo() }
         stop("03-settings-me") { tap("General"); tap("Me · Myself · I") }
@@ -315,6 +326,26 @@ class UiTourTest {
         container.sessionStore.toggleBookmark("tour-1")
     }
 
+    /** A finished video in a chat, someone to make the next one, and a theme from a file. The key is made up and never used. */
+    private fun seedVideo() = kotlinx.coroutines.runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val now = System.currentTimeMillis()
+        container.videoProviderStore.add(VideoProviderKind.RUNWAY, "tour")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("clip.mp4").use { from ->
+            java.io.File(app.filesDir, "videos/tour-video.mp4").apply { parentFile!!.mkdirs() }.outputStream().use { from.copyTo(it) }
+        }
+        val sea = ThemeColors("#06131A", "#0D1E27", "#152A35", "#24404E", "#1B3440", "#EAF6FB", "#9DB8C4")
+        (ThemeFile.open(ThemeFile.write("Sea", "Ada", "DARK", "#2DD4BF", 0.2f, "", sea).toByteArray()) as? ThemeFile.Outcome.Good)?.let(container.installedThemes::add)
+        if (container.repository.tree().allNodes().any { it.id == "tour-video-1" }) return@runBlocking
+        container.repository.insert(MessageNode(id = "tour-video-1", parentId = null, role = Role.USER, content = "A boat leaving harbor at dawn", createdAt = now - 400_000))
+        container.repository.insert(
+            MessageNode(
+                id = "tour-video-2", parentId = "tour-video-1", role = Role.ASSISTANT, content = "A 4 second video from Runway.", createdAt = now - 390_000,
+                modelId = "cloud:video:runway", metadata = VideoJobs.metadata("tour-video", VideoProviderKind.RUNWAY, 4),
+            ),
+        )
+    }
+
     /** A PDF, a chat that answers from it, and a loop made from it. */
     private fun seedDocument() = kotlinx.coroutines.runBlocking {
         val now = System.currentTimeMillis()
@@ -350,6 +381,6 @@ class UiTourTest {
 
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 53
+        const val MIN_SHOTS = 57
     }
 }

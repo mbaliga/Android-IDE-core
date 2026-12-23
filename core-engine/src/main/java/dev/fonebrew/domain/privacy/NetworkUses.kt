@@ -52,6 +52,13 @@ object NetworkUses {
             Reach.INTERNET,
         ),
         NetworkUse(
+            "cloud-video", "A cloud provider makes a video",
+            "You ask for a video and tap the button with its price. Fonebrew then asks how it is going until it is done, also after you reopen the app.",
+            "The video provider you added, and the address it gives for the finished file, which doesn't get your key.",
+            "What you asked for, the picture it starts from if you chose one, and your key for that provider.",
+            Reach.INTERNET,
+        ),
+        NetworkUse(
             "provider-models", "Which models a provider has",
             "You tap to see a provider's models while adding it.",
             "That provider.",
@@ -81,7 +88,7 @@ object NetworkUses {
         ),
         NetworkUse(
             "git", "Your Git host",
-            "You connect one, then browse, clone, pull, push, publish, back up, run its builds or get a build from it. The agent asks you before it pulls or pushes.",
+            "You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. The agent asks you before it pulls or pushes.",
             "The host you added.",
             "Your sign-in for that host, and the files and messages you push.",
             Reach.INTERNET,
@@ -151,7 +158,7 @@ object NetworkUses {
         ),
         NetworkUse(
             "phone-speech", "The phone's own speech",
-            "You dictate, talk, or have an answer read aloud.",
+            "You dictate, talk, have an answer read aloud, or attach a video with sound.",
             "Android's speech on this phone. Fonebrew asks for the offline kind only. Android may fetch a language pack itself.",
             "Nothing from Fonebrew.",
             Reach.OTHERS,

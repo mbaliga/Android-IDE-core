@@ -44,6 +44,9 @@ class GitHostStore(context: Context) {
     fun token(id: String): String? =
         prefs.getString(tokenEntry(id), null)?.let { runCatching { KeystoreSecret.decrypt(it) }.getOrNull() }
 
+    /** A plain Git address may need no token: it can be open to all, or use a saved SSH key. */
+    fun canSignIn(host: GitHost): Boolean = host.kind == GitHostKind.PLAIN || hasToken(host.id)
+
     fun hasToken(id: String): Boolean = prefs.contains(tokenEntry(id))
 
     fun newId(): String = UUID.randomUUID().toString()

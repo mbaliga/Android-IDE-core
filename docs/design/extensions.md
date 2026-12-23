@@ -105,7 +105,10 @@ workspace-write grants without an extra confirmation.
 - `domain/extension/ExtensionManifest.kt` — kinds, capabilities, strict validation.
 - `domain/extension/ThemePack.kt` — theme payload, `Apply` plan, catalog that *reports* rejected packs.
 - `data/ThemePackAssets.kt` — loads bundled packs from `assets/extensions/themes/`.
-- `ui/theme/ThemePicker.kt` — "Theme packs" row (rendering is owner-verified only).
+- `domain/extension/ThemeFile.kt`, `ThemeCheck.kt` and `data/InstalledThemes.kt`: a theme from a file, checked for
+  size, depth, hidden characters and WCAG AA contrast before it is shown (`docs/format/theme.md`).
+- `ui/theme/ThemePicker.kt` and `ThemeFiles.kt`: the themes, adding one from a file with a preview first, removing
+  one, saving the current look. Themes aren't signed, and the sheet names who made one only as the file says it.
 - Tests: `domain/extension/*` including a test that fails the build if any bundled pack is invalid.
 
 ## 7. Open decisions

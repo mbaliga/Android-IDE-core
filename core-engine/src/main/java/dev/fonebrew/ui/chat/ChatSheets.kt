@@ -125,7 +125,9 @@ fun AddSheet(
     onDocument: () -> Unit,
     onPhoto: () -> Unit,
     onCamera: () -> Unit,
+    onVideo: () -> Unit,
     onMakeImage: () -> Unit,
+    onMakeVideo: () -> Unit,
     onMake3d: () -> Unit,
     onOpen3dFile: () -> Unit,
     onWebSearch: (Boolean) -> Unit,
@@ -141,6 +143,7 @@ fun AddSheet(
     )
     SheetRow("Photo", HyleGlyph.IMAGE, noSight, enabled = sees, onClick = onPhoto)
     SheetRow("Camera", HyleGlyph.CAMERA, noSight, enabled = sees, onClick = onCamera)
+    SheetRow("Video", HyleGlyph.PLAY, noSight ?: "Pictures from it, and what is said, taken on this phone", enabled = sees, onClick = onVideo)
     SheetRow(
         "Search the web", HyleGlyph.GLOBE,
         when {
@@ -162,6 +165,7 @@ fun AddSheet(
     }
     SheetHeading("Make")
     SheetRow("An image", HyleGlyph.IMAGE, onClick = onMakeImage)
+    SheetRow("A video", HyleGlyph.PLAY, onClick = onMakeVideo)
     SheetRow("A 3D object", HyleGlyph.SOLID, onClick = onMake3d)
     SheetRow("Open a 3D file", HyleGlyph.FORWARD, onClick = onOpen3dFile)
 }

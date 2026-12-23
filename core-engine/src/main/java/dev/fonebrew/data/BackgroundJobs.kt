@@ -44,6 +44,9 @@ class BackgroundJobs {
         }
     }
 
+    /** Takes away one the person stopped themselves, so nothing is said about it. */
+    fun drop(id: String) = _jobs.update { list -> list.filter { it.id != id } }
+
     /** Drops finished jobs older than [maxAgeMillis] — called opportunistically on read, not on a timer. */
     fun prune(maxAgeMillis: Long = 5 * 60_000L) {
         val cutoff = System.currentTimeMillis() - maxAgeMillis

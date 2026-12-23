@@ -37,6 +37,8 @@ object GitLookupApi {
         val url = when (kind) {
             GitHostKind.GITHUB -> "${base(kind, baseUrl)}/user/repos?sort=pushed&per_page=100"
             GitHostKind.GITEA  -> "${base(kind, baseUrl)}/repos/search?limit=50&sort=updated"
+            GitHostKind.GITLAB -> "${base(kind, baseUrl)}/projects?membership=true&simple=true&order_by=last_activity_at&per_page=100"
+            else -> error("${kind.label} is connected by its repository address")
         }
         return GitRequest("GET", url, headers(kind, token), null)
     }
@@ -54,16 +56,26 @@ object GitLookupApi {
                 name  = o.optString("full_name"),
                 email = o.optString("email"),
             )
+            else -> UserInfo(
+                login = o.optString("username"),
+                name  = o.optString("name"),
+                email = o.optString("commit_email").ifEmpty { o.optString("email") },
+            )
         }
     }
 
     fun parseRepos(json: String, kind: GitHostKind): List<RepoInfo> {
         val arr: JSONArray = when (kind) {
-            GitHostKind.GITHUB -> JSONArray(json)
+            GitHostKind.GITHUB, GitHostKind.GITLAB, GitHostKind.BITBUCKET, GitHostKind.PLAIN -> JSONArray(json)
             GitHostKind.GITEA  -> JSONObject(json).optJSONArray("data") ?: JSONArray()
         }
         return (0 until arr.length()).map { i ->
             val r = arr.getJSONObject(i)
+            if (kind == GitHostKind.GITLAB) {
+                // group/sub/project: everything before the last piece is where it lives.
+                val path = r.optString("path_with_namespace")
+                return@map RepoInfo(path.substringBeforeLast('/'), path.substringAfterLast('/'), r.optString("default_branch", "main").ifEmpty { "main" }, r.optString("visibility", "private") != "public")
+            }
             val ownerLogin = r.optJSONObject("owner")?.optString("login") ?: ""
             RepoInfo(
                 owner         = ownerLogin,
@@ -77,16 +89,12 @@ object GitLookupApi {
     private fun base(kind: GitHostKind, baseUrl: String): String = when (kind) {
         GitHostKind.GITHUB -> "https://api.github.com"
         GitHostKind.GITEA  -> baseUrl.trimEnd('/') + "/api/v1"
+        GitHostKind.GITLAB -> baseUrl.ifBlank { kind.defaultBaseUrl }.trimEnd('/') + "/api/v4"
+        else -> error("${kind.label} is connected by its repository address")
     }
 
     private fun headers(kind: GitHostKind, token: String): Map<String, String> = mapOf(
-        "Authorization" to when (kind) {
-            GitHostKind.GITHUB -> "Bearer $token"
-            GitHostKind.GITEA  -> "token $token"
-        },
-        "Accept" to when (kind) {
-            GitHostKind.GITHUB -> "application/vnd.github+json"
-            GitHostKind.GITEA  -> "application/json"
-        },
+        "Authorization" to kind.authorization(token),
+        "Accept" to kind.accept,
     )
 }

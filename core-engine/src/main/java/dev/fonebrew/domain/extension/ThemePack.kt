@@ -3,12 +3,11 @@ package dev.fonebrew.domain.extension
 import org.json.JSONObject
 
 /**
- * A theme extension's payload: the same four appearance knobs the in-app ThemePicker already
- * exposes (mode, accent, texture, ambient gradient) — nothing more. A theme pack never carries
- * code and can never reach beyond appearance (its manifest may only request
- * [ExtensionCapability.APPEARANCE_WRITE]). Accent legibility is NOT re-checked here on purpose:
- * Hyle's ramp derivation + contrast clamp already keep any accent AA-legible in both modes
- * downstream, so a pack can't produce an unreadable UI by choosing a bad accent.
+ * A theme extension's payload: the four appearance knobs the in-app ThemePicker exposes (mode,
+ * accent, texture, ambient gradient) and, optionally, the seven grounds and text [colors]. A theme
+ * pack never carries code and can never reach beyond appearance (its manifest may only request
+ * [ExtensionCapability.APPEARANCE_WRITE]). This only reads it; [ThemeCheck] says whether it can be
+ * read by a person, and [ThemeFile] is the door for one from outside.
  */
 data class ThemePack(
     val manifest: ExtensionManifest,
@@ -20,21 +19,23 @@ data class ThemePack(
     val texture: Float,
     /** `#RRGGBB`, or null for no ambient gradient. */
     val gradient: String?,
+    /** Its own grounds and words, or null for the app's. Never the colours that say something. */
+    val colors: ThemeColors? = null,
 ) {
     /** The exact calls the app makes to apply this theme — kept as data so it is JVM-testable. */
-    data class Apply(val mode: String, val accent: String, val texture: Float, val gradient: String)
+    data class Apply(val mode: String, val accent: String, val texture: Float, val gradient: String, val colors: String = "")
 
     /** True when the app's current appearance is exactly this pack — how the picker marks the active chip. */
-    fun isActive(mode: String, accent: String, texture: Float, gradient: String): Boolean {
+    fun isActive(mode: String, accent: String, texture: Float, gradient: String, colors: String = ""): Boolean {
         val a = toApply()
         return a.mode == mode && a.accent.equals(accent, ignoreCase = true) &&
-            kotlin.math.abs(a.texture - texture) < 0.005f && a.gradient.equals(gradient, ignoreCase = true)
+            kotlin.math.abs(a.texture - texture) < 0.005f && a.gradient.equals(gradient, ignoreCase = true) && a.colors == colors
     }
 
-    fun toApply(): Apply = Apply(mode = mode, accent = accent.uppercase(), texture = texture, gradient = gradient?.uppercase().orEmpty())
+    fun toApply(): Apply = Apply(mode = mode, accent = accent.uppercase(), texture = texture, gradient = gradient?.uppercase().orEmpty(), colors = colors?.encode().orEmpty())
 
     companion object {
-        private val HEX = Regex("^#[0-9A-Fa-f]{6}$")
+        internal val HEX = Regex("^#[0-9A-Fa-f]{6}$")
         private val MODES = setOf("SYSTEM", "LIGHT", "DARK")
 
         fun parse(json: String): Result {
@@ -54,9 +55,17 @@ data class ThemePack(
             if (texture.isNaN() || texture < 0.0 || texture > 1.0) errors += "theme.texture must be a number from 0 to 1"
             val gradient = if (t.has("gradient") && !t.isNull("gradient")) t.optString("gradient") else null
             if (gradient != null && !HEX.matches(gradient)) errors += "theme.gradient must be #RRGGBB or omitted"
+            var colors: ThemeColors? = null
+            if (t.has("colors") && !t.isNull("colors")) {
+                val given = t.optJSONObject("colors")
+                val values = ThemeColors.NAMES.map { given?.optString(it).orEmpty() }
+                ThemeColors.NAMES.zip(values).filterNot { HEX.matches(it.second) }.forEach { errors += "theme.colors.${it.first} must be #RRGGBB" }
+                if (mode == "SYSTEM") errors += "theme.mode must be LIGHT or DARK when theme.colors is given"
+                colors = ThemeColors.of(values)
+            }
 
             if (errors.isNotEmpty()) return Result.Failure(errors)
-            return Result.Success(ThemePack(manifest, mode, accent, texture.toFloat(), gradient))
+            return Result.Success(ThemePack(manifest, mode, accent, texture.toFloat(), gradient, colors))
         }
     }
 

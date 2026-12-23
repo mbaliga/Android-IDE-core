@@ -3,6 +3,7 @@ package dev.fonebrew.domain.builds
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
+import dev.fonebrew.domain.git.GitPublishSupport
 import dev.fonebrew.domain.git.GitRequest
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -18,6 +19,16 @@ import java.net.URLEncoder
  */
 object CiTrigger {
 
+    /**
+     * GitLab and Bitbucket keep one pipeline per repository rather than a list of files to start, so
+     * there it is this one entry and nothing is asked of the host.
+     */
+    fun fixedWorkflows(kind: GitHostKind): List<Workflow>? = when (kind) {
+        GitHostKind.GITLAB, GitHostKind.BITBUCKET -> listOf(Workflow("pipeline", "Pipeline", "", "active"))
+        GitHostKind.PLAIN -> emptyList()
+        else -> null
+    }
+
     // ---- request builders ----
 
     /** GET the repo's workflow definitions ("*.yml" files in ".github/workflows/"). */
@@ -30,6 +41,13 @@ object CiTrigger {
      * Requires the workflow to have `on: workflow_dispatch:` in its YAML.
      */
     fun dispatch(host: GitHost, workflowId: String, ref: String, token: String): GitRequest {
+        if (host.kind == GitHostKind.GITLAB) {
+            return GitRequest("POST", "${GitPublishSupport.repoBase(host)}/pipeline?ref=${enc(ref)}", headers(host, token) + ("Content-Type" to "application/json"), "{}")
+        }
+        if (host.kind == GitHostKind.BITBUCKET) {
+            val target = JSONObject().put("type", "pipeline_ref_target").put("ref_type", "branch").put("ref_name", ref)
+            return GitRequest("POST", "${GitPublishSupport.repoBase(host)}/pipelines/", headers(host, token) + ("Content-Type" to "application/json"), JSONObject().put("target", target).toString())
+        }
         val body = JSONObject().apply { put("ref", ref) }.toString()
         return GitRequest(
             "POST",
@@ -92,6 +110,12 @@ object CiTrigger {
         workflowId: String? = null,
         branch: String? = null,
     ): GitRequest {
+        if (host.kind == GitHostKind.GITLAB) {
+            return GitRequest("GET", "${GitPublishSupport.repoBase(host)}/pipelines?per_page=20" + (branch?.let { "&ref=${enc(it)}" } ?: ""), headers(host, token), null)
+        }
+        if (host.kind == GitHostKind.BITBUCKET) {
+            return GitRequest("GET", "${GitPublishSupport.repoBase(host)}/pipelines/?sort=-created_on&pagelen=20", headers(host, token), null)
+        }
         val base = "${actionsBase(host)}/runs"
         val params = buildList {
             if (workflowId != null) add("workflow_id=${enc(workflowId)}")
@@ -125,6 +149,14 @@ object CiTrigger {
 
     /** Parse a `GET /actions/runs` response into a flat run list. */
     fun parseRuns(json: String, kind: GitHostKind): List<WorkflowRun> {
+        if (kind == GitHostKind.GITLAB) {
+            val arr = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map(::gitlabRun)
+        }
+        if (kind == GitHostKind.BITBUCKET) {
+            val arr = runCatching { JSONObject(json).optJSONArray("values") }.getOrNull() ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map(::bitbucketRun)
+        }
         val arr = runCatching { JSONObject(json).optJSONArray("workflow_runs") }.getOrNull()
             ?: return emptyList()
         val out = ArrayList<WorkflowRun>()
@@ -133,6 +165,39 @@ object CiTrigger {
             out.add(readRun(r))
         }
         return out
+    }
+
+    private fun gitlabRun(r: JSONObject): WorkflowRun {
+        val (status, conclusion) = when (r.optString("status")) {
+            "success" -> "completed" to "success"
+            "failed" -> "completed" to "failure"
+            "canceled" -> "completed" to "cancelled"
+            "skipped" -> "completed" to "skipped"
+            "running", "canceling" -> "in_progress" to null
+            else -> "queued" to null
+        }
+        return WorkflowRun(
+            id = r.optLong("id"), name = "Pipeline", workflowName = r.optString("name").takeIf { it.isNotBlank() && it != "null" } ?: "Pipeline ${r.optLong("id")}",
+            headBranch = r.optString("ref"), event = r.optString("source"), status = status, conclusion = conclusion,
+            createdAt = r.optString("created_at"), updatedAt = r.optString("updated_at"), htmlUrl = r.optString("web_url"), headSha = r.optString("sha"),
+        )
+    }
+
+    private fun bitbucketRun(r: JSONObject): WorkflowRun {
+        val state = r.optJSONObject("state")
+        val result = state?.optJSONObject("result")?.optString("name")
+        val (status, conclusion) = when (state?.optString("name")) {
+            "COMPLETED" -> "completed" to when (result) { "SUCCESSFUL" -> "success"; "STOPPED" -> "cancelled"; else -> "failure" }
+            "IN_PROGRESS" -> "in_progress" to null
+            else -> "queued" to null
+        }
+        val target = r.optJSONObject("target")
+        return WorkflowRun(
+            id = r.optLong("build_number"), name = "Pipeline", workflowName = "Pipeline ${r.optLong("build_number")}",
+            headBranch = target?.optString("ref_name").orEmpty(), event = r.optJSONObject("trigger")?.optString("name").orEmpty().lowercase(),
+            status = status, conclusion = conclusion, createdAt = r.optString("created_on"), updatedAt = r.optString("completed_on"),
+            htmlUrl = "", headSha = target?.optJSONObject("commit")?.optString("hash").orEmpty(),
+        )
     }
 
     private fun readRun(r: JSONObject): WorkflowRun = WorkflowRun(
@@ -159,14 +224,8 @@ object CiTrigger {
         "${GitContentsApi.apiBase(host)}/repos/${host.owner}/${host.repo}/actions"
 
     private fun headers(host: GitHost, token: String): Map<String, String> = mapOf(
-        "Authorization" to when (host.kind) {
-            GitHostKind.GITHUB -> "Bearer $token"
-            GitHostKind.GITEA -> "token $token"
-        },
-        "Accept" to when (host.kind) {
-            GitHostKind.GITHUB -> "application/vnd.github+json"
-            GitHostKind.GITEA -> "application/json"
-        },
+        "Authorization" to host.kind.authorization(token),
+        "Accept" to host.kind.accept,
     )
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
