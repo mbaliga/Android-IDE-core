@@ -26,7 +26,7 @@ routing-engine material today — this is genuinely greenfield. The nearest real
 `core-engine`'s already-shipped `data/DeviceRepo.kt` (§1(e)) and `domain/remote/*` SSH spine
 (§1(h)), which this contract is written to be adaptable *over*, not to replace — a future provider
 implementation wraps `RemoteSessionDriver`/`SshjTransport`, it does not reinvent them. Package
-paths cited anywhere below use the real `core-engine/src/main/java/dev/aarso/...` location (WP-0
+paths cited anywhere below use the real `core-engine/src/main/java/dev/fonebrew/...` location (WP-0
 survey correction to the stale `app/src/main/java/...` claim in both repos' `CLAUDE.md`), and the
 real CI gate command is `./gradlew --no-daemon :core-engine:testFullDebugUnitTest
 :core-engine:testPlayDebugUnitTest :core-engine:checkLicense` (read from `.github/workflows/
@@ -350,10 +350,10 @@ keep this domain's `ConformanceSuite` instance genuinely eight-row, per FB-RAT-D
 - **FB-RAT-EXE-011's release signing route** — `docs/non_ratified/DEFERRED_DECISIONS.md`, owned by
   a separate agent/session (§4.5).
 - **Loop Engineering's adaptation of `GraphRunner`/`LoopBudget`/`GraphRunLedger`**
-  (`core-engine/src/main/java/dev/aarso/domain/loop/`) — WP-1L, not this document. An
+  (`core-engine/src/main/java/dev/fonebrew/domain/loop/`) — WP-1L, not this document. An
   `ExecutionRequest` with `operation.operationClass: AGENT_LOOP` (§4.2) is how a future Loop-run
   adapter would invoke this contract, but this document does not specify that adapter.
-- **Device Broker** (WP-0 survey §1(e)) — `core-engine/src/main/java/dev/aarso/data/DeviceRepo.kt`
+- **Device Broker** (WP-0 survey §1(e)) — `core-engine/src/main/java/dev/fonebrew/data/DeviceRepo.kt`
   + `domain/device` + the SSH spine (`domain/remote/*`) are the real substrate a `SSH_HOST` /
   `RASPBERRY_PI` `ExecutionProvider` implementation would wrap; this document specifies the
   contract such an implementation must satisfy, not the implementation itself.

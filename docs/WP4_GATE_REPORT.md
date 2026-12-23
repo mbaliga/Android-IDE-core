@@ -18,7 +18,7 @@ WP-2 has used — `./gradlew :core-engine:testFullDebugUnitTest`.
 
 ## 0. What was built
 
-All under `core-engine/src/main/java/dev/aarso/`:
+All under `core-engine/src/main/java/dev/fonebrew/`:
 
 - `domain/authority/CapabilityRegistry.kt` — a compile-time mirror of
   `schemas/loops/registries/capability-ids.v1.json` (the frozen WP-1L-G0 registry), giving

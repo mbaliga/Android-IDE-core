@@ -1,6 +1,6 @@
 # WatchBrew native demo — milestone M1
 
-A standalone Wear OS application in ide-core. Application ID: `dev.aarso.watchbrew.demo`.
+A standalone Wear OS application in ide-core. Application ID: `dev.fonebrew.watchbrew.demo`.
 Target device: Galaxy Watch8 LTE. Minimum Android API: 30. No phone/core-engine/native-model
 module dependency. Wear Compose 1.5.0 matches the existing Compose 1.8 BOM; new AndroidX
 runtime libraries are Apache-2.0 and covered by this module's license gate.

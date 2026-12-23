@@ -22,8 +22,8 @@ resolver — the same tradeoff, made for the same reason.
 
 **Repo-placement note (WP-0 survey, `docs/WP0_SURVEY.md` §1(b)):** no repo in the constellation
 has anything resembling a Workspace Kernel today — this is genuinely greenfield. The natural home
-for an eventual implementation is `core-engine/src/main/java/dev/aarso/domain/workspace/` (a new
-package; the real application code lives under `core-engine/src/main/java/dev/aarso/...`, not
+for an eventual implementation is `core-engine/src/main/java/dev/fonebrew/domain/workspace/` (a new
+package; the real application code lives under `core-engine/src/main/java/dev/fonebrew/...`, not
 `app/src/main/java/...` — CLAUDE.md's repo map is stale on this point, per the WP-0 survey). This
 document does not itself add that package; it specifies the contract an eventual implementation
 of it must satisfy.
@@ -90,7 +90,7 @@ ambiguous raw paths.
 
 Five providers, closed vocabulary: `LOCAL` (on-device filesystem), `SAF` (Android Storage Access
 Framework), `SSH` (a remote host over the real `sshj`-backed SSH lane — WP0_SURVEY.md §1(h), not
-greenfield, already exists at `core-engine/src/main/java/dev/aarso/domain/remote/`), `SNAPSHOT` (a
+greenfield, already exists at `core-engine/src/main/java/dev/fonebrew/domain/remote/`), `SNAPSHOT` (a
 point-in-time, read-only view backed by a `RecoverySnapshot`), `VIRTUAL` (a synthetic resource
 with no backing store — an unsaved scratch buffer, a generated diff view).
 
@@ -158,7 +158,7 @@ history-rewriting operation on the same `RepositoryState` while `operationLock` 
 > **Proposed decision (not self-ratified) — for the non-ratified-registers agent to log as a new
 > `FB-RAT-*-NEW` entry.** Per WP-0 survey §3: no repo in this constellation has JGit or any git
 > library as a dependency today — all existing git integration
-> (`core-engine/src/main/java/dev/aarso/domain/git/GitContentsApi.kt`, `GitTreeApi.kt`) is pure
+> (`core-engine/src/main/java/dev/fonebrew/domain/git/GitContentsApi.kt`, `GitTreeApi.kt`) is pure
 > REST request-builders against GitHub/Gitea, executed by an injected transport. For a real
 > `RepositoryState`/operation-lock implementation, the independent validation pass that reviewed
 > this work package recommends: **JGit** for the read/status/commit paths (a working-tree-level
@@ -166,7 +166,7 @@ history-rewriting operation on the same `RepositoryState` while `operationLock` 
 > computed against an actual `.git` directory rather than parsed from a host's REST response);
 > **evaluate libgit2-JNI (`git24j`)** for merge/rebase/conflict, where JGit's pure-JVM merge
 > machinery is a known weaker spot; and note that **history-rewriting ops MAY also route through
-> the SSH lane** (already real — `core-engine/src/main/java/dev/aarso/domain/remote/`, WP0_SURVEY.md
+> the SSH lane** (already real — `core-engine/src/main/java/dev/fonebrew/domain/remote/`, WP0_SURVEY.md
 > §1(h)) as an alternative to an embedded git library, executing `git rebase`/`git reset` etc. on
 > a remote host the user already trusts. This is a **proposal**, not a decision this document is
 > authorized to make — it is recorded here, in the section the task brief asked for it, purely so
@@ -477,7 +477,7 @@ example per schema — each is byte-identical to its `fixtures/workspace/valid/*
   "bufferId": "01J8ZR8Y1A3C5E7G9J1L3N5P7R",
   "resourceUri": {
     "provider": "LOCAL",
-    "raw": "local:///storage/emulated/0/Android-IDE-core/core-engine/src/main/java/dev/aarso/domain/loop/GraphRunner.kt",
+    "raw": "local:///storage/emulated/0/Android-IDE-core/core-engine/src/main/java/dev/fonebrew/domain/loop/GraphRunner.kt",
     "displayPath": "core-engine/.../GraphRunner.kt",
     "unknownFields": {}
   },
@@ -511,7 +511,7 @@ exercises the `SAVE_FAILED` + `lastSaveError` branch (added after this schema's 
       "bufferId": "01J8ZR8Y1A3C5E7G9J1L3N5P7R",
       "resourceUri": {
         "provider": "LOCAL",
-        "raw": "local:///storage/emulated/0/Android-IDE-core/core-engine/src/main/java/dev/aarso/domain/loop/GraphRunner.kt",
+        "raw": "local:///storage/emulated/0/Android-IDE-core/core-engine/src/main/java/dev/fonebrew/domain/loop/GraphRunner.kt",
         "displayPath": "core-engine/.../GraphRunner.kt",
         "unknownFields": {}
       },
@@ -538,7 +538,7 @@ exercises the `SAVE_FAILED` + `lastSaveError` branch (added after this schema's 
   "bufferId": "01J8ZR8Y1A3C5E7G9J1L3N5P7R",
   "resourceUri": {
     "provider": "LOCAL",
-    "raw": "local:///storage/emulated/0/Android-IDE-core/core-engine/src/main/java/dev/aarso/domain/loop/GraphRunner.kt",
+    "raw": "local:///storage/emulated/0/Android-IDE-core/core-engine/src/main/java/dev/fonebrew/domain/loop/GraphRunner.kt",
     "displayPath": "core-engine/.../GraphRunner.kt",
     "unknownFields": {}
   },

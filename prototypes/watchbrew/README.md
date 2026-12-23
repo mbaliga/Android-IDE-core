@@ -2,7 +2,7 @@
 > @ `73fbbc8`. The web mock below is the M0 interaction-contract artifact of
 > `docs/design/watchbrew-remote-concept.md` (run its state tests: `node model.test.cjs` — green at
 > salvage time). `native-m1-snapshot/` preserves that branch's parallel Wear module (fake-host demo,
-> package dev.aarso.watchbrew) as NON-BUILT reference only — the shipped `:watchbrew` module (v1)
+> package dev.fonebrew.watchbrew) as NON-BUILT reference only — the shipped `:watchbrew` module (v1)
 > supersedes it; the draft/outbox Session state machine in the snapshot is the part v2 should mine.
 
 # WatchBrew interaction prototype

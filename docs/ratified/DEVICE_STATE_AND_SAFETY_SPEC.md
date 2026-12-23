@@ -31,13 +31,13 @@ resolver.
 **Repo-placement note (WP-0 survey, `docs/WP0_SURVEY.md` §1(e)).** There is no existing
 "Device Broker" abstraction by that name anywhere in the constellation, but there is real
 substrate this domain's eventual implementation would wrap, not reinvent:
-`core-engine/src/main/java/dev/aarso/data/DeviceRepo.kt` (runs a `DeviceRecipe` → `ExecRequest`
+`core-engine/src/main/java/dev/fonebrew/data/DeviceRepo.kt` (runs a `DeviceRecipe` → `ExecRequest`
 over the SSH spine via `RemoteSessionDriver`, only proceeds on an already-vetted host, returns
-raw streamed output, never paraphrased) plus `core-engine/src/main/java/dev/aarso/domain/device/`
+raw streamed output, never paraphrased) plus `core-engine/src/main/java/dev/fonebrew/domain/device/`
 (the WP-0 survey confirms this package exists as one of `core-engine`'s 40 `domain/` subpackages;
 it flags `ArduinoCli`/`usb/IntelHex`+`Stk500` as CLAUDE.md-sourced claims not independently
 re-verified in that survey pass). All package paths cited anywhere in this document use the real
-`core-engine/src/main/java/dev/aarso/...` location, not the stale `app/src/main/java/...` claim
+`core-engine/src/main/java/dev/fonebrew/...` location, not the stale `app/src/main/java/...` claim
 in both repos' `CLAUDE.md` files. The real CI gate command is
 `./gradlew --no-daemon :core-engine:testFullDebugUnitTest :core-engine:testPlayDebugUnitTest
 :core-engine:checkLicense` (read from `.github/workflows/ci.yml`, not from either stale
@@ -390,7 +390,7 @@ JSON, each adversarial fixture with a sibling `.expected.txt`).
 - **`FB-RAT-DEV-008`'s 20-cycle reference-board gate** — an `OWNER_GATES.md` item (§8), not a file
   this session creates or closes.
 - **A `DeviceBroker`/`DeviceProvider` runtime interface** — not specified in this work package;
-  `core-engine/src/main/java/dev/aarso/data/DeviceRepo.kt` + `domain/device` (WP-0 survey §1(e))
+  `core-engine/src/main/java/dev/fonebrew/data/DeviceRepo.kt` + `domain/device` (WP-0 survey §1(e))
   are the real substrate a future implementation would wrap.
 - **`docs/ratified/DISTRIBUTION_CAPABILITY_SPLIT.md`** — this document's sibling in the
   device+distribution work package; no dependency either direction, grouped by owning agent only.

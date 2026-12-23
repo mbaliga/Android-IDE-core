@@ -44,7 +44,7 @@ WORKSPACE_KERNEL_SPEC.md` §2.5 (`RepositoryState` / `operationLock`).
 
 **Proposal text (restated verbatim from source):** Per the WP-0 survey (`docs/WP0_SURVEY.md`
 §3), no repo in this constellation has JGit or any git library as a dependency today — all
-existing git integration (`core-engine/src/main/java/dev/aarso/domain/git/GitContentsApi.kt`,
+existing git integration (`core-engine/src/main/java/dev/fonebrew/domain/git/GitContentsApi.kt`,
 `GitTreeApi.kt`) is pure REST request-builders against GitHub/Gitea, executed by an injected
 transport. For a real `RepositoryState`/operation-lock implementation, the independent
 validation pass that reviewed the workspace-kernel work package recommends: **JGit** for the
@@ -53,7 +53,7 @@ once `dirtyDigest`/`stagedDigest` must be computed against an actual `.git` dire
 parsed from a host's REST response); **evaluate libgit2-JNI (`git24j`)** for merge/rebase/
 conflict, where JGit's pure-JVM merge machinery is a known weaker spot; and note that
 **history-rewriting ops MAY also route through the SSH lane** (already real —
-`core-engine/src/main/java/dev/aarso/domain/remote/`, per `docs/WP0_SURVEY.md` §1(h)) as an
+`core-engine/src/main/java/dev/fonebrew/domain/remote/`, per `docs/WP0_SURVEY.md` §1(h)) as an
 alternative to an embedded git library, executing `git rebase`/`git reset` etc. on a remote host
 the user already trusts.
 
@@ -70,7 +70,7 @@ state, not a change this session is authorized to make on its own.
 
 **Proposed by:** the language-lanes domain agent (WP-9). Filed against `contracts/kotlin/
 LanguageLaneContracts.kt`'s `ToolchainDeliveryMechanism` enum and
-`core-engine/src/main/java/dev/aarso/domain/language/ToolchainDeliveryLegality.kt`.
+`core-engine/src/main/java/dev/fonebrew/domain/language/ToolchainDeliveryLegality.kt`.
 
 **Proposal text:** No `FB-RAT-*` decision ID exists for language-lane toolchain delivery at all —
 the whole domain is greenfield this build-out (`docs/WP9_GATE_REPORT.md` §0), grounded in

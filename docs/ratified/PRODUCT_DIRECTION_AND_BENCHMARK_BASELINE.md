@@ -177,7 +177,7 @@ P0 scope, as ratified:
 **FB-RAT-PORT-003 — ACCEPTED.** P1 scope: **Device Broker, Arduino/ESP, embedded debug,
 Raspberry Pi, tests/profiling, typed agent tools, offline resilience.** Per the WP-0 survey §1(e),
 "Device Broker" has no existing type or module by that literal name anywhere in the constellation
-today, but real substrate exists to extend (`core-engine/src/main/java/dev/aarso/data/
+today, but real substrate exists to extend (`core-engine/src/main/java/dev/fonebrew/data/
 DeviceRepo.kt` + the `domain/device` package + the SSH spine) — P1 work in this area is
 extend-existing-substrate-under-new-naming, not greenfield, per that survey finding.
 

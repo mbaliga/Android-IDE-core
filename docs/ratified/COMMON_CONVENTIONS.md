@@ -281,7 +281,7 @@ pass/fail transcript; they are not hand-typed prose that merely looks plausible.
 }
 ```
 
-(`subjectId`/`limits`/`targetRequirements` here name `core-engine/src/main/java/dev/aarso/
+(`subjectId`/`limits`/`targetRequirements` here name `core-engine/src/main/java/dev/fonebrew/
 domain/device` per CLAUDE.md's repo map and the WP-0 survey's flag on it — the survey confirmed
 the `device` package exists but did **not** independently re-verify the specific
 `ArduinoCli`/`Stk500` file paths beyond that, so treat this example's subject as illustrative of
@@ -306,14 +306,14 @@ the shape, not as a re-confirmation of those exact files.)
       "version": "0.13.0",
       "instanceId": null
     },
-    "sourceLocation": "github.com/owner/android-ide-core@apk-dist:aarso-sd.apk",
+    "sourceLocation": "github.com/owner/android-ide-core@apk-dist:fonebrew-sd.apk",
     "projectRevision": "ab3567ecf1a2b3c4d5e6f7089a1b2c3d4e5f6789",
     "initiatingPrincipal": "gh-actions:build-test#4821",
     "evidenceLinks": ["https://github.com/owner/android-ide-core/actions/runs/4821"]
   },
   "storageLocation": {
     "kind": "GIT_HOST",
-    "locator": "github.com/owner/android-ide-core:apk-dist:aarso-sd.apk"
+    "locator": "github.com/owner/android-ide-core:apk-dist:fonebrew-sd.apk"
   },
   "verificationState": "VERIFIED",
   "unknownFields": {}
@@ -324,7 +324,7 @@ the shape, not as a re-confirmation of those exact files.)
 actual git-integration shape per the WP-0 survey §3: pure REST request-builders
 `GitContentsApi.kt`/`GitTreeApi.kt` against GitHub/Gitea, no JGit or embedded git library
 anywhere. `sourceLocation` here also matches CLAUDE.md's real APK-delivery convention — the
-orphan `apk-dist` branch carrying `aarso-sd.apk`.)
+orphan `apk-dist` branch carrying `fonebrew-sd.apk`.)
 
 ### 10.5 `MigrationPlan` — `schemas/common/migration-plan.schema.json`
 
@@ -393,7 +393,7 @@ verbatim rather than re-derived:
 | 2 | State transition | Enum/state fields only move through their declared legal transitions (e.g. `VerificationState` `UNVERIFIED → VERIFIED/FAILED`, never a backward-then-forward loop that skips a re-check) — catches illegal state jumps. | **YES** |
 | 3 | Adversarial | Malformed, boundary, and semantically-hostile inputs (unsupported major, digest mismatch, path traversal, secret leakage, privilege escalation) are rejected or handled per their documented obligation, not silently accepted. | **YES** |
 | 4 | Provider conformance | A concrete provider/implementation (a specific cloud model provider's SSE stream, a specific device's STK500 dialect, a specific language server) actually satisfies the contract it claims to. | **PARTIAL** — request/response shape and parsing logic are JVM-testable against fixtures; live on-device/network behavior is owner-verified only (`CLAUDE.md` "Environment honesty" — no device/emulator/board/SSH host in the build container). |
-| 5 | Recovery | After a crash, corrupt-write, or partial-failure mid-operation, the system reaches a consistent, legible state rather than a bricked or silently-wrong one. | **PARTIAL** — decode-time recovery logic (e.g. "reject a corrupt envelope, don't half-apply it") is JVM-testable; the actual crash-recovery UI flow (`dev.aarso:crash-recovery`, `CrashRecoveryActivity`) is device-only per the same environment-honesty constraint. |
+| 5 | Recovery | After a crash, corrupt-write, or partial-failure mid-operation, the system reaches a consistent, legible state rather than a bricked or silently-wrong one. | **PARTIAL** — decode-time recovery logic (e.g. "reject a corrupt envelope, don't half-apply it") is JVM-testable; the actual crash-recovery UI flow (`com.asystemofcells:crash-recovery`, `CrashRecoveryActivity`) is device-only per the same environment-honesty constraint. |
 | 6 | Performance | The contract's operations meet a stated latency/throughput/memory bound on the FB-RAT-STR-007 benchmark target (16GB ARM64 flagship, handheld+docked). | **NO** — no device or emulator exists in this build container at all; this class is entirely owner-verified. |
 | 7 | Accessibility | Every state/action this contract renders through has textual semantics that survive with color/gesture/haptic/position stripped (FB-RAT-COM-009). | **PARTIAL** — structural presence/non-emptiness of a textual-semantics field (e.g. `ErrorEnvelope.userMessage`) is JVM-testable; actual screen-reader/assistive-tech behavior is device-only. |
 | 8 | Compatibility | A MAJOR-version-unknown payload is rejected; a MINOR-newer payload round-trips with unknown fields preserved; a `MigrationPlan`'s rollback claims match its `possible` flag. | **YES** |
@@ -430,7 +430,7 @@ commit.
   codes, capability-ID namespace) — `docs/ratified/loops/LOOP_FROZEN_CONCEPTS_WP1L_G0.md`, a
   separate gate (WP-1L-G0) this document does not restate or supersede.
 - **Search contracts** — WP-6, not this work package. Per the WP-0 survey §1(g), search is
-  already fully wired into the UI (`core-engine/src/main/java/dev/aarso/{domain,data,ui}/
+  already fully wired into the UI (`core-engine/src/main/java/dev/fonebrew/{domain,data,ui}/
   search/`) — treat any future search-contracts corpus as modeling real, shipped substrate, not
   greenfield.
 - **Workspace Kernel / Execution Contract + Authority engine / Device Broker naming** — WP-0

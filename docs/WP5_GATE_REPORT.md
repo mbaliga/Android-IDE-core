@@ -19,7 +19,7 @@ WP-2 — `./gradlew :core-engine:testFullDebugUnitTest`.
 
 ## 0. What was built
 
-Both under `core-engine/src/main/java/dev/aarso/domain/execution/`:
+Both under `core-engine/src/main/java/dev/fonebrew/domain/execution/`:
 
 - **`SshExecutionProvider.kt`** — an **adapter over the already-real SSH spine**
   (`domain/remote/RemoteSessionDriver`/`RemoteTransport`/`KnownHosts`/`SessionMachine`,

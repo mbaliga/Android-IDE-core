@@ -4,7 +4,7 @@ For execution by a **Sonnet ultracode session**, one WP (or WP-cluster) per sess
 
 ## Context
 
-Fonebrew/Aarso's spine is one append-only, git-like message tree. The owner wants conversation topology to become a first-class, legible surface: branch/fork/spawn with comparison, message-drag gestures, a right-edge dash minimap, a "mega-thread" that stitches sessions+compactions into one human-legible project thread, decision-point tracking, Claude-style context instruments, delegation ("choose for me") tracking, and all of it captured as a latent evolving graph that a local model can observe and remark on — rendered hybrid (native Compose + G6-in-offline-WebView for the deep view).
+Fonebrew's spine is one append-only, git-like message tree. The owner wants conversation topology to become a first-class, legible surface: branch/fork/spawn with comparison, message-drag gestures, a right-edge dash minimap, a "mega-thread" that stitches sessions+compactions into one human-legible project thread, decision-point tracking, Claude-style context instruments, delegation ("choose for me") tracking, and all of it captured as a latent evolving graph that a local model can observe and remark on — rendered hybrid (native Compose + G6-in-offline-WebView for the deep view).
 
 **Exploration verdict: ~60% of this exists as built-but-unwired, JVM-tested domain machinery.** The plan is mostly wiring, contracts, and surfaces — not new invention.
 

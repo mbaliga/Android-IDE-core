@@ -15,13 +15,12 @@ condition has now resolved.
 
 ## What's covered
 
-- **"Aarso"** — the project's `rootProject.name`, its `dev.fonebrew` package/application-id root, and
-  the name of the private self-reflection lens (`Aarso`, package `dev.fonebrew.domain.mirror`) are
-  Madhav Baliga's marks.
-- **"Fonebrew"** (the consumer-facing brand name — see the status note above) and any associated
-  logos, wordmarks, or icon assets, once they exist — these are Madhav Baliga's marks, not
+- **"Fonebrew"** (the project, the app and its `dev.fonebrew` application ids — see the status note
+  above) and any associated logos, wordmarks, or icon assets, once they exist — these are Madhav Baliga's marks, not
   covered by the code licences. An application to register FONEBREW has been filed; no registration
   is claimed.
+- **"Aarso"** — not a name for this project or its app. It is the name of a separate thing, the private
+  self-reflection mirror, and is Madhav Baliga's mark too.
 - Logo/icon/brand-asset files, wherever they're added to this repo, are covered by a separate
   all-rights-reserved (or CC-BY-ND, once chosen) notice placed alongside those files — never the
   code licences. No such asset files exist in this repo as of this writing.
@@ -34,7 +33,7 @@ condition has now resolved.
 - **Fork, modify, and redistribute the code** — the code licences already grant this. You do not need
   trademark permission to fork.
 - **Refer to this project by name** in truthful, non-confusing statements (e.g. "based on
-  Aarso/[brand]," "a fork of Aarso/[brand]") with a clear no-affiliation disclaimer where relevant.
+  Fonebrew," "a fork of Fonebrew") with a clear no-affiliation disclaimer where relevant.
 
 ## What you may not do
 

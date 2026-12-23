@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-package dev.aarso.watchbrew
+package dev.fonebrew.watchbrew
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
