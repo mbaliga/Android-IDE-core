@@ -163,13 +163,15 @@ class RoomsTest {
         val t = Core.watch("terminal")
         Core.until(t, "the terminal") { true }
         Core.done("terminal.run", "line" to "echo hello there && cd / && pwd")
-        Core.until(t, "the end") { !it.optBoolean("running") && ("hello there" in Core.written(t) || "hello there" in it.optString("text")) }
+        // The line itself holds the words too, so it is where the shell went that says it is done.
+        val end = Core.until(t, "the end") { !it.optBoolean("running") && it.getString("cwd") == "/" }.getString("text")
+        assertTrue(end, "\nhello there\n/\n" in end)
         Core.done("terminal.run", "line" to "sh -c 'sleep 60; echo too late'")
         Core.until(t, "it at work") { it.optBoolean("running") }
         Core.done("terminal.stop")
         Core.until(t, "the stop", 10) { !it.optBoolean("running") }
         Core.done("terminal.run", "line" to "echo still-\$((40+2))")
-        Core.until(t, "the same shell") { "still-42" in Core.written(t) && it.getString("cwd") == "/" }
+        Core.until(t, "the same shell") { "still-42" in it.getString("text") && it.getString("cwd") == "/" }
         Core.leave(t)
     }
 
