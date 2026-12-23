@@ -39,7 +39,7 @@ struct House: View {
         @Bindable var way = way
         ZStack {
             Hyle.ground.ignoresSafeArea()
-            room(way.room).id(way.room).transition(shift(way.room))
+            room(way.room).id(way.room).transition(shift(way.room)).accessibilityHidden(way.map)
             if way.map { MapView().transition(.opacity.combined(with: .scale(scale: 1.04))).zIndex(2) }
             if let said { VStack { Spacer(); Text(said).font(.jakarta(14)).foregroundStyle(Hyle.text).padding(.horizontal, 20).padding(.vertical, 14).background(Hyle.raised, in: Capsule()).padding(.horizontal, 24).padding(.bottom, 96) }.transition(.opacity).zIndex(3).allowsHitTesting(false) }
         }
@@ -180,7 +180,7 @@ struct MapView: View {
         Button { way.go(to) } label: {
             HStack(spacing: 10) { Image(systemName: icon).font(.system(size: 14, weight: .medium)); Text(name).font(.jakarta(16, .medium)); Text(how).font(.jakarta(13)).foregroundStyle(Hyle.mid) }
                 .foregroundStyle(way.room == to ? Hyle.violetText : Hyle.text).padding(.horizontal, 20).frame(minHeight: 48)
-        }.plain().accessibilityAddTraits(way.room == to ? .isSelected : [])
+        }.plain().accessibilityLabel(name).accessibilityHint(how).accessibilityAddTraits(way.room == to ? .isSelected : [])
     }
     private func cell(_ r: Room, _ icon: String, _ side: CGFloat, _ x: CGFloat, _ y: CGFloat) -> some View {
         let here = way.room == r, w = side * (x == 0 && y == 0 ? 0.30 : 0.32)

@@ -165,7 +165,7 @@ struct Line<Left: View, Right: View>: View {
             }
             Spacer(minLength: 8)
             right
-        }.frame(minHeight: 60).padding(.vertical, 4)
+        }.padding(.vertical, 8).frame(minHeight: 60)
     }
     var body: some View { if let action { Button(action: { Sounds.tap(); action() }) { label }.plain() } else { label } }
 }
@@ -193,7 +193,7 @@ struct Tabs: View {
                             .overlay(alignment: .bottom) { if n == now { Rectangle().fill(Hyle.violet).frame(height: 2) } }
                     }.plain().accessibilityAddTraits(n == now ? .isSelected : [])
                 }
-            }.padding(.horizontal, 20)
+            }.padding(.horizontal, 24)
         }
     }
 }
@@ -252,7 +252,7 @@ struct Page<Content: View>: View {
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Hyle.text).frame(width: 44, height: 44).background(Hyle.surface, in: Circle()) }.plain().says("Close")
             }.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
-            ScrollView { VStack(alignment: .leading, spacing: 0) { content }.padding(.horizontal, 20).padding(.bottom, 40).frame(maxWidth: 700, alignment: .leading).frame(maxWidth: .infinity) }
+            ScrollView { VStack(alignment: .leading, spacing: 0) { content }.padding(.horizontal, 24).padding(.bottom, 40).frame(maxWidth: 700, alignment: .leading).frame(maxWidth: .infinity) }
                 .scrollDismissesKeyboard(.interactively)
         }.background(Hyle.ground).presentationBackground(Hyle.ground).presentationDragIndicator(.visible)
     }
@@ -275,4 +275,17 @@ struct Each<Row: View>: View {
     let lines: [String]; let row: (String) -> Row
     init(_ lines: [String], @ViewBuilder row: @escaping (String) -> Row) { self.lines = lines; self.row = row }
     var body: some View { ForEach(Array(lines.enumerated()), id: \.offset) { _, x in row(x) } }
+}
+
+/// Asks whose name goes on what is committed, once, where it is first needed.
+struct NamePage: View {
+    @Environment(Shown.self) private var s; let then: () -> Void
+    @State private var name = ""; @State private var mail = ""
+    var body: some View {
+        Page("Your name on the work") {
+            Text("Every commit carries a name and an email. They stay on this \(here) until you push.").body15(Hyle.mid).padding(.bottom, 16)
+            Field("Name", text: $name); Field("Email", text: $mail, keyboard: .emailAddress, plain: true).padding(.top, 10)
+            Capsule1(title: "Go on") { s.app.settings.setIdentity(name: name, email: mail); then() }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || !mail.contains("@")).padding(.top, 16)
+        }.presentationDetents([.medium, .large]).onAppear { name = s.settings.now.identityName; mail = s.settings.now.identityEmail }
+    }
 }

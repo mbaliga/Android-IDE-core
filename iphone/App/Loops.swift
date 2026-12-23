@@ -37,7 +37,7 @@ struct LoopsView: View {
                     Line("Step by step", nil, action: { s.app.loops.drawNew(); editing = true }, left: { icon("list.number") }, right: { Chevron() })
                     Line("From a file", nil, action: { file = true }, left: { icon("tray.and.arrow.down") }, right: { Chevron() })
                     if l.hosts { HStack(spacing: 24) { Words("Send to Git") { s.app.loops.push() }; Words("Get from Git") { s.app.loops.pull() } }; if let y = l.syncing { Text(y).small() } }
-                }.padding(.horizontal, 20).padding(.bottom, 40).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+                }.padding(.horizontal, 24).padding(.bottom, 40).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .onAppear { if let u = way.incoming { way.incoming = nil; look = Found(path: u.path, it: s.app.loops.look(path: u.path)) } }

@@ -9,8 +9,8 @@ struct DevelopView: View {
         VStack(spacing: 0) {
             Top("Develop", line: d.openId == nil ? nil : [d.name, d.branch, d.sync].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  "))
             Tabs(names: ["Files", "Agent", "Builds", "Audit"], now: way.developTab) { way.developTab = $0 }
-            if let b = d.busy { HStack(spacing: 10) { ProgressView().controlSize(.small); Text(b).small(); Spacer(); Words("Stop", color: Hyle.mid) { s.app.develop.cancel() } }.padding(.horizontal, 20) }
-            if let m = d.message { HStack(alignment: .top) { Text(m).small(Hyle.text); Spacer(); Button { s.app.develop.clearMessage() } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Hyle.mid).frame(width: 44, height: 32) }.plain().says("Dismiss") }.padding(.horizontal, 20).padding(.top, 8) }
+            if let b = d.busy { HStack(spacing: 10) { ProgressView().controlSize(.small); Text(b).small(); Spacer(); Words("Stop", color: Hyle.mid) { s.app.develop.cancel() } }.padding(.horizontal, 24) }
+            if let m = d.message { HStack(alignment: .top) { Text(m).small(Hyle.text); Spacer(); Button { s.app.develop.clearMessage() } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Hyle.mid).frame(width: 44, height: 32) }.plain().says("Dismiss") }.padding(.horizontal, 24).padding(.top, 8) }
             switch way.developTab {
             case "Agent": AgentPane()
             case "Builds": BuildsPane()
@@ -23,11 +23,12 @@ struct DevelopView: View {
 
 private struct Pane<C: View>: View {
     let content: C; init(@ViewBuilder _ c: () -> C) { content = c() }
-    var body: some View { ScrollView { VStack(alignment: .leading, spacing: 0) { content }.padding(.horizontal, 20).padding(.bottom, 40).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity) }.scrollDismissesKeyboard(.interactively) }
+    var body: some View { ScrollView { VStack(alignment: .leading, spacing: 0) { content }.padding(.horizontal, 24).padding(.bottom, 40).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading) }.scrollDismissesKeyboard(.interactively) }
 }
 
 struct ProjectsPane: View {
-    @Environment(Shown.self) private var s; @State private var new = false; @State private var clone = false; @State private var name = ""; @State private var kind = ""; @State private var address = ""
+    @Environment(Shown.self) private var s; @State private var new = false; @State private var clone = false; @State private var name = ""; @State private var kind = ""; @State private var address = ""; @State private var naming: (() -> Void)?
+    private func inYourName(_ go: @escaping () -> Void) { if s.settings.now.identityEmail.isEmpty { naming = go } else { go() } }
     var body: some View {
         Pane {
             if s.develop.now.projects.isEmpty { Empty1(title: "No projects yet", detail: "Get one from Git, or start one here. Fonebrew edits, commits and pushes on this \(here). Your Git host builds it and runs its tests.") }
@@ -37,10 +38,14 @@ struct ProjectsPane: View {
             Part("Get or start one")
             Line("Get a project from Git", nil, action: { clone = true }, left: { Image(systemName: "arrow.down.circle").frame(width: 28) })
             Line("Start a new one", nil, action: { new = true }, left: { Image(systemName: "plus.circle").frame(width: 28) })
-            Line("Try the agent on a small example", "A tiny project with one thing to mend", action: { s.app.develop.practise() }, left: { Image(systemName: "graduationcap").frame(width: 28) })
+            Line("Try the agent on a small example", "A tiny project with one thing to mend", action: { inYourName { s.app.develop.practise() } }, left: { Image(systemName: "graduationcap").frame(width: 28) })
         }
+        .sheet(isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) { NamePage { let go = naming; naming = nil; go?() } }
         .sheet(isPresented: $clone) { Page("Get a project from Git") { Field("https:// address", text: $address, keyboard: .URL, plain: true); Text("A private one needs a sign-in, under Settings, Git.").small().padding(.top, 8); Capsule1(title: "Get it") { s.app.develop.clone(address: address); address = ""; clone = false }.disabled(address.isEmpty).padding(.top, 14) }.presentationDetents([.medium]) }
-        .sheet(isPresented: $new) { Page("Start a new project") { Field("Name", text: $name, plain: true); Part("Begin with"); ForEach(s.app.develop.starters) { k in Line(k.title, k.detail, action: { kind = k.id }, right: { if (kind.isEmpty ? s.app.develop.starters.first?.id : kind) == k.id { Image(systemName: "checkmark").foregroundStyle(Hyle.violetText).accessibilityLabel("Picked") } }) }; Capsule1(title: "Start") { s.app.develop.start(name: name, starter: kind.isEmpty ? s.app.develop.starters.first?.id ?? "" : kind); name = ""; new = false }.disabled(name.isEmpty).padding(.top, 14) } }
+        .sheet(isPresented: $new) { Page("Start a new project") { Field("Name", text: $name, plain: true); Part("Begin with"); ForEach(s.app.develop.starters) { k in Line(k.title, k.detail, action: { kind = k.id }, right: { if (kind.isEmpty ? s.app.develop.starters.first?.id : kind) == k.id { Image(systemName: "checkmark").foregroundStyle(Hyle.violetText).accessibilityLabel("Picked") } }) }; Capsule1(title: "Start") {
+                let first = kind.isEmpty ? s.app.develop.starters.first?.id ?? "" : kind; new = false
+                Task { if s.settings.now.identityEmail.isEmpty { try? await Task.sleep(for: .seconds(0.6)) }; inYourName { s.app.develop.start(name: name, starter: first); name = "" } }
+            }.disabled(name.isEmpty).padding(.top, 14) } }
     }
 }
 
@@ -177,7 +182,8 @@ struct CodeText: UIViewRepresentable {
 
 struct AgentPane: View {
     @Environment(Shown.self) private var s; @Environment(Way.self) private var way
-    @State private var goal = ""; @State private var model = ""; @State private var wrong: String?; @State private var ways = false; @State private var limit = ""; @State private var diff: UiFileDiff?
+    @State private var goal = ""; @State private var model = ""; @State private var wrong: String?; @State private var ways = false; @State private var limit = ""; @State private var diff: UiFileDiff?; @State private var naming = false
+    private func begin() { wrong = s.app.develop.work(goal: goal, modelId: model, steps: 40); if wrong != nil { Sounds.no() } }
     var body: some View {
         let a = s.agent.now
         Pane {
@@ -200,9 +206,10 @@ struct AgentPane: View {
                     Toggle1(title: "No limit", on: a.noLimit) { set(none: $0) }
                 }
                 if let wrong { Text(wrong).small(Hyle.taken).padding(.top, 8) }
-                Capsule1(title: "Start") { wrong = s.app.develop.work(goal: goal, modelId: model, steps: 40); if wrong != nil { Sounds.no() } }.disabled(goal.isEmpty || model.isEmpty).padding(.top, 14)
+                Capsule1(title: "Start") { if s.settings.now.identityEmail.isEmpty { naming = true } else { begin() } }.disabled(goal.isEmpty || model.isEmpty).padding(.top, 14)
             }
         }.onAppear { if model.isEmpty { model = s.app.develop.defaultModel ?? a.models.first?.id ?? "" }; limit = a.limit }
+        .sheet(isPresented: $naming) { NamePage { naming = false; begin() } }
         .sheet(item: $diff) { x in Page((x.path as NSString).lastPathComponent) { DiffCard(name: x.path, lines: x.lines) } }
     }
     @ViewBuilder private func atWork(_ a: AgentState) -> some View {
@@ -231,7 +238,7 @@ struct BuildsPane: View {
     var body: some View {
         let hosts = s.settings.now.hosts.filter { $0.hasBuilds }, b = s.builds.now
         Pane {
-            if hosts.isEmpty { Empty1(title: "Your Git host builds and tests", detail: "Connect one, and its runs show up here. Nothing is built on an iPhone."); Words("Connect a Git host") { way.settingsTab = "Git"; way.go(.settings) } } else {
+            if hosts.isEmpty { Empty1(title: "Your Git host builds and tests", detail: "Connect one, and its runs show up here. Nothing is built on this \(here)."); Words("Connect a Git host") { way.settingsTab = "Git"; way.go(.settings) } } else {
                 Chips(all: hosts.map { ($0.id, $0.name) }, now: b.hostId ?? "") { s.app.develop.look(hostId: $0) }.padding(.top, 14)
                 if b.busy { ProgressView().padding(.vertical, 16) }; if let n = b.note { Text(n).small(Hyle.text).padding(.top, 10) }
                 if !b.workflows.isEmpty { Part("Start one"); ForEach(b.workflows) { w in Line(w.title, w.detail, right: { Words("Run") { s.app.develop.run(workflow: w.id) } }) } }

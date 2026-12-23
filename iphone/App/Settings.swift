@@ -13,7 +13,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     switch way.settingsTab { case "Voice": VoiceSettings(); case "Git": GitSettings(); case "Look": LookSettings(); case "Data": DataSettings(); default: ModelSettings() }
-                }.padding(.horizontal, 20).padding(.bottom, 48).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+                }.padding(.horizontal, 24).padding(.bottom, 48).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             }.id(way.settingsTab).scrollDismissesKeyboard(.interactively)
         }.modifier(Swipes(left: .chat, right: nil))
     }
@@ -353,7 +353,7 @@ struct IncognitoPage: View {
                     ForEach(x.turns) { t in if t.mine { Text(t.text).body15().padding(.horizontal, 18).padding(.vertical, 13).background(Hyle.raised, in: RoundedRectangle(cornerRadius: 24, style: .continuous)).frame(maxWidth: .infinity, alignment: .trailing) } else { Reply(blocks: t.blocks) } }
                     if x.writing && x.turns.last?.mine != false { ProgressView() }
                     if let p = x.problem { Text(p).small(Hyle.taken); Words("Try again") { s.app.incognito.again() } }
-                }.padding(.horizontal, 24).padding(.bottom, 20).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+                }.padding(.horizontal, 24).padding(.bottom, 20).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             }.defaultScrollAnchor(.bottom)
             HStack(alignment: .bottom, spacing: 6) {
                 TextField("", text: $text, prompt: Text("Message").foregroundStyle(Hyle.mid), axis: .vertical).font(.jakarta(16)).foregroundStyle(Hyle.text).lineLimit(1...8).padding(.vertical, 14).padding(.leading, 18).onChange(of: text) { _, t in s.app.incognito.draft(text: t) }

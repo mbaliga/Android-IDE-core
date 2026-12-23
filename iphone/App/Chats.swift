@@ -24,7 +24,7 @@ struct ChatsView: View {
                     if let e = c.empty { Empty1(title: e) }
                     ForEach(c.groups, id: \.name) { g in if !g.name.isEmpty { Part(g.name) }; ForEach(g.chats) { row($0) } }
                     if c.tab == "Images" { LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) { ForEach(c.pictures) { p in KeptPicture(path: p.path, most: 220) } }.padding(.top, 16) }
-                }.padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+                }.padding(.horizontal, 24).padding(.bottom, 24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 12) {
                 Button { way.go(.search) } label: { HStack(spacing: 10) { Image(systemName: "magnifyingglass"); Text("Search"); Spacer() }.font(.jakarta(16)).foregroundStyle(Hyle.mid).padding(.horizontal, 22).frame(height: 56).background(Hyle.surface, in: Capsule()) }.plain()
@@ -79,7 +79,7 @@ struct TreeView: View {
                         HStack(spacing: 24) { ShareLink(item: s.app.tree.handOff()) { Text("Hand this chat over").font(.jakarta(15, .medium)).foregroundStyle(Hyle.violetText).frame(minHeight: 44) }; if t.canBackUp { Words("Save to Git") { s.app.tree.backUp() } } }.padding(.top, 12)
                         if let n = t.note { Text(n).small() }
                     }
-                }.padding(.horizontal, 24).padding(.vertical, 16).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+                }.padding(.horizontal, 24).padding(.vertical, 16).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.sheet(isPresented: Binding(get: { !t.compare.isEmpty }, set: { if !$0 { s.app.tree.endCompare() } })) {
             Page("The ways it went") { ForEach(s.tree.now.compare) { w in VStack(alignment: .leading, spacing: 4) { HStack { Text(w.detail).small(); if w.active { Text("The one you see").small(Hyle.violetText) } }; Text(w.preview).body15().lineLimit(10); HStack(spacing: 24) { Words("Go there") { s.app.tree.open(id: w.id); s.app.tree.endCompare(); way.go(.chat) }; Words("Sum it up") { s.app.tree.sumUp(leafId: w.id) } } }.padding(.vertical, 12) } }.presentationDetents([.medium, .large])
@@ -109,7 +109,7 @@ struct SearchView: View {
                         ForEach(Array(x.hits.enumerated()), id: \.offset) { _, h in Button { Sounds.tap(); open(h) } label: { VStack(alignment: .leading, spacing: 4) { Text(h.title).body15().lineLimit(1); if !h.snippet.isEmpty { Text(h.snippet).font(.jakarta(14)).foregroundStyle(Hyle.mid).lineLimit(2).multilineTextAlignment(.leading) }; Text(h.detail).small() }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12) }.plain() }
                         if x.none { Empty1(title: "Nothing here has those words") }
                     }
-                }.padding(.horizontal, 24).padding(.vertical, 12).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+                }.padding(.horizontal, 24).padding(.vertical, 12).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
             }.scrollDismissesKeyboard(.interactively)
         }.onAppear { text = x.words; if text.isEmpty { focus = true } }
     }

@@ -49,6 +49,8 @@ def main():
         for r in texts: texts[r] = re.sub(r"fun `([^`]+)`", lambda m: "fun `" + re.sub(r"[.;,()\[\]{}/<>:\\$&~*?#|§%@\"]", " ", m[1]) + "`", texts[r])
     else:  # "this phone" is an iPad now and then
         for r in texts: texts[r] = "\n".join(l if "const val" in l or l.lstrip()[:2] in ("//", "/*", "* ") else HERE_WORDS.sub(lambda m: re.sub(r"\b([Tt]his) phone\b", r"\1 ${dev.fonebrew.portable.Here.kind}", m[0]), l) for l in texts[r].split("\n"))
+        # Git access has a page of its own on Android, and is a part of the settings here.
+        for r in texts: texts[r] = texts[r].replace("under Git access", "under Settings, Git")
     if js:  # Kotlin's Node library already has an org.w3c.dom, the browser's
         for r in texts: texts[r] = texts[r].replace("org.w3c.dom", "org.w3c.domx")
     if bad:
