@@ -40,7 +40,7 @@ class LlamaShimLoadTest {
     @Test fun `System_loadLibrary fonebrew_llama loads the shim and its ggml code into this JVM`() {
         LlamaCppEngine() // companion init => System.loadLibrary("fonebrew_llama"), exactly as core does
         val mapped = mappedPaths().toSet()
-        println("S-FB3 [$variant] mapped native libs: ${mapped.filter { Regex("\\.so(\\.\\d+)*$").containsMatchIn(it) && ("aarso" in it || "ggml" in it || "llama" in it) }.sorted()}")
+        println("S-FB3 [$variant] mapped native libs: ${mapped.filter { Regex("\\.so(\\.\\d+)*$").containsMatchIn(it) && ("fonebrew" in it || "ggml" in it || "llama" in it) }.sorted()}")
         assertTrue(mapped.any { it.endsWith("/libfonebrew_llama.so") }, "shim not mapped into the JVM")
         if (variant == "shared") {
             // ggml's CMake installs versioned sonames (libllama.so.0 ...) into <build>/bin
