@@ -51,7 +51,7 @@ def files(raw):
 
 
 def check(path):
-    name, bad, title, shown, seen = os.path.basename(path), [], None, None, 0
+    name, bad, title, shown, seen, classes = os.path.basename(path), [], None, None, 0, 0
     if not name.startswith("fonebrew"):
         bad.append("the file is called %s" % name)
     with open(path, "rb") as f:
@@ -60,7 +60,10 @@ def check(path):
         seen += 1
         if rules.OLD.search(rules.MIRROR.sub("", place)):
             bad.append("it holds a file called %s" % place)
-        if body is None:
+        classes += ".jar!" in place and place.endswith(".class")
+        # The Java runtime's own cache of the classes in the jars, which are read here one by one. The gaps
+        # between its entries hold scraps of names, so a mirror name can end up cut short there.
+        if body is None or place == "./core/fonebrew.jsa":
             continue
         bad += rules.inside(place, body)
         if place in ("./manifest", "manifest"):
@@ -76,7 +79,9 @@ def check(path):
                 bad.append("%s has the name %s" % (place, shown if named else "of nothing"))
     if title is None or shown is None:
         bad.append("its title or the name under its icon wasn't found")
-    print("%s  title %s  under its icon %s  %d files read" % (name, title, shown, seen))
+    if not classes:
+        bad.append("no classes were found in it to read")
+    print("%s  title %s  under its icon %s  %d files read, %d of them classes" % (name, title, shown, seen, classes))
     return ["%s: %s" % (path, b) for b in bad]
 
 
