@@ -9,7 +9,7 @@ import dev.fonebrew.domain.council.ReferencePattern
  * Loops world — the *floor* of loop distillation (docs/design/loop-distillation.md).
  * Each pattern becomes an **Unused** [Loop] whose [Loop.bpmnXml] is the pattern's BPMN
  * (its provenance — source/summary — already rides in the BPMN's start-event
- * `<aarso:meta>`). These are the seed loops the user can duplicate-to-edit.
+ * `<fonebrew:meta>`). These are the seed loops the user can duplicate-to-edit.
  *
  * Pure Kotlin; JVM-tested.
  */

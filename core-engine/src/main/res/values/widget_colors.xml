@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Home-screen widget colours (docs/widgets.md), day values. They are the Hyle light register's own
-  values (hyle-design-system: hyle/src/main/java/dev/aarso/hyle/theme/Color.kt: LSurface1, LSurface2,
+  values (hyle-design-system: hyle/src/main/java/com/asystemofcells/hyle/theme/Color.kt: LSurface1, LSurface2,
   LOutline, LTextHigh, LTextMid, LViolet), copied as resources because a RemoteViews widget is drawn by
   the launcher, which can't read Compose tokens. Night values are in values-night/.
 

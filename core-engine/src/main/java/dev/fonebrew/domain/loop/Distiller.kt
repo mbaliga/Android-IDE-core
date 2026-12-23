@@ -24,7 +24,7 @@ import dev.fonebrew.domain.council.Generator
  * The model is the caller's [Generator] — on-device or a watched cloud model; the
  * distiller is model-agnostic and never defaults to cloud (CLAUDE.md #2). The result is
  * an **Unused** [Loop]; provenance (source + model + date) is stamped into the BPMN's
- * start-event `<aarso:meta>`, so the influence stays visible and travels with the file.
+ * start-event `<fonebrew:meta>`, so the influence stays visible and travels with the file.
  *
  * Pure Kotlin (suspend over [Generator]); JVM-tested against a scripted fake generator.
  */
