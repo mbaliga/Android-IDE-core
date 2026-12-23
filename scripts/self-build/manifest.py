@@ -18,8 +18,8 @@ import sys
 APKS = [
     ("fonebrew-full-debug.apk", "app/build/outputs/apk/full/debug", "full", "phone"),
     ("fonebrew-play-debug.apk", "app/build/outputs/apk/play/debug", "play", "phone"),
-    ("watchbrew-full-debug.apk", "watchbrew/build/outputs/apk/full/debug", "full", "watch"),
-    ("watchbrew-play-debug.apk", "watchbrew/build/outputs/apk/play/debug", "play", "watch"),
+    ("fonebrew-watch-full-debug.apk", "watchbrew/build/outputs/apk/full/debug", "full", "watch"),
+    ("fonebrew-watch-play-debug.apk", "watchbrew/build/outputs/apk/play/debug", "play", "watch"),
 ]
 EXPECTED_ID = {"full": "dev.fonebrew.full", "play": "dev.fonebrew"}
 SHA256 = re.compile(r"^[a-f0-9]{64}$")

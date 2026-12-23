@@ -74,8 +74,8 @@ the AAB as a downloadable artifact; upload it by hand for now.
    **Actions → Release (Play AAB) → Run workflow**). The workflow runs the gate
    (`testFullDebugUnitTest testPlayDebugUnitTest checkLicense`), builds
    `:app:bundlePlayRelease`, verifies the AAB is signed, and uploads it.
-3. Download the `app-play-release-aab` artifact from the run summary →
-   `app-play-release.aab`.
+3. Download the `fonebrew-play-release-aab` artifact from the run summary →
+   `fonebrew-play-release.aab`.
 4. Upload to **closed testing** first (new personal accounts: Play requires a
    closed test with ≥12 testers for 14 days before production — verify current
    requirement in the Console).
@@ -86,4 +86,4 @@ the AAB as a downloadable artifact; upload it by hand for now.
 
 `keystore.properties` at the repo root (gitignored) + `./gradlew :app:bundlePlayRelease`
 produces the same signed AAB on your machine. Same output path:
-`app/build/outputs/bundle/playRelease/app-play-release.aab`.
+`app/build/outputs/bundle/playRelease/fonebrew-play-release.aab`.

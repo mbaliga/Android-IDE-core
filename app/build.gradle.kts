@@ -30,6 +30,9 @@ fun signingValue(prop: String, env: String): String? =
 val smokeAbi: String? = providers.gradleProperty("fonebrew.smokeAbi").orNull?.takeIf { it.isNotBlank() }
 require(smokeAbi == null || smokeAbi == "x86_64") { "fonebrew.smokeAbi only supports x86_64 (got '$smokeAbi')" }
 
+// Every file this module makes is called fonebrew-<flavor>-<build type>.
+base.archivesName.set("fonebrew")
+
 android {
     // Fonebrew. applicationId/namespace stay dev.fonebrew for installed-base continuity
     // (an id change would install as a second app); the SOURCE package is dev.fonebrew

@@ -36,3 +36,6 @@ keystore.properties
 
 # module build outputs
 build/
+
+# Python leaves these beside the scripts it runs
+__pycache__/
