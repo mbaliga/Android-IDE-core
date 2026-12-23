@@ -20,7 +20,7 @@ object BudgetEnforcementPresenter {
             add("✓ On-device steps cost zero. Cloud steps are priced from provider-reported usage × the price you set for that model.")
             add("⚠ If a cloud step's price is unknown (no price set, or no usage reported) the run STOPS rather than run unenforced.")
         } else {
-            add("○ Money cap: not set — spend is recorded but not limited.")
+            add("○ Money cap: not set. What it spends is recorded, not limited.")
         }
         add("○ Network steps: zero tokens, zero money, but counted as steps and listed in the summary.")
     }

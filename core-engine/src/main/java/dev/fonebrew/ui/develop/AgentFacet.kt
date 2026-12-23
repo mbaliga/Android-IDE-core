@@ -63,7 +63,7 @@ fun AgentFacet() {
     val targetLabel = resolvedHost?.let { dev.fonebrew.domain.git.AgentTarget.label(it) }
 
     if (hosts.isEmpty()) {
-        Hint("Connect a Git host in Settings, Dev. The agent then reads your repository and proposes changes for you to review.")
+        Hint("To have the agent work on this phone, open a project under Projects. For a repository that isn't on it, connect a Git host in Settings, Dev.")
         return
     }
     dev.fonebrew.ui.rooms.SettingsSection(

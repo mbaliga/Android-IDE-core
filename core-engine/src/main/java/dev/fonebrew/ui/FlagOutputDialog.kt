@@ -49,7 +49,7 @@ fun FlagOutputDialog(
     HyleFocusLens(visible = true, onDismiss = onDismiss) {
         HyleLensHeading(
             "Flag this output",
-            "Prepare a report you send yourself — Fonebrew transmits nothing on its own.",
+            "Prepare a report that you send yourself. Fonebrew sends nothing.",
         )
         Column {
             run {

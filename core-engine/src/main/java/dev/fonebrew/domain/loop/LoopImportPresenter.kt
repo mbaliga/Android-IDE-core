@@ -218,7 +218,7 @@ class LoopImportPresenter(private val driver: LoopInstallationDriver = LoopInsta
         } else if (installation.installationState == InstallationState.CANCELLED) {
             LoopImportOutcome.Cancelled(installation)
         } else {
-            LoopImportOutcome.Rejected("Import stopped at ${installation.installationState} — see the validation findings.", findings)
+            LoopImportOutcome.Rejected("It stopped at ${installation.installationState}. What was found is below.", findings)
         }
     }
 

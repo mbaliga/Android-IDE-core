@@ -145,7 +145,7 @@ class RoutingDecisionTest {
         assertEquals(250L, d.estCostMinor)
         assertEquals(ProvenanceState.CLOUD, d.provenance)
         assertTrue(d.provenance.watched)
-        assertEquals("no on-device model — using cloud", d.why)
+        assertEquals("no model on this phone, so the cloud", d.why)
     }
 
     @Test

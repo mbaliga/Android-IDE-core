@@ -81,13 +81,12 @@ internal fun AssemblyMode.uiLabel(): String = when (this) {
  * `internal`, not `private` — see [uiLabel]'s own KDoc; same reuse, same reason.
  */
 internal fun AssemblyMode.reason(): String = when (this) {
-    AssemblyMode.Verbatim -> "the whole scoped corpus fit the budget — nothing was cut"
+    AssemblyMode.Verbatim -> "Everything fitted, so nothing was left out"
     AssemblyMode.PrioritizedTruncation ->
-        "over budget — included by explicit priority (pinned, then most recent); the rest cut"
+        "Too much to fit. What you pinned went first, then the most recent; the rest was left out"
     AssemblyMode.GraphAdjacent ->
-        "graph recall — search hits expanded through recorded graph edges (parent/children/" +
-            "branches/lineage/decisions), each one citable; no embedder"
-    AssemblyMode.Recall -> "semantic recall (embedder-driven retrieval)"
+        "What matched, and what it is linked to: the messages around it, other versions and decisions"
+    AssemblyMode.Recall -> "Found by meaning"
 }
 
 /**
@@ -238,7 +237,7 @@ fun ScopeInspector(
         val pct = (fraction * 100).toInt()
         val budgetSpoken =
             "Context budget $pct percent used: ${meter.usedTokens} of ${meter.totalTokens} tokens" +
-                (if (meter.overBudget) ", over the corpus budget — pinned pieces were kept" else "")
+                (if (meter.overBudget) ", too much to fit, so pinned pieces were kept" else "")
         Box(
             Modifier
                 .fillMaxWidth()
@@ -275,7 +274,7 @@ fun ScopeInspector(
         Spacer(Modifier.height(4.dp))
         if (assembled.included.isEmpty()) {
             Text(
-                "Nothing — the scoped corpus is empty.",
+                "Nothing yet.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

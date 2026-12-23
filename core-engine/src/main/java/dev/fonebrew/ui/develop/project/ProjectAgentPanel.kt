@@ -252,7 +252,7 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     now.chosen?.let { Hint(it) }
     o.summary?.takeIf { it.isNotBlank() }?.let { Spacer(Modifier.height(6.dp)); Text(it, style = MaterialTheme.typography.bodyMedium) }
     Spacer(Modifier.height(8.dp))
-    SettingsNote(if (files == 0) "No files are different from before." else "$files file${if (files == 1) "" else "s"} changed, ${o.changes.stat.added} lines in and ${o.changes.stat.removed} out")
+    SettingsNote(if (files == 0) "No files are different from before." else "$files file${if (files == 1) "" else "s"} changed, ${o.changes.stat.added} line${if (o.changes.stat.added == 1) "" else "s"} in and ${o.changes.stat.removed} out")
     SettingsNote(
         when (o.testsPassed) {
             true -> "The tests passed on what is there now"

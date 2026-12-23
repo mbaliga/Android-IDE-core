@@ -325,11 +325,7 @@ private class Parser(
             if (!validDate) diagnostics.add(Diagnostic.InvalidDate(field, value))
         }
 
-        // unbackedReason, not isBacked: isBacked answers "does a real predicate exist" (and must
-        // keep saying yes for is:archived, or -is:archived would stop excluding anything the day
-        // archiving is wired up), while this diagnostic is about "can this return anything
-        // today". is:archived was the one facet that fell through the gap — real predicate, no
-        // data, no explanation, silent zero.
+        // A filter that can't return anything says so, rather than showing an unexplained zero.
         if (unbackedReason(field, value) != null) {
             diagnostics.add(Diagnostic.UnindexedFacet(field, value))
         }

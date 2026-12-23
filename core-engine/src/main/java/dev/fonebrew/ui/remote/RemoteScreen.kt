@@ -146,7 +146,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
         }
         for (host in hosts) {
             WireBox {
-                Text("${host.alias}  —  ${host.username}@${host.endpoint}")
+                Text("${host.alias} · ${host.username}@${host.endpoint}")
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WireButton("Connect", onClick = {
@@ -253,7 +253,7 @@ internal fun TrustDialog(verdict: Trust, onAccept: () -> Unit, onReject: () -> U
                     Text(verdict.presented.fingerprint, fontFamily = FontFamily.Monospace)
                 }
                 is Trust.Changed -> {
-                    Text("The host key DIFFERS from the one you pinned. This could be a reinstall — or an interception. Do not accept unless you know why it changed.")
+                    Text("This machine's key is not the one you accepted before. It may have been reinstalled, or someone may be in between. Accept only if you know why it changed.")
                     Spacer(Modifier.height(8.dp))
                     Text("pinned:    ${verdict.pinned.fingerprint}", fontFamily = FontFamily.Monospace)
                     Text("presented: ${verdict.presented.fingerprint}", fontFamily = FontFamily.Monospace)

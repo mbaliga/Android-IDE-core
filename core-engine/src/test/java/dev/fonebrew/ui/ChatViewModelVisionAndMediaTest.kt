@@ -40,7 +40,7 @@ class ChatViewModelVisionAndMediaTest {
 
         vm.send("what is this?"); settle()
 
-        assertEquals("Echo A (dev) can't see images — switch model or remove the photo", vm.uiState.value.error)
+        assertEquals("Echo A (dev) can't see images. Switch model or remove the photo.", vm.uiState.value.error)
         assertTrue(h.nodes().isEmpty())
         assertEquals(0, h.echoA.generateCalls)
         assertTrue("never even loaded the model", h.echoA.loads.isEmpty())
@@ -99,7 +99,7 @@ class ChatViewModelVisionAndMediaTest {
 
         vm.send("a red fox"); settle()
 
-        assertTrue(vm.uiState.value.error!!.startsWith("no image model"))
+        assertTrue(vm.uiState.value.error!!.startsWith("There is no image model"))
         assertTrue(h.nodes().isEmpty())
         assertEquals(0, h.service.starts)
     }
@@ -113,7 +113,7 @@ class ChatViewModelVisionAndMediaTest {
 
         vm.send("a red fox"); settle()
 
-        assertEquals("image generation doesn't use a photo attachment — switch mode or remove the photo", vm.uiState.value.error)
+        assertEquals("Making an image doesn't use a photo. Switch mode or remove the photo.", vm.uiState.value.error)
         assertTrue(h.nodes().isEmpty())
         assertEquals(0, h.service.starts)
         assertEquals(1, vm.pendingAttachments.value.size)
@@ -170,7 +170,7 @@ class ChatViewModelVisionAndMediaTest {
         vm.send("a triangle"); settle()
 
         assertEquals(listOf(Role.USER), h.nodes().map { it.role })
-        assertTrue(vm.uiState.value.error!!.startsWith("no 3D cloud provider configured"))
+        assertTrue(vm.uiState.value.error!!.startsWith("No 3D service is set up"))
         assertEquals("cloud choice never silently becomes on-device", 0, h.echoA.generateCalls)
         assertEquals(1 to 1, h.service.starts to h.service.stops)
     }

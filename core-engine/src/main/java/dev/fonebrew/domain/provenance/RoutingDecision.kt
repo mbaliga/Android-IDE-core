@@ -115,7 +115,7 @@ object Router {
      * 1. prefer-on-device **and** an on-device model exists → [Tier.ON_DEVICE], free,
      *    why "on-device default (free, private)".
      * 2. else a cloud key + cloud model exists → [Tier.CLOUD], priced, why
-     *    "no on-device model — using cloud" (or "cloud (your choice)" if the user did
+     *    "no model on this phone, so the cloud" (or "cloud (your choice)" if the user did
      *    not prefer on-device).
      * 3. else an on-device model exists (even if not preferred) → [Tier.ON_DEVICE], free,
      *    why "on-device (only option available)".
@@ -146,7 +146,7 @@ object Router {
         // 2. Cloud — either no local option, or the user's explicit choice.
         if (cloudAvailable) {
             val why =
-                if (preferOnDevice) "no on-device model — using cloud"
+                if (preferOnDevice) "no model on this phone, so the cloud"
                 else "cloud (your choice)"
             return RoutingDecision(
                 model = cloudModel!!,

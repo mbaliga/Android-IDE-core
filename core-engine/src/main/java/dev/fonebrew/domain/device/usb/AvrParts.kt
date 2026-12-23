@@ -107,48 +107,43 @@ object AvrParts {
     val BOARDS: List<ArduinoBoard> = listOf(
         ArduinoBoard(
             "Arduino Uno R3 (genuine)", ATMEGA328P, UsbFlashVerdict.SUPPORTED,
-            "The onboard ATmega16U2 enumerates as USB-CDC and optiboot speaks STK500v1 — the one " +
-                "combination this app implements end to end.",
+            "Works over the cable.",
         ),
         ArduinoBoard(
             "Arduino Uno R3 (CH340 clone)", ATMEGA328P, UsbFlashVerdict.NEEDS_ADAPTER,
-            "Same chip, same bootloader, different USB bridge: a CH340 does not enumerate as CDC, " +
-                "so Android hands this app no interface to claim. Needs a CH340 driver it does not ship.",
+            "Not over the cable yet. It has the Uno's chip, but its USB part is a CH340, which Fonebrew has no driver for.",
         ),
         ArduinoBoard(
             "Arduino Nano (ATmega328P)", ATMEGA328P, UsbFlashVerdict.NEEDS_ADAPTER,
-            "Right chip and right protocol, but the USB side is an FT232RL or CH340 rather than CDC.",
+            "Not over the cable yet. Its USB part is an FT232 or a CH340, which Fonebrew has no driver for.",
         ),
         ArduinoBoard(
             "Arduino Pro Mini", ATMEGA328P, UsbFlashVerdict.NEEDS_ADAPTER,
-            "No USB hardware at all — it is flashed through an external FTDI/CH340 breakout, which " +
-                "is the same driver this app is missing.",
+            "Not over the cable yet. It has no USB of its own, and Fonebrew has no driver for the adapters it needs.",
         ),
         ArduinoBoard(
             "LilyPad / LilyPad Simple (ATmega328P)", ATMEGA328P, UsbFlashVerdict.NEEDS_ADAPTER,
-            "FTDI header, no onboard USB — same missing driver as the Pro Mini.",
+            "Not over the cable yet. It has no USB of its own, and Fonebrew has no driver for the adapters it needs.",
         ),
         ArduinoBoard(
             "Arduino Duemilanove (ATmega168)", ATMEGA168, UsbFlashVerdict.NEEDS_ADAPTER,
-            "STK500v1, but behind an FT232 — and only 16 KB of flash, so an Uno-sized .hex will not fit.",
+            "Not over the cable yet. Its USB part is an FT232, which Fonebrew has no driver for. It also holds only 16 KB, half an Uno.",
         ),
         ArduinoBoard(
             "Arduino Micro / Leonardo / Pro Micro", ATMEGA32U4, UsbFlashVerdict.WRONG_PROTOCOL,
-            "On a 32u4 the USB *is* the MCU, and its Caterina bootloader speaks AVR109 after a " +
-                "1200-baud touch — a different protocol from STK500v1. Not implemented here.",
+            "Not yet. It takes files another way (AVR109), which Fonebrew can't send.",
         ),
         ArduinoBoard(
             "LilyPad USB (ATmega32U4)", ATMEGA32U4, UsbFlashVerdict.WRONG_PROTOCOL,
-            "Same 32u4 Caterina/AVR109 path as the Micro.",
+            "Not yet. It takes files another way (AVR109), which Fonebrew can't send.",
         ),
         ArduinoBoard(
             "Arduino Mega 2560", ATMEGA2560, UsbFlashVerdict.WRONG_PROTOCOL,
-            "Its 16U2 does enumerate as CDC, so the cable side is fine — but the Mega's bootloader " +
-                "speaks STK500v2, a different framing this app does not implement.",
+            "Not yet. The cable works, but it takes files another way (STK500v2), which Fonebrew can't send.",
         ),
         ArduinoBoard(
             "Arduino Uno R4 (Minima / WiFi)", null, UsbFlashVerdict.WRONG_PROTOCOL,
-            "A Renesas RA4M1, not an AVR — there is no STK500 anywhere in its boot path.",
+            "Not yet. It has a different kind of chip, which Fonebrew can't write to.",
         ),
     )
 

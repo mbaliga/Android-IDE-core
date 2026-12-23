@@ -43,7 +43,7 @@ open class GitTransport(private val client: OkHttpClient = OkHttpClient()) {
 
     private fun shortError(body: String): String {
         val msg = runCatching { org.json.JSONObject(body).optString("message") }.getOrNull()
-        return if (!msg.isNullOrBlank()) " — $msg" else ""
+        return if (!msg.isNullOrBlank()) ": $msg" else ""
     }
 
     private companion object {
