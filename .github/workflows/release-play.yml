@@ -19,7 +19,7 @@ name: Release (Play AAB)
 # ── How to release ─────────────────────────────────────────────────────────────
 #   1. Bump versionCode (+1) and versionName in app/build.gradle.kts, commit.
 #   2. Tag it:  git tag v0.1.0 && git push origin v0.1.0     (or run manually below).
-#   3. Download the `app-play-release-aab` artifact from the run summary.
+#   3. Download the `fonebrew-play-release-aab` artifact from the run summary.
 #   4. Upload it in the Play Console → closed testing (see docs/play/release-process.md).
 #   Automated Play upload (a service-account JSON + r0adkll/upload-google-play) is
 #   deliberately NOT wired yet — no Play service account exists; add it when it does.
@@ -156,7 +156,7 @@ jobs:
         # UNSIGNED AAB (Gradle does not fail) — Play would then reject it at upload. Catch
         # that here instead. An AAB is a JAR-signed zip, so jarsigner is the right tool.
         run: |
-          AAB=app/build/outputs/bundle/playRelease/app-play-release.aab
+          AAB=app/build/outputs/bundle/playRelease/fonebrew-play-release.aab
           test -f "$AAB" || { echo "::error::AAB not produced at $AAB"; exit 1; }
           if jarsigner -verify "$AAB" | grep -q "jar verified"; then
             echo "AAB is signed ✓"
@@ -164,11 +164,14 @@ jobs:
             echo "::error::AAB is NOT signed — check the FONEBREW_KEYSTORE_* secrets"; exit 1
           fi
 
+      - name: The bundle says Fonebrew, on the outside and inside
+        run: python3 -I .github/scripts/old_name.py app/build/outputs/bundle/playRelease/fonebrew-play-release.aab
+
       - name: Upload AAB artifact
         # Download this from the run summary → Artifacts, then upload in the Play Console.
         uses: actions/upload-artifact@v4
         with:
-          name: app-play-release-aab
-          path: app/build/outputs/bundle/playRelease/app-play-release.aab
+          name: fonebrew-play-release-aab
+          path: app/build/outputs/bundle/playRelease/fonebrew-play-release.aab
           if-no-files-found: error
           retention-days: 14
