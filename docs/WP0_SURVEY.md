@@ -1,5 +1,9 @@
 # WP-0 Survey — Fonebrew Handoff-Pack Build-Out
 
+> **A dated record, from when the app itself was still called Aarso.** Today Aarso is only the mirror, in a
+> repository of its own, and everything else is Fonebrew. On 23 December 2026 the file paths were brought up to
+> date and this note was added. What the survey found and counted is as it was written.
+
 **What this is:** WP-0 of the Fonebrew constellation handoff-pack build-out. Written
 2026-08-07. This is a **read-only survey** — four independent read-only agents each inspected
 one repo in the constellation (`android-ide-core`, `Aarso`, `Android-IDE-Studio`,
@@ -32,7 +36,7 @@ No repo has anything resembling a shared `ContractEnvelope<T>` / `ErrorEnvelope`
 - **core:** `grep` for `Envelope|Receipt|IdempotencyKey|ArtifactRef|MigrationPlan|ErrorTaxonomy`
   across `app/` and `core-engine/` → zero matches. Also zero for `ContractEnvelope`,
   `CapabilityManifest`, `WorkspaceKernel`, `DocumentBuffer`, `CapabilityAuthority`,
-  `ExecutionContract`. `core-engine/src/main/java/dev/aarso/domain/` has 40 subpackages and none
+  `ExecutionContract`. `core-engine/src/main/java/dev/fonebrew/domain/` has 40 subpackages and none
   is `contracts`/`envelope`/`receipt`.
 - **aarso:** grep for `envelope|receipt|ArtifactRef|CapabilityManifest|MigrationPlan|
   IdempotencyKey|schemaVersion` across the whole (5-file) repo → zero matches.
@@ -40,8 +44,8 @@ No repo has anything resembling a shared `ContractEnvelope<T>` / `ErrorEnvelope`
   `CapabilityManifest`, `MigrationPlan`, `WorkspaceKernel`, `DocumentBuffer`, `RecoverySnapshot`
   → zero hits. Nearest thing that exists is ad hoc, feature-local, un-generalized result/error
   types: `sealed interface ActivateResult { Success; data class Error(val message: String) }` in
-  `app/src/full/java/dev/aarso/studio/entitlement/StudioEntitlement.kt:9-12`, and a small sealed
-  `LsOutcome` in `app/src/full/java/dev/aarso/studio/entitlement/LsTransport.kt`. Neither carries
+  `app/src/full/java/dev/fonebrew/studio/entitlement/StudioEntitlement.kt:9-12`, and a small sealed
+  `LsOutcome` in `app/src/full/java/dev/fonebrew/studio/entitlement/LsTransport.kt`. Neither carries
   `schemaVersion`/`objectId`/`idempotencyKey`/`integrity`.
 - **hyle:** exhaustive grep across `.kt`/`.ts`/`.md`/`.json` → zero relevant matches (one
   incidental unrelated hit: an animation-amplitude "envelope" comment in `FerrofluidProbe.kt:104`).
@@ -92,20 +96,20 @@ a capability/authority engine and shouldn't be mistaken for one.
 
 Real, load-bearing runtime already exists in core and should be wrapped, not reinvented:
 
-- `core-engine/src/main/java/dev/aarso/domain/loop/GraphRunner.kt` (269 lines), test
-  `core-engine/src/test/java/dev/aarso/domain/loop/GraphRunnerTest.kt`.
+- `core-engine/src/main/java/dev/fonebrew/domain/loop/GraphRunner.kt` (269 lines), test
+  `core-engine/src/test/java/dev/fonebrew/domain/loop/GraphRunnerTest.kt`.
 - Public API (cited directly from the core report): `class GraphRunner(generatorFor, gatewayPolicy
   = ConditionGatewayPolicy, tokenCounter, now)` (`GraphRunner.kt:129-142`); `suspend fun
   run(graph, objective, hardCap = 24, params, budget: LoopBudget?, onStep): GraphRunResult`
   (`GraphRunner.kt:165-172`); `data class GraphStep(...)` (`:34-44`); `data class
   GraphRunResult(...)` (`:49-56`).
-- `core-engine/src/main/java/dev/aarso/domain/loop/LoopBudget.kt` — budget checked between steps
+- `core-engine/src/main/java/dev/fonebrew/domain/loop/LoopBudget.kt` — budget checked between steps
   (`GraphRunner.kt:190-196, 220`); `stoppedBecause` values enumerated:
   `"budget:tokens"|"budget:steps"|"budget:wall"|"cancelled"|"hit step cap (N)"|"no start
   event"|"no outgoing edge"|"missing params: …"`.
 - `${key}` param substitution via `LoopParams` (`GraphRunner.kt:173-177, 222-224`) — unresolved
   key is a refusal to start, never silent-blank.
-- `core-engine/src/main/java/dev/aarso/domain/loop/GraphRunLedger.kt` writes `LedgerCapture` rows
+- `core-engine/src/main/java/dev/fonebrew/domain/loop/GraphRunLedger.kt` writes `LedgerCapture` rows
   tagged `surface = "loop"`, separate from tree-logging `GraphRunLog`.
 
 **Post-survey filesystem note (not from the four reports — observed directly while authoring
@@ -142,10 +146,10 @@ exists on disk in `core` right now** and predates nothing in the four reports be
 
 ### (e) Device Broker — **EXTEND-EXISTING substrate; no "broker" abstraction by that name**
 
-- **core:** `core-engine/src/main/java/dev/aarso/data/DeviceRepo.kt` — runs a `DeviceRecipe` →
+- **core:** `core-engine/src/main/java/dev/fonebrew/data/DeviceRepo.kt` — runs a `DeviceRecipe` →
   `ExecRequest` over the SSH spine via `RemoteSessionDriver`; only proceeds on an already-vetted
   host; returns raw streamed output, never paraphrased (core report §3). `device` is one of the
-  40 subpackages under `core-engine/src/main/java/dev/aarso/domain/` (per the core report's
+  40 subpackages under `core-engine/src/main/java/dev/fonebrew/domain/` (per the core report's
   package enumeration in §1); CLAUDE.md's repo map additionally names `ArduinoCli`, `usb/`
   `IntelHex`+`Stk500` under `domain/device`, but the core report did not itself re-verify those
   specific file paths beyond confirming the `device` package's existence — flagged as
@@ -176,15 +180,15 @@ grepped for and reported zero hits on.
 > wired" claim as **superseded** by the evidence below.
 
 Full stack exists in core, exactly matching CLAUDE.md's repo map:
-- `core-engine/src/main/java/dev/aarso/domain/search/`: `Segmenter.kt`, `LexicalSearch.kt`,
+- `core-engine/src/main/java/dev/fonebrew/domain/search/`: `Segmenter.kt`, `LexicalSearch.kt`,
   `SearchIndexables.kt`, `query/{QueryCompiler,QueryParser,QueryNode,Field,FacetEvaluator,
   ConversationFacetFilter,ScopeStack,RelativeDate}.kt`.
-- `core-engine/src/main/java/dev/aarso/data/search/`: `SearchDriverFactory.kt`,
+- `core-engine/src/main/java/dev/fonebrew/data/search/`: `SearchDriverFactory.kt`,
   `SearchProjector.kt`, `SearchIndexer.kt`, `SearchQuery.kt`, `SearchRepository.kt`.
-- `core-engine/src/main/java/dev/aarso/ui/search/`: `SearchViewModel.kt`, `SearchPresenter.kt`,
+- `core-engine/src/main/java/dev/fonebrew/ui/search/`: `SearchViewModel.kt`, `SearchPresenter.kt`,
   `SearchResultsPresenter.kt`, `SearchOverlay.kt`, `InChatFindPresenter.kt`.
 
-**Wiring evidence, read directly from `core-engine/src/main/java/dev/aarso/ui/spatial/
+**Wiring evidence, read directly from `core-engine/src/main/java/dev/fonebrew/ui/spatial/
 SpatialRoot.kt`:** `SearchOverlay`/`SearchViewModel` imported (`:82-83`) and instantiated
 (`:228`); `SearchOverlay` conditionally rendered on a real `searchOpen` boolean (`:503-514`);
 `searchOpen` is driven from three independent live entry points — a `Ctrl+K` hardware-keyboard
@@ -211,16 +215,16 @@ a search-contracts corpus against, not as a UI gap to fill.
 
 Real implementation via `sshj` (`com.hierynomus:sshj:0.39.0`, `gradle/libs.versions.toml:22,74`;
 wired in `core-engine/build.gradle.kts:168`), not a stub:
-- `core-engine/src/main/java/dev/aarso/domain/remote/`: `RemoteHost.kt`, `RemoteTransport.kt`
+- `core-engine/src/main/java/dev/fonebrew/domain/remote/`: `RemoteHost.kt`, `RemoteTransport.kt`
   (transport seam), `RemoteSessionDriver.kt` (lifecycle: connect → classify host key → suspend
   for user trust decision on Unknown/Changed → auth → exec → close, via `SessionMachine`),
   `KnownHosts.kt` (trust-on-first-use record), `Sftp.kt`, plus `remote/term/`
   (`VtParser.kt`, `ScreenBuffer.kt`, `PtyChannel.kt` — a real terminal emulator layer).
-- `core-engine/src/main/java/dev/aarso/data/remote/SshjTransport.kt` — the real sshj-backed
+- `core-engine/src/main/java/dev/fonebrew/data/remote/SshjTransport.kt` — the real sshj-backed
   `RemoteTransport` implementation.
-- `core-engine/src/main/java/dev/aarso/data/RemoteHostStore.kt` — persists `RemoteHost` configs +
+- `core-engine/src/main/java/dev/fonebrew/data/RemoteHostStore.kt` — persists `RemoteHost` configs +
   pinned host keys + secrets (Keystore-encrypted), mirrors `GitHostStore`'s pattern.
-- `core-engine/src/main/java/dev/aarso/data/DeviceRepo.kt` — see (e); consumes this spine.
+- `core-engine/src/main/java/dev/fonebrew/data/DeviceRepo.kt` — see (e); consumes this spine.
 - UI wiring: `ui/develop/DevelopRoom.kt` and `TerminalFacet.kt` reference `RemoteHostStore`/
   `DeviceRepo`.
 - On-device SSH behavior is owner-verified only per repo convention; JVM tests use a fake
@@ -231,12 +235,12 @@ model against, not greenfield.
 
 ### (i) CI build spine — **ALREADY EXISTS, two distinct things by this name**
 
-**In-app "builds" feature (core):** `core-engine/src/main/java/dev/aarso/domain/builds/`
+**In-app "builds" feature (core):** `core-engine/src/main/java/dev/fonebrew/domain/builds/`
 (`Build.kt`, `BuildsApi.kt`, `CiTrigger.kt`) builds REST requests against the user's own Git host
-(GitHub or Gitea) for release-asset and dist-branch (`apk-dist` → `aarso-sd.apk`) APK sources, and
+(GitHub or Gitea) for release-asset and dist-branch (`apk-dist` → `fonebrew-sd.apk`) APK sources, and
 parses CI check-runs/status as a test badge — pure request-builder/parser, no network of its own.
-`core-engine/src/main/java/dev/aarso/data/BuildsRepo.kt` is the data-layer facade;
-`core-engine/src/{full,play}/java/dev/aarso/data/ApkInstaller.kt` are flavor-specific installers.
+`core-engine/src/main/java/dev/fonebrew/data/BuildsRepo.kt` is the data-layer facade;
+`core-engine/src/{full,play}/java/dev/fonebrew/data/ApkInstaller.kt` are flavor-specific installers.
 Wired into UI: `BuildsRepo` used from `ui/develop/DevelopRoom.kt`.
 
 **Repo-level GH Actions gate (real command, both CLAUDE.md files are stale here):**
@@ -305,7 +309,7 @@ Kotlin package.
 **No JGit anywhere in the surveyed constellation.** The core report is the only one that checked
 this explicitly: `grep -rni "jgit"` across every `build.gradle.kts` and `gradle/libs.versions.toml`
 in `android-ide-core` → zero hits. Git integration is pure REST request-builders/parsers,
-executed by an injected transport — `core-engine/src/main/java/dev/aarso/domain/git/
+executed by an injected transport — `core-engine/src/main/java/dev/fonebrew/domain/git/
 GitContentsApi.kt` and `GitTreeApi.kt` (GitHub + Gitea) — no embedded git implementation, no
 `.git`-directory manipulation library. The only real network deps found are `okhttp`/`okhttp-sse`
 (`core-engine/build.gradle.kts:165-166`) and `sshj` (`:168`).
@@ -350,7 +354,7 @@ seam/inert-default/install pattern in `MirrorLens.kt`/`MirrorSeam.kt` — nothin
 ## 5. Studio repo state
 
 **Thin composite build**, real (not just documented): `app/` (Application class + entitlement
-gate only — `app/src/main/java/dev/aarso/StudioApp.kt`, 31 lines, subclasses core's `FonebrewApp`,
+gate only — `app/src/main/java/dev/fonebrew/StudioApp.kt`, 31 lines, subclasses core's `FonebrewApp`,
 only overrides `onCreate()` → `installStudioEntryPoint(this)`) + `:studio-pm` + `:studio-launch` +
 a `core/` git submodule providing `dev.aarso:core-engine` via `includeBuild`
 (`settings.gradle.kts:69-73`, explicit `dependencySubstitution`).
@@ -384,7 +388,7 @@ of the module — grep across `app/`, `studio-pm/`, `studio-launch/` finds no ot
 - **Cross-repo check (GitHub API + core checkout, corroboration only):** core PR #14 ("Session 0
   + PC-A: licensing hygiene + Conversation Instrument") is **open, draft, unmerged**; its head
   commit `cdcc339` does contain `RoundtableSlot`/`VersionSuggestSlot` in
-  `core-engine/src/main/java/dev/aarso/ui/curation/CurationSlots.kt` (64 new lines, modeled on
+  `core-engine/src/main/java/dev/fonebrew/ui/curation/CurationSlots.kt` (64 new lines, modeled on
   `ProjectRoomSlot`), but these files are **absent from core's `origin/main`**. Studio PR #84
   (Session 0 docs) is merged; this repo's checked-out HEAD already contains that merge.
 - **Conclusion:** PC-A (data model, inert slots) is built and reviewed but genuinely unmerged in
@@ -447,8 +451,8 @@ absence).
 | (a) Common envelope/error/receipt library | **create-new** | none exists; natural home is core-engine given it hosts the rest of the domain/data layer | core/aarso/studio/hyle: all four grepped zero hits on `Envelope`/`Receipt`/`ArtifactRef`/`CapabilityManifest`/`MigrationPlan`. Nearest analogs: Studio `StudioEntitlement.kt:9-12` `ActivateResult`, `LsTransport.kt` `LsOutcome`; Hyle `crash-recovery/.../CrashReport.kt` `encode()`/`decode()` "CRASHv2" |
 | (b) Workspace Kernel | **create-new** | none | core + studio: explicit grep for `WorkspaceKernel`/`DocumentBuffer` → zero hits; no mention in aarso/hyle reports |
 | (c) Execution Contract + Authority engine | **create-new** | none; nearest precedent is Studio's narrow entitlement gate | core: zero hits `ExecutionContract`/`ratified`; studio: zero hits `CapabilityManifest` etc., but `StudioEntitlement.kt`/`EntitlementRecordStore.kt`/`LemonSqueezyTransport.kt`/`StudioEntryPoint.kt` exist as a narrow gate precedent; aarso: "none of the WP-1/WP-1L vocabulary appears in this repo at all" |
-| (d) Loop Engineering (GraphRunner adapter target) | **extend-existing** | core-engine `domain/loop/` | `core-engine/src/main/java/dev/aarso/domain/loop/GraphRunner.kt` (269 lines) + `LoopBudget.kt` + `GraphRunLedger.kt`, full API cited, test `GraphRunnerTest.kt`. Plus post-survey (uncommitted): `docs/ratified/loops/LOOP_FROZEN_CONCEPTS_WP1L_G0.md` + `schemas/loops/registries/*.json` (6 files) + `schemas/loops/fixtures/canonicalization/*`, created 2026-08-07 03:35–03:39 UTC, after the survey ran |
-| (e) Device Broker | **extend-existing** (substrate; no "broker" by that name) | core-engine `data/DeviceRepo.kt` + `domain/device` + SSH spine | `core-engine/src/main/java/dev/aarso/data/DeviceRepo.kt` (runs `DeviceRecipe`→`ExecRequest` via `RemoteSessionDriver`, vetted-host-only); `device` is one of 40 `domain/` subpackages per core report's enumeration |
+| (d) Loop Engineering (GraphRunner adapter target) | **extend-existing** | core-engine `domain/loop/` | `core-engine/src/main/java/dev/fonebrew/domain/loop/GraphRunner.kt` (269 lines) + `LoopBudget.kt` + `GraphRunLedger.kt`, full API cited, test `GraphRunnerTest.kt`. Plus post-survey (uncommitted): `docs/ratified/loops/LOOP_FROZEN_CONCEPTS_WP1L_G0.md` + `schemas/loops/registries/*.json` (6 files) + `schemas/loops/fixtures/canonicalization/*`, created 2026-08-07 03:35–03:39 UTC, after the survey ran |
+| (e) Device Broker | **extend-existing** (substrate; no "broker" by that name) | core-engine `data/DeviceRepo.kt` + `domain/device` + SSH spine | `core-engine/src/main/java/dev/fonebrew/data/DeviceRepo.kt` (runs `DeviceRecipe`→`ExecRequest` via `RemoteSessionDriver`, vetted-host-only); `device` is one of 40 `domain/` subpackages per core report's enumeration |
 | (f) Integration lanes (CSApp/Assay import grammar) | **create-new — no evidence found either way** | none | zero mentions of "CSApp" or "Assay" in any of the four reports; no report ran a targeted grep for these terms — WP-1 should grep directly before assuming greenfield |
 | (g) Search contracts | **already exists, wired into UI** — correction to handoff pack | core-engine `domain/search`, `data/search`, `ui/search` | full file list in core report §5; wiring confirmed at `ui/spatial/SpatialRoot.kt:82-83,228,284-291,318-322,396-399,503-514`; `docs/STATE.md:100-138` (2026-08-01, newer) says shipped, contradicts `docs/HANDOFF-CURRENT.md:195-196` (2026-07-15, older, stale) |
 | (h) SSH lane | **already exists** | core-engine `domain/remote`, `data/remote/SshjTransport.kt` | `sshj:0.39.0` in `core-engine/build.gradle.kts:168`; `domain/remote/{RemoteHost,RemoteTransport,RemoteSessionDriver,KnownHosts}.kt` + `remote/term/*`; `data/remote/SshjTransport.kt`, `data/RemoteHostStore.kt`; wired in `ui/develop/DevelopRoom.kt`/`TerminalFacet.kt` |
@@ -470,9 +474,9 @@ while authoring it (§1(d)/(j)).
    any loop-contract-corpus work. They are uncommitted, postdate every survey report this document
    is built from, and their content has not been audited here beyond a listing and a file header.
    Reconcile with whatever WP-1L-G0 gate work is already known to the requester.
-2. **`core-engine/src/main/java/dev/aarso/domain/loop/GraphRunner.kt`** (+ `LoopBudget.kt`,
+2. **`core-engine/src/main/java/dev/fonebrew/domain/loop/GraphRunner.kt`** (+ `LoopBudget.kt`,
    `GraphRunLedger.kt`) — the real runtime any Loop Engineering adapter wraps; do not reinvent it.
-3. **`core-engine/src/main/java/dev/aarso/ui/spatial/SpatialRoot.kt`** and the `domain/search`/
+3. **`core-engine/src/main/java/dev/fonebrew/ui/spatial/SpatialRoot.kt`** and the `domain/search`/
    `data/search`/`ui/search` trees — search is real, wired, shipped substrate, not a gap; correct
    the handoff pack's context doc on this point (§1(g)).
 4. **Each repo's actual `.github/workflows/ci.yml`**, not either CLAUDE.md — the real gate

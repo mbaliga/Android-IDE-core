@@ -12,7 +12,7 @@
   "prompt": "a single triangle",
   "generation": {
     "method": "RAW_OBJ",
-    "rawOutputText": "# aarso-object3d generated mesh\n# vertices: 2000000000\n# faces: 1000000000\nv 0.0 0.0 0.0\nv 1.0 0.0 0.0\nv 0.0 1.0 0.0\nf 1 2 3\n",
+    "rawOutputText": "# fonebrew-object3d generated mesh\n# vertices: 2000000000\n# faces: 1000000000\nv 0.0 0.0 0.0\nv 1.0 0.0 0.0\nv 0.0 1.0 0.0\nf 1 2 3\n",
     "retried": false
   },
   "provenanceState": "LOCAL",

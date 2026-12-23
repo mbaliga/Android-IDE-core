@@ -20,7 +20,7 @@ class IntegrationsCodecTest {
           "exportId": "01J9A0000000000000000EX1",
           "exportedAt": "2026-08-01T09:00:00Z",
           "producer": { "app": "csapp", "version": "2.4.1" },
-          "projectRef": { "externalId": "csapp-proj-aarso-mobile" },
+          "projectRef": { "externalId": "csapp-proj-fonebrew-mobile" },
           "issues": [
             {
               "id": "csapp-iss-1001",
@@ -85,7 +85,7 @@ class IntegrationsCodecTest {
             "digestHex": "1ec02cdcc218b1fc73ccfcb61d70faf443998c5342631c4bbae16c50df498d2b",
             "byteLength": 812
           },
-          "sourceLocation": "csapp-export://csapp-proj-aarso-mobile/2026-08-01T09:00:00Z",
+          "sourceLocation": "csapp-export://csapp-proj-fonebrew-mobile/2026-08-01T09:00:00Z",
           "previewId": "01J9C0000000000000000PV1",
           "initiatedBy": "studio-user:jordan",
           "decision": "FULL",
@@ -106,7 +106,7 @@ class IntegrationsCodecTest {
         val manifest = IntegrationsCodec.decodeIssuesManifest(JSONObject(issuesManifestJson))
         assertEquals("01J9A0000000000000000EX1", manifest.exportId)
         assertEquals("csapp", manifest.producer.app)
-        assertEquals("csapp-proj-aarso-mobile", manifest.projectRef.externalId)
+        assertEquals("csapp-proj-fonebrew-mobile", manifest.projectRef.externalId)
         assertEquals(2, manifest.issues.size)
         assertEquals("rev-14", manifest.issues[0].sourceRevision)
         assertEquals(null, manifest.issues[1].sourceRevision)

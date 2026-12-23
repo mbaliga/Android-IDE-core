@@ -11,7 +11,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
-#define SDLOG(...) __android_log_print(ANDROID_LOG_INFO, "aarso-sd", __VA_ARGS__)
+#define SDLOG(...) __android_log_print(ANDROID_LOG_INFO, "fonebrew-sd", __VA_ARGS__)
 
 extern "C" {
 

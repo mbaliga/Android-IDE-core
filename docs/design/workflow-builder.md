@@ -32,7 +32,7 @@ Git host ("discard the shell"). Built:
 - `domain/bpmn/BpmnArchive.kt` — write/read **BPMN 2.0 XML** (dependency-light:
   hand-built XML out, `javax.xml` DOM in). Fonebrew-specific data (assigned **model**,
   council **role**, **watched**-cloud, cost **budget**, **macro** marker) rides in
-  a single `<aarso:meta …/>` **extension element** per node, so the file stays
+  a single `<fonebrew:meta …/>` **extension element** per node, so the file stays
   valid-standard. Node positions ride in **BPMN-DI** (`dc:Bounds`), so the canvas
   layout transports. JVM-tested (`BpmnArchiveTest` — full round-trip + escaping).
 
@@ -71,7 +71,7 @@ exclusive **gateway** (the budget test) feeding a chain of **approval tasks**
 (AGENT rung → **service task**; teammate/you rung → **user task**, BPMN's native
 human-in-the-loop). `EscalationBpmn.expand(policy)` produces that sub-graph (so a
 Cost gate transports as plain BPMN and "explodes" to inspectable nodes);
-`collapse(graph)` reads the `EscalationPolicy` back from the gateway's `<aarso:meta>`
+`collapse(graph)` reads the `EscalationPolicy` back from the gateway's `<fonebrew:meta>`
 (the metadata is the source of truth, the tasks are the legible expansion).
 JVM-tested incl. a full BPMN write→read→collapse round-trip (`EscalationBpmnTest`).
 In the palette it stays **one glanceable brick** with an explode/collapse affordance.

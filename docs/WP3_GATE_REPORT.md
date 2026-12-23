@@ -16,7 +16,7 @@ explicitly **not** in scope (WP-5's job, per the brief).
 
 ## 0. What was built
 
-All under `core-engine/src/main/java/dev/aarso/`:
+All under `core-engine/src/main/java/dev/fonebrew/`:
 
 - `domain/workspace/DocumentBufferMachine.kt` / `WorkspaceProviderMachine.kt` — the two named
   state tables (WORKSPACE_KERNEL_SPEC.md §3.1/§3.2) as real, fail-closed `transition(current,

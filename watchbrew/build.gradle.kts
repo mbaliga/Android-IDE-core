@@ -40,6 +40,9 @@ val keystoreProps = Properties().apply {
 fun signingValue(prop: String, env: String): String? =
     keystoreProps.getProperty(prop) ?: System.getenv(env)
 
+// Every file this module makes is called fonebrew-watch-<flavor>-<build type>.
+base.archivesName.set("fonebrew-watch")
+
 android {
     // The SOURCE package is dev.fonebrew.watch (post-rename register); the R/BuildConfig namespace
     // stays dev.fonebrew.watch for continuity with :app's dev.fonebrew namespace (the Sprint-R rename is

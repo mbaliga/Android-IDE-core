@@ -18,7 +18,7 @@ visible and confirmed.
    arguments, a result string, a declared side-effect class (`READ_LOCAL` or `NETWORK`) and a size
    cap. v1 tools: `search_workspace` (top hits from the local search index as text) and
    `http_request`. A tool node is a standard BPMN 2.0 `serviceTask` carrying `tool="<id>"` and
-   `arg.<name>="<value>"` in the existing `<aarso:meta>` extension element. A `serviceTask` with no
+   `arg.<name>="<value>"` in the existing `<fonebrew:meta>` extension element. A `serviceTask` with no
    `tool` ext is still the model step it always was (old loops run unchanged). A tool id this build
    does not know becomes a visible **Unsupported in this version** state that **stops the run before
    any step executes**, naming the node and tool id. It is never skipped.

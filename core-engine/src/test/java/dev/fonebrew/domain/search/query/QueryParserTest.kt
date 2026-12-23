@@ -104,7 +104,7 @@ class QueryParserTest {
     @Test fun `every field key parses to its Field enum value`() {
         val fixtures = mapOf(
             "in:trash" to Field.IN, "is:starred" to Field.IS, "has:image" to Field.HAS,
-            "project:Aarso" to Field.PROJECT, "model:opus" to Field.MODEL, "tag:idea" to Field.TAG,
+            "project:Fonebrew" to Field.PROJECT, "model:opus" to Field.MODEL, "tag:idea" to Field.TAG,
             "room:chats" to Field.ROOM, "file:build.gradle.kts" to Field.FILE, "tool:bash" to Field.TOOL,
             "build:fail" to Field.BUILD, "branch:>3" to Field.BRANCH, "turns:>10" to Field.TURNS,
             "cost:>0.50" to Field.COST, "before:2026-01-01" to Field.BEFORE, "after:-7d" to Field.AFTER,
@@ -252,7 +252,7 @@ class QueryParserTest {
     }
 
     @Test fun `deeply nested boolean composition still flattens facets correctly`() {
-        val q = parse("(is:starred OR is:archived) AND (project:Aarso OR model:opus) gradle")
+        val q = parse("(is:starred OR is:archived) AND (project:Fonebrew OR model:opus) gradle")
         assertEquals(4, q.facets.size)
     }
 
@@ -264,7 +264,7 @@ class QueryParserTest {
             "-gradle", "NOT gradle", "grad*", "\"build cache\"", "\"exact phrase here\"",
             "/use.*State/", "/use.*State/i", "?gradle", "?\"gradle build\"",
             "is:starred", "is:archived", "is:orphan", "is:unread", "has:image", "has:code",
-            "has:attachment", "in:trash", "project:Aarso", "project:\"my project\"", "model:opus",
+            "has:attachment", "in:trash", "project:Fonebrew", "project:\"my project\"", "model:opus",
             "tag:idea", "room:chats", "file:build.gradle.kts", "tool:bash", "build:fail",
             "branch:3", "branch:>3", "turns:10", "turns:<=5", "cost:0.50", "cost:>0.50",
             "cost:0.10..1.00", "before:2026-01-01", "after:-7d", "during:last-week", "lang:hi",

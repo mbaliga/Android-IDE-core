@@ -135,6 +135,9 @@ jobs:
         # The dependency check (:app:checkNoTrackers) reads what Gradle resolves. This reads what was built.
         run: python3 .github/scripts/no_closed_google.py app/build/outputs/apk/foss/debug/*.apk
 
+      - name: Both builds say Fonebrew, on the outside and inside
+        run: python3 -I .github/scripts/old_name.py app/build/outputs/apk/full/debug/*.apk app/build/outputs/apk/foss/debug/*.apk
+
       - name: AVD cache
         id: avd-cache
         uses: actions/cache@v4
@@ -178,7 +181,7 @@ jobs:
           grep 'UiTour' "$GITHUB_WORKSPACE/emulator-logcat.txt" | cut -c1-160 | head -n 80 || true
           if [ "$rc" -ne 0 ]; then
             echo "::group::logcat (crash / fatal / app tags, last 400 matching lines)"
-            grep -E 'FATAL EXCEPTION|AndroidRuntime|CrashRecovery|dev\.aarso|dev\.fonebrew|UnsatisfiedLinkError|ANR in' \
+            grep -E 'FATAL EXCEPTION|AndroidRuntime|CrashRecovery|dev\.fonebrew|UnsatisfiedLinkError|ANR in' \
               "$GITHUB_WORKSPACE/emulator-logcat.txt" | tail -n 400 || true
             echo "::endgroup::"
             echo "::group::logcat (last 300 lines, unfiltered)"

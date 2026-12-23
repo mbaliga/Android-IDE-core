@@ -25,7 +25,7 @@
 
 #include "llama.h"
 
-#define EMB_TAG "aarso-embed"
+#define EMB_TAG "fonebrew-embed"
 #define ELOGE(...) __android_log_print(ANDROID_LOG_ERROR, EMB_TAG, __VA_ARGS__)
 #define ELOGI(...) __android_log_print(ANDROID_LOG_INFO, EMB_TAG, __VA_ARGS__)
 

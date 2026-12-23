@@ -17,9 +17,9 @@ class GitContentsApiTest {
     }
 
     @Test fun `getFile builds the right url, ref and auth per host`() {
-        val r = GitContentsApi.getFile(gh, "aarso/nodes/a b.json", "tok")
+        val r = GitContentsApi.getFile(gh, "fonebrew/nodes/a b.json", "tok")
         assertEquals("GET", r.method)
-        assertEquals("https://api.github.com/repos/me/notes/contents/aarso/nodes/a%20b.json?ref=main", r.url)
+        assertEquals("https://api.github.com/repos/me/notes/contents/fonebrew/nodes/a%20b.json?ref=main", r.url)
         assertEquals("Bearer tok", r.headers["Authorization"])
         assertEquals("application/vnd.github+json", r.headers["Accept"])
 
@@ -46,8 +46,8 @@ class GitContentsApiTest {
     }
 
     @Test fun `listDir targets the contents endpoint at the branch`() {
-        val r = GitContentsApi.listDir(gh, "aarso/nodes", "tok")
+        val r = GitContentsApi.listDir(gh, "fonebrew/nodes", "tok")
         assertEquals("GET", r.method)
-        assertEquals("https://api.github.com/repos/me/notes/contents/aarso/nodes?ref=main", r.url)
+        assertEquals("https://api.github.com/repos/me/notes/contents/fonebrew/nodes?ref=main", r.url)
     }
 }

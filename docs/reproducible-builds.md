@@ -14,7 +14,7 @@ cd Android-IDE-core
 git checkout <the commit the release names>
 git submodule update --init --recursive
 ./gradlew --no-build-cache :app:assembleFossRelease
-python3 .github/scripts/compare_apks.py app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk the-one-you-downloaded.apk
+python3 .github/scripts/compare_apks.py app/build/outputs/apk/foss/release/fonebrew-foss-release-unsigned.apk the-one-you-downloaded.apk
 ```
 
 It compares the two file by file: which files there are, their order, contents, packing and dates. The

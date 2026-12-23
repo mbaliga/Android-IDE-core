@@ -9,10 +9,10 @@ plugins {
 }
 
 android {
-    namespace = "dev.aarso.watchbrew"
+    namespace = "dev.fonebrew.watchbrew"
     compileSdk = 36
     defaultConfig {
-        applicationId = "dev.aarso.watchbrew.demo"
+        applicationId = "dev.fonebrew.watchbrew.demo"
         minSdk = 30
         targetSdk = 36
         versionCode = 1

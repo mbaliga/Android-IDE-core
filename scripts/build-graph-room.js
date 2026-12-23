@@ -474,7 +474,7 @@ const html = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta http-equiv="Content-Security-Policy" content="${CSP}">
-<title>Aarso — Graph Room</title>
+<title>Fonebrew — Graph Room</title>
 <style>
   @font-face {
     font-family: 'Plus Jakarta Sans';

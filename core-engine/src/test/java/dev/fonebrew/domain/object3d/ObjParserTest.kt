@@ -139,7 +139,7 @@ class ObjParserTest {
     // fixtures/object3d/adversarial/object3d-node-obj-absurd-vertex-header.adversarial.json's
     // generation.rawOutputText field.
     private val adversarialObjRawOutputText =
-        "# aarso-object3d generated mesh\n# vertices: 2000000000\n# faces: 1000000000\nv 0.0 0.0 0.0\nv 1.0 0.0 0.0\nv 0.0 1.0 0.0\nf 1 2 3\n"
+        "# fonebrew-object3d generated mesh\n# vertices: 2000000000\n# faces: 1000000000\nv 0.0 0.0 0.0\nv 1.0 0.0 0.0\nv 0.0 1.0 0.0\nf 1 2 3\n"
 
     @Test fun `the real object3d-node adversarial fixture's OBJ text is refused before parsing its tiny real content`() {
         val result = ObjParser.validate(adversarialObjRawOutputText)

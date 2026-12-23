@@ -19,7 +19,7 @@ capability-ladder engine today — `ExecutionRequest.authorityGrant` (`schemas/e
 request.schema.json`) is a deliberately minimal `{grantId, scopes}` reference INTO this domain,
 left unexpanded on purpose so the execution domain would not have to invent (and potentially
 conflict with) this design. This document and its schemas are that expansion. Package paths cited
-below use the real `core-engine/src/main/java/dev/aarso/...` location (WP-0 survey correction to
+below use the real `core-engine/src/main/java/dev/fonebrew/...` location (WP-0 survey correction to
 the stale `app/src/main/java/...` claim in both repos' `CLAUDE.md`), and the real CI gate command
 is `./gradlew --no-daemon :core-engine:testFullDebugUnitTest :core-engine:testPlayDebugUnitTest
 :core-engine:checkLicense` (read from `.github/workflows/ci.yml`, not from either stale

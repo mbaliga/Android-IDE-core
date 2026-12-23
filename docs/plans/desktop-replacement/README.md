@@ -1,5 +1,8 @@
 # Fonebrew desktop replacement: implementation plan
 
+> **A dated record.** Where this plan and the files beside it say `dev.aarso`, they mean the package some old
+> branches still had when it was written. Fonebrew's own is `dev.fonebrew`, and nothing here brings the old one back.
+
 **Planning snapshot: 28 November 2026. Status: audit complete; implementation not started by this change.**
 
 Plan branch: `codex/desktop-replacement-plan`, based on main `03eca8dc632ef0b7c970fb3f6f5d2ea6e23a7a4d`.

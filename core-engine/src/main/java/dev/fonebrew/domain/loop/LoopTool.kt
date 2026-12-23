@@ -63,7 +63,7 @@ class LoopToolRegistry(tools: List<LoopTool>) {
     }
 }
 
-/** How a tool node rides in BPMN: a `serviceTask` whose `<aarso:meta>` carries `tool` and `arg.*`. */
+/** How a tool node rides in BPMN: a `serviceTask` whose `<fonebrew:meta>` carries `tool` and `arg.*`. */
 object ToolNodes {
     const val EXT_TOOL = "tool"
     const val ARG_PREFIX = "arg."

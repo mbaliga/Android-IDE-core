@@ -72,6 +72,11 @@ jobs:
             || { echo "::error::stable-diffusion.cpp submodule is empty"; exit 1; }
           echo "all submodule pointers resolve to real content ✓"
 
+      - name: The old name is only where the mirror is
+        run: |
+          python3 -I .github/scripts/test_old_name.py
+          python3 -I .github/scripts/old_name.py
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -279,6 +284,8 @@ jobs:
         run: |
           ls app/build/outputs/apk/full/debug/*.apk \
             || { echo "::error::no APK at app/build/outputs/apk/full/debug/ — output path regressed"; exit 1; }
+      - name: The file, the app's name, its id and everything inside say Fonebrew (gating)
+        run: python3 -I .github/scripts/old_name.py app/build/outputs/apk/full/debug/*.apk
       - name: Upload sideload APK (download this to install on a device)
         # Convenience artifact only — apk-dist is the real delivery channel. The
         # account-level "Artifact storage quota has been hit" failure (canary run
@@ -289,7 +296,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: aarso-full-debug-apk
+          name: ${{ (github.event_name == 'workflow_dispatch' && inputs.fonebrew_nonce == '') && 'fonebrew-trial-apk' || 'fonebrew-full-debug-apk' }}
           path: app/build/outputs/apk/full/debug/*.apk
           if-no-files-found: error
           retention-days: 14
