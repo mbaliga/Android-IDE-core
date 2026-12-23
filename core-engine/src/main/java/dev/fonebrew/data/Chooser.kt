@@ -77,11 +77,11 @@ class Chooser(
 
     suspend fun choose(q: ToAnswer): Verdict = WhoAnswers.choose(q, seats(), picker())
 
-    /** The model that chooses: whichever is loaded already, so nothing is put away to ask it, or else the smallest. */
+    /** The model that chooses: whichever is loaded already, so nothing is put away to ask it, or else [WhoAnswers.whichSorts]. */
     fun whoChooses(): ModelSpec? {
         val here = models().filter { it.runtime == Runtime.LOCAL_GGUF && engineFor(it) != null }
         return here.firstOrNull { engineFor(it)?.let { e -> e.isLoaded && e.tokenizerId.endsWith(":" + it.modelPath?.substringAfterLast('/')) } == true }
-            ?: here.minByOrNull { sizeOf(it) ?: Long.MAX_VALUE }
+            ?: WhoAnswers.whichSorts(here.map { sizeOf(it) ?: 0L })?.let(here::get)
     }
 
     private fun picker(): SeatPicker? {

@@ -71,6 +71,12 @@ class WhoAnswersTest {
         assertEquals(1, WhoAnswers.read(" 2", 3)); assertNull(WhoAnswers.read("4", 3)); assertNull(WhoAnswers.read("two", 3))
     }
 
+    @Test fun `the smallest model that sorts well is asked, or else the biggest there is`() {
+        assertEquals(2, WhoAnswers.whichSorts(listOf(1_100_000_000, 4_700_000_000, 2_490_000_000)))
+        assertEquals(1, WhoAnswers.whichSorts(listOf(1_100_000_000, 2_100_000_000)))
+        assertNull(WhoAnswers.whichSorts(emptyList()))
+    }
+
     @Test fun `a first guess at what a model is for`() {
         assertEquals("Writing and fixing code", WhoAnswers.usualWork("qwen2.5-coder-3b", false, 2_000_000_000))
         assertTrue(WhoAnswers.usualWork("qwen2.5-7b", false, 4_700_000_000).startsWith("Explaining"))

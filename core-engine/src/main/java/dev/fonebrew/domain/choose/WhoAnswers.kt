@@ -103,6 +103,15 @@ object WhoAnswers {
         else -> null
     }
 
+    /**
+     * Which of the models on this phone sorts, by the size of their files: the smallest from about 4B up, since
+     * those agreed with a person in 21 to 24 of 24 tries and 3B ones in 14 to 16, or else the biggest there is.
+     */
+    fun whichSorts(bytes: List<Long>): Int? =
+        bytes.indices.filter { bytes[it] >= ABOUT_4B }.minByOrNull { bytes[it] } ?: bytes.indices.maxByOrNull { bytes[it] }
+
+    private const val ABOUT_4B = 2_300_000_000L
+
     /** What the choosing model is asked. A long message shows its two ends, where the ask usually is. */
     fun question(words: String, among: List<Seat>): String = buildString {
         append("Sort a message to the helper it fits. Each helper has a number and the work it is for.\n\n")
