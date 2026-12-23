@@ -65,8 +65,9 @@ class WhoAnswersTest {
     @Test fun `the question holds both ends of a long message, and only a number counts as an answer`() {
         val q = WhoAnswers.question("start " + "x".repeat(9_000) + " end", all)
         assertTrue(q.contains("start ") && q.contains(" end\n") && q.length < 4_000)
-        assertTrue(q.contains("3. A large model in the cloud. Good at: Hard questions."))
-        assertEquals("root ::= \"1\" | \"2\"", WhoAnswers.grammar(2))
+        assertTrue(q.contains("3. Hard questions"))
+        assertFalse("a small model picks whatever is called large", q.contains("cloud"))
+        assertTrue(WhoAnswers.grammar(2).startsWith("root ::= thought? (\"1\" | \"2\")\n"))
         assertEquals(1, WhoAnswers.read(" 2", 3)); assertNull(WhoAnswers.read("4", 3)); assertNull(WhoAnswers.read("two", 3))
     }
 

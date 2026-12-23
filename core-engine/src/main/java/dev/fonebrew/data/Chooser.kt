@@ -125,9 +125,9 @@ class OnPhonePicker(private val engine: InferenceEngine, private val name: Strin
         var sure: Double? = null
         engine.generate(
             listOf(MessageNode("choose-0", null, Role.USER, question, createdAt = 0)),
-            SamplingParams(temperature = 0f, topK = 1, repeatPenalty = 1f, maxTokens = 4, grammar = WhoAnswers.grammar(among)),
+            SamplingParams(temperature = 0f, topK = 1, repeatPenalty = 1f, maxTokens = 12, grammar = WhoAnswers.grammar(among)),
         ).transformWhile<GeneratedToken, Unit> { t ->
-            if (sure == null && t.text.isNotBlank()) sure = t.logprob?.let { Math.exp(it.toDouble()) }
+            if (sure == null && t.text.any(Char::isDigit)) sure = t.logprob?.let { Math.exp(it.toDouble()) }
             said.append(t.text)
             WhoAnswers.read(said.toString(), among) == null
         }.collect { }
