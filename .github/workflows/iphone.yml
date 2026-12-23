@@ -117,12 +117,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > archive.log 2>&1 || { grep -E "error:|ld: |Undefined" archive.log | sort -u | head -60; tail -20 archive.log; exit 1; }
           du -sh build/Fonebrew.xcarchive/Products/Applications/Fonebrew.app; ls build/Fonebrew.xcarchive/Products/Applications/Fonebrew.app
       - name: The tests of what the screens stand on
-        if: always()
+        if: ${{ !cancelled() }}
         timeout-minutes: 20
         working-directory: portable
         run: ./gradlew --no-daemon :phone:iosSimulatorArm64Test
       - name: The app's own tests, on the iPhone's compiler
-        if: always()
+        if: ${{ !cancelled() }}
         timeout-minutes: 40
         working-directory: portable
         run: ./gradlew --no-daemon :core:iosSimulatorArm64Test
