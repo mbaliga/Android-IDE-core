@@ -107,6 +107,12 @@ actual object Host {
         return out.toList()
     }
     actual fun localeTag(): String = (NSLocale.preferredLanguages.firstOrNull() as? String) ?: "en-US"
+    actual fun <T> onDeepStack(f: () -> T): T {
+        var r: Result<T>? = null; val over = platform.darwin.dispatch_semaphore_create(0)
+        NSThread(block = { r = runCatching(f); platform.darwin.dispatch_semaphore_signal(over) }).apply { stackSize = (256uL * 1024uL * 1024uL).convert(); start() }
+        platform.darwin.dispatch_semaphore_wait(over, platform.darwin.DISPATCH_TIME_FOREVER)
+        return r!!.getOrThrow()
+    }
     actual fun zoneId(): String = NSTimeZone.localTimeZone.name
     actual fun zoneOffset(zone: String, epochSec: Long): Int? = NSTimeZone.timeZoneWithName(zone)?.secondsFromGMTForDate(NSDate.dateWithTimeIntervalSince1970(epochSec.toDouble()))?.toInt()
     actual fun compare(a: String, b: String, language: String): Int = (a as NSString).compare(b, 0u, NSMakeRange(0u, a.length.convert()), NSLocale(language)).toInt()

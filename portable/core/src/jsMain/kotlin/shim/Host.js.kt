@@ -57,6 +57,7 @@ actual object Host {
         out.addAll(seg(text).unsafeCast<Array<Int>>()); if (out.isEmpty()) out += 0; if (out.last() != text.length) out += text.length; return out
     }
     actual fun localeTag(): String = "en-US"
+    actual fun <T> onDeepStack(f: () -> T): T = f()
     actual fun zoneId(): String = js("Intl.DateTimeFormat().resolvedOptions().timeZone")
     actual fun zoneOffset(zone: String, epochSec: Long): Int? {
         val f = js("(function(z,ms){try{var p={};new Intl.DateTimeFormat('en-US',{timeZone:z,hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'}).formatToParts(new Date(ms)).forEach(function(x){p[x.type]=+x.value});return Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second)/1000-Math.floor(ms/1000)}catch(e){return null}})")

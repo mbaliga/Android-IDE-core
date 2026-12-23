@@ -3,16 +3,21 @@
 
 package java.util.regex
 
+import dev.fonebrew.portable.Host
+
+/** Characters one try may read past its start. Each takes under 3 KB of the 256 MB that Host.onDeepStack has. */
+private const val DEEPEST = 60_000
+
 class PatternSyntaxException(val description: String?, val pattern: String, val index: Int = -1) : IllegalArgumentException(description)
-class Pattern private constructor(internal val r: Regex) {
-    fun matcher(s: CharSequence) = Matcher(r, s)
+class Pattern private constructor(internal val r: Regex, private val deep: Boolean) {
+    fun matcher(s: CharSequence) = Matcher(r, s, deep)
     fun pattern() = r.pattern
     companion object {
         const val CASE_INSENSITIVE = 2; const val MULTILINE = 8; const val UNICODE_CASE = 64; const val DOTALL = 32
         fun compile(p: String, flags: Int = 0): Pattern {
             val o = HashSet<RegexOption>(); if (flags and CASE_INSENSITIVE != 0) o += RegexOption.IGNORE_CASE; if (flags and MULTILINE != 0) o += RegexOption.MULTILINE
             val src = here(if (flags and DOTALL != 0) dotAll(p) else p)
-            return try { Pattern(Regex(src, o)) } catch (e: Throwable) { throw PatternSyntaxException(e.message ?: "bad pattern", p) }
+            return try { Pattern(Regex(src, o), REPEATS_A_GROUP.containsMatchIn(p)) } catch (e: Throwable) { throw PatternSyntaxException(e.message ?: "bad pattern", p) }
         }
         /**
          * Kotlin's engine on an iPhone has no name for "any number", no code points past FFFF by number, and reads
@@ -32,6 +37,8 @@ class Pattern private constructor(internal val r: Regex) {
                 } }
         }
         private const val NOT_IN_A_WORD = "(?<![\\p{L}\\p{N}_])"
+        /** Kotlin's engine goes one call deeper for each time around such a group, and an iPhone ends an app whose stack runs out. */
+        private val REPEATS_A_GROUP = Regex("\\)[*+{]")
         fun quote(s: String): String = Regex.escape(s)
         /** `.` outside a class or an escape becomes "any character at all". */
         fun dotAll(p: String): String = buildString { var i = 0; var set = false
@@ -39,7 +46,7 @@ class Pattern private constructor(internal val r: Regex) {
     }
 }
 /** Matches over the whole text, and skips hits outside the region, so look-around and anchors see past its edges. */
-class Matcher internal constructor(private val r: Regex, private var s: CharSequence) {
+class Matcher internal constructor(private val r: Regex, private var s: CharSequence, private val deep: Boolean = false) {
     private var m: MatchResult? = null; private var from = 0; private var end = -1; private var app = 0
     fun region(a: Int, b: Int): Matcher { from = a; end = b; m = null; return this }
     fun useTransparentBounds(b: Boolean) = this
@@ -47,13 +54,25 @@ class Matcher internal constructor(private val r: Regex, private var s: CharSequ
     fun find(): Boolean {
         val stop = if (end < 0) s.length else end
         if (from > stop) { m = null; return false }
-        m = r.find(s, from)?.takeIf { it.range.last + 1 <= stop }
+        m = (if (deep) Host.onDeepStack { findDeep(stop) } else r.find(s, from))?.takeIf { it.range.last + 1 <= stop }
         m?.let { from = if (it.range.isEmpty()) it.range.first + 1 else it.range.last + 1 }
         return m != null
     }
+    /** Tries each place itself, so it knows how far one try has gone, and gives up like a full stack on the JVM. */
+    private fun findDeep(stop: Int): MatchResult? {
+        var start = 0
+        val seen = object : CharSequence {
+            override val length get() = s.length
+            override fun get(index: Int): Char { if (index - start > DEEPEST) throw StackOverflowError("This pattern goes too deep."); return s[index] }
+            override fun subSequence(startIndex: Int, endIndex: Int) = s.subSequence(startIndex, endIndex)
+            override fun toString() = s.toString()
+        }
+        for (at in from..stop) { start = at; r.matchAt(seen, at)?.let { return it } }
+        return null
+    }
     fun find(at: Int): Boolean { from = at; return find() }
     fun matches(): Boolean {
-        m = if (end < 0) r.matchEntire(s) else r.matchAt(s, from)?.takeIf { it.range.last + 1 == end }
+        m = if (deep) Host.onDeepStack { if (s.length > DEEPEST) throw StackOverflowError("This pattern goes too deep."); if (end < 0) r.matchEntire(s) else r.matchAt(s, from)?.takeIf { it.range.last + 1 == end } } else if (end < 0) r.matchEntire(s) else r.matchAt(s, from)?.takeIf { it.range.last + 1 == end }
         return m != null
     }
     fun reset(): Matcher { from = 0; m = null; app = 0; return this }

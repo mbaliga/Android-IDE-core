@@ -33,7 +33,12 @@ class PhoneTest {
         Dispatchers.setMain(MAIN)
         return runTest(timeout = 90.seconds) { withContext(Dispatchers.Main) { body() } }
     }
-    private suspend fun <S : Any> Feed<S>.until(what: String, ok: (S) -> Boolean): S { repeat(2_500) { if (ok(now)) return now; delay(10) }; error("never: $what; ${said()}") }
+    private suspend fun <S : Any> Feed<S>.until(what: String, ok: (S) -> Boolean): S {
+        val end = System.currentTimeMillis() + 25_000
+        while (System.currentTimeMillis() < end) { if (ok(now)) return now; delay(10) }
+        val run = mine?.loops?.state?.now?.run
+        error("never: $what; ${said()}; run: ${run?.let { r -> "${r.running} ${r.header} ended=${r.ended} error=${r.error} note=${r.note} asks=${r.question?.title} " + r.steps.joinToString { it.name + "=" + it.state } }}")
+    }
     private var mine: Fonebrew? = null
     private fun said() = mine?.notice?.now?.line
 

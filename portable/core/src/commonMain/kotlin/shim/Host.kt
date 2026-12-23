@@ -51,6 +51,8 @@ expect object Host {
     /** Offsets of Unicode word boundaries, 0 and the length included. */
     fun wordBoundaries(text: String, language: String): List<Int>
     fun localeTag(): String
+    /** Runs [f] where calls may nest very deeply, and waits for it. */
+    fun <T> onDeepStack(f: () -> T): T
     fun zoneId(): String
     /** Seconds east of UTC in [zone] at [epochSec]; null when the zone is not known. */
     fun zoneOffset(zone: String, epochSec: Long): Int?

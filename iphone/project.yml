@@ -20,7 +20,7 @@ targets:
     sources:
       - path: App
       - path: Llama
-        excludes: ["build.sh", "shim/**"]
+        excludes: ["build.sh", "try.c", "shim/**"]
       - path: ../core-engine/src/main/res/font/plus_jakarta_sans.ttf
         buildPhase: resources
       - path: ../core-engine/src/main/assets
