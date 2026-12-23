@@ -1,0 +1,585 @@
+    t =      nans Interface orientation changed to Portrait
+    t =     0.00s Start Test at 2026-12-23 11:20:31.305
+    t =     0.68s Set Up
+    t =     0.68s Open com.asoc.fonebrew
+    t =     0.68s     Launch com.asoc.fonebrew
+    t =    12.83s         Setting up automation session
+    t =    15.08s         Wait for com.asoc.fonebrew to idle
+    t =    18.28s Waiting 40.0s for "map" Button to exist
+    t =    19.33s     Checking `Expect predicate `existsNoRetry == 1` for object "map" Button`
+    t =    19.33s         Checking existence of `"map" Button`
+    t =    20.91s Added attachment named '01 New chat'
+    t =    20.92s Waiting 10.0s for "map" Button to exist
+    t =    21.93s     Checking `Expect predicate `existsNoRetry == 1` for object "map" Button`
+    t =    21.94s         Checking existence of `"map" Button`
+    t =    22.00s Tap "map" Button
+    t =    22.00s     Wait for com.asoc.fonebrew to idle
+    t =    22.00s     Find the "map" Button
+    t =    22.02s     Check for interrupting elements affecting "map" Button
+    t =    22.11s         Wait for com.apple.springboard to idle
+    t =    22.34s     Synthesize event
+    t =    22.84s     Wait for com.asoc.fonebrew to idle
+    t =    24.00s Added attachment named '02 Map'
+    t =    24.01s Waiting 10.0s for "Close the map" Button to exist
+    t =    25.08s     Checking `Expect predicate `existsNoRetry == 1` for object "Close the map" Button`
+    t =    25.09s         Checking existence of `"Close the map" Button`
+    t =    25.15s Tap "Close the map" Button
+    t =    25.15s     Wait for com.asoc.fonebrew to idle
+    t =    25.16s     Find the "Close the map" Button
+    t =    25.20s     Check for interrupting elements affecting "xmark" Button
+    t =    25.24s         Wait for com.apple.springboard to idle
+    t =    25.27s     Synthesize event
+    t =    25.58s     Wait for com.asoc.fonebrew to idle
+    t =    25.58s Waiting 10.0s for "who" Button to exist
+    t =    26.59s     Checking `Expect predicate `existsNoRetry == 1` for object "who" Button`
+    t =    26.59s         Checking existence of `"who" Button`
+    t =    27.10s Tap "who" Button
+    t =    27.10s     Wait for com.asoc.fonebrew to idle
+    t =    27.10s     Find the "who" Button
+    t =    27.76s     Check for interrupting elements affecting "who" Button
+    t =    28.09s         Wait for com.apple.springboard to idle
+    t =    28.11s     Synthesize event
+    t =    28.62s     Wait for com.asoc.fonebrew to idle
+    t =    30.02s Added attachment named '03 Who answers'
+    t =    30.04s Waiting 10.0s for Button (First Match) to exist
+    t =    31.09s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    31.09s         Checking existence of `Button (First Match)`
+    t =    33.55s Tap Button (First Match)
+    t =    33.55s     Wait for com.asoc.fonebrew to idle
+    t =    33.57s     Find the Button (First Match)
+    t =    34.33s     Check for interrupting elements affecting "model" Button
+    t =    34.49s         Wait for com.apple.springboard to idle
+    t =    34.53s     Synthesize event
+    t =    34.91s     Wait for com.asoc.fonebrew to idle
+    t =    35.30s Waiting 10.0s for Any (First Match) to exist
+    t =    36.35s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    36.35s         Checking existence of `Any (First Match)`
+    t =    37.57s Tap Any (First Match)
+    t =    37.57s     Wait for com.asoc.fonebrew to idle
+    t =    37.57s     Find the Any (First Match)
+    t =    37.61s     Check for interrupting elements affecting "box" TextField
+    t =    37.66s         Wait for com.apple.springboard to idle
+    t =    39.76s     Synthesize event
+    t =    42.31s     Wait for com.asoc.fonebrew to idle
+    t =    50.23s Find the "box" TextField
+    t =    62.68s Type 'Plan a quiet Sunda...' into "box" TextField
+    t =    62.68s     Wait for com.asoc.fonebrew to idle
+    t =    62.70s     Find the "box" TextField
+    t =    75.22s     Check for interrupting elements affecting "box" TextField
+    t =    76.27s         Wait for com.apple.springboard to idle
+    t =    77.60s     Synthesize event
+    t =    79.04s     Wait for com.asoc.fonebrew to idle
+    t =    80.76s Added attachment named '04 Writing'
+    t =    80.76s Waiting 10.0s for "Send" Button to exist
+    t =    81.85s     Checking `Expect predicate `existsNoRetry == 1` for object "Send" Button`
+    t =    81.85s         Checking existence of `"Send" Button`
+    t =    85.28s Tap "Send" Button
+    t =    85.28s     Wait for com.asoc.fonebrew to idle
+    t =    85.28s     Find the "Send" Button
+    t =    85.68s     Check for interrupting elements affecting "arrow.up" Button
+    t =    85.89s         Wait for com.apple.springboard to idle
+    t =    85.97s     Synthesize event
+    t =    86.28s     Wait for com.asoc.fonebrew to idle
+    t =    86.43s Waiting 30.0s for "Read aloud" Button to exist
+    t =    87.48s     Checking `Expect predicate `existsNoRetry == 1` for object "Read aloud" Button`
+    t =    87.48s         Checking existence of `"Read aloud" Button`
+    t =    88.66s Added attachment named '05 Answer'
+    t =    88.66s Waiting 10.0s for "More" Button to exist
+    t =    89.68s     Checking `Expect predicate `existsNoRetry == 1` for object "More" Button`
+    t =    89.68s         Checking existence of `"More" Button`
+    t =    90.40s Tap "More" Button
+    t =    90.40s     Wait for com.asoc.fonebrew to idle
+    t =    90.40s     Find the "More" Button
+    t =    90.91s     Check for interrupting elements affecting "ellipsis" Button
+    t =    90.96s         Wait for com.apple.springboard to idle
+    t =    90.99s     Synthesize event
+    t =    91.32s     Wait for com.asoc.fonebrew to idle
+    t =    92.47s Added attachment named '06 What you can do with an answer'
+    t =    92.47s Waiting 10.0s for "Close" Button to exist
+    t =    93.48s     Checking `Expect predicate `existsNoRetry == 1` for object "Close" Button`
+    t =    93.48s         Checking existence of `"Close" Button`
+    t =    93.78s Tap "Close" Button
+    t =    93.78s     Wait for com.asoc.fonebrew to idle
+    t =    93.79s     Find the "Close" Button
+    t =    94.13s     Check for interrupting elements affecting "xmark" Button
+    t =    94.25s         Wait for com.apple.springboard to idle
+    t =    94.28s     Synthesize event
+    t =    94.60s     Wait for com.asoc.fonebrew to idle
+    t =    94.68s Waiting 10.0s for "Try again" Button to exist
+    t =    95.68s     Checking `Expect predicate `existsNoRetry == 1` for object "Try again" Button`
+    t =    95.69s         Checking existence of `"Try again" Button`
+    t =    97.68s Tap "Try again" Button
+    t =    97.68s     Wait for com.asoc.fonebrew to idle
+    t =    97.71s     Find the "Try again" Button
+    t =    99.12s     Check for interrupting elements affecting "arrow.clockwise" Button
+    t =    99.21s         Wait for com.apple.springboard to idle
+    t =    99.26s     Synthesize event
+    t =    99.60s     Wait for com.asoc.fonebrew to idle
+    t =    99.61s Waiting 30.0s for "2 of 2" StaticText to exist
+    t =   100.68s     Checking `Expect predicate `existsNoRetry == 1` for object "2 of 2" StaticText`
+    t =   100.68s         Checking existence of `"2 of 2" StaticText`
+    t =   101.94s Added attachment named '07 Two answers'
+    t =   101.94s Waiting 10.0s for "map" Button to exist
+    t =   103.00s     Checking `Expect predicate `existsNoRetry == 1` for object "map" Button`
+    t =   103.00s         Checking existence of `"map" Button`
+    t =   103.05s Tap "map" Button
+    t =   103.05s     Wait for com.asoc.fonebrew to idle
+    t =   103.05s     Find the "map" Button
+    t =   103.11s     Check for interrupting elements affecting "map" Button
+    t =   103.21s         Wait for com.apple.springboard to idle
+    t =   103.27s     Synthesize event
+    t =   103.58s     Wait for com.asoc.fonebrew to idle
+    t =   103.60s Waiting 10.0s for "to tree" Button to exist
+    t =   104.68s     Checking `Expect predicate `existsNoRetry == 1` for object "to tree" Button`
+    t =   104.69s         Checking existence of `"to tree" Button`
+    t =   105.19s Tap "to tree" Button
+    t =   105.20s     Wait for com.asoc.fonebrew to idle
+    t =   105.20s     Find the "to tree" Button
+    t =   105.33s     Check for interrupting elements affecting "to tree" Button
+    t =   105.43s         Wait for com.apple.springboard to idle
+    t =   105.48s     Synthesize event
+    t =   105.78s     Wait for com.asoc.fonebrew to idle
+    t =   107.09s Added attachment named '08 Tree'
+    t =   107.09s Waiting 10.0s for "map" Button to exist
+    t =   108.13s     Checking `Expect predicate `existsNoRetry == 1` for object "map" Button`
+    t =   108.13s         Checking existence of `"map" Button`
+    t =   108.15s Tap "map" Button
+    t =   108.15s     Wait for com.asoc.fonebrew to idle
+    t =   108.16s     Find the "map" Button
+    t =   108.25s     Check for interrupting elements affecting "map" Button
+    t =   108.30s         Wait for com.apple.springboard to idle
+    t =   108.34s     Synthesize event
+    t =   108.65s     Wait for com.asoc.fonebrew to idle
+    t =   108.65s Waiting 10.0s for "to chats" Button to exist
+    t =   109.68s     Checking `Expect predicate `existsNoRetry == 1` for object "to chats" Button`
+    t =   109.68s         Checking existence of `"to chats" Button`
+    t =   110.17s Tap "to chats" Button
+    t =   110.17s     Wait for com.asoc.fonebrew to idle
+    t =   110.17s     Find the "to chats" Button
+    t =   110.29s     Check for interrupting elements affecting "to chats" Button
+    t =   110.36s         Wait for com.apple.springboard to idle
+    t =   110.42s     Synthesize event
+    t =   110.72s     Wait for com.asoc.fonebrew to idle
+    t =   111.92s Added attachment named '09 Conversations'
+    t =   111.92s Waiting 10.0s for "map" Button to exist
+    t =   112.95s     Checking `Expect predicate `existsNoRetry == 1` for object "map" Button`
+    t =   112.95s         Checking existence of `"map" Button`
+    t =   113.01s Tap "map" Button
+    t =   113.01s     Wait for com.asoc.fonebrew to idle
+    t =   113.02s     Find the "map" Button
+    t =   113.05s     Check for interrupting elements affecting "map" Button
+    t =   113.13s         Wait for com.apple.springboard to idle
+    t =   113.19s     Synthesize event
+    t =   113.50s     Wait for com.asoc.fonebrew to idle
+    t =   113.51s Waiting 10.0s for "to search" Button to exist
+    t =   114.56s     Checking `Expect predicate `existsNoRetry == 1` for object "to search" Button`
+    t =   114.57s         Checking existence of `"to search" Button`
+    t =   115.21s Tap "to search" Button
+    t =   115.21s     Wait for com.asoc.fonebrew to idle
+    t =   115.22s     Find the "to search" Button
+    t =   115.32s     Check for interrupting elements affecting "to search" Button
+    t =   115.44s         Wait for com.apple.springboard to idle
+    t =   115.49s     Synthesize event
+    t =   115.79s     Wait for com.asoc.fonebrew to idle
+    t =   116.38s Waiting 10.0s for Any (First Match) to exist
+    t =   117.43s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =   117.43s         Checking existence of `Any (First Match)`
+    t =   117.59s Tap Any (First Match)
+    t =   117.59s     Wait for com.asoc.fonebrew to idle
+    t =   117.61s     Find the Any (First Match)
+    t =   117.82s     Check for interrupting elements affecting "search" TextField
+    t =   117.93s         Wait for com.apple.springboard to idle
+    t =   118.02s     Synthesize event
+    t =   118.35s     Wait for com.asoc.fonebrew to idle
+    t =   119.16s Find the "search" TextField
+    t =   119.35s Type 'sunday' into "search" TextField
+    t =   119.36s     Wait for com.asoc.fonebrew to idle
+    t =   119.36s     Find the "search" TextField
+    t =   119.68s     Check for interrupting elements affecting "search" TextField
+    t =   119.81s         Wait for com.apple.springboard to idle
+    t =   119.92s     Synthesize event
+    t =   120.23s     Wait for com.asoc.fonebrew to idle
+    t =   123.83s Added attachment named '10 Search'
+    t =   123.83s Waiting 5.0s for StaticText (First Match) to exist
+    t =   124.87s     Checking `Expect predicate `existsNoRetry == 1` for object StaticText (First Match)`
+    t =   124.88s         Checking existence of `StaticText (First Match)`
+    t =   126.26s Tear Down
+Test Case '-[Tour.Tour testChat]' passed (126.893 seconds).
+    t =     0.00s Start Test at 2026-12-23 11:22:38.200
+    t =     0.13s Set Up
+    t =     0.13s Open com.asoc.fonebrew
+    t =     0.13s     Launch com.asoc.fonebrew
+    t =     0.13s         Terminate com.asoc.fonebrew:37484
+    t =     6.73s         Setting up automation session
+    t =     9.22s         Wait for com.asoc.fonebrew to idle
+    t =    11.06s Waiting 40.0s for "map" Button to exist
+    t =    12.10s     Checking `Expect predicate `existsNoRetry == 1` for object "map" Button`
+    t =    12.11s         Checking existence of `"map" Button`
+    t =    12.28s Waiting 10.0s for "map" Button to exist
+    t =    13.32s     Checking `Expect predicate `existsNoRetry == 1` for object "map" Button`
+    t =    13.32s         Checking existence of `"map" Button`
+    t =    13.45s Tap "map" Button
+    t =    13.45s     Wait for com.asoc.fonebrew to idle
+    t =    13.46s     Find the "map" Button
+    t =    13.59s     Check for interrupting elements affecting "map" Button
+    t =    13.66s         Wait for com.apple.springboard to idle
+    t =    13.69s     Synthesize event
+    t =    14.05s     Wait for com.asoc.fonebrew to idle
+    t =    14.06s Waiting 10.0s for "to todo" Button to exist
+    t =    15.10s     Checking `Expect predicate `existsNoRetry == 1` for object "to todo" Button`
+    t =    15.11s         Checking existence of `"to todo" Button`
+    t =    15.62s Tap "to todo" Button
+    t =    15.62s     Wait for com.asoc.fonebrew to idle
+    t =    15.62s     Find the "to todo" Button
+    t =    15.77s     Check for interrupting elements affecting "to todo" Button
+    t =    15.97s         Wait for com.apple.springboard to idle
+    t =    15.99s     Synthesize event
+    t =    16.34s     Wait for com.asoc.fonebrew to idle
+    t =    16.34s Waiting 10.0s for Any (First Match) to exist
+    t =    17.39s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    17.39s         Checking existence of `Any (First Match)`
+    t =    17.47s Tap Any (First Match)
+    t =    17.47s     Wait for com.asoc.fonebrew to idle
+    t =    17.47s     Find the Any (First Match)
+    t =    17.51s     Check for interrupting elements affecting "todo" TextField
+    t =    17.59s         Wait for com.apple.springboard to idle
+    t =    17.66s     Synthesize event
+    t =    17.97s     Wait for com.asoc.fonebrew to idle
+    t =    19.76s Find the "todo" TextField
+    t =    19.85s Type 'Call the clockmake...' into "todo" TextField
+    t =    19.85s     Wait for com.asoc.fonebrew to idle
+    t =    19.85s     Find the "todo" TextField
+    t =    19.91s     Check for interrupting elements affecting "todo" TextField
+    t =    19.98s         Wait for com.apple.springboard to idle
+    t =    20.01s     Synthesize event
+    t =    20.65s     Wait for com.asoc.fonebrew to idle
+    t =    20.84s Waiting 10.0s for Any (First Match) to exist
+    t =    21.86s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    21.87s         Checking existence of `Any (First Match)`
+    t =    22.06s Tap Any (First Match)
+    t =    22.06s     Wait for com.asoc.fonebrew to idle
+    t =    22.07s     Find the Any (First Match)
+    t =    22.17s     Check for interrupting elements affecting "todo" TextField
+    t =    22.22s         Wait for com.apple.springboard to idle
+    t =    22.31s     Synthesize event
+    t =    22.65s     Wait for com.asoc.fonebrew to idle
+    t =    23.94s Find the "todo" TextField
+    t =    24.02s Type 'Order marmalade
+    t =    24.02s     Wait for com.asoc.fonebrew to idle
+    t =    24.03s     Find the "todo" TextField
+    t =    24.12s     Check for interrupting elements affecting "todo" TextField
+    t =    24.20s         Wait for com.apple.springboard to idle
+    t =    24.28s     Synthesize event
+    t =    24.76s     Wait for com.asoc.fonebrew to idle
+    t =    27.15s Added attachment named '11 To-do'
+    t =    27.15s Waiting 10.0s for "map" Button to exist
+    t =    28.17s     Checking `Expect predicate `existsNoRetry == 1` for object "map" Button`
+    t =    28.18s         Checking existence of `"map" Button`
+    t =    28.34s Tap "map" Button
+    t =    28.34s     Wait for com.asoc.fonebrew to idle
+    t =    28.38s     Find the "map" Button
+    t =    28.50s     Check for interrupting elements affecting "map" Button
+    t =    28.60s         Wait for com.apple.springboard to idle
+    t =    28.68s     Synthesize event
+    t =    29.10s     Wait for com.asoc.fonebrew to idle
+    t =    29.11s Waiting 10.0s for "to loops" Button to exist
+    t =    30.17s     Checking `Expect predicate `existsNoRetry == 1` for object "to loops" Button`
+    t =    30.17s         Checking existence of `"to loops" Button`
+    t =    30.68s Tap "to loops" Button
+    t =    30.68s     Wait for com.asoc.fonebrew to idle
+    t =    30.69s     Find the "to loops" Button
+    t =    30.76s     Check for interrupting elements affecting "to loops" Button
+    t =    30.81s         Wait for com.apple.springboard to idle
+    t =    30.84s     Synthesize event
+    t =    31.16s     Wait for com.asoc.fonebrew to idle
+    t =    32.33s Added attachment named '12 Loops'
+    t =    32.33s Swipe up Target Application 'com.asoc.fonebrew'
+    t =    32.33s     Wait for com.asoc.fonebrew to idle
+    t =    32.34s     Find the Target Application 'com.asoc.fonebrew'
+    t =    32.39s     Check for interrupting elements affecting "Fonebrew" Application
+    t =    32.44s         Wait for com.apple.springboard to idle
+    t =    32.48s     Synthesize event
+    t =    32.91s     Wait for com.asoc.fonebrew to idle
+    t =    33.38s Waiting 10.0s for "From a ready one" Button to exist
+    t =    34.39s     Checking `Expect predicate `existsNoRetry == 1` for object "From a ready one" Button`
+    t =    34.39s         Checking existence of `"From a ready one" Button`
+    t =    34.44s Tap "From a ready one" Button
+    t =    34.44s     Wait for com.asoc.fonebrew to idle
+    t =    34.44s     Find the "From a ready one" Button
+    t =    34.48s     Check for interrupting elements affecting "From a ready one" Button
+    t =    34.53s         Wait for com.apple.springboard to idle
+    t =    34.56s     Synthesize event
+    t =    34.87s     Wait for com.asoc.fonebrew to idle
+    t =    36.37s Added attachment named '13 Ready loops'
+    t =    36.37s Waiting 10.0s for Button (First Match) to exist
+    t =    37.39s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    37.39s         Checking existence of `Button (First Match)`
+    t =    37.52s Tap Button (First Match)
+    t =    37.52s     Wait for com.asoc.fonebrew to idle
+    t =    37.53s     Find the Button (First Match)
+    t =    37.70s     Check for interrupting elements affecting "Weigh up a choice, Makes an honest case for every option, then picks one" Button
+    t =    37.75s         Wait for com.apple.springboard to idle
+    t =    37.79s     Synthesize event
+    t =    38.09s     Wait for com.asoc.fonebrew to idle
+    t =    38.56s Waiting 15.0s for "Start" Button to exist
+    t =    39.60s     Checking `Expect predicate `existsNoRetry == 1` for object "Start" Button`
+    t =    39.60s         Checking existence of `"Start" Button`
+    t =    40.81s Added attachment named '14 Before a loop runs'
+    t =    40.81s Waiting 10.0s for "Close" Button to exist
+    t =    41.84s     Checking `Expect predicate `existsNoRetry == 1` for object "Close" Button`
+    t =    41.84s         Checking existence of `"Close" Button`
+    t =    41.94s Tap "Close" Button
+    t =    41.94s     Wait for com.asoc.fonebrew to idle
+    t =    41.94s     Find the "Close" Button
+    t =    42.03s     Check for interrupting elements affecting "xmark" Button
+    t =    42.09s         Wait for com.apple.springboard to idle
+    t =    42.12s     Synthesize event
+    t =    42.47s     Wait for com.asoc.fonebrew to idle
+    t =    42.88s Waiting 10.0s for "map" Button to exist
+    t =    43.90s     Checking `Expect predicate `existsNoRetry == 1` for object "map" Button`
+    t =    43.91s         Checking existence of `"map" Button`
+    t =    43.92s Tap "map" Button
+    t =    43.92s     Wait for com.asoc.fonebrew to idle
+    t =    43.92s     Find the "map" Button
+    t =    43.93s     Check for interrupting elements affecting "map" Button
+    t =    43.98s         Wait for com.apple.springboard to idle
+    t =    44.00s     Synthesize event
+    t =    44.31s     Wait for com.asoc.fonebrew to idle
+    t =    44.32s Waiting 10.0s for "to develop" Button to exist
+    t =    45.37s     Checking `Expect predicate `existsNoRetry == 1` for object "to develop" Button`
+    t =    45.37s         Checking existence of `"to develop" Button`
+    t =    45.82s Tap "to develop" Button
+    t =    45.82s     Wait for com.asoc.fonebrew to idle
+    t =    45.83s     Find the "to develop" Button
+    t =    45.86s     Check for interrupting elements affecting "to develop" Button
+    t =    45.92s         Wait for com.apple.springboard to idle
+    t =    45.97s     Synthesize event
+    t =    46.32s     Wait for com.asoc.fonebrew to idle
+    t =    47.48s Added attachment named '15 Projects'
+    t =    47.48s Waiting 10.0s for "Try the agent on a small example, A tiny project with one thing to mend" Button to exist
+    t =    48.51s     Checking `Expect predicate `existsNoRetry == 1` for object "Try the agent on a small example, A tiny project with one thing to mend" Button`
+    t =    48.51s         Checking existence of `"Try the agent on a small example, A tiny project with one thing to mend" Button`
+    t =    48.66s Tap "Try the agent on a small example, A tiny project with one thing to mend" Button
+    t =    48.66s     Wait for com.asoc.fonebrew to idle
+    t =    48.68s     Find the "Try the agent on a small example, A tiny project with one thing to mend" Button
+    t =    48.75s     Check for interrupting elements affecting "Try the agent on a small example, A tiny project with one thing to mend" Button
+    t =    48.80s         Wait for com.apple.springboard to idle
+    t =    48.83s     Synthesize event
+    t =    49.13s     Wait for com.asoc.fonebrew to idle
+    t =    49.55s Waiting 10.0s for Any (First Match) to exist
+    t =    50.57s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    50.57s         Checking existence of `Any (First Match)`
+    t =    50.88s Tap Any (First Match)
+    t =    50.88s     Wait for com.asoc.fonebrew to idle
+    t =    50.89s     Find the Any (First Match)
+    t =    51.10s     Check for interrupting elements affecting "Name" TextField
+    t =    51.14s         Wait for com.apple.springboard to idle
+    t =    51.23s     Synthesize event
+    t =    51.76s     Wait for com.asoc.fonebrew to idle
+    t =    52.79s Find the "Name" TextField
+    t =    53.19s Type 'Ada Lovelace' into "Name" TextField
+    t =    53.19s     Wait for com.asoc.fonebrew to idle
+    t =    53.19s     Find the "Name" TextField
+    t =    53.49s     Check for interrupting elements affecting "Name" TextField
+    t =    53.56s         Wait for com.apple.springboard to idle
+    t =    53.62s     Synthesize event
+    t =    54.03s     Wait for com.asoc.fonebrew to idle
+    t =    54.05s Waiting 10.0s for Any (First Match) to exist
+    t =    55.07s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    55.07s         Checking existence of `Any (First Match)`
+    t =    55.27s Tap Any (First Match)
+    t =    55.27s     Wait for com.asoc.fonebrew to idle
+    t =    55.27s     Find the Any (First Match)
+    t =    55.58s     Check for interrupting elements affecting "Email" TextField
+    t =    55.63s         Wait for com.apple.springboard to idle
+    t =    55.72s     Synthesize event
+    t =    56.01s     Wait for com.asoc.fonebrew to idle
+    t =    57.03s Find the "Email" TextField
+    t =    57.38s Type 'ada@example.org' into "Email" TextField
+    t =    57.38s     Wait for com.asoc.fonebrew to idle
+    t =    57.38s     Find the "Email" TextField
+    t =    57.69s     Check for interrupting elements affecting "Email" TextField
+    t =    57.74s         Wait for com.apple.springboard to idle
+    t =    57.80s     Synthesize event
+    t =    58.26s     Wait for com.asoc.fonebrew to idle
+    t =    59.53s Added attachment named '15 Your name on the work'
+    t =    59.54s Waiting 10.0s for "Go on" Button to exist
+    t =    60.61s     Checking `Expect predicate `existsNoRetry == 1` for object "Go on" Button`
+    t =    60.61s         Checking existence of `"Go on" Button`
+    t =    61.00s Tap "Go on" Button
+    t =    61.00s     Wait for com.asoc.fonebrew to idle
+    t =    61.00s     Find the "Go on" Button
+    t =    61.20s     Check for interrupting elements affecting "Go on" Button
+    t =    61.27s         Wait for com.apple.springboard to idle
+    t =    61.32s     Synthesize event
+    t =    61.69s     Wait for com.asoc.fonebrew to idle
+    t =    62.13s Waiting 30.0s for "No changes" Button to exist
+    t =    63.18s     Checking `Expect predicate `existsNoRetry == 1` for object "No changes" Button`
+    t =    63.18s         Checking existence of `"No changes" Button`
+    t =    64.36s Added attachment named '16 Files'
+    t =    64.36s Waiting 10.0s for "Agent" Button to exist
+    t =    65.37s     Checking `Expect predicate `existsNoRetry == 1` for object "Agent" Button`
+    t =    65.37s         Checking existence of `"Agent" Button`
+    t =    65.43s Tap "Agent" Button
+    t =    65.43s     Wait for com.asoc.fonebrew to idle
+    t =    65.44s     Find the "Agent" Button
+    t =    65.49s     Check for interrupting elements affecting "Agent" Button
+    t =    65.53s         Wait for com.apple.springboard to idle
+    t =    65.58s     Synthesize event
+    t =    65.87s     Wait for com.asoc.fonebrew to idle
+    t =    67.00s Added attachment named '17 Agent'
+    t =    67.00s Waiting 10.0s for "Audit" Button to exist
+    t =    68.04s     Checking `Expect predicate `existsNoRetry == 1` for object "Audit" Button`
+    t =    68.04s         Checking existence of `"Audit" Button`
+    t =    68.51s Tap "Audit" Button
+    t =    68.51s     Wait for com.asoc.fonebrew to idle
+    t =    68.51s     Find the "Audit" Button
+    t =    68.61s     Check for interrupting elements affecting "Audit" Button
+    t =    68.63s         Wait for com.apple.springboard to idle
+    t =    68.67s     Synthesize event
+    t =    68.98s     Wait for com.asoc.fonebrew to idle
+    t =    70.08s Added attachment named '18 Audit'
+    t =    70.09s Waiting 10.0s for "Builds" Button to exist
+    t =    71.10s     Checking `Expect predicate `existsNoRetry == 1` for object "Builds" Button`
+    t =    71.10s         Checking existence of `"Builds" Button`
+    t =    71.15s Tap "Builds" Button
+    t =    71.15s     Wait for com.asoc.fonebrew to idle
+    t =    71.15s     Find the "Builds" Button
+    t =    71.18s     Check for interrupting elements affecting "Builds" Button
+    t =    71.21s         Wait for com.apple.springboard to idle
+    t =    71.25s     Synthesize event
+    t =    71.55s     Wait for com.asoc.fonebrew to idle
+    t =    72.67s Added attachment named '19 Builds'
+    t =    72.67s Waiting 10.0s for "map" Button to exist
+    t =    73.70s     Checking `Expect predicate `existsNoRetry == 1` for object "map" Button`
+    t =    73.70s         Checking existence of `"map" Button`
+    t =    73.72s Tap "map" Button
+    t =    73.72s     Wait for com.asoc.fonebrew to idle
+    t =    73.72s     Find the "map" Button
+    t =    73.75s     Check for interrupting elements affecting "map" Button
+    t =    73.78s         Wait for com.apple.springboard to idle
+    t =    73.81s     Synthesize event
+    t =    74.13s     Wait for com.asoc.fonebrew to idle
+    t =    74.13s Waiting 10.0s for "to settings" Button to exist
+    t =    75.17s     Checking `Expect predicate `existsNoRetry == 1` for object "to settings" Button`
+    t =    75.17s         Checking existence of `"to settings" Button`
+    t =    75.63s Tap "to settings" Button
+    t =    75.63s     Wait for com.asoc.fonebrew to idle
+    t =    75.63s     Find the "to settings" Button
+    t =    75.67s     Check for interrupting elements affecting "to settings" Button
+    t =    75.69s         Wait for com.apple.springboard to idle
+    t =    75.72s     Synthesize event
+    t =    76.07s     Wait for com.asoc.fonebrew to idle
+    t =    77.16s Added attachment named '20 Models'
+    t =    77.16s Waiting 10.0s for "Get a model" Button to exist
+    t =    78.20s     Checking `Expect predicate `existsNoRetry == 1` for object "Get a model" Button`
+    t =    78.20s         Checking existence of `"Get a model" Button`
+    t =    78.24s Tap "Get a model" Button
+    t =    78.24s     Wait for com.asoc.fonebrew to idle
+    t =    78.27s     Find the "Get a model" Button
+    t =    78.32s     Check for interrupting elements affecting "Get a model" Button
+    t =    78.38s         Wait for com.apple.springboard to idle
+    t =    78.44s     Synthesize event
+    t =    78.79s     Wait for com.asoc.fonebrew to idle
+    t =    80.34s Added attachment named '21 Models for this phone'
+    t =    80.34s Waiting 10.0s for "Close" Button to exist
+    t =    81.37s     Checking `Expect predicate `existsNoRetry == 1` for object "Close" Button`
+    t =    81.37s         Checking existence of `"Close" Button`
+    t =    81.54s Tap "Close" Button
+    t =    81.54s     Wait for com.asoc.fonebrew to idle
+    t =    81.54s     Find the "Close" Button
+    t =    81.63s     Check for interrupting elements affecting "xmark" Button
+    t =    81.67s         Wait for com.apple.springboard to idle
+    t =    81.70s     Synthesize event
+    t =    82.00s     Wait for com.asoc.fonebrew to idle
+    t =    82.46s Waiting 10.0s for "Voice" Button to exist
+    t =    83.51s     Checking `Expect predicate `existsNoRetry == 1` for object "Voice" Button`
+    t =    83.51s         Checking existence of `"Voice" Button`
+    t =    83.54s Tap "Voice" Button
+    t =    83.54s     Wait for com.asoc.fonebrew to idle
+    t =    83.54s     Find the "Voice" Button
+    t =    83.58s     Check for interrupting elements affecting "Voice" Button
+    t =    83.62s         Wait for com.apple.springboard to idle
+    t =    83.65s     Synthesize event
+    t =    83.96s     Wait for com.asoc.fonebrew to idle
+    t =    85.05s Added attachment named '22 Voice'
+    t =    85.05s Waiting 10.0s for "Git" Button to exist
+    t =    86.07s     Checking `Expect predicate `existsNoRetry == 1` for object "Git" Button`
+    t =    86.07s         Checking existence of `"Git" Button`
+    t =    86.27s Tap "Git" Button
+    t =    86.27s     Wait for com.asoc.fonebrew to idle
+    t =    86.27s     Find the "Git" Button
+    t =    86.40s     Check for interrupting elements affecting "Git" Button
+    t =    86.46s         Wait for com.apple.springboard to idle
+    t =    86.51s     Synthesize event
+    t =    86.82s     Wait for com.asoc.fonebrew to idle
+    t =    87.96s Added attachment named '23 Git'
+    t =    87.96s Waiting 10.0s for "Look" Button to exist
+    t =    89.00s     Checking `Expect predicate `existsNoRetry == 1` for object "Look" Button`
+    t =    89.00s         Checking existence of `"Look" Button`
+    t =    89.03s Tap "Look" Button
+    t =    89.03s     Wait for com.asoc.fonebrew to idle
+    t =    89.03s     Find the "Look" Button
+    t =    89.08s     Check for interrupting elements affecting "Look" Button
+    t =    89.10s         Wait for com.apple.springboard to idle
+    t =    89.13s     Synthesize event
+    t =    89.43s     Wait for com.asoc.fonebrew to idle
+    t =    90.52s Added attachment named '24 Look'
+    t =    90.53s Waiting 10.0s for "Light" Button to exist
+    t =    91.55s     Checking `Expect predicate `existsNoRetry == 1` for object "Light" Button`
+    t =    91.55s         Checking existence of `"Light" Button`
+    t =    91.64s Tap "Light" Button
+    t =    91.64s     Wait for com.asoc.fonebrew to idle
+    t =    91.64s     Find the "Light" Button
+    t =    91.68s     Check for interrupting elements affecting "Light" Button
+    t =    91.74s         Wait for com.apple.springboard to idle
+    t =    91.78s     Synthesize event
+    t =    92.09s     Wait for com.asoc.fonebrew to idle
+    t =    93.21s Added attachment named '25 Light'
+    t =    93.22s Waiting 10.0s for "Dark" Button to exist
+    t =    94.24s     Checking `Expect predicate `existsNoRetry == 1` for object "Dark" Button`
+    t =    94.24s         Checking existence of `"Dark" Button`
+    t =    94.29s Tap "Dark" Button
+    t =    94.29s     Wait for com.asoc.fonebrew to idle
+    t =    94.29s     Find the "Dark" Button
+    t =    94.34s     Check for interrupting elements affecting "Dark" Button
+    t =    94.38s         Wait for com.apple.springboard to idle
+    t =    94.41s     Synthesize event
+    t =    94.71s     Wait for com.asoc.fonebrew to idle
+    t =    94.71s Waiting 10.0s for "Data" Button to exist
+    t =    95.72s     Checking `Expect predicate `existsNoRetry == 1` for object "Data" Button`
+    t =    95.73s         Checking existence of `"Data" Button`
+    t =    95.76s Tap "Data" Button
+    t =    95.76s     Wait for com.asoc.fonebrew to idle
+    t =    95.77s     Find the "Data" Button
+    t =    95.81s     Check for interrupting elements affecting "Data" Button
+    t =    95.84s         Wait for com.apple.springboard to idle
+    t =    95.86s     Synthesize event
+    t =    96.18s     Wait for com.asoc.fonebrew to idle
+    t =    97.28s Added attachment named '26 Data'
+    t =    97.28s Waiting 10.0s for Button (First Match) to exist
+    t =    98.30s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =    98.30s         Checking existence of `Button (First Match)`
+    t =    98.34s Tap Button (First Match)
+    t =    98.35s     Wait for com.asoc.fonebrew to idle
+    t =    98.35s     Find the Button (First Match)
+    t =    98.41s     Check for interrupting elements affecting "What leaves this iPad, Fonebrew has no server and no analytics. Each of these starts only when you do what it says." Button
+    t =    98.45s         Wait for com.apple.springboard to idle
+    t =    98.48s     Synthesize event
+    t =    98.91s     Wait for com.asoc.fonebrew to idle
+    t =   100.30s Added attachment named '27 What leaves this phone'
+    t =   100.30s Waiting 10.0s for "Close" Button to exist
+    t =   101.30s     Checking `Expect predicate `existsNoRetry == 1` for object "Close" Button`
+    t =   101.30s         Checking existence of `"Close" Button`
+    t =   101.50s Tap "Close" Button
+    t =   101.50s     Wait for com.asoc.fonebrew to idle
+    t =   101.52s     Find the "Close" Button
+    t =   101.61s     Check for interrupting elements affecting "xmark" Button
+    t =   101.68s         Wait for com.apple.springboard to idle
+    t =   101.72s     Synthesize event
+    t =   102.04s     Wait for com.asoc.fonebrew to idle
+    t =   102.44s Tear Down
+Test Case '-[Tour.Tour testRooms]' passed (102.907 seconds).
+Test Suite 'Tour' passed at 2026-12-23 11:24:21.107.
+Test Suite 'Tour.xctest' passed at 2026-12-23 11:24:21.109.
+Test Suite 'Selected tests' passed at 2026-12-23 11:24:21.110.
