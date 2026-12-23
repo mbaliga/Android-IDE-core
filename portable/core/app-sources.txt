@@ -1,0 +1,106 @@
+# The app's own stores, engines and view models, on top of domain/. Same rules as sources.txt.
+
+root | core-engine/src/main/java/dev/fonebrew/data
+root | core-engine/src/main/java/dev/fonebrew/inference
+root | core-engine/src/main/java/dev/fonebrew/embedding
+root | core-engine/src/main/java/dev/fonebrew/domain/execution/CiActionsExecutionProvider.kt
+root | core-engine/src/main/java/dev/fonebrew/domain/authority/AuditedAuthorityEngine.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/ChatViewModel.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/loops/LoopRunState.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/loops/LoopRunner.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/loops/StagePresenter.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/loops/RunLiveFormat.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/loops/LoopWords.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/loops/LoopSpacing.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/loops/LoopEditing.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/develop/project/ProjectController.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/develop/project/OpenFile.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/state
+root | core-engine/src/main/java/dev/fonebrew/ui/search/Answerer.kt
+root | core-engine/src/main/java/dev/fonebrew/ui/search/SearchResultsPresenter.kt
+root | core-engine/src/main/java/dev/fonebrew/service/JobIds.kt
+
+skip | data/device/ | USB
+skip | data/kindle/ | the Kindle link is Android only
+skip | data/watch/ | the watch link is Android only
+skip | data/workdeck/ | Android only
+skip | data/terminal/ | iOS starts no processes
+skip | data/remote/ | SSH, not on iPhone yet
+skip | data/runtime/ | Termux
+skip | data/language/ | starts processes
+skip | data/benchmark/Probes.kt | reads Android's sensors
+skip | data/AppDatabase.kt | Room; rooms.py writes the tables
+skip | data/Migrations.kt | Room
+skip | data/search/semantic/ | needs an embedding model; src/ says it is off
+skip | data/search/SearchDriverFactory.kt | SQLite; src/ keeps the same tables in memory
+skip | data/search/SearchIndexer.kt | SQLite
+skip | data/search/SerializedSqlDriver.kt | SQLite
+skip | data/builds/ | reads Android packages
+skip | data/InteractionModeBridge.kt | the iPhone has rooms only
+skip | data/WidgetPrivacyStore.kt | Android widgets
+skip | data/DeviceInfo.kt | src/ has its own
+skip | data/DeviceRepo.kt | SSH
+skip | data/docs/AndroidPages.kt | PDFs and photos are read by iOS itself
+skip | data/execution/RunSessionDriver.kt | src/ has its own, for GitHub alone
+skip | data/execution/ProjectCommandService.kt | commands on the phone
+skip | data/gitcore/SshGitTransport.kt | SSH
+skip | data/loop/Ed25519.kt | BouncyCastle; iOS signs itself
+skip | data/loop/LoopKeys.kt | Android's key store
+skip | data/video/VideoReader.kt | Android's media classes
+skip | data/backup/CopiesByItself.kt | Android's job scheduler
+skip | inference/LlamaCppEngine.kt | JNI; src/ has its own
+skip | inference/CpuFeatureCheck.kt | Android processors
+skip | data/benchmark/CpuFeatureString.kt | Android processors
+skip | inference/image/SdImageEngine.kt | JNI
+skip | inference/image/SdNativeLoader.kt | JNI
+skip | embedding/EmbedNative.kt | JNI
+skip | embedding/LlamaEmbedder.kt | JNI
+
+swap | data/BuildsRepo.kt | import android.content.Intent |
+swap | data/BuildsRepo.kt | fun artifactExportIntent(artifact: StoredBuildArtifact): Intent = | private fun unused(artifact: StoredBuildArtifact) = Unit
+swap | data/BuildsRepo.kt | Intent(Intent.ACTION_CREATE_DOCUMENT).apply { | /*
+swap | data/BuildsRepo.kt | putExtra(Intent.EXTRA_TITLE, artifact.entry.name) | */ private fun unusedToo() {
+swap | data/FreeTierUsageStore.kt | import java.util.Calendar | import java.time.LocalDate
+swap | data/FreeTierUsageStore.kt | val c = Calendar.getInstance() | val c = LocalDate.now()
+swap | data/FreeTierUsageStore.kt | val y = c.get(Calendar.YEAR); val m = c.get(Calendar.MONTH) + 1; val d = c.get(Calendar.DAY_OF_MONTH) | val y = c.year; val m = c.monthValue; val d = c.dayOfMonth
+swap | data/docs/DocumentStore.kt | import android.provider.OpenableColumns |
+swap | data/docs/DocumentStore.kt | resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } | uri.lastPathSegment
+swap | data/docs/DocumentStore.kt | object : LinkedHashMap<String, DocSearch>(8, 0.75f, true) { | object : dev.fonebrew.portable.Recent<String, DocSearch>(KEPT_READY) {
+swap | data/docs/DocumentStore.kt | override fun removeEldestEntry(e: MutableMap.MutableEntry<String, DocSearch>) = size > KEPT_READY |
+swap | data/record/RunRecords.kt | import java.util.concurrent.Executors |
+swap | data/record/RunRecords.kt | Executors.newSingleThreadExecutor { r -> Thread(r, "run-records").apply { isDaemon = true } } | dev.fonebrew.portable.OneAtATime()
+swap | data/gitcore/GitTransports.kt | SshGitTransport(url, sshKeys, hostKeyPolicy, knownHosts) | throw dev.fonebrew.domain.gitcore.transport.TransportException(dev.fonebrew.domain.gitcore.transport.TransportErrorKind.PROTOCOL, "Fonebrew on iPhone uses https addresses for Git. Use the https address of this repository.")
+swap | inference/object3d/CloudObject3dEngines.kt | Thread.sleep | dev.fonebrew.portable.pauseFor
+swap | ui/ChatViewModel.kt | FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", File(path)) | Uri.fromFile(File(path))
+js   | data/AgentRepoRunner.kt | (.*?)<<<END>>>", RegexOption.DOT_MATCHES_ALL) | ([\\s\\S]*?)<<<END>>>")
+swap | data/project/PrivateProjectWorkspace.kt | .parent | .parent!!
+swap | data/project/GitAccessStore.kt | JSONArray(prefs.getString(KEY_LOGINS, "[]")) | JSONArray(prefs.getString(KEY_LOGINS, "[]")!!)
+swap | data/project/GitAccessStore.kt | JSONArray(prefs.getString(KEY_KEYS, "[]")) | JSONArray(prefs.getString(KEY_KEYS, "[]")!!)
+swap | data/record/RunRecords.kt | import kotlinx.coroutines.asCoroutineDispatcher |
+
+open | ui/loops/LoopWords.kt
+open | ui/loops/LoopSpacing.kt
+open | ui/loops/LoopEditing.kt
+swap | data/backup/GitCopiesByItself.kt | import android.app.job.JobInfo |
+swap | data/backup/GitCopiesByItself.kt | import android.app.job.JobScheduler |
+swap | data/backup/GitCopiesByItself.kt | import android.content.ComponentName |
+swap | data/backup/GitCopiesByItself.kt | import dev.fonebrew.service.QuietJobService |
+swap | data/backup/GitCopiesByItself.kt | val jobs = app.getSystemService(JobScheduler::class.java) ?: return | dev.fonebrew.phone.Phone.quietWork("git", on); /*
+swap | data/backup/GitCopiesByItself.kt | .setPeriodic(LOOK_EVERY_MS).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setRequiresBatteryNotLow(true).build(), | */ (Unit
+swap | data/organise/Organiser.kt | import android.app.job.JobInfo |
+swap | data/organise/Organiser.kt | import android.app.job.JobScheduler |
+swap | data/organise/Organiser.kt | import android.content.ComponentName |
+swap | data/organise/Organiser.kt | import dev.fonebrew.service.QuietJobService |
+swap | data/organise/Organiser.kt | val jobs = context.applicationContext.getSystemService(JobScheduler::class.java) ?: return | dev.fonebrew.phone.Phone.quietWork("tidy", store.state.value.on); /*
+swap | data/organise/Organiser.kt | .setPeriodic(24L * 60 * 60 * 1000).setRequiresCharging(true).setRequiresDeviceIdle(true).build(), | */ (Unit
+swap | data/loop/LoopsByThemselves.kt | import android.app.job.JobInfo |
+swap | data/loop/LoopsByThemselves.kt | import android.app.job.JobScheduler |
+swap | data/loop/LoopsByThemselves.kt | import android.content.ComponentName |
+swap | data/loop/LoopsByThemselves.kt | import dev.fonebrew.service.LoopJobService |
+swap | data/loop/LoopsByThemselves.kt | val android = app.getSystemService(JobScheduler::class.java) ?: return |
+swap | data/loop/LoopsByThemselves.kt | if (next == null) { android.cancel(JobIds.LOOPS); return } | dev.fonebrew.phone.Phone.nextLoop(next); if (next == null) return
+swap | data/loop/LoopsByThemselves.kt | android.schedule( | /*
+swap | data/loop/LoopsByThemselves.kt | .setMinimumLatency(wait).setOverrideDeadline(wait + SLACK_MS).build(), | */ (Unit
+js   | data/record/RunRecords.kt | clock, SecretRemover(secrets)) | clock, SecretRemover(secrets).let { r -> { s: String -> r.invoke(s) } })
+js   | data/record/RunRecords.kt | SecretRemover(secrets().toList().let { known -> { known } })) | SecretRemover(secrets().toList().let { known -> { known } }).let { r -> { s: String -> r.invoke(s) } })
+swap | data/RoomWorkspaceJournal.kt | Regex("(?<!\r)\n").containsMatchIn(content) | content.indices.any { content[it] == '\n' && (it == 0 || content[it - 1] != '\r') }

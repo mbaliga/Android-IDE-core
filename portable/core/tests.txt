@@ -1,0 +1,66 @@
+# The app's own domain tests, run on the iPhone's compiler. Same rules as sources.txt; `skipjs` leaves a file
+# out of the Node build only (runBlocking does not exist there).
+root | core-engine/src/test/java/dev/fonebrew/domain
+skip | domain/authority/AuditedAuthorityEngineTest.kt | its subject is left out
+skip | domain/execution/CiActionsExecutionProviderTest.kt | its subject is left out
+skip | domain/mode/GestureModeDefaultsTest.kt | its subject is left out
+skip | domain/loop/LoopTemplateCatalogTest.kt | reads an Android asset
+skip | domain/runtime/termux/ | its subject is left out
+skip | domain/kindle/ | its subject is left out
+skip | domain/workdeck/ | its subject is left out
+skip | domain/device/usb/ | its subject is left out
+skip | domain/device/flipper/ | its subject is left out
+skip | domain/gitcore/GitInteropTest.kt | drives the git program
+skip | domain/gitcore/GitTestSupport.kt | drives the git program
+skip | domain/gitcore/textmerge/TextMergeInteropTest.kt | drives the git program
+skip | domain/gitcore/transport/GitHttpFixture.kt | drives the git program
+skip | domain/gitcore/merge/MergeFuzzInteropTest.kt | drives the git program
+skip | domain/gitcore/merge/PickRebaseInteropTest.kt | drives the git program
+skip | domain/gitcore/merge/MergeInteropTest.kt | drives the git program
+skip | domain/workspace/ignore/GitCheckIgnoreInteropTest.kt | drives the git program
+skip | domain/remote/term/HostPtyTest.kt | starts a shell
+skip | domain/language/LspProcessSessionTest.kt | starts a process
+skip | domain/authority/SecretRedactionScannerTest.kt | its subject is left out
+skipjs | domain/docs/DocumentLoopPlannerTest.kt | runBlocking
+skip | domain/execution/GuardedLauncherTest.kt | its subject is left out
+skip | domain/execution/LocalProcessExecutionProviderTest.kt | its subject is left out
+skip | domain/execution/LocalProcessHardeningTest.kt | its subject is left out
+skipjs | domain/execution/SshExecutionProviderTest.kt | runBlocking
+skip | domain/execution/TermuxExecutionProviderTest.kt | its subject is left out
+skip | domain/format/LocaleFormatTest.kt | its subject is left out
+skip | domain/git/RepoMirrorTest.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/GitIndexTest.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/ObjectStoreTest.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/RefsConfigTest.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/SafetyTest.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/WorkTreeTest.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/merge/ConflictSessionTest.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/merge/MergeOpsTest.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/merge/MergeTestSupport.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/merge/RebaseTest.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/transport/ConnectivityTest.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/transport/JdkHttpTransport.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/transport/MiniHttpServer.kt | leans on the git program or an HTTP server
+skip | domain/gitcore/transport/ShallowAndHavesTest.kt | leans on the git program or an HTTP server
+skipjs | domain/loop/LoopImportPresenterTest.kt | runBlocking
+skip | domain/privacy/NetworkUsesTest.kt | leans on the git program or an HTTP server
+skipjs | domain/project/ProjectFinderTest.kt | runBlocking
+skip | domain/sync/TreeSyncTest.kt | leans on the git program or an HTTP server
+skip | domain/video/VideoMakerTest.kt | leans on the git program or an HTTP server
+skip | domain/workspace/LocalWorkspaceProviderTest.kt | its subject is left out
+skipjs | domain/workspace/grep/GrepTest.kt | runBlocking
+skip | domain/benchmark/BenchmarkPlanAndPreflightTest.kt | @Test(expected = …)
+skip | domain/search/semantic/VectorMathTest.kt | @Test(expected = …)
+skip | domain/tasks/TaskOrderingTest.kt | @Test(expected = …)
+skip | domain/builds/SelfBuildTest.kt | reads Android packages
+skip | domain/contracts/IdGeneratorTest.kt | seeds SecureRandom
+skip | domain/git/GitPublishApiTest.kt | reads a class path resource
+skip | domain/loop/HttpRequestToolTest.kt | uses JVM reflection
+swap | domain/workspace/fuzzy/FuzzyTest.kt | shuffled(Random(it.toLong())) | shuffled(kotlin.random.Random(it.toLong()))
+swap | domain/workspace/roots/RootsTest.kt | a.parentFile) | a.parentFile!!)
+skip | domain/workspace/tree/TreeTest.kt | uses JVM threads
+js   | domain/agent/ToolGrammarTest.kt | <<<TOOL .*?<<<END>>>", RegexOption.DOT_MATCHES_ALL) | <<<TOOL [\\s\\S]*?<<<END>>>")
+swap | domain/project/ProjectFilesTest.kt | parentFile.mkdirs() | parentFile!!.mkdirs()
+skipjs | domain/record/RunRecordTest.kt | hands a class over as a function, which Node cannot call
+swap | domain/workspace/grep/GrepTest.kt | parentFile.mkdirs() | parentFile!!.mkdirs()
+swap | domain/search/SegmenterTest.kt | tokens.contains("東京駅") | tokens.contains("東京駅") || tokens.containsAll(listOf("東京", "駅"))

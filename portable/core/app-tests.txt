@@ -1,0 +1,81 @@
+# The app layer's own tests. Same rules as tests.txt.
+#   each | <from> | <to>   one text changed wherever it stands. Kotlin's own test library has no @Rule, so the
+#                          rule that swaps the main thread in and out is called by hand.
+each | val main = MainDispatcherRule() | val main = MainDispatcherRule(); @kotlin.test.BeforeTest fun mainUp() = main.up(); @kotlin.test.AfterTest fun mainDown() = main.down()
+each | val main = dev.fonebrew.ui.chatharness.MainDispatcherRule() | val main = dev.fonebrew.ui.chatharness.MainDispatcherRule(); @kotlin.test.BeforeTest fun mainUp() = main.up(); @kotlin.test.AfterTest fun mainDown() = main.down()
+rootjs | core-engine/src/test/java/dev/fonebrew/domain/agent/FakeRepo.kt
+root | core-engine/src/test/java/dev/fonebrew/data
+root | core-engine/src/test/java/dev/fonebrew/inference
+root | core-engine/src/test/java/dev/fonebrew/ui/chatharness
+root | core-engine/src/test/java/dev/fonebrew/ui/loops
+root | core-engine/src/test/java/dev/fonebrew/ui/state
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelChoosingTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelCompactionTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelCouncilTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelDocumentsTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelFirstModelTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelInteractionModeTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelLocalTurnTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelModelSwitchTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelPickUpTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelSendTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelShellEscapeTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelStreamingTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelTreeTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelVisionAndMediaTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/ChatViewModelWatchedObjectTest.kt
+root | core-engine/src/test/java/dev/fonebrew/ui/search/AnswererTest.kt
+skip | data/AppDatabaseMigrationTest.kt | Room
+skip | data/benchmark/ | Android's sensors
+skip | data/builds/ | reads Android packages
+skip | data/device/ | USB
+skip | data/runtime/ | Termux
+skip | data/search/semantic/ | its subject is left out
+skip | data/terminal/ | its subject is left out
+skip | data/watch/ | its subject is left out
+skip | data/gitcore/client/ | needs an HTTP server on the same machine
+skip | data/gitcore/SshGitTransportTest.kt | SSH
+skip | data/execution/ | its subject is left out
+skip | inference/CpuFeatureCheckTest.kt | Android processors
+skip | inference/cloud/FakeProviderServer.kt | an HTTP server
+skip | inference/cloud/LiveContractTest.kt | calls real providers
+skip | inference/cloud/NoNetworkInAlwaysOnTestsTest.kt | reads the source tree
+skip | inference/cloud/ProviderFixtureContractTest.kt | an HTTP server
+skip | inference/cloud/LogprobsEngineTest.kt | an HTTP server
+skip | inference/cloud/UseMeterTest.kt | an HTTP server
+skip | inference/video/ | an HTTP server
+skip | ui/loops/LoopNodeMenuTest.kt | its subject is left out
+skip | ui/loops/LoopSpacingTest.kt | its subject is left out
+skip | ui/chatharness/FakeAndroid.kt | src/commonTest has its own
+skip | data/RealModelChoiceTest.kt | needs a model
+skip | data/project/RealModelAgentTest.kt | needs a model
+skip | data/AgentPublisherGitTest.kt | drives the git program
+skipjs | data/backup/GitCopiesByItselfTest.kt | runBlocking
+skipjs | data/organise/OrganiserTest.kt | runBlocking
+skip | data/project/ProjectAgentTest.kt | drives the git program
+skip | data/project/ProjectWorkTest.kt | drives the git program
+skip | data/project/ProjectGitFlowTest.kt | drives the git program
+skipjs | data/record/RunRecordsTest.kt | runBlocking
+skipjs | data/OnPhoneWriterTest.kt | runBlocking
+skipjs | data/video/VideoJobsTest.kt | runBlocking
+skipjs | data/docs/DocumentStoreTest.kt | runBlocking
+#runBlocking
+skipjs | ui/search/AnswererTest.kt | runBlocking
+skip | data/BuildsRepoArtifactTest.kt | an HTTP server
+skip | data/search/SearchDatabaseFactoryTest.kt | SQLite
+skip | data/search/SearchIndexerTest.kt | SQLite
+skip | data/search/SearchBenchTest.kt | a benchmark
+skip | data/search/SearchIndexerSyncTest.kt | SQLite
+skip | inference/image/SdNativeLoaderTest.kt | its subject is left out
+swap | ui/ChatViewModelLocalTurnTest.kt | val clear = vm.javaClass.getDeclaredMethod("onCleared").apply { isAccessible = true } | vm.close()
+swap | ui/ChatViewModelLocalTurnTest.kt | clear.invoke(vm) |
+swap | data/ReceiptStoreTest.kt | ReceiptStore::class.java.declaredMethods.map { it.name } | emptyList<String>()
+skip | data/search/SearchFileDatabaseConcurrencyTest.kt | SQLite
+skip | data/search/StemmingSearchIntegrationTest.kt | SQLite
+skip | data/project/GitAccessTest.kt | SSH
+swap | data/project/ProjectRegistryTest.kt | parentFile.parentFile, | parentFile!!.parentFile!!,
+skip | ui/ChatViewModelShellEscapeTest.kt | an iPhone app runs no commands
+skipjs | data/loop/LoopSigningTest.kt | signed by CryptoKit
+swap | data/record/RunRecordsTest.kt | kotlin.io.path.createTempDirectory("runs").toFile() | java.nio.file.Files.createTempDirectory("runs").toFile()
+skip | inference/LoadedModelSlotTest.kt | starts threads of its own
+skip | data/loop/LoopSigningTest.kt | signs with the iPhone's own CryptoKit, which only Swift can call
