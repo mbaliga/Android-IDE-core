@@ -60,7 +60,7 @@ final class Tour: XCTestCase {
 
     func testMore() {
         start()
-        go("Loops"); app.swipeUp(); press("From a document"); snap("28 Documents")
+        go("Loops"); sleep(1); app.swipeUp(); sleep(1); press("From a document"); snap("28 Documents")
         tap("Paste text or an address"); write("Making tea\n\nProcedure\n1. Boil the water.\n2. Warm the pot.\n3. Add the leaves and pour.\n4. Wait four minutes.\n", in: "Text, or a web address"); tap("Add it")
         XCTAssert(app.staticTexts["Procedures it describes"].waitForExistence(timeout: 20)); snap("29 Loops from a document"); tap("Close")
         go("Chat"); tap("Add something"); snap("30 Add"); tap("Private chat"); XCTAssert(app.buttons["Close and forget"].waitForExistence(timeout: 10)); snap("31 Private chat"); tap("Close and forget")
