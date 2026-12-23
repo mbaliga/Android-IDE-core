@@ -9,9 +9,13 @@ enum Hyle {
     static func two(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
     }
-    static let ground = two(0xF7F5F1, 0x07070A)
-    static let surface = two(0xECE8E1, 0x15151A)
-    static let raised = two(0xE1DCD3, 0x1D1D23)
+    /// The last one is for what lies above a room in the dark, such as a sheet, where a shadow shows nothing.
+    static func two(_ light: UInt32, _ dark: UInt32, above: UInt32) -> Color {
+        Color(UIColor { $0.userInterfaceStyle != .dark ? UIColor(hex: light) : UIColor(hex: $0.userInterfaceLevel == .elevated ? above : dark) })
+    }
+    static let ground = two(0xF7F5F1, 0x07070A, above: 0x111116)
+    static let surface = two(0xECE8E1, 0x15151A, above: 0x1E1E25)
+    static let raised = two(0xE1DCD3, 0x1D1D23, above: 0x282830)
     static let line = two(0xD5CFC5, 0x26262E)
     static let text = two(0x1A181D, 0xECE8E4)
     static let mid = two(0x5F5A62, 0xA09C99)
