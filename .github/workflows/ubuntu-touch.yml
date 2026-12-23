@@ -99,6 +99,8 @@ jobs:
         working-directory: ubuntu-touch
         env: { CLICKABLE_FRAMEWORK: ubuntu-sdk-20.04.1, CLICKABLE_BUILD_DIR: "${{ github.workspace }}/ubuntu-touch/build/click-20.04" }
         run: clickable build --arch ${{ matrix.arch }}
+      - name: Fonebrew is the only name in the packages
+        run: find ubuntu-touch/build/click* -name '*.click' -print0 | xargs -0 python3 -I ubuntu-touch/tools/old_name_check.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: "fonebrew-ubuntu-touch-${{ matrix.arch }}", path: "ubuntu-touch/build/click*/**/*.click", if-no-files-found: error }
       - name: The package inside Ubuntu Touch's confinement, with a small model
