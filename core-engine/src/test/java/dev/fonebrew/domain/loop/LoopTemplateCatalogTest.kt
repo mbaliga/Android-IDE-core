@@ -1,5 +1,9 @@
 package dev.fonebrew.domain.loop
 
+import dev.fonebrew.domain.bpmn.BpmnArchive
+import dev.fonebrew.domain.bpmn.BpmnGraph
+import dev.fonebrew.domain.cost.PricingBook
+import kotlinx.coroutines.test.runTest
 import dev.fonebrew.data.LoopTemplateAssets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,6 +53,27 @@ class LoopTemplateCatalogTest {
     fun `every listed asset actually exists under the committed assets folder`() {
         for (entry in LoopTemplateCatalog.ALL) {
             assertTrue("missing bundled asset: ${entry.assetName}", findAsset(entry.assetName).isFile)
+        }
+    }
+
+    @Test
+    fun `every template opens cleanly, holds what it says, and walks to its end`() = runTest {
+        for (entry in LoopTemplateCatalog.ALL) {
+            val bytes = findAsset(entry.assetName).readBytes()
+            val loop = LoopPackageCodec.decode(bytes)
+            assertEquals(entry.assetName, "Apache-2.0", loop.manifest.license)
+            assertTrue(entry.assetName, LoopPackageCodec.scan(bytes).none { it.severity == dev.fonebrew.contracts.loops.FindingSeverity.ERROR })
+            // The drawing in the file and the steps in it are the same loop.
+            val drawn = BpmnArchive.read(org.json.JSONObject(String(bytes)).getString("definitionBpmnXml"))
+            fun words(g: BpmnGraph) = g.nodes.map { n -> n.id to n.ext.mapValues { it.value.replace(Regex("\\s+"), " ") }.toSortedMap() }
+            assertEquals(entry.assetName, words(loop.graph), words(drawn))
+            assertEquals(entry.assetName, loop.graph.edges.map { it.sourceId to it.targetId }, drawn.edges.map { it.sourceId to it.targetId })
+            // Everything the person has to fill in is explained in its notes.
+            val asks = LoopParams.scan(loop.graph, loop.objective)
+            assertTrue(entry.assetName, asks.isNotEmpty() && asks.all { "- $it" in loop.readme!! })
+            val address = asks.associateWith { if (it == "address") "https://example.org/" else "x" }
+            val trial = LoopTrial.of(loop.graph, loop.objective, address, LoopTools.describeOnly, { null }, PricingBook())
+            assertTrue("${entry.assetName}: ${trial.ended}", trial.reachedEnd)
         }
     }
 

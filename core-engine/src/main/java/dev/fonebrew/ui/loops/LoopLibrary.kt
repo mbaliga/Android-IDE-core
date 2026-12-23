@@ -80,6 +80,14 @@ internal fun LoopLibrary(
     onPush: () -> Unit,
     onPull: () -> Unit,
     onPastRuns: () -> Unit = {},
+    /** What the loop at work is waiting to hear, if anything. */
+    question: LoopQuestion? = null,
+    onAnswer: (Boolean) -> Unit = {},
+    /** When the loops that run by themselves do so, by loop id. */
+    timings: Map<String, String> = emptyMap(),
+    onTry: (Loop) -> Unit = {},
+    onTiming: (Loop) -> Unit = {},
+    onTimings: () -> Unit = {},
 ) {
     val c = LocalHyleColors.current
     var starting by remember { mutableStateOf(false) }
@@ -107,12 +115,13 @@ internal fun LoopLibrary(
                         }
                     }
                 }
+                if (question != null) item { Column(Modifier.padding(12.dp)) { LoopQuestionPanel(question, onAnswer) } }
                 if (unsavedDraft) {
                     item { LoopRow("Unsaved draft", "From before this room last closed", onContinueDraft, onMore = null) }
                 }
                 items(loops, key = { it.id }) { loop ->
                     LoopRow(
-                        loop.name.ifBlank { "Untitled loop" }, if (loop.id == runningId) "Running now" else loopDetail(loop), { onOpen(loop) },
+                        loop.name.ifBlank { "Untitled loop" }, if (loop.id == runningId) (if (question != null) "Waiting for you" else "Running now") else listOfNotNull(loopDetail(loop), timings[loop.id]).joinToString("  ·  "), { onOpen(loop) },
                         onMore = { haptics.tap(); picked = loop },
                     )
                 }
@@ -138,6 +147,7 @@ internal fun LoopLibrary(
     }
     if (more) {
         ChatSheet({ more = false }) {
+            SheetRow("Loops that run by themselves", HyleGlyph.LOOP, onClick = { more = false; onTimings() })
             SheetRow("Past runs", HyleGlyph.RETRY, "What each one did, and where", onClick = { more = false; onPastRuns() })
             SheetRow("Send to your Git host", HyleGlyph.UP, onClick = { more = false; onPush() })
             SheetRow("Get from your Git host", HyleGlyph.DOWN, onClick = { more = false; onPull() })
@@ -146,6 +156,8 @@ internal fun LoopLibrary(
     picked?.let { loop ->
         ChatSheet({ picked = null }) {
             SheetRow("Open", HyleGlyph.LOOP, onClick = { picked = null; onOpen(loop) })
+            SheetRow("Try it out", HyleGlyph.PLAY, "See where it goes, with no model and no cost", onClick = { picked = null; onTry(loop) })
+            SheetRow("Run by itself", HyleGlyph.RETRY, timings[loop.id] ?: "At a time you set", onClick = { picked = null; onTiming(loop) })
             SheetRow("Duplicate", HyleGlyph.COPY, onClick = { picked = null; onDuplicate(loop) })
             SheetRow("Delete", HyleGlyph.DELETE, onClick = { picked = null; deleting = loop })
         }
@@ -175,7 +187,7 @@ private fun LoopRow(name: String, detail: String, onOpen: () -> Unit, onMore: ((
         Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(20.dp))
             .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = onMore)
             .semantics {
-                if (onMore != null) customActions = listOf(CustomAccessibilityAction("Duplicate or delete") { onMore(); true })
+                if (onMore != null) customActions = listOf(CustomAccessibilityAction("More for this loop") { onMore(); true })
             }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

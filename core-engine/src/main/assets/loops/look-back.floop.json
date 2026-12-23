@@ -1,0 +1,163 @@
+{
+  "packageFormat": "fonebrew-loop-package-document",
+  "packageFormatVersion": "1.0.0",
+  "manifest": {
+    "schemaVersion": "1.0.0",
+    "packageIdentity": {
+      "loopId": "fonebrew.oss.look-back",
+      "semanticVersion": "1.0.0"
+    },
+    "capabilityRequests": [],
+    "compatibilityDeclaration": {
+      "engineVersionRange": ">=1.0.0 <2.0.0"
+    },
+    "packageInventory": [
+      {
+        "path": "definition.json",
+        "byteLength": 1466,
+        "sha256": "e1a3aa763056fd4f9920c63d5f56fcfce5880a8c46778f54838072af26e5db95",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "docs/README.md",
+        "byteLength": 263,
+        "sha256": "a748eb61de6c0b878f49bac97e63e7c8cb91b7ba0f024192d7a8f3af540ed6a9",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "compatibility.json",
+        "byteLength": 63,
+        "sha256": "d886f5f28e3f3a6a7dd0e547f146b2ab3178414670181d58326b5417072f1bb8",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "provenance.json",
+        "byteLength": 97,
+        "sha256": "3b11dfed785db3e4cb33990c7dba3d51fc84776363971aeef27d30c8a7657078",
+        "classification": "semanticFile"
+      },
+      {
+        "path": "definition.bpmn",
+        "byteLength": 3332,
+        "sha256": "59089541ea8f57d2241b5ce40e467e8f0ec2fd08e52298a1856a89a4fc144d4f",
+        "classification": "derivedFile"
+      }
+    ],
+    "packageContentDigest": {
+      "algorithm": "SHA-256",
+      "digestHex": "9a71f5a540c7c498d1ee16f37046a2a4e79ce715de5a346da0b85de7523ffaa8",
+      "byteLength": 482
+    },
+    "signatureRef": null,
+    "license": "Apache-2.0",
+    "provenance": {
+      "producer": {
+        "name": "Fonebrew",
+        "version": "0.2.7",
+        "instanceId": null
+      },
+      "sourceDraftRevision": null,
+      "createdAtUtc": "2026-12-22T14:16:09.121209198Z",
+      "authorName": "Fonebrew"
+    }
+  },
+  "definition": {
+    "id": "look-back",
+    "name": "Look back at a subject",
+    "objective": "Look back at what my chats and notes say about ${subject}, and what to do next.",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "START_EVENT",
+        "name": "Start",
+        "x": 40,
+        "y": 154,
+        "width": 36,
+        "height": 36,
+        "ext": {}
+      },
+      {
+        "id": "find",
+        "kind": "SERVICE_TASK",
+        "name": "Find it",
+        "x": 126,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "tool": "search_workspace",
+          "arg.query": "${subject}",
+          "arg.limit": "10"
+        }
+      },
+      {
+        "id": "sort",
+        "kind": "TASK",
+        "name": "Sort it",
+        "x": 306,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "role": "organiser",
+          "systemPrompt": "From what was found, list what was decided, what is still open and what was promised to anyone. Give the name of the chat or note beside each. Leave out anything the results do not say."
+        }
+      },
+      {
+        "id": "next",
+        "kind": "TASK",
+        "name": "What next",
+        "x": 486,
+        "y": 140,
+        "width": 130,
+        "height": 64,
+        "ext": {
+          "role": "planner",
+          "systemPrompt": "From that list, write a short summary someone could read in a minute, then the three most useful next steps, the most pressing first. If little was found, say so instead of filling it out."
+        }
+      },
+      {
+        "id": "end",
+        "kind": "END_EVENT",
+        "name": "Done",
+        "x": 666,
+        "y": 154,
+        "width": 36,
+        "height": 36,
+        "ext": {}
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "sourceId": "start",
+        "targetId": "find",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e1",
+        "sourceId": "find",
+        "targetId": "sort",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e2",
+        "sourceId": "sort",
+        "targetId": "next",
+        "name": null,
+        "condition": null
+      },
+      {
+        "id": "e3",
+        "sourceId": "next",
+        "targetId": "end",
+        "name": null,
+        "condition": null
+      }
+    ]
+  },
+  "definitionBpmnXml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:bpmndi=\"http://www.omg.org/spec/BPMN/20100524/DI\" xmlns:dc=\"http://www.omg.org/spec/DD/20100524/DC\" xmlns:di=\"http://www.omg.org/spec/DD/20100524/DI\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:fonebrew=\"https://fonebrew.dev/bpmn\" id=\"defs_look-back\" targetNamespace=\"https://fonebrew.dev/loops\">\n  <bpmn:process id=\"look-back\" name=\"Look back at a subject\" isExecutable=\"false\">\n    <bpmn:startEvent id=\"start\" name=\"Start\">\n      <bpmn:outgoing>e0</bpmn:outgoing>\n    </bpmn:startEvent>\n    <bpmn:serviceTask id=\"find\" name=\"Find it\">\n      <bpmn:extensionElements><fonebrew:meta tool=\"search_workspace\" arg.query=\"${subject}\" arg.limit=\"10\"/></bpmn:extensionElements>\n      <bpmn:incoming>e0</bpmn:incoming>\n      <bpmn:outgoing>e1</bpmn:outgoing>\n    </bpmn:serviceTask>\n    <bpmn:task id=\"sort\" name=\"Sort it\">\n      <bpmn:extensionElements><fonebrew:meta role=\"organiser\" systemPrompt=\"From what was found, list what was decided, what is still open and what was promised to anyone. Give the name of the chat or note beside each. Leave out anything the results do not say.\"/></bpmn:extensionElements>\n      <bpmn:incoming>e1</bpmn:incoming>\n      <bpmn:outgoing>e2</bpmn:outgoing>\n    </bpmn:task>\n    <bpmn:task id=\"next\" name=\"What next\">\n      <bpmn:extensionElements><fonebrew:meta role=\"planner\" systemPrompt=\"From that list, write a short summary someone could read in a minute, then the three most useful next steps, the most pressing first. If little was found, say so instead of filling it out.\"/></bpmn:extensionElements>\n      <bpmn:incoming>e2</bpmn:incoming>\n      <bpmn:outgoing>e3</bpmn:outgoing>\n    </bpmn:task>\n    <bpmn:endEvent id=\"end\" name=\"Done\">\n      <bpmn:incoming>e3</bpmn:incoming>\n    </bpmn:endEvent>\n    <bpmn:sequenceFlow id=\"e0\" sourceRef=\"start\" targetRef=\"find\"/>\n    <bpmn:sequenceFlow id=\"e1\" sourceRef=\"find\" targetRef=\"sort\"/>\n    <bpmn:sequenceFlow id=\"e2\" sourceRef=\"sort\" targetRef=\"next\"/>\n    <bpmn:sequenceFlow id=\"e3\" sourceRef=\"next\" targetRef=\"end\"/>\n  </bpmn:process>\n  <bpmndi:BPMNDiagram id=\"diagram_look-back\">\n    <bpmndi:BPMNPlane id=\"plane_look-back\" bpmnElement=\"look-back\">\n      <bpmndi:BPMNShape id=\"shape_start\" bpmnElement=\"start\">\n        <dc:Bounds x=\"40.0\" y=\"154.0\" width=\"36.0\" height=\"36.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_find\" bpmnElement=\"find\">\n        <dc:Bounds x=\"126.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_sort\" bpmnElement=\"sort\">\n        <dc:Bounds x=\"306.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_next\" bpmnElement=\"next\">\n        <dc:Bounds x=\"486.0\" y=\"140.0\" width=\"130.0\" height=\"64.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNShape id=\"shape_end\" bpmnElement=\"end\">\n        <dc:Bounds x=\"666.0\" y=\"154.0\" width=\"36.0\" height=\"36.0\"/>\n      </bpmndi:BPMNShape>\n      <bpmndi:BPMNEdge id=\"edge_e0\" bpmnElement=\"e0\"/>\n      <bpmndi:BPMNEdge id=\"edge_e1\" bpmnElement=\"e1\"/>\n      <bpmndi:BPMNEdge id=\"edge_e2\" bpmnElement=\"e2\"/>\n      <bpmndi:BPMNEdge id=\"edge_e3\" bpmnElement=\"e3\"/>\n    </bpmndi:BPMNPlane>\n  </bpmndi:BPMNDiagram>\n</bpmn:definitions>\n",
+  "readme": "Look back at a subject\n\nSearches your own chats and notes on this phone and sums up what was decided, what is open and what to do next. It asks before it looks. Set a time for it and it can do this every week.\n\nYou fill in:\n- subject: a project, a person, a topic"
+}

@@ -127,7 +127,8 @@ class LoopInstallationDriver(
         state = InstallationState.INSTALLED
         val receiptId = "actr_" + IdGenerator.generate()
         val signatureState = if (manifest.signatureRef != null) {
-            PackageSignatureState.IMPORTED_SIGNED_VERIFIED
+            // Checked before it gets here; a broken signature never does. No list of withdrawn keys exists to ask.
+            PackageSignatureState.IMPORTED_SIGNED_REVOCATION_UNKNOWN
         } else {
             PackageSignatureState.IMPORTED_UNSIGNED_NARROWED_GRANTS
         }

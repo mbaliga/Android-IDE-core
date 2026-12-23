@@ -24,6 +24,8 @@ markdownRenderer = "0.35.0"
 # SSH/SFTP for the remote-exec spine (data/remote). Actively maintained, modern
 # algorithms (ed25519, modern KEX/ciphers). Pulls BouncyCastle + eddsa transitively.
 sshj = "0.39.0"
+# Ed25519 for signatures on shared loops. The one sshj already brings, named so our own code can use it.
+bouncycastle = "1.78.1"
 # §1.8 license gate: com.github.jk1's dependency-license-report — generates a report of
 # every runtime dependency's license and fails the build on anything off the allowlist.
 licenseReport = "3.1.4"
@@ -100,6 +102,7 @@ androidx-room-compiler = { group = "androidx.room", name = "room-compiler", vers
 markdown-renderer-m3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-m3", version.ref = "markdownRenderer" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-sse = { group = "com.squareup.okhttp3", name = "okhttp-sse", version.ref = "okhttp" }
+bouncycastle-prov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 sshj = { group = "com.hierynomus", name = "sshj", version.ref = "sshj" }
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
 

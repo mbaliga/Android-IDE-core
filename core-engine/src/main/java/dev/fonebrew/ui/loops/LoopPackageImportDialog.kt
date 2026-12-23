@@ -1,5 +1,21 @@
 package dev.fonebrew.ui.loops
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import com.asystemofcells.hyle.cells.HylePillTone
+import dev.fonebrew.ui.chat.ChatSheet
+import dev.fonebrew.ui.rooms.SettingsSwitch
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.collectAsState
+import com.asystemofcells.hyle.cells.HyleField
+import dev.fonebrew.FonebrewApp
+import dev.fonebrew.data.loop.Ed25519
+import dev.fonebrew.domain.loop.LoopSignature
+import dev.fonebrew.domain.loop.LoopSigning
+import dev.fonebrew.domain.loop.ModelBindingSlot
+import dev.fonebrew.ui.rooms.SettingsNote
+import dev.fonebrew.ui.rooms.SettingsSection
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -7,11 +23,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,12 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HylePill
-import com.asystemofcells.hyle.cells.HylePanel
-import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleDropdownField
 import com.asystemofcells.hyle.cells.HyleFocusLens
-import com.asystemofcells.hyle.cells.HyleLensActions
-import com.asystemofcells.hyle.cells.HyleLensHeading
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.contracts.loops.ValidationReportFinding
 import dev.fonebrew.domain.bpmn.BpmnGraph
@@ -50,6 +59,18 @@ private sealed interface ImportStage {
     data class Reviewing(val bytes: ByteArray, val preview: LoopImportPreview) : ImportStage
     data object Installing : ImportStage
     data class Rejected(val reason: String, val findings: List<ValidationReportFinding>) : ImportStage
+}
+
+/** What to show for [bytes]: the review, or why it can't be opened. */
+private fun look(bytes: ByteArray): ImportStage = try {
+    val decoded = LoopPackageCodec.decode(bytes)
+    val preview = LoopImportReview.buildPreview(decoded, LoopPackageCodec.scan(bytes), Ed25519)
+    when (val s = preview.signature) {
+        is LoopSignature.Broken -> ImportStage.Rejected("${s.why} Ask whoever sent it for a fresh copy.", emptyList())
+        else -> ImportStage.Reviewing(bytes, preview)
+    }
+} catch (e: LoopPackageCodec.UnsafePackageException) {
+    ImportStage.Rejected(e.message ?: "It couldn't be opened.", e.findings)
 }
 
 /**
@@ -83,13 +104,7 @@ fun ImportLoopPackageDialog(
     var stage by remember {
         mutableStateOf<ImportStage>(
             if (initialBytes != null) {
-                try {
-                    val decoded = LoopPackageCodec.decode(initialBytes)
-                    val findings = LoopPackageCodec.scan(initialBytes)
-                    ImportStage.Reviewing(initialBytes, LoopImportReview.buildPreview(decoded, findings))
-                } catch (e: LoopPackageCodec.UnsafePackageException) {
-                    ImportStage.Rejected(e.message ?: "Package rejected.", e.findings)
-                }
+                look(initialBytes)
             } else {
                 ImportStage.PickingFile
             },
@@ -100,13 +115,7 @@ fun ImportLoopPackageDialog(
         if (uri == null) { onDismiss(); return@rememberLauncherForActivityResult }
         val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
         if (bytes == null) { stage = ImportStage.Rejected("Couldn't read that file.", emptyList()); return@rememberLauncherForActivityResult }
-        try {
-            val decoded = LoopPackageCodec.decode(bytes)
-            val findings = LoopPackageCodec.scan(bytes)
-            stage = ImportStage.Reviewing(bytes, LoopImportReview.buildPreview(decoded, findings))
-        } catch (e: LoopPackageCodec.UnsafePackageException) {
-            stage = ImportStage.Rejected(e.message ?: "Package rejected.", e.findings)
-        }
+        stage = look(bytes)
     }
     // A Templates pick already has its bytes — only the SAF flow needs the picker launched.
     LaunchedEffect(Unit) { if (initialBytes == null) picker.launch(arrayOf("*/*")) }
@@ -124,15 +133,43 @@ fun ImportLoopPackageDialog(
                         packageBytes = s.bytes, sourceDescription = sourceDescription,
                         chooseModelBinding = { slot -> bindings[slot.slotId] },
                         decideAuthority = { AuthorityDecision(approvedCapIds, simulationGapAcknowledged = true) },
+                        check = Ed25519,
                     )
                     when (outcome) {
-                        is LoopImportOutcome.Installed -> onImported(outcome.graph, outcome.objective, outcome.importProvenanceExt)
+                        is LoopImportOutcome.Installed -> onImported(withModels(outcome.graph, s.preview.modelBindingSlots, bindings), outcome.objective, outcome.importProvenanceExt)
                         is LoopImportOutcome.Rejected -> stage = ImportStage.Rejected(outcome.reason, outcome.findings)
                         is LoopImportOutcome.Cancelled -> onDismiss()
                     }
                 }
             },
         )
+    }
+}
+
+/** Puts the models the person chose into the steps that asked for others. */
+private fun withModels(graph: BpmnGraph, slots: List<ModelBindingSlot>, chosen: Map<String, String>): BpmnGraph {
+    val byNode = slots.flatMap { slot -> slot.nodeIds.mapNotNull { id -> chosen[slot.slotId]?.let { id to it } } }.toMap()
+    return graph.copy(nodes = graph.nodes.map { n -> byNode[n.id]?.let { n.copy(ext = n.ext + ("model" to it)) } ?: n })
+}
+
+/** Whose key signed it, in plain words, and a way to remember one that is new. */
+@Composable
+private fun SignatureBlock(signature: LoopSignature) {
+    val keys = (LocalContext.current.applicationContext as FonebrewApp).container.loopKeys
+    val known by keys.known.collectAsState()
+    var whose by remember { mutableStateOf("") }
+    val print = (signature as? LoopSignature.Holds)?.fingerprint
+    val name = print?.let { if (it == keys.mine()) "you" else known[it] }
+    SettingsSection(
+        when { print == null -> "Not signed"; name != null -> "✓ Signed by $name"; else -> "Signed by a key you haven't seen" },
+        info = "A signature shows that a file hasn't changed since the holder of a key signed it. It says nothing about who that is, or whether the loop is safe. " +
+            "To know a key is someone's, compare the fingerprint with them another way, such as on a call.",
+    ) {
+        if (print != null) SettingsNote("Key ${LoopSigning.short(print)}")
+        if (print != null && name == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HyleField(whose, { whose = it }, label = "Whose is it?", modifier = Modifier.weight(1f))
+            HylePill("Remember", { keys.remember(print, whose) }, enabled = whose.isNotBlank(), secondary = true)
+        }
     }
 }
 
@@ -149,27 +186,20 @@ private fun BusyLens(label: String) {
 
 @Composable
 private fun RejectedPackageLens(reason: String, findings: List<ValidationReportFinding>, onDismiss: () -> Unit) {
-    HyleFocusLens(visible = true, onDismiss = onDismiss) {
-        HyleLensHeading("Can't import this package", reason)
-        Column(
-            Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (f in findings) {
-                Text("${f.code} — ${f.message}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+    ChatSheet(onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("This loop can't be opened", style = MaterialTheme.typography.headlineSmall, color = LocalHyleColors.current.textHigh, textAlign = TextAlign.Center)
+            Text(reason, style = MaterialTheme.typography.bodyMedium, color = LocalHyleColors.current.textMid, textAlign = TextAlign.Center)
+            findings.forEach { SettingsNote(it.message) }
+            HylePill("Close", onDismiss, height = 56.dp)
         }
-        HyleLensActions { HylePill("Close", onClick = onDismiss) }
     }
 }
 
 /**
- * The authority-review screen (`LOOP_IMPORT_ACTIVATION_CONTRACT.md` §4 PREVIEWED, §6
- * WAITING_AUTHORITY, §7 simulation gate) — identity/license/provenance, every capability
- * request with an individual approve toggle (default denied: "Allow all" is not a primary
- * action, §6), model bindings, and the honest no-simulator acknowledgement this build always
- * needs (no per-node simulator exists here — [LoopImportPreview.requiresSimulationAcknowledgement]
- * is unconditional, not just for the Write/External/Destructive/Publish buckets §7 names).
+ * The last look before a loop from elsewhere is opened (`LOOP_IMPORT_ACTIVATION_CONTRACT.md` §4 to §7): who
+ * made it, what its signature is worth, what it can reach, and which model stands in for the ones it names.
+ * Each thing it asks to be allowed has its own switch, off to begin with.
  */
 @Composable
 private fun AuthorityReviewLens(
@@ -188,100 +218,48 @@ private fun AuthorityReviewLens(
             },
         )
     }
-    var simulationAck by remember { mutableStateOf(false) }
-    val allBound = preview.modelBindingSlots.all { bindings[it.slotId]?.isNotBlank() == true }
-    val allApproved = m.capabilityRequests.all { it.capabilityId in approved }
-    val canInstall = allBound && allApproved && simulationAck && localModels.isNotEmpty()
+    var willRead by remember { mutableStateOf(false) }
+    val waits = when {
+        localModels.isEmpty() -> "It needs a model. Get one in Settings, Models."
+        preview.modelBindingSlots.any { bindings[it.slotId].isNullOrBlank() } -> "Choose a model for every part of it."
+        m.capabilityRequests.any { it.capabilityId !in approved } -> "It only works with everything it asks for."
+        !willRead -> "Turn on the last switch to go on."
+        else -> null
+    }
 
-    HyleFocusLens(visible = true, onDismiss = onCancel) {
-        HyleLensHeading("Review before install", "Nothing runs until you approve every item below.")
-        Column(
-            Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            HylePanel {
-                Text("${m.packageIdentity.loopId} · v${m.packageIdentity.semanticVersion}", style = MaterialTheme.typography.titleSmall)
-                Text("License: ${m.license ?: "not declared"}", style = MaterialTheme.typography.labelSmall)
-                Text("Signature: ${preview.signaturePosture}", style = MaterialTheme.typography.labelSmall, color = LocalHyleColors.current.violet)
-                m.provenance?.producer?.let { Text("Producer: ${it.name} ${it.version}", style = MaterialTheme.typography.labelSmall) }
-                m.provenance?.createdAtUtc?.let { Text("Exported: $it", style = MaterialTheme.typography.labelSmall) }
-                preview.authorName?.let { Text("Author: $it", style = MaterialTheme.typography.labelSmall) }
-            }
+    ChatSheet(onCancel) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                preview.graph.name.ifBlank { m.packageIdentity.loopId }, style = MaterialTheme.typography.headlineSmall,
+                color = LocalHyleColors.current.textHigh, modifier = Modifier.semantics { heading() },
+            )
+            SettingsNote(listOfNotNull(preview.authorName?.let { "By $it" }, "version ${m.packageIdentity.semanticVersion}", m.license ?: "no licence given").joinToString("  ·  "))
+            SignatureBlock(preview.signature)
 
-            // Prominent, first: a package whose graph contacts the network says so before anything else.
-            // Informational — the runner itself refuses to execute any tool/host the user has not
-            // confirmed on the run-start sheet, however the loop got here.
-            if (preview.egress.present) {
-                HylePanel { EgressNoticeBlock(preview.egress) }
-            }
-
-            if (preview.findings.isNotEmpty()) {
-                Text("Scan notes (non-blocking)", style = MaterialTheme.typography.labelMedium)
-                for (f in preview.findings) {
-                    Text("· ${f.message}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // The runner itself refuses any address the person hasn't confirmed, however the loop got here.
+            if (preview.egress.present) SettingsSection("What it reaches") { EgressNoticeBlock(preview.egress) }
+            if (preview.findings.isNotEmpty()) SettingsSection("Worth a look") { preview.findings.forEach { SettingsNote(it.message) } }
+            if (preview.capabilityItems.isNotEmpty()) SettingsSection("What it asks for") {
+                preview.capabilityItems.forEach { item ->
+                    val id = item.request.capabilityId
+                    SettingsSwitch(id, id in approved, { on -> approved = if (on) approved + id else approved - id })
+                    SettingsNote("${item.bucket}${if (!item.recognized) ", and this version doesn't know it" else ""}. ${item.request.justification.orEmpty()}")
                 }
             }
-
-            if (m.capabilityRequests.isNotEmpty()) {
-                Text("Capability requests — approve each individually", style = MaterialTheme.typography.labelMedium)
-                for (item in preview.capabilityItems) {
-                    HylePanel {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text(item.request.capabilityId, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    "${item.bucket}${if (!item.recognized) " · unrecognized capability" else ""}",
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                item.request.justification?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
-                            }
-                            HyleChoicePill(
-                                item.request.capabilityId in approved,
-                                {
-                                    approved = if (item.request.capabilityId in approved) approved - item.request.capabilityId else approved + item.request.capabilityId
-                                },
-                                if (item.request.capabilityId in approved) "Approved" else "Deny",
-                            )
-                        }
-                    }
-                }
-            } else {
-                Text("Requests no capabilities.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-
-            if (preview.modelBindingSlots.isNotEmpty()) {
-                Text("Model bindings", style = MaterialTheme.typography.labelMedium)
-                if (localModels.isEmpty()) {
-                    Text("No local model available — download one first (Models room).", style = MaterialTheme.typography.labelSmall, color = LocalHyleColors.current.violet)
-                }
-                for (slot in preview.modelBindingSlots) {
-                    val options = localModels.map { (if (it.isOnDevice) "⌂ " else "☁ ") + it.displayName }
-                    val currentId = bindings[slot.slotId]
-                    val currentIndex = localModels.indexOfFirst { it.id == currentId }
+            if (localModels.isNotEmpty()) SettingsSection("Which model runs it") {
+                preview.modelBindingSlots.forEach { slot ->
+                    val names = localModels.map { (if (it.isOnDevice) "⌂ " else "☁ ") + it.displayName }
                     HyleDropdownField(
-                        value = if (currentIndex >= 0) options[currentIndex] else "Choose a model",
-                        options = options,
-                        onSelect = { idx -> bindings = bindings + (slot.slotId to localModels[idx].id) },
-                        label = slot.requestedModelId?.let { "${slot.slotId} (requested: $it)" } ?: slot.slotId,
-                        modifier = Modifier.fillMaxWidth(),
+                        value = names.getOrNull(localModels.indexOfFirst { it.id == bindings[slot.slotId] }) ?: "Choose a model",
+                        options = names, onSelect = { i -> bindings = bindings + (slot.slotId to localModels[i].id) },
+                        label = slot.requestedModelId?.let { "In place of $it" } ?: "For steps that name none", modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
-
-            HylePanel {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        "No simulator is available to preview this loop's behavior before its first real run.",
-                        style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f),
-                    )
-                    HyleChoicePill(simulationAck, { simulationAck = !simulationAck }, if (simulationAck) "Acknowledged" else "Acknowledge")
-                }
-            }
-        }
-        HyleLensActions {
-            HylePill("Cancel", secondary = true, onClick = onCancel)
-            Spacer(Modifier.width(8.dp))
-            HylePill("Approve & Install", enabled = canInstall, onClick = { onApprove(bindings, approved) })
+            SettingsSwitch("I'll read its steps before I run it", willRead, { willRead = it }, info = "Nothing in it has run here. Try it out, in the loop's own menu, shows where it goes without a model.")
+            if (waits != null) SettingsNote(waits)
+            HylePill("Open it", { onApprove(bindings, approved) }, enabled = waits == null, height = 56.dp, modifier = Modifier.fillMaxWidth())
+            HylePill("Take me back", onCancel, tone = HylePillTone.TEXT, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }
 }

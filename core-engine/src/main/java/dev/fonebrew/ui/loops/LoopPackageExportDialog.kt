@@ -1,17 +1,23 @@
 package dev.fonebrew.ui.loops
 
+import dev.fonebrew.ui.chat.ChatSheet
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.rememberCoroutineScope
+import dev.fonebrew.FonebrewApp
+import dev.fonebrew.domain.loop.LoopSigning
+import dev.fonebrew.ui.rooms.SettingsNote
+import dev.fonebrew.ui.rooms.SettingsSwitch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,9 +31,6 @@ import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HyleChoicePill
 import com.asystemofcells.hyle.cells.HyleField
-import com.asystemofcells.hyle.cells.HyleFocusLens
-import com.asystemofcells.hyle.cells.HyleLensActions
-import com.asystemofcells.hyle.cells.HyleLensHeading
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.loop.LoopPackageCodec
@@ -45,7 +48,7 @@ private val SEMVER = Regex("^\\d+\\.\\d+\\.\\d+$")
  * result via SAF `CREATE_DOCUMENT` (owner-verified — no device in this build environment).
  * Loop ID/version are prefilled; license is an SPDX pick-list plus a free field; provenance
  * (producer/version/timestamp) is filled from what the app actually knows, never invented —
- * the user only supplies license and author.
+ * the user only supplies license and author. Signed with this phone's own key unless turned off.
  */
 @Composable
 fun ExportLoopPackageDialog(
@@ -67,6 +70,12 @@ fun ExportLoopPackageDialog(
     var customLicense by remember { mutableStateOf("") }
     var author by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    val keys = remember { (context.applicationContext as FonebrewApp).container.loopKeys }
+    val mine = remember { keys.mine() }
+    var sign by remember { mutableStateOf(true) }
+    var working by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
     var pendingFileName by remember { mutableStateOf("") }
 
@@ -82,23 +91,19 @@ fun ExportLoopPackageDialog(
     val versionValid = version.matches(SEMVER)
     val idValid = loopId.isNotBlank()
 
-    HyleFocusLens(visible = true, onDismiss = onDismiss) {
-        HyleLensHeading(
-            "Export package…",
-            "Writes a ${LoopPackageCodec.PACKAGE_FILE_EXTENSION} file the recipient can inspect and " +
-                "import elsewhere — graph, license, and provenance travel with it. Unsigned: this build " +
-                "has no publisher signing key.",
-        )
+    ChatSheet(onDismiss) {
         Column(
-            Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            HyleField(loopId, { loopId = it }, label = "Loop ID", mandatory = true, modifier = Modifier.fillMaxWidth())
-            HyleField(version, { version = it }, label = "Version (SemVer, e.g. 1.0.0)", mandatory = true, modifier = Modifier.fillMaxWidth())
+            Text("Share as a file", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            SettingsNote("One file with its steps, its licence and who made it. Whoever opens it sees what it can reach before anything runs.")
+            HyleField(loopId, { loopId = it }, label = "Short name", mandatory = true, modifier = Modifier.fillMaxWidth())
+            HyleField(version, { version = it }, label = "Version", mandatory = true, modifier = Modifier.fillMaxWidth())
             if (!versionValid) {
                 Text("Version must look like 1.0.0.", style = MaterialTheme.typography.labelSmall, color = LocalHyleColors.current.violet)
             }
-            Text("License", style = MaterialTheme.typography.labelMedium)
+            Text("Licence", style = MaterialTheme.typography.labelMedium)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // HyleChip has no wrap layout of its own — a short fixed list fits three per row on a phone.
                 for (rowStart in COMMON_SPDX_LICENSES.indices step 3) {
@@ -111,36 +116,38 @@ fun ExportLoopPackageDialog(
                 }
             }
             if (license == "Other…") {
-                HyleField(customLicense, { customLicense = it }, label = "License (SPDX id or free text)", modifier = Modifier.fillMaxWidth())
+                HyleField(customLicense, { customLicense = it }, label = "Which licence?", modifier = Modifier.fillMaxWidth())
             }
             HyleField(author, { author = it }, label = "Author (optional)", modifier = Modifier.fillMaxWidth())
             HyleField(note, { note = it }, label = "Notes for the recipient (optional)", singleLine = false, modifier = Modifier.fillMaxWidth())
-            HorizontalDivider()
-            Text(
-                "Provenance filled in automatically: producer \"Fonebrew\" $appVersionName, exported just now. " +
-                    "No capabilities are requested — loop nodes in this app carry no device/network/repo access today.",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            SettingsSwitch(
+                "Sign it", sign, { sign = it },
+                info = "A signature shows that the file hasn't changed since it left this phone. The key is made here the first time you sign and never leaves this phone. " +
+                    "It proves the key and not who you are, so tell people your fingerprint yourself.",
             )
-        }
-        HyleLensActions {
-            HylePill("Cancel", secondary = true, onClick = onDismiss)
-            Spacer(Modifier.width(8.dp))
+            if (sign) mine?.let { SettingsNote("Your key: ${LoopSigning.short(it)}") }
+            problem?.let { SettingsNote("⚠ $it") }
             HylePill(
-                "Export…",
-                enabled = idValid && versionValid,
+                "Save the file",
+                height = 56.dp, modifier = Modifier.fillMaxWidth(),
+                enabled = idValid && versionValid && !working,
                 onClick = {
                     val effectiveLicense = (if (license == "Other…") customLicense else license).ifBlank { null }
                     val fileName = "$loopId-$version${LoopPackageCodec.PACKAGE_FILE_EXTENSION}"
-                    val bytes = LoopPackageCodec.encode(
-                        LoopPackageCodec.ExportRequest(
-                            graph = graph, objective = objective, loopId = loopId, semanticVersion = version,
-                            licenseId = effectiveLicense, authorName = author.ifBlank { null },
-                            appVersion = appVersionName,
-                            readme = note.ifBlank { null },
-                        ),
+                    val request = LoopPackageCodec.ExportRequest(
+                        graph = graph, objective = objective, loopId = loopId, semanticVersion = version,
+                        licenseId = effectiveLicense, authorName = author.ifBlank { null },
+                        appVersion = appVersionName,
+                        readme = note.ifBlank { null },
                     )
-                    pendingBytes = bytes; pendingFileName = fileName
-                    saveLauncher.launch(fileName)
+                    working = true; problem = null
+                    scope.launch {
+                        // The key store can take a moment, the first time above all.
+                        val made = withContext(Dispatchers.Default) { runCatching { LoopPackageCodec.encode(request, if (sign) keys.signer() else null) } }
+                        working = false
+                        made.onSuccess { pendingBytes = it; pendingFileName = fileName; saveLauncher.launch(fileName) }
+                            .onFailure { problem = if (sign) "This phone couldn't sign it. Try again, or share it without a signature." else "It couldn't be written." }
+                    }
                 },
             )
         }

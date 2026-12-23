@@ -58,6 +58,9 @@ class DocumentLoopPlanner(
         val sections = doc.sections
         if (sections.isEmpty()) return PlanResult.Failed("There is nothing in that document to work from.")
 
+        // A chat isn't read for what it says but for how the answer in it was reached.
+        @Suppress("NAME_SHADOWING")
+        val wish = wish.ifBlank { if (doc.kind == DocKind.CHAT) CHAT_WISH else "" }
         val whole = sections.indices.map { numbered(it, sections[it].label, sections[it].text) }
         val read: Set<Int>
         val source: String
@@ -113,6 +116,10 @@ class DocumentLoopPlanner(
         const val MAX_BATCHES = 8
         const val MAX_LOOPS = 3
         const val MAX_STEPS = 7
+
+        private const val CHAT_WISH =
+            "This is a chat in which something was worked out. Make one loop that does the same work again for a new case: the steps that led to the answer, " +
+                "without the wrong turns, and with what was settled along the way as its rules."
 
         private val NOTES =
             "You are reading part of a document so that someone can plan work from it. Each part starts with its number in square brackets.\n" +

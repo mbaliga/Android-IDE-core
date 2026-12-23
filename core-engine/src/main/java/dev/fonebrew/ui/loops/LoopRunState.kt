@@ -7,7 +7,18 @@ import dev.fonebrew.domain.loop.GraphRunResult
 import dev.fonebrew.domain.loop.GraphStep
 import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.RunView
+import dev.fonebrew.domain.drift.DriftSign
+import dev.fonebrew.domain.loop.ToolUse
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+
+/** What a loop can stop to ask in the middle of a run. */
+sealed interface LoopQuestion {
+    /** It looks as if it has left its course: let it go on? */
+    data class Course(val sign: DriftSign) : LoopQuestion
+    /** A step that reaches further than a model: may it? */
+    data class Step(val use: ToolUse) : LoopQuestion
+}
 
 /**
  * The loop that is running, or the last one that ran. It lives with the app and not with the Loops room,
@@ -26,8 +37,20 @@ class LoopRunState {
     var view by mutableStateOf(RunView.IDLE)
     var budget by mutableStateOf<LoopBudget?>(null)
     var note by mutableStateOf<String?>(null)
+    /** What the run is waiting to hear before it goes on. */
+    var question by mutableStateOf<LoopQuestion?>(null)
+        private set
+    private var answer: CompletableDeferred<Boolean>? = null
     var job: Job? = null
 
+    /** Holds the run on [q] until the person answers. */
+    internal suspend fun ask(q: LoopQuestion): Boolean {
+        val d = CompletableDeferred<Boolean>()
+        answer = d; question = q
+        return try { d.await() } finally { answer = null; question = null }
+    }
+
+    fun answer(yes: Boolean) { answer?.complete(yes) }
     fun stop() { job?.cancel() }
 
     /** Makes room for another loop's own run. A run still going is never thrown away. */

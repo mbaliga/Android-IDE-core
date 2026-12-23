@@ -670,6 +670,11 @@ class AppContainer(context: Context) {
     val workScope: kotlinx.coroutines.CoroutineScope =
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     val loopRun: dev.fonebrew.ui.loops.LoopRunState = dev.fonebrew.ui.loops.LoopRunState()
+    val loopRunner: dev.fonebrew.ui.loops.LoopRunner by lazy { dev.fonebrew.ui.loops.LoopRunner(this, context) }
+    /** The key loops are signed with, and the names given to other people's. */
+    val loopKeys: dev.fonebrew.data.loop.LoopKeys by lazy { dev.fonebrew.data.loop.LoopKeys(context) }
+    /** Loops that start at a time the owner set. None until they set one. */
+    val loopsByThemselves: dev.fonebrew.data.loop.LoopsByThemselves by lazy { dev.fonebrew.data.loop.LoopsByThemselves(context, loopStore, backgroundJobs) { loopRunner } }
     val agentWork: dev.fonebrew.data.AgentWork = dev.fonebrew.data.AgentWork(
         scope = workScope,
         run = { ask, cancel, observer -> agentRepoRunner.runAgent(ask.objective, ask.picks, ask.modelId, budgets = ask.budgets, cancel = cancel, observer = observer) },
@@ -707,7 +712,7 @@ class AppContainer(context: Context) {
     }
 
     /** The model that is doing the work if it runs here, or else the first one on this phone; null with none. */
-    private suspend fun judgeFor(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine): dev.fonebrew.domain.drift.OnTaskJudge? {
+    internal suspend fun judgeFor(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine): dev.fonebrew.domain.drift.OnTaskJudge? {
         if (spec.isOnDevice) return dev.fonebrew.data.OnPhoneJudge(spec.displayName, engine)
         val here = modelRegistry.allSpecs().firstOrNull { it.isOnDevice && engineProvider.isRunnable(it) && it.modelPath != null } ?: return null
         val local = engineProvider.engineFor(here) ?: return null

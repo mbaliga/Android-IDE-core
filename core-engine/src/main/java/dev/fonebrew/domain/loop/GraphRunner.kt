@@ -198,6 +198,10 @@ class GraphRunner(
     /** Prices a finished model step for [LoopBudget.maxSpendMinor]. `null` = money not measured,
      *  which a run with a money budget treats as unknown (it stops, never runs unenforced). */
     private val stepCost: StepCostResolver? = null,
+    /** Looks at each finished model step and says why the run should end there, or null to go on. */
+    private val course: (suspend (GraphStep) -> String?)? = null,
+    /** Asked just before a tool step the person hasn't said yes to. `null` (default): such a run never starts. */
+    private val mayUse: (suspend (ToolUse) -> Boolean)? = null,
 ) {
     /**
      * Run [graph] toward [objective]. Task nodes execute; gateways branch; the walk ends at an
@@ -252,10 +256,10 @@ class GraphRunner(
         plan.invalid.firstOrNull()?.let { (nodeId, msg) ->
             return GraphRunResult.stop(emptyList(), "tool node \"$nodeId\" is invalid: $msg", reachedEnd = false, elapsedMs = 0L)
         }
-        plan.uncovered(confirmation).takeIf { it.isNotEmpty() }?.let { gaps ->
+        if (mayUse == null) plan.uncovered(confirmation).takeIf { it.isNotEmpty() }?.let { gaps ->
             return GraphRunResult.stop(emptyList(), "egress not confirmed: ${gaps.joinToString(", ")}", reachedEnd = false, elapsedMs = 0L)
         }
-        val confirmed = confirmation ?: RunConfirmation.NONE
+        var confirmed = confirmation ?: RunConfirmation.NONE
 
         val runStart = now()
         fun elapsed() = now() - runStart
@@ -349,7 +353,14 @@ class GraphRunner(
                         // contacted must be one the user confirmed, whatever path got us here.
                         val gaps = tool.hosts(args).filterNot { it in confirmed.hosts } +
                             (if (toolId in confirmed.toolIds) emptyList() else listOf(toolId))
-                        if (gaps.isNotEmpty()) return finish("egress not confirmed: ${gaps.joinToString(", ")}", reachedEnd = false)
+                        if (gaps.isNotEmpty()) {
+                            val ask = mayUse ?: return finish("egress not confirmed: ${gaps.joinToString(", ")}", reachedEnd = false)
+                            tool.validate(args)?.let { return finish("tool node \"${current.id}\" is invalid: $it", reachedEnd = false) }
+                            val use = ToolUse(current.id, current.name.ifBlank { current.id }, toolId, tool.sideEffect, tool.hosts(args), tool.summarize(args))
+                            val yes = try { ask(use) } catch (c: CancellationException) { return finish("cancelled", reachedEnd = false) }
+                            if (!yes) return finish("$REFUSED ${use.nodeName}", reachedEnd = false)
+                            confirmed = RunConfirmation(confirmed.toolIds + toolId, confirmed.hosts + use.hosts)
+                        }
 
                         val role = "tool:$toolId"
                         emit(RunProgress.StepStarted(now(), steps.size, current.id, role, null))
@@ -457,10 +468,17 @@ class GraphRunner(
                     onStep?.invoke(step)
                     emit(RunProgress.StepCompleted(now(), step))
                     transcript.append('\n').append(role).append(":\n").append(output).append('\n')
+                    val off = try { course?.invoke(step) } catch (c: CancellationException) { return finish("cancelled", reachedEnd = false) }
+                    if (off != null) return finish("$OFF_COURSE $off", reachedEnd = false)
                     current = advance(current, output)
                 }
             }
         }
         return finish("no outgoing edge", reachedEnd = false)
+    }
+
+    companion object {
+        const val OFF_COURSE = "off course:"
+        const val REFUSED = "you said no to:"
     }
 }
