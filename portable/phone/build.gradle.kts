@@ -19,3 +19,7 @@ kotlin {
         commonTest { kotlin.srcDir(place); dependencies { implementation(libs.kotlin.test); implementation(libs.coroutines.test) } }
     }
 }
+
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; events("failed") }
+}

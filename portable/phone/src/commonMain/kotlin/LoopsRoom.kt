@@ -58,7 +58,7 @@ class UiStep(val id: String, val kind: String, val name: String, val told: Strin
 class UiWayOut(val id: String, val label: String, val toId: String, val toName: String, val back: Boolean)
 class EditState(val loopId: String?, val name: String, val objective: String, val steps: List<UiStep>, val loose: List<UiStep>, val changed: Boolean, val canUndo: Boolean)
 
-class UiImport(val name: String, val signed: String, val reaches: List<String>, val steps: List<String>, val problem: String?)
+class UiImport(val name: String, val signedBy: String, val reaches: List<String>, val steps: List<String>, val problem: String?)
 class UiTiming(val every: String, val day: Int, val time: String, val limit: String, val on: Boolean, val line: String, val state: String)
 
 class LoopsRoom internal constructor(private val f: Fonebrew) {

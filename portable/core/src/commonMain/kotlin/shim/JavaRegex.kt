@@ -11,9 +11,27 @@ class Pattern private constructor(internal val r: Regex) {
         const val CASE_INSENSITIVE = 2; const val MULTILINE = 8; const val UNICODE_CASE = 64; const val DOTALL = 32
         fun compile(p: String, flags: Int = 0): Pattern {
             val o = HashSet<RegexOption>(); if (flags and CASE_INSENSITIVE != 0) o += RegexOption.IGNORE_CASE; if (flags and MULTILINE != 0) o += RegexOption.MULTILINE
-            val src = if (flags and DOTALL != 0) dotAll(p) else p
+            val src = here(if (flags and DOTALL != 0) dotAll(p) else p)
             return try { Pattern(Regex(src, o)) } catch (e: Throwable) { throw PatternSyntaxException(e.message ?: "bad pattern", p) }
         }
+        /**
+         * Kotlin's engine on an iPhone has no name for "any number", no code points past FFFF by number, and reads
+         * the whole text again for each look behind it. The same questions, asked in a way it answers quickly.
+         */
+        internal fun here(p: String): String {
+            if ('\\' !in p) return p
+            val q = if (p.startsWith(NOT_IN_A_WORD)) "(?:\\b(?=[\\p{L}\\p{N}_])|\\B(?![\\p{L}\\p{N}_]))" + p.substring(NOT_IN_A_WORD.length) else p
+            return buildString { var i = 0
+                while (i < q.length) {
+                    if (q[i] != '\\' || i + 1 >= q.length) { append(q[i++]); continue }
+                    val end = q.indexOf('}', i)
+                    if (q.startsWith("\\p{N}", i)) append("[\\p{Nd}\\p{Nl}\\p{No}]") else if (q.startsWith("\\P{N}", i)) append("[^\\p{Nd}\\p{Nl}\\p{No}]")
+                    else if (q.startsWith("\\x{", i) && end > 0) { val cp = q.substring(i + 3, end).toIntOrNull(16); if (cp == null || cp !in 0..0x10FFFF) append(q, i, end + 1) else appendCodePoint(cp) }
+                    else { append(q[i]).append(q[i + 1]); i += 2; continue }
+                    i = end + 1
+                } }
+        }
+        private const val NOT_IN_A_WORD = "(?<![\\p{L}\\p{N}_])"
         fun quote(s: String): String = Regex.escape(s)
         /** `.` outside a class or an escape becomes "any character at all". */
         fun dotAll(p: String): String = buildString { var i = 0; var set = false

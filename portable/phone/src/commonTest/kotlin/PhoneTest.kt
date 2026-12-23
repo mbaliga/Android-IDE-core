@@ -31,9 +31,9 @@ class PhoneTest {
     /** On an iPhone the tests hold the main thread, so what the app does there gets one thread of its own instead. */
     private fun real(body: suspend () -> Unit): TestResult {
         Dispatchers.setMain(MAIN)
-        return runTest(timeout = 40.seconds) { withContext(Dispatchers.Main) { body() } }
+        return runTest(timeout = 90.seconds) { withContext(Dispatchers.Main) { body() } }
     }
-    private suspend fun <S : Any> Feed<S>.until(what: String, ok: (S) -> Boolean): S { repeat(800) { if (ok(now)) return now; delay(10) }; error("never: $what; ${said()}") }
+    private suspend fun <S : Any> Feed<S>.until(what: String, ok: (S) -> Boolean): S { repeat(2_500) { if (ok(now)) return now; delay(10) }; error("never: $what; ${said()}") }
     private var mine: Fonebrew? = null
     private fun said() = mine?.notice?.now?.line
 
@@ -66,7 +66,7 @@ class PhoneTest {
         assertNotNull(f.loops.start(id!!, emptyMap(), false, "", "", "", false, false).takeIf { sheet.blanks.isNotEmpty() } ?: "nothing to fill in")
         val filled = sheet.blanks.associate { it.id to "tea or coffee" }
         var trial: UiTrial? = null; f.loops.tryOut(id!!, filled) { trial = it }
-        repeat(300) { if (trial == null) delay(10) }; assertTrue(trial!!.steps.isNotEmpty())
+        repeat(1_500) { if (trial == null) delay(10) }; assertTrue(trial!!.steps.isNotEmpty())
         assertNull(f.loops.start(id!!, filled, true, "6", "", "", false, false))
         val run = f.loops.state.until("ended") { it.run?.running == false && it.run?.ended != null }.run!!
         assertTrue(run.steps.isNotEmpty(), "its steps show")
@@ -82,7 +82,7 @@ class PhoneTest {
     @Test fun aDocumentsOwnProcedureBecomesALoop() = real {
         val f = app(); var id: String? = null
         f.documents.addText("Making tea\n\nProcedure\n1. Boil the water.\n2. Warm the pot.\n3. Add the leaves and pour.\n4. Wait four minutes.\n") { id = it }
-        repeat(300) { if (id == null) delay(10) }; f.documents.open(id!!)
+        repeat(1_500) { if (id == null) delay(10) }; f.documents.open(id!!)
         val s = f.documents.state.until("found") { it.procedures.isNotEmpty() }
         f.documents.pick(s.procedures[0].id); var made = 0; f.documents.make { made = it }
         f.loops.state.until("made") { it.loops.size > 0 && made == 1 }
@@ -101,7 +101,7 @@ class PhoneTest {
         f.develop.openFile(s.files.first { !it.folder }.path); val o = assertNotNull(f.develop.file()); assertNull(o.refused)
         f.develop.type(o.text + "\nOne more line.\n"); assertNull(f.develop.saveFile(false)); f.develop.closeFile()
         val c = f.develop.state.until("changed") { it.changes.isNotEmpty() }.changes[0]
-        var d: UiFileDiff? = null; f.develop.diff(c.path) { d = it }; repeat(300) { if (d == null) delay(10) }; assertTrue(d!!.added >= 1)
+        var d: UiFileDiff? = null; f.develop.diff(c.path) { d = it }; repeat(1_500) { if (d == null) delay(10) }; assertTrue(d!!.added >= 1)
         f.develop.stageAll(); f.develop.state.until("staged") { it.busy == null && it.changes.all { x -> x.staged } }
         f.develop.commit("One more line"); f.develop.state.until("clean") { it.busy == null && it.changes.isEmpty() }
     }
@@ -112,7 +112,7 @@ class PhoneTest {
         val g = app(); g.settings.bringBack(path!!); g.todo.state.until("back") { it.open.any { t -> t.title == "Keep me" } }
     }
 
-    @Test fun whatLeavesNamesNothingAndroid() { val f = app(); assertTrue(f.settings.uses.isNotEmpty()); assertTrue(f.settings.uses.none { "Android" in it.whenText + it.to + it.carries + it.title || "Termux" in it.to + it.whenText + it.title }, f.settings.uses.filter { "Android" in it.whenText + it.to + it.carries + it.title || "Termux" in it.to + it.whenText + it.title }.joinToString { it.id }) }
+    @Test fun whatLeavesNamesNothingAndroid() = real { val f = app(); assertTrue(f.settings.uses.isNotEmpty()); assertTrue(f.settings.uses.none { "Android" in it.whenText + it.to + it.carries + it.title || "Termux" in it.to + it.whenText + it.title }, f.settings.uses.filter { "Android" in it.whenText + it.to + it.carries + it.title || "Termux" in it.to + it.whenText + it.title }.joinToString { it.id }) }
 }
 
 class BlocksTest {

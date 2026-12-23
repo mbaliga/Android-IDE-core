@@ -32,7 +32,7 @@ struct FirstModel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Pick a size to start").font(.jakarta(30, .medium, .largeTitle)).foregroundStyle(Hyle.text).padding(.top, 36).accessibilityAddTraits(.isHeader)
-                Text(m.short ?? "A model downloads once and answers on this phone. Bigger ones answer better and slower.").body15(Hyle.mid).padding(.top, 10)
+                Text(m.shortage ?? "A model downloads once and answers on this phone. Bigger ones answer better and slower.").body15(Hyle.mid).padding(.top, 10)
                 if let d = m.live { Downloading(d: d).padding(.top, 40) } else {
                     HStack(alignment: .bottom, spacing: 10) {
                         ForEach(Array(m.sizes.enumerated()), id: \.element.id) { i, z in

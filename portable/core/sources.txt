@@ -41,3 +41,9 @@ swap | domain/record/sessions/SessionImport.kt | line.append(chunk, from, i - fr
 swap | domain/record/sessions/SessionImport.kt | line.append(chunk, from, n - from) | line.appendRange(chunk, from, n)
 js   | domain/record/RunRecordFile.kt | (private val values: () -> Collection<String>) : (String) -> String { | (private val values: () -> Collection<String>) {
 js   | domain/record/RunRecordFile.kt | override fun invoke(text: String): String { | operator fun invoke(text: String): String {
+# Kotlin's regular expressions on an iPhone: no \p{N}, no \x{E0000}, and a look behind reads the text from its start.
+swap | domain/organise/Organise.kt | [\\p{L}\\p{N}+#-] | [\\p{L}\\p{Nd}+#-]
+swap | domain/organise/Organise.kt | line.split(Regex("(?<=[.!?])\\s")) | line.take(2_000).split(Regex("(?<=[.!?])\\s"))
+swap | domain/drift/LoopWatcher.kt | [\\p{L}\\p{N}]+ | [\\p{L}\\p{Nd}]+
+swap | domain/tree/BranchNotes.kt | plain.split( | plain.take(2_000).split(
+swap | domain/loop/LoopPackageCodec.kt | |[\\x{E0000}-\\x{E007F}]") | |" + (0..0x7F).joinToString("|") { "\uDB40" + (0xDC00 + it).toChar() })

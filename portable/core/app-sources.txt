@@ -103,3 +103,4 @@ swap | data/loop/LoopsByThemselves.kt | android.schedule( | /*
 swap | data/loop/LoopsByThemselves.kt | .setMinimumLatency(wait).setOverrideDeadline(wait + SLACK_MS).build(), | */ (Unit
 js   | data/record/RunRecords.kt | clock, SecretRemover(secrets)) | clock, SecretRemover(secrets).let { r -> { s: String -> r.invoke(s) } })
 js   | data/record/RunRecords.kt | SecretRemover(secrets().toList().let { known -> { known } })) | SecretRemover(secrets().toList().let { known -> { known } }).let { r -> { s: String -> r.invoke(s) } })
+swap | data/RoomWorkspaceJournal.kt | Regex("(?<!\r)\n").containsMatchIn(content) | content.indices.any { content[it] == '\n' && (it == 0 || content[it - 1] != '\r') }

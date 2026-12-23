@@ -109,6 +109,14 @@ jobs:
         if: failure()
         timeout-minutes: 2
         run: |
+          # What a test that brought the whole program down was doing at that moment.
+          sleep 5; for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2); do python3 - "$f" <<'PY'
+          import json, sys
+          s = open(sys.argv[1]).read(); d = json.loads(s[s.index('\n'):]); im = d.get('usedImages', [])
+          t = d['threads'][d.get('faultingThread', 0)]; print(d.get('procName'), d.get('exception'), t.get('queue'), t.get('name'), len(t['frames']), 'frames')
+          for x in t['frames'][:45] + t['frames'][-12:]: print('  ', x.get('symbol') or im[x['imageIndex']].get('name'), x.get('symbolLocation', ''))
+          PY
+          done
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as E
           for f in sorted(glob.glob('portable/*/build/test-results/iosSimulatorArm64Test/*.xml')):

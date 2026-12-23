@@ -26,7 +26,7 @@ class UiSeat(val id: String, val name: String, val cloud: Boolean, val takesPart
 class UiFree(val id: String, val name: String, val line: String, val address: String, val place: Int, val mine: Boolean)
 
 class ModelsState(
-    val sizes: List<UiSize>, val short: String?, val live: UiDownload?, val choices: List<UiModel>, val shelf: List<UiShelfModel>, val here: List<UiLocal>, val memory: String,
+    val sizes: List<UiSize>, val shortage: String?, val live: UiDownload?, val choices: List<UiModel>, val shelf: List<UiShelfModel>, val here: List<UiLocal>, val memory: String,
     val providers: List<UiProvider>, val chooses: Boolean, val asksFirst: Boolean, val whoChooses: String?, val seats: List<UiSeat>,
     val freeOn: Boolean, val freeLine: String, val free: List<UiFree>, val freeStart: List<UiFree>, val listDated: String?, val said: String?,
 )

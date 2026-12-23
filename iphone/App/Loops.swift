@@ -195,7 +195,7 @@ struct ImportPage: View {
     var body: some View {
         Page(it.name.isEmpty ? "A loop" : it.name) {
             if let p = it.problem { Empty1(title: "This can't be brought in", detail: p) } else {
-                Text(it.signed).body15(Hyle.mid)
+                Text(it.signedBy).body15(Hyle.mid)
                 Part("What it can reach"); if it.reaches.isEmpty { Text("Nothing outside this phone").body15() }; ForEach(it.reaches, id: \.self) { Text($0).body15().padding(.vertical, 4) }
                 Part("Its steps"); ForEach(Array(it.steps.enumerated()), id: \.offset) { i, t in Text("\(i + 1). \(t)").body15().padding(.vertical, 4) }
                 Capsule1(title: "Bring it in") { s.app.loops.bringIn(path: path) { _ in dismiss() } }.padding(.top, 20)
