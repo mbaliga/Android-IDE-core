@@ -47,6 +47,7 @@ import dev.fonebrew.domain.project.ProjectWorkspace
 import dev.fonebrew.domain.project.WorkOrders
 import dev.fonebrew.ui.develop.AgentRunLogView
 import dev.fonebrew.ui.develop.Hint
+import dev.fonebrew.ui.develop.bytesOf
 import dev.fonebrew.ui.develop.ModelPick
 import dev.fonebrew.ui.develop.SpendLimitField
 import dev.fonebrew.ui.develop.WholePage
@@ -92,7 +93,7 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     val termux = remember { container.termuxTransport.isInstalled() }
 
     var objective by rememberSaveable(project.id) { mutableStateOf(if (practice) PracticeProject.OBJECTIVE else "") }
-    var modelId by rememberSaveable(project.id) { mutableStateOf(AgentModelDefault.defaultModelId(runnable)) }
+    var modelId by rememberSaveable(project.id) { mutableStateOf(AgentModelDefault.defaultModelId(runnable, ::bytesOf)) }
     var test by rememberSaveable(project.id) { mutableStateOf(RunCommandPresets.detect(root).orEmpty()) }
     var target by rememberSaveable(project.id) { mutableStateOf(if (termux && !test.startsWith("sh ")) "termux" else "phone") }
     var steps by rememberSaveable(project.id) { mutableStateOf(AgentBudgets.DEFAULT_WORK_STEPS) }
@@ -108,6 +109,10 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     // Written work is what the phone can be let loose on; suggesting stays with a model picked by name.
     ModelPick(runnable, modelId, phoneChooses = if (choices.works && container.chooser.ready()) dev.fonebrew.data.Chooser.MODEL_ID to phoneChooses else null) { modelId = it }
     if (phoneChooses && cloud.isNotEmpty()) Hint("It may choose ${cloud.joinToString(" or ") { it.displayName.removePrefix("☁").trim() }}, in the cloud, which then gets the files the agent reads.")
+    val small = remember(spec?.id) { spec != null && AgentModelDefault.seldomFinishes(bytesOf(spec)) }
+    if (small && !phoneChooses) {
+        Hint("A model this small seldom finishes this kind of work. One of 4B or more does better, and 7B does best.")
+    }
     if (spec == null && !phoneChooses && AgentModelDefault.needsExplicitCloudChoice(runnable)) Hint("There is no model on this phone that can do this. A cloud one gets the files the agent reads, so pick it yourself to go on.")
     Spacer(Modifier.height(8.dp))
     SettingsChoice("How it works", listOf(true to "Does the work", false to "Only suggests"), choices.works, { container.agentChoices.set(choices.copy(works = it)) })

@@ -46,7 +46,7 @@ fun AgentFacet() {
     val format: (Long) -> String = { LocaleFormat.currencyMinor(it, currencyCode, Locale.getDefault()) }
 
     var objective by rememberSaveable { mutableStateOf(now.ask?.objective.orEmpty()) }
-    var modelId by remember { mutableStateOf(dev.fonebrew.domain.agent.AgentModelDefault.defaultModelId(runnable)) }
+    var modelId by remember { mutableStateOf(dev.fonebrew.domain.agent.AgentModelDefault.defaultModelId(runnable, ::bytesOf)) }
     var maxSteps by remember { mutableStateOf(AgentBudgets.DEFAULT_STEPS) }
     val picks = remember { mutableStateListOf<ContextPick>() }
     val status = now.status
@@ -166,3 +166,6 @@ fun AgentFacet() {
         }
     }
 }
+
+/** The size of a model's file on this phone; 0 for one that has none. */
+internal fun bytesOf(s: dev.fonebrew.domain.model.ModelSpec): Long = s.modelPath?.let { java.io.File(it).length() } ?: 0L
