@@ -38,8 +38,8 @@ def files(raw):
             continue
         with tarfile.open(fileobj=io.BytesIO(data)) as tar:
             for f in tar:
-                if not f.isfile():
-                    yield f.name + (" -> " + f.linkname if f.linkname else ""), b""
+                if not f.isfile():  # a folder or a link: only its name can say something
+                    yield f.name + (" -> " + f.linkname if f.linkname else ""), None
                     continue
                 body = tar.extractfile(f).read()
                 if f.name.endswith(".jar"):
@@ -60,6 +60,8 @@ def check(path):
         seen += 1
         if rules.OLD.search(rules.MIRROR.sub("", place)):
             bad.append("it holds a file called %s" % place)
+        if body is None:
+            continue
         bad += rules.inside(place, body)
         if place in ("./manifest", "manifest"):
             m = json.loads(body)
@@ -67,9 +69,11 @@ def check(path):
             if title != "Fonebrew" or not m["name"].startswith("fonebrew"):
                 bad.append("it is %s, with the title %s" % (m["name"], title))
         if place.endswith(".desktop") and "!" not in place:
-            shown = re.search(rb"^Name=(.*)$", body, re.M).group(1).decode()
-            if shown != "Fonebrew":
-                bad.append("the name under its icon is %s" % shown)
+            named = re.search(rb"^Name=(.*)$", body, re.M)
+            if named:
+                shown = named.group(1).decode()
+            if not named or shown != "Fonebrew":
+                bad.append("%s has the name %s" % (place, shown if named else "of nothing"))
     if title is None or shown is None:
         bad.append("its title or the name under its icon wasn't found")
     print("%s  title %s  under its icon %s  %d files read" % (name, title, shown, seen))
