@@ -37,9 +37,10 @@ env:
 
 jobs:
   app:
-    # One Mac for all of it: GitHub lends few, and the shared code then compiles once.
+    # One Mac for all of it: GitHub lends few, and the shared code then compiles once. This one asks for the older
+    # image and the other job for the newer, so that a queue for one doesn't hold up both.
     name: The app and its tests, on a simulated iPhone
-    runs-on: macos-26
+    runs-on: macos-15
     permissions: { contents: write }   # for the branch of pictures
     timeout-minutes: 120
     steps:
@@ -48,6 +49,8 @@ jobs:
       - run: git submodule update --init --depth 1 core-engine/src/main/cpp/llama.cpp
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with: { distribution: temurin, java-version: "17", cache: gradle, cache-dependency-path: "portable/**/*.gradle.kts" }
+      - name: The newest Xcode 26 on this Mac
+        run: x=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); echo "DEVELOPER_DIR=$x/Contents/Developer" >> "$GITHUB_ENV"; echo "$x"
       - run: xcodebuild -version && brew install xcodegen && cd iphone && xcodegen generate
       - name: Build it
         id: build
