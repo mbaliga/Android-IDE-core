@@ -45,6 +45,13 @@ final class Starter: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         ThisPhone.shared.attach(f: shown.app)
         shown.app.start()
+        // The walk through the app also brings a very small real model, from a file on the Mac that runs it.
+        let args = ProcessInfo.processInfo.arguments
+        if way.tour, let i = args.firstIndex(of: "-model"), i + 1 < args.count {
+            let from = URL(fileURLWithPath: args[i + 1]), to = FileManager.default.temporaryDirectory.appendingPathComponent(from.lastPathComponent)
+            try? FileManager.default.removeItem(at: to); try? FileManager.default.copyItem(at: from, to: to)
+            shown.app.models.bringIn(path: to.path, name: to.lastPathComponent)
+        }
         return true
     }
 }

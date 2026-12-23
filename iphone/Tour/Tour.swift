@@ -68,6 +68,15 @@ final class Tour: XCTestCase {
         press("Me:"); snap("32 Me"); tap("Close")
     }
 
+    /// A real model, far too small to make sense, answers through llama.cpp inside the app.
+    func testRealModel() throws {
+        guard let file = ProcessInfo.processInfo.environment["MODEL"] else { throw XCTSkip("no model file given") }
+        start(["-model", file]); sleep(3); tap("who")
+        press("stories"); snap("33 A real model picked")
+        write("Once upon a time there was a little", in: "box"); tap("Send")
+        XCTAssert(app.buttons["Read aloud"].waitForExistence(timeout: 90), "the model answers"); snap("34 A real model answers")
+    }
+
     /// Pinching and swiping go where the map says they do.
     func testGestures() {
         start(); let w = app.windows.firstMatch

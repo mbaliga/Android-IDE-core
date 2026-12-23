@@ -59,13 +59,14 @@ jobs:
         working-directory: iphone
         run: |
           mkdir -p build/pictures; set -o pipefail
+          curl -sfL --retry 3 -o /tmp/stories260K.gguf https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
           name=$(xcrun simctl list devices available | grep -oE "iPhone 1[67] Pro \(" | head -1 | sed 's/ ($//'); echo "$name"
           xcrun simctl boot "$name" || true; xcrun simctl status_bar "$name" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
           # Should the app ever stand still, this says where.
           ( hot=0; while sleep 20; do set -- $(ps axo pcpu=,pid=,comm= | grep "/Fonebrew.app/Fonebrew$" | sort -rn | head -1); [ -n "${2:-}" ] || continue; if [ "${1%.*}" -gt 85 ]; then hot=$((hot + 1)); else hot=0; fi
               [ $hot -eq 3 ] && { sample "$2" 2 -file "$RUNNER_TEMP/standstill.txt" > /dev/null 2>&1; }; done ) & watch=$!
           trap 'kill $watch; [ -f "$RUNNER_TEMP/standstill.txt" ] && grep -vE "^ *$" "$RUNNER_TEMP/standstill.txt" | cut -c1-230 | head -150' EXIT
-          TEST_RUNNER_PICTURES="$PWD/build/pictures" xcodebuild test-without-building -project Fonebrew.xcodeproj -scheme Fonebrew -sdk iphonesimulator -destination "platform=iOS Simulator,name=$name" \
+          TEST_RUNNER_MODEL=/tmp/stories260K.gguf TEST_RUNNER_PICTURES="$PWD/build/pictures" xcodebuild test-without-building -project Fonebrew.xcodeproj -scheme Fonebrew -sdk iphonesimulator -destination "platform=iOS Simulator,name=$name" \
             -derivedDataPath build/dd -resultBundlePath build/tour.xcresult -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -maximum-test-execution-time-allowance 360 > tour.log 2>&1 || { grep -E "error:|failed|passed" tour.log | head -80; exit 1; }
           grep -E "passed|Executed" tour.log | tail -8
       - name: Walk through it on an iPad
@@ -106,9 +107,8 @@ jobs:
           src=core-engine/src/main/cpp/llama.cpp
           cmake -S $src -B /tmp/l -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=OFF -DGGML_BLAS=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_COMMON=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF > /dev/null
           cmake --build /tmp/l --target llama -j 4 > /dev/null
-          curl -sfL -o /tmp/m.gguf https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
           clang -c iphone/Llama/try.c -o /tmp/try.o
-          clang++ -std=c++17 -Iiphone/Llama/shim -I$src/include -I$src/ggml/include iphone/Llama/fb_llama.cpp /tmp/try.o $(find /tmp/l -name '*.a') -framework Accelerate -framework Foundation -o /tmp/try && /tmp/try /tmp/m.gguf /tmp/m.kept
+          clang++ -std=c++17 -Iiphone/Llama/shim -I$src/include -I$src/ggml/include iphone/Llama/fb_llama.cpp /tmp/try.o $(find /tmp/l -name '*.a') -framework Accelerate -framework Foundation -o /tmp/try && /tmp/try /tmp/stories260K.gguf /tmp/m.kept
       - name: The app for a real iPhone, unsigned
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: iphone
