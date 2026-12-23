@@ -167,7 +167,7 @@ struct MapView: View {
                     beyond("Loops", "Zoom in", .loops, "arrow.up.left.and.arrow.down.right")
                     Spacer()
                     HStack {
-                        Button { way.go(.search) } label: { Label("Search", systemImage: "magnifyingglass").font(.jakarta(16, .medium)).foregroundStyle(Hyle.text).padding(.horizontal, 22).frame(height: 56).background(Hyle.surface, in: Capsule()) }.plain()
+                        Button { way.go(.search) } label: { Label("Search", systemImage: "magnifyingglass").font(.jakarta(16, .medium)).foregroundStyle(Hyle.text).padding(.horizontal, 22).frame(height: 56).background(Hyle.surface, in: Capsule()) }.plain().accessibilityIdentifier("to search")
                         Spacer()
                         Button { close() } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(Hyle.text).frame(width: 56, height: 56).background(Hyle.surface, in: Circle()) }.plain().says("Close the map")
                     }.padding(.horizontal, 24).padding(.bottom, 12)
@@ -180,7 +180,7 @@ struct MapView: View {
         Button { way.go(to) } label: {
             HStack(spacing: 10) { Image(systemName: icon).font(.system(size: 14, weight: .medium)); Text(name).font(.jakarta(16, .medium)); Text(how).font(.jakarta(13)).foregroundStyle(Hyle.mid) }
                 .foregroundStyle(way.room == to ? Hyle.violetText : Hyle.text).padding(.horizontal, 20).frame(minHeight: 48)
-        }.plain().accessibilityLabel(name).accessibilityHint(how).accessibilityAddTraits(way.room == to ? .isSelected : [])
+        }.plain().accessibilityLabel(name).accessibilityHint(how).accessibilityIdentifier("to \(to.rawValue)").accessibilityAddTraits(way.room == to ? .isSelected : [])
     }
     private func cell(_ r: Room, _ icon: String, _ side: CGFloat, _ x: CGFloat, _ y: CGFloat) -> some View {
         let here = way.room == r, w = side * (x == 0 && y == 0 ? 0.30 : 0.32)
@@ -188,7 +188,7 @@ struct MapView: View {
             VStack(spacing: 6) { Image(systemName: icon).font(.system(size: 19, weight: .medium)); Text(r == .chats ? "Chats" : r.name).font(.jakarta(14, .medium)) }
                 .foregroundStyle(r == .chat ? Hyle.onViolet : Hyle.text).frame(width: w, height: w)
                 .background(r == .chat ? Hyle.violet : Hyle.surface, in: Cell()).overlay(Cell().stroke(here ? Hyle.violetText : .clear, lineWidth: 2))
-        }.plain().offset(x: x * side * 0.34, y: y * side * 0.34).accessibilityAddTraits(here ? .isSelected : [])
+        }.plain().accessibilityIdentifier("to \(r.rawValue)").offset(x: x * side * 0.34, y: y * side * 0.34).accessibilityAddTraits(here ? .isSelected : [])
     }
 }
 
