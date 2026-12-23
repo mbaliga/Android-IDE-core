@@ -24,6 +24,7 @@ Item {
             ToggleRow { title: qsTr("On a branch of its own"); on: view.a.ownBranch !== false; onTurned: Core.call("agent.choose", {"ownBranch": on}) }
             ToggleRow { title: qsTr("Work without asking each time"); note: qsTr("It then edits, runs that test and commits by itself. Pushing and any other command still ask."); on: view.a.free === true; onTurned: Core.call("agent.choose", {"free": on}) }
             LinkRow { title: qsTr("Who does it"); value: view.a.model || qsTr("Nobody yet"); onClicked: models.show() }
+            Say { visible: text !== ""; width: parent.width; text: view.a.hint || ""; kind: "note"; color: Hyle.mid }
             Field { visible: view.a.cloud === true && view.a.noLimit !== true; label: qsTr("Most it may spend, in %1").arg(view.a.currency || ""); must: true; hints: Qt.ImhFormattedNumbersOnly; text: view.a.spend || ""; onEdited: if (input.activeFocus) Core.call("agent.choose", {"spend": text}) }
             ToggleRow { visible: view.a.cloud === true; title: qsTr("No spending limit"); on: view.a.noLimit === true; onTurned: Core.call("agent.choose", {"noLimit": on}) }
             Say { visible: view.a.canStart === false; width: parent.width; text: view.a.why || qsTr("Get a model first."); kind: "note"; color: Hyle.mid }

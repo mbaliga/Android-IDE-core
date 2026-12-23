@@ -7,6 +7,7 @@ import dev.fonebrew.data.ProjectAgentWork
 import dev.fonebrew.data.project.ProjectRecord
 import dev.fonebrew.data.project.ProjectRegistry
 import dev.fonebrew.domain.agent.AgentBudgets
+import dev.fonebrew.domain.agent.AgentModelDefault
 import dev.fonebrew.domain.agent.CallStatus
 import dev.fonebrew.domain.agent.StopReason
 import dev.fonebrew.domain.diff.ChangeOp
@@ -25,6 +26,7 @@ import dev.fonebrew.domain.gitcore.diffStaged
 import dev.fonebrew.domain.gitcore.diffTrees
 import dev.fonebrew.domain.gitcore.diffWorktree
 import dev.fonebrew.domain.gitcore.unifiedDiff
+import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.domain.project.DocumentSession
 import dev.fonebrew.domain.project.Draft
 import dev.fonebrew.domain.project.FileAnswer
@@ -272,12 +274,13 @@ internal fun Rooms.develop(wire: Wire) {
 
     // ---- the agent
     val agent = c.projectAgentWork
+    fun bytes(s: ModelSpec): Long = s.modelPath?.let { File(it).length() } ?: 0L
     fun seat(): String? {
         val active = c.sessionStore.activeModelId.value
         return when {
             active == Chooser.MODEL_ID && c.chooser.ready() -> active
             active != null && c.modelRegistry.byId(active)?.let(c.engineProvider::isRunnable) == true -> active
-            else -> c.modelRegistry.allSpecs().firstOrNull { it.isOnDevice && it.runtime != dev.fonebrew.domain.model.Runtime.ECHO_DEV && c.engineProvider.isRunnable(it) }?.id
+            else -> AgentModelDefault.defaultModelId(c.modelRegistry.allSpecs().filter { it.runtime != dev.fonebrew.domain.model.Runtime.ECHO_DEV && c.engineProvider.isRunnable(it) }, ::bytes)
         }
     }
     fun priced(id: String?): Boolean = c.modelRegistry.byId(id ?: "")?.let { s -> s.isOnDevice || c.engineProvider.engineFor(s)?.let { c.pricingStore.book.value.isExplicit(it.tokenizerId) } == true } ?: true
@@ -295,6 +298,7 @@ internal fun Rooms.develop(wire: Wire) {
             val o = now.outcome.takeIf { mine && !now.busy }
             obj(
                 "model" to id?.let { if (it == Chooser.MODEL_ID) "This phone chooses" else c.modelRegistry.byId(it)?.let { s -> modelName(s.displayName) + if (s.isOnDevice) ", on this phone" else ", in the cloud" } },
+                "hint" to if (c.modelRegistry.byId(id ?: "")?.let { AgentModelDefault.seldomFinishes(bytes(it)) } == true) "A model this small seldom finishes this kind of work. One of 4B or more does better, and 7B does best." else "",
                 "cloud" to if (mine && now.busy) now.ask?.onDevice == false else cloud,
                 "canStart" to (id != null && p != null && !now.busy && c.gitAccessStore.identity() != null && (!cloud || ch.spendingSettled && (ch.noSpendLimit || priced(id)))),
                 "why" to when {

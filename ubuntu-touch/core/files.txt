@@ -166,6 +166,7 @@ main core-engine/src/main/java/dev/fonebrew/domain/Role.kt
 main core-engine/src/main/java/dev/fonebrew/domain/SamplingParams.kt
 main core-engine/src/main/java/dev/fonebrew/domain/agent/AgentBudgets.kt
 main core-engine/src/main/java/dev/fonebrew/domain/agent/AgentMemory.kt
+main core-engine/src/main/java/dev/fonebrew/domain/agent/AgentModelDefault.kt
 main core-engine/src/main/java/dev/fonebrew/domain/agent/AgentPaths.kt
 main core-engine/src/main/java/dev/fonebrew/domain/agent/AgentPrompt.kt
 main core-engine/src/main/java/dev/fonebrew/domain/agent/AgentPublish.kt

@@ -330,6 +330,7 @@
   },
   "agent": {
    "model": "Medium, on this phone",
+   "hint": "",
    "canStart": true,
    "busy": false,
    "status": "",
