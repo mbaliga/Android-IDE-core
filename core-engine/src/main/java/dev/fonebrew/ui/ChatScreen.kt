@@ -2050,7 +2050,7 @@ private fun MessageBubble(
             // Wraps just the Card (not the whole turn) so the radial fan's anchor Offset — which
             // messageGestures reports relative to THIS Box's own pointerInput node — lines up with
             // where HyleRadialMenu draws it, with no cross-composable coordinate conversion.
-            Box {
+            ApartFromIt { Box {
                 val shape = if (fromUser) USER_SHAPE else RoundedCornerShape(12.dp)
                 Column(
                     modifier = Modifier
@@ -2130,105 +2130,109 @@ private fun MessageBubble(
                         .then(if (highlighted) Modifier.border(2.dp, c.textHigh, shape) else Modifier)
                         .then(if (fromUser) Modifier.background(c.inset, shape).padding(horizontal = 18.dp, vertical = 12.dp) else Modifier),
                 ) {
-                    Column(if (highlighted && !fromUser) Modifier.padding(10.dp) else Modifier) {
-                        if (watched) {
-                            CloudLine(webSearch, free)
-                            Spacer(Modifier.height(if (chosen == null) 8.dp else 2.dp))
-                        }
-                        if (chosen != null) {
-                            Text(chosen, style = MaterialTheme.typography.bodySmall, color = c.textMid)
-                            Spacer(Modifier.height(8.dp))
-                        }
-                        // W1: user-node photo attachments render as a thumbnail row above the
-                        // text — a different metadata key and slot from the assistant-generated-
-                        // image branch below.
-                        if (attachments.isNotEmpty()) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(attachments) { a ->
-                                    FileImage(
-                                        path = a.path,
-                                        modifier = Modifier.size(120.dp).clip(RoundedCornerShape(16.dp)),
-                                    )
+                    ApartFromIt {
+                        Column(if (highlighted && !fromUser) Modifier.padding(10.dp) else Modifier) {
+                            if (watched) {
+                                CloudLine(webSearch, free)
+                                Spacer(Modifier.height(if (chosen == null) 8.dp else 2.dp))
+                            }
+                            if (chosen != null) {
+                                Text(chosen, style = MaterialTheme.typography.bodySmall, color = c.textMid)
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            // W1: user-node photo attachments render as a thumbnail row above the
+                            // text — a different metadata key and slot from the assistant-generated-
+                            // image branch below.
+                            if (attachments.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(attachments) { a ->
+                                        FileImage(
+                                            path = a.path,
+                                            modifier = Modifier.size(120.dp).clip(RoundedCornerShape(16.dp)),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            when {
+                                // An image turn: the node's payload is the generated file (§6).
+                                imagePath != null -> FileImage(
+                                    path = imagePath,
+                                    modifier = Modifier.fillMaxWidth(0.8f).heightIn(max = 320.dp),
+                                )
+                                // A 3D-object turn (docs/design/objects-3d.md §1/§8): no inline
+                                // render (WebGL needs the locked-down ObjectViewerRoom, §3) — a
+                                // tappable card opens it.
+                                video != null -> video()
+                                object3dPath != null -> Object3dTurnCard(format = object3dFormat, onOpen = onOpenObject3d)
+                                role == Role.SYSTEM -> Text(content, style = MaterialTheme.typography.bodyMedium, color = c.textMid)
+                                fromUser -> Text(content, style = MaterialTheme.typography.bodyLarge)
+                                // Persisted model turns render as markdown (legibility); the
+                                // live stream keeps per-token entropy colouring instead. We run
+                                // the text through the JVM-tested StreamingMarkdown.reconcile so a
+                                // turn that was stopped mid-fence (a dangling ``` that would swallow
+                                // the rest of the bubble) renders cleanly; it's idempotent on
+                                // well-formed markdown, so a complete turn passes through unchanged.
+                                else -> {
+                                    val said = remember(content) { Thinking.split(content) }
+                                    if (said.thought.isNotEmpty()) ThoughtFold(said.thought)
+                                    Markdown(content = StreamingMarkdown.reconcile(said.answer).text)
                                 }
                             }
-                            Spacer(Modifier.height(6.dp))
-                        }
-                        when {
-                            // An image turn: the node's payload is the generated file (§6).
-                            imagePath != null -> FileImage(
-                                path = imagePath,
-                                modifier = Modifier.fillMaxWidth(0.8f).heightIn(max = 320.dp),
-                            )
-                            // A 3D-object turn (docs/design/objects-3d.md §1/§8): no inline
-                            // render (WebGL needs the locked-down ObjectViewerRoom, §3) — a
-                            // tappable card opens it.
-                            video != null -> video()
-                            object3dPath != null -> Object3dTurnCard(format = object3dFormat, onOpen = onOpenObject3d)
-                            role == Role.SYSTEM -> Text(content, style = MaterialTheme.typography.bodyMedium, color = c.textMid)
-                            fromUser -> Text(content, style = MaterialTheme.typography.bodyLarge)
-                            // Persisted model turns render as markdown (legibility); the
-                            // live stream keeps per-token entropy colouring instead. We run
-                            // the text through the JVM-tested StreamingMarkdown.reconcile so a
-                            // turn that was stopped mid-fence (a dangling ``` that would swallow
-                            // the rest of the bubble) renders cleanly; it's idempotent on
-                            // well-formed markdown, so a complete turn passes through unchanged.
-                            else -> {
-                                val said = remember(content) { Thinking.split(content) }
-                                if (said.thought.isNotEmpty()) ThoughtFold(said.thought)
-                                Markdown(content = StreamingMarkdown.reconcile(said.answer).text)
-                            }
-                        }
-                        if (stopped || costLineText != null || sources.isNotEmpty() || searchPaused || places.isNotEmpty() || missingDocuments.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            PlacesFooter(places, missingDocuments, onOpenPlaces)
-                            // Cost (G1-MODIFIED, Lane G): a small, subdued per-turn line — only
-                            // ever present when CostLinePresenter.resolve found the Settings
-                            // toggle on, a CLOUD turn, and recorded metadata all at once. Quiet
-                            // by design (label-typography only, no hue-only semantics — the owner
-                            // is red-green colorblind): this reads as a footnote, not a badge.
-                            if (costLineText != null) {
-                                Text(
-                                    costLineText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = c.textMid,
-                                )
-                            }
-                            if (stopped) {
-                                Text(if (interrupted) "It stopped here" else "You stopped it here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
-                            }
-                            // W2: sources footer — each row opens the link via ACTION_VIEW;
-                            // runCatching covers the no-app-can-handle-this case (e.g. a device
-                            // with no browser), surfacing a toast on that failure so the tap
-                            // doesn't silently do nothing.
-                            if (sources.isNotEmpty()) {
-                                val context = LocalContext.current
-                                for (source in sources) {
-                                    Text(
-                                        source.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = c.violet,
-                                        textDecoration = TextDecoration.Underline,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 40.dp)
-                                            .clickable {
-                                                runCatching {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source.url)))
-                                                }.onFailure {
-                                                    Toast.makeText(context, "No app to open this link", Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
-                                            .padding(vertical = 2.dp),
-                                    )
+                            ApartFromIt {
+                                if (stopped || costLineText != null || sources.isNotEmpty() || searchPaused || places.isNotEmpty() || missingDocuments.isNotEmpty()) {
+                                    Spacer(Modifier.height(10.dp))
+                                    PlacesFooter(places, missingDocuments, onOpenPlaces)
+                                    // Cost (G1-MODIFIED, Lane G): a small, subdued per-turn line — only
+                                    // ever present when CostLinePresenter.resolve found the Settings
+                                    // toggle on, a CLOUD turn, and recorded metadata all at once. Quiet
+                                    // by design (label-typography only, no hue-only semantics — the owner
+                                    // is red-green colorblind): this reads as a footnote, not a badge.
+                                    if (costLineText != null) {
+                                        Text(
+                                            costLineText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = c.textMid,
+                                        )
+                                    }
+                                    if (stopped) {
+                                        Text(if (interrupted) "It stopped here" else "You stopped it here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
+                                    }
+                                    // W2: sources footer — each row opens the link via ACTION_VIEW;
+                                    // runCatching covers the no-app-can-handle-this case (e.g. a device
+                                    // with no browser), surfacing a toast on that failure so the tap
+                                    // doesn't silently do nothing.
+                                    if (sources.isNotEmpty()) {
+                                        val context = LocalContext.current
+                                        for (source in sources) {
+                                            Text(
+                                                source.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = c.violet,
+                                                textDecoration = TextDecoration.Underline,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 40.dp)
+                                                    .clickable {
+                                                        runCatching {
+                                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source.url)))
+                                                        }.onFailure {
+                                                            Toast.makeText(context, "No app to open this link", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                    .padding(vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    // v1, no auto-resume: just the visible note (plan §Capturing sources).
+                                    if (searchPaused) {
+                                        Text(
+                                            "The search stopped at its limit. Send \"continue\" to go on.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.textMid,
+                                        )
+                                    }
                                 }
-                            }
-                            // v1, no auto-resume: just the visible note (plan §Capturing sources).
-                            if (searchPaused) {
-                                Text(
-                                    "The search stopped at its limit. Send \"continue\" to go on.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = c.textMid,
-                                )
                             }
                         }
                     }
@@ -2270,7 +2274,7 @@ private fun MessageBubble(
                         onDismiss = { radialAnchor = null },
                     )
                 }
-            }
+            } }
             // The judgment ribbon while a vertical drag is live (§4.2), and a lighter hint for the
             // horizontal reply/quote channel — both purely additive to the tappable row below,
             // never a replacement for it.

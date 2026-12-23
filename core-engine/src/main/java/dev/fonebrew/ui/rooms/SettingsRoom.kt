@@ -1026,7 +1026,7 @@ private fun BuildsSection() {
         when {
             err != null -> Text("✗ $err", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             list == null -> Text("Loading…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            list.isEmpty() -> Text("No builds found — push a release or set up apk-dist on your repo.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            list.isEmpty() -> Text("No builds yet. Push a release, or set up apk-dist in your repository.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (build in list.take(5)) {
                     var installProgress by remember(build.id) { mutableStateOf<Float?>(null) }
@@ -1309,7 +1309,7 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         HyleDropdownField(
-                            value = selectedWorkflow?.name ?: "—",
+                            value = selectedWorkflow?.name ?: "None",
                             options = workflows.map { it.name },
                             onSelect = { selectedWorkflow = workflows[it] },
                             label = "Workflow",

@@ -77,11 +77,11 @@ class Chooser(
 
     suspend fun choose(q: ToAnswer): Verdict = WhoAnswers.choose(q, seats(), picker())
 
-    /** The model that chooses: whichever is loaded already, so nothing is put away to ask it, or else the smallest. */
+    /** The model that chooses: whichever is loaded already, so nothing is put away to ask it, or else [WhoAnswers.whichSorts]. */
     fun whoChooses(): ModelSpec? {
         val here = models().filter { it.runtime == Runtime.LOCAL_GGUF && engineFor(it) != null }
         return here.firstOrNull { engineFor(it)?.let { e -> e.isLoaded && e.tokenizerId.endsWith(":" + it.modelPath?.substringAfterLast('/')) } == true }
-            ?: here.minByOrNull { sizeOf(it) ?: Long.MAX_VALUE }
+            ?: WhoAnswers.whichSorts(here.map { sizeOf(it) ?: 0L })?.let(here::get)
     }
 
     private fun picker(): SeatPicker? {
@@ -119,15 +119,21 @@ class Chooser(
 }
 
 /** Asks a loaded model for a number and nothing else, and reads how sure it was of the one it gave. */
-class OnPhonePicker(private val engine: InferenceEngine, private val name: String) : SeatPicker {
+class OnPhonePicker(
+    private val engine: InferenceEngine,
+    private val name: String,
+    /** Every piece as it comes, for a test to look at. */
+    private val heard: (GeneratedToken) -> Unit = {},
+) : SeatPicker {
     override suspend fun pick(question: String, among: Int): Picked? {
         val said = StringBuilder()
         var sure: Double? = null
         engine.generate(
             listOf(MessageNode("choose-0", null, Role.USER, question, createdAt = 0)),
-            SamplingParams(temperature = 0f, topK = 1, repeatPenalty = 1f, maxTokens = 4, grammar = WhoAnswers.grammar(among)),
+            SamplingParams(temperature = 0f, topK = 1, repeatPenalty = 1f, maxTokens = 12, grammar = WhoAnswers.grammar(among)),
         ).transformWhile<GeneratedToken, Unit> { t ->
-            if (sure == null && t.text.isNotBlank()) sure = t.logprob?.let { Math.exp(it.toDouble()) }
+            heard(t)
+            if (sure == null && t.text.any(Char::isDigit)) sure = t.logprob?.let { Math.exp(it.toDouble()) }
             said.append(t.text)
             WhoAnswers.read(said.toString(), among) == null
         }.collect { }

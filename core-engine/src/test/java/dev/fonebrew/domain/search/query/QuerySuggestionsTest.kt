@@ -49,14 +49,13 @@ class QuerySuggestionsTest {
     @Test fun `is offers its real values`() {
         val out = QuerySuggestions.suggest("is:").map { it.insertText }
         assertTrue(out.contains("is:starred"))
+        assertTrue(out.contains("is:archived"))
         assertTrue(out.contains("is:orphan"))
     }
 
     @Test fun `is never offers a value that cannot match today`() {
         val out = QuerySuggestions.suggest("is:").map { it.insertText }
-        // archived has a working predicate and a column nothing writes (unbackedReason); unread
-        // has nothing at all. Completing into either is a guaranteed empty result.
-        assertTrue(out.none { it.contains("archived") })
+        // Nothing keeps track of unread, so completing into it is a guaranteed empty result.
         assertTrue(out.none { it.contains("unread") })
     }
 

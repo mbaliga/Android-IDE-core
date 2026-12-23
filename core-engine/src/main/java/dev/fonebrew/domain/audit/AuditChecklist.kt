@@ -128,7 +128,7 @@ object AuditChecklist {
                 "control that is unreachable, unlabelled, or relies on colour or a gesture alone, and propose the fix."
         AuditCategory.I18N ->
             "Enable RTL and pseudolocalization, then report any clipped, overlapping, or mirrored-wrong " +
-                "layout — and grep for hard-coded user-facing strings that should be resources."
+                "layout. Look for words written into the code that should be resources."
         AuditCategory.SECURITY ->
             "Audit that API keys stay Keystore-encrypted and never appear in logs or any default export: " +
                 "grep for key material in logging and export paths and report every leak with its location."

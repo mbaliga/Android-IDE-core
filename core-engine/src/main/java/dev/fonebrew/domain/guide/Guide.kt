@@ -31,7 +31,7 @@ object Guides {
     val ADD_CLOUD = Guide(
         "add_cloud", "Add a cloud model (watched)",
         listOf(
-            GuideStep("On-device is the default", "You don't need cloud at all — local models run free and private. Add cloud only if you want it."),
+            GuideStep("On-device is the default", "You don't need the cloud at all. Models on this phone are free and private."),
             GuideStep("Open Text providers", "Cloud chat providers are listed here, each marked a watched object.", "Settings, Models, Cloud"),
             GuideStep("Choose a provider kind", "Anthropic, OpenAI-compatible, or Gemini. OpenAI-compatible covers most vendors (DeepSeek, Together, Groq, …)."),
             GuideStep("Paste your API key", "Stored encrypted via the Android Keystore; sent only to that provider, never logged, never to us."),
@@ -42,10 +42,10 @@ object Guides {
     val CONNECT_SSH = Guide(
         "connect_ssh", "Connect to a machine over SSH",
         listOf(
-            GuideStep("Open Remote", "Your machines live here — a Pi, a server, a desktop.", "Settings, Dev"),
+            GuideStep("Open Remote", "Your machines are here: a Pi, a server, a desktop.", "Settings, Dev"),
             GuideStep("Add a host", "Enter an alias, hostname/IP, port (22), and username."),
             GuideStep("Choose auth", "Paste a private key (PEM) or a password. It's encrypted on-device."),
-            GuideStep("Connect & verify trust", "On first connect the server's fingerprint is shown — check it matches your machine, then Accept. No secret is sent before you do."),
+            GuideStep("Connect & verify trust", "The first time, you see the machine's fingerprint. Check that it matches, then accept. No password is sent before you do."),
             GuideStep("Run or open a shell", "Run a one-off command, or Open shell for an interactive terminal."),
         ),
     )
@@ -54,7 +54,7 @@ object Guides {
         "set_pricing", "Set cloud pricing",
         listOf(
             GuideStep("Open the Cost facet", "Where you set what cloud turns cost you.", "Dev tools → Cost"),
-            GuideStep("Enter per-1k rates", "Input and output price per 1,000 tokens, in whatever unit you choose. These are your numbers — we never bake in a vendor's."),
+            GuideStep("Enter per-1k rates", "Input and output price per 1,000 tokens, in whatever unit you choose. The numbers are yours; Fonebrew has none of its own."),
             GuideStep("Save", "Each cloud reply now shows its cost inline; on-device replies stay free."),
         ),
     )

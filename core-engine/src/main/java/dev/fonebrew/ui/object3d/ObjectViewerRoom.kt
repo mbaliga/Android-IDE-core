@@ -125,7 +125,7 @@ private fun ObjectViewerRoomBody(content: ObjectViewerContent, onClose: () -> Un
             if (oversizeBytes != null) {
                 FailureCard(
                     "This model is ${oversizeBytes / (1024 * 1024)} MB, over the ${MAX_MODEL_BYTES / (1024 * 1024)} MB " +
-                        "preview limit — it was never sent to the viewer.",
+                        "preview limit, so it isn't shown.",
                 )
             } else {
                 ObjectViewerWebView(content = content, modifier = Modifier.fillMaxSize())

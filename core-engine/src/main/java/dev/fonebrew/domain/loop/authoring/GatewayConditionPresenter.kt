@@ -66,7 +66,7 @@ object GatewayConditionPresenter {
     /** Glyph + text marking a saved condition the runner will not evaluate; null when it is
      *  evaluable or absent. Never colour alone (owner is red-green colorblind). */
     fun notEvaluatedNote(condition: String?): String? =
-        if (isEvaluable(condition)) null else "⚠ not evaluated — runs as the default branch"
+        if (isEvaluable(condition)) null else "Not checked. The default branch runs"
 
     /** The key [previewFor] reports for the edge being authored (never a real persisted edge id,
      *  so it can't collide with one of [previewFor]'s [existingEdges] keys unless the caller

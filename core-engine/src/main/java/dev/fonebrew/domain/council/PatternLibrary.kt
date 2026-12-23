@@ -78,7 +78,7 @@ object PatternLibrary {
     //    the aggregate feeds the next layer's proposers. Diversity = models.
     // =====================================================================
     val mixtureOfAgents: ReferencePattern by lazy {
-        val src = "Wang et al. 2024 — Mixture-of-Agents (arXiv:2406.04692)"
+        val src = "Wang et al. 2024, Mixture-of-Agents (arXiv:2406.04692)"
         val summary = "N proposers answer in parallel each layer; an aggregator " +
             "synthesises; the aggregate feeds the next layer."
         val lanes = listOf(ROW - 100, ROW, ROW + 100)
@@ -123,7 +123,7 @@ object PatternLibrary {
     //    Diversity is *sampling*, not models — distinct from MoA.
     // =====================================================================
     val selfConsistency: ReferencePattern by lazy {
-        val src = "Wang et al. 2022 — Self-Consistency (arXiv:2203.11171)"
+        val src = "Wang et al. 2022, Self-Consistency (arXiv:2203.11171)"
         val summary = "Sample N reasoning paths from one model, then take the " +
             "majority answer. Diversity is sampling, not models."
         val lanes = listOf(ROW - 100, ROW, ROW + 100)
@@ -165,7 +165,7 @@ object PatternLibrary {
     //    verbal feedback to memory and the actor retries with it.
     // =====================================================================
     val reflexion: ReferencePattern by lazy {
-        val src = "Shinn et al. 2023 — Reflexion (arXiv:2303.11366)"
+        val src = "Shinn et al. 2023, Reflexion (arXiv:2303.11366)"
         val summary = "Actor attempts; evaluator scores; on failure a self-reflection " +
             "writes verbal feedback to memory and the actor retries."
         val nodes = buildList {
@@ -178,8 +178,8 @@ object PatternLibrary {
                     ),
                 ),
             )
-            add(task("rx_actor", "Actor — attempt", COL * 1.4, ROW, linkedMapOf("role" to "Actor")))
-            add(task("rx_eval", "Evaluator — score", COL * 2.5, ROW, linkedMapOf("role" to "Evaluator", "diversity" to "encouraged")))
+            add(task("rx_actor", "Actor: attempt", COL * 1.4, ROW, linkedMapOf("role" to "Actor")))
+            add(task("rx_eval", "Evaluator: score", COL * 2.5, ROW, linkedMapOf("role" to "Evaluator", "diversity" to "encouraged")))
             add(xor("rx_gw", "Succeeded?", COL * 3.6))
             add(task("rx_reflect", "Self-reflection", COL * 2.5, ROW + 120, linkedMapOf("role" to "Reflector", "memory" to "verbal")))
             add(end("rx_end", "Solution", COL * 4.5))
@@ -201,7 +201,7 @@ object PatternLibrary {
     //    a judge converges. Diversity = models strengthens the debate.
     // =====================================================================
     val multiAgentDebate: ReferencePattern by lazy {
-        val src = "Du et al. 2023 — Multi-Agent Debate (arXiv:2305.14325)"
+        val src = "Du et al. 2023, Multi-Agent Debate (arXiv:2305.14325)"
         val summary = "N agents answer; over R rounds each revises seeing the others; " +
             "a judge converges to a verdict."
         val lanes = listOf(ROW - 100, ROW, ROW + 100)
@@ -225,7 +225,7 @@ object PatternLibrary {
             addAll(debaters)
             add(fork("dbt_join", "Exchange", COL * 3))
             add(xor("dbt_more", "More rounds?", COL * 3.8))
-            add(task("dbt_judge", "Judge — converge", COL * 4.5, ROW + 110, linkedMapOf("role" to "Judge", "aggregation" to "judge")))
+            add(task("dbt_judge", "Judge: agree", COL * 4.5, ROW + 110, linkedMapOf("role" to "Judge", "aggregation" to "judge")))
             add(end("dbt_end", "Verdict", COL * 5.6))
         }
         val edges = buildList {

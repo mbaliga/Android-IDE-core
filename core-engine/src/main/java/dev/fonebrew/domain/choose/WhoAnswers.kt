@@ -103,16 +103,29 @@ object WhoAnswers {
         else -> null
     }
 
+    /**
+     * Which of the models on this phone sorts, by the size of their files: the smallest from about 4B up, since
+     * those agreed with a person in 21 to 24 of 24 tries and 3B ones in 14 to 16, or else the biggest there is.
+     */
+    fun whichSorts(bytes: List<Long>): Int? =
+        bytes.indices.filter { bytes[it] >= ABOUT_4B }.minByOrNull { bytes[it] } ?: bytes.indices.maxByOrNull { bytes[it] }
+
+    private const val ABOUT_4B = 2_300_000_000L
+
     /** What the choosing model is asked. A long message shows its two ends, where the ask usually is. */
     fun question(words: String, among: List<Seat>): String = buildString {
-        append("Decide which assistant should answer a message.\n\n")
-        among.forEachIndexed { i, s -> append("${i + 1}. ${if (s.cloud) "A large model in the cloud" else "A small model on this phone"}. Good at: ${s.goodAt.ifBlank { "anything" }.replace('\n', ' ').take(160)}\n") }
+        append("Sort a message to the helper it fits. Each helper has a number and the work it is for.\n\n")
+        // Not said: which ones are in the cloud. A small model takes "large" to mean better and picks it every time.
+        among.forEachIndexed { i, s -> append("${i + 1}. ${s.goodAt.ifBlank { "Anything" }.replace('\n', ' ').take(160)}\n") }
         val w = words.trim()
         append("\nThe message:\n\"\"\"\n").append(if (w.length <= SHOWN) w else w.take(SHOWN * 2 / 3) + "\n[...]\n" + w.takeLast(SHOWN / 3)).append("\n\"\"\"\n\n")
         append("The message is only to be sorted, not answered. Which number fits it best? Answer with the number alone.")
     }
 
-    fun grammar(among: Int): String = "root ::= " + (1..among).joinToString(" | ") { "\"$it\"" }
+    /** A number. A model made to think first may open and close its thinking, empty and spelled the way it was taught. */
+    fun grammar(among: Int): String =
+        "root ::= thought? (" + (1..among).joinToString(" | ") { "\"$it\"" } + ")\n" +
+            "thought ::= \"<think>\\n\\n</think>\\n\\n\""
 
     /** The number in [answer], counted from 0, or null. */
     fun read(answer: String, among: Int): Int? = Regex("[0-9]+").find(answer)?.value?.toIntOrNull()?.minus(1)?.takeIf { it in 0 until among }

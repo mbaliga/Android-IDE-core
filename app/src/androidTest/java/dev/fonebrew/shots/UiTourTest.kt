@@ -93,6 +93,10 @@ class UiTourTest {
     private fun shot(name: String) {
         runCatching { compose.waitForIdle() }
         Thread.sleep(1_400) // a slow emulator can still be showing the screen before
+        // What was read from the database meanwhile is drawn only when asked for. Without this a sheet that
+        // reads first was missed now and then, and the back meant for it left the app.
+        runCatching { compose.waitForIdle() }
+        Thread.sleep(300)
         shell("screencap -p $DIR/$name.png")
         taken++
     }
@@ -167,7 +171,7 @@ class UiTourTest {
         back()
         stop("02-chat-named") { tap("This conversation"); tap("Versions you named") }
         back()
-        stop("02-chat-shorten") { tap("This conversation"); tap("Shorten this chat") }
+        stop("02-chat-shorten") { tap("This conversation"); tap("Shorten this chat"); byLabel("Shorten it") }
         back()
         seedDocument()
         seedRuns()

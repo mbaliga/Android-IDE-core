@@ -41,7 +41,7 @@ object LocalExec {
         } else {
             process.destroyForcibly()
             val partial = withTimeoutOrNull(2_000) { readJob.await() } ?: ""
-            "${cap(partial)}\n[timed out after ${timeoutSeconds}s — command killed]"
+            "${cap(partial)}\n[stopped after ${timeoutSeconds}s]"
         }
     }
 

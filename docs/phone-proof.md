@@ -12,6 +12,24 @@ Before you start: 6 GB free, the phone charged and cool, and notices from other 
 3. Open **Develop, Projects** and tap **See the agent work**. That makes a small project called Practice, with
    one mistake in it and tests that catch it.
 
+## Which model to pick
+
+The app's own agent, with real files, tests and Git, was given ten small jobs per model on 22 December 2026: five
+different ones, twice each, with eight minutes for one. A job counts only when the tests pass and the work is
+committed. This ran on a shared computer without a graphics card, so it says nothing about a phone's speed.
+
+| Model | Jobs done, of 10 |
+|---|---|
+| Qwen2.5-Coder 7B | 7 |
+| Gemma 3 4B | 6 |
+| Qwen3 4B | 6 |
+| Qwen2.5 7B | 5, and one more was right but not committed in time |
+| Qwen2.5 3B | 1 |
+| Qwen2.5-Coder 3B | 1 on an earlier try; the computer stopped during the last one |
+
+Most of what failed ran out of time. Pick a 7B model if the phone has 12 GB of memory, and a 4B one if it has 8.
+Below that, the agent seldom finishes. The jobs are small: this isn't a promise about large ones.
+
 ## The recording
 
 1. Pull down the quick settings and turn on **airplane mode**. Make sure Wi-Fi is off too. Leave both in view
@@ -19,7 +37,7 @@ Before you start: 6 GB free, the phone charged and cool, and notices from other 
 2. Start Android's screen recorder from the same place.
 3. Open **Develop, Projects, Practice, Agent**. Pick the model on this phone. Turn on **Work without asking
    each time**. Tap **Start**.
-4. Wait. It should say "✓ The tests passed on what is there now" and "✓ Committed".
+4. Wait. It should say "Finished", "The tests passed on what is there now" and "Committed".
 5. Tap **Look at the changes**, then go back and open **Changes** to show the commit in the history.
 6. Pull down the quick settings once more, so that airplane mode is seen at the end, and stop the recording.
 

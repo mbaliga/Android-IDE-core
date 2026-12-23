@@ -17,9 +17,8 @@ package dev.fonebrew.domain.search.query
  * - **Real values** once a recognized field and its `:` are typed (`is:` → `starred`, `orphan`;
  *   `model:` → the model ids actually present in the index). This is the half that couldn't
  *   exist before: `is:` and `model:` used to complete to silence.
- * - **Only values that can actually return something.** `is:` offers `starred`/`orphan`, not
- *   `unread`/`failed` (no data) and not `archived` (a real predicate over a column nothing ever
- *   writes — see [unbackedReason]); completing someone into a filter guaranteed to return
+ * - **Only values that can actually return something.** `is:` offers `starred`/`archived`/`orphan`, not
+ *   `unread`/`failed` (no data, see [unbackedReason]); completing someone into a filter guaranteed to return
  *   nothing would be a worse lie than offering nothing. The parser still *accepts* those words
  *   typed by hand, and still explains itself.
  *
@@ -140,9 +139,7 @@ object QuerySuggestions {
         }
         return candidates.asSequence()
             .filter { it.isNotBlank() && it.startsWith(typed, ignoreCase = true) }
-            // Screened by unbackedReason, not by the BACKED_* sets: `is:archived` has a perfectly
-            // good predicate behind it (so it is "backed") and no data whatsoever (so completing
-            // someone into it would be a guaranteed dead end).
+            // Never complete someone into a filter that can't return anything.
             .filter { unbackedReason(field, it) == null }
             .distinct()
             .map { value ->

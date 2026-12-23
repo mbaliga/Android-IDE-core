@@ -46,7 +46,7 @@ fun AgentFacet() {
     val format: (Long) -> String = { LocaleFormat.currencyMinor(it, currencyCode, Locale.getDefault()) }
 
     var objective by rememberSaveable { mutableStateOf(now.ask?.objective.orEmpty()) }
-    var modelId by remember { mutableStateOf(dev.fonebrew.domain.agent.AgentModelDefault.defaultModelId(runnable)) }
+    var modelId by remember { mutableStateOf(dev.fonebrew.domain.agent.AgentModelDefault.defaultModelId(runnable, ::bytesOf)) }
     var maxSteps by remember { mutableStateOf(AgentBudgets.DEFAULT_STEPS) }
     val picks = remember { mutableStateListOf<ContextPick>() }
     val status = now.status
@@ -63,7 +63,7 @@ fun AgentFacet() {
     val targetLabel = resolvedHost?.let { dev.fonebrew.domain.git.AgentTarget.label(it) }
 
     if (hosts.isEmpty()) {
-        Hint("Connect a Git host in Settings, Dev. The agent then reads your repository and proposes changes for you to review.")
+        Hint("To have the agent work on this phone, open a project under Projects. For a repository that isn't on it, connect a Git host in Settings, Dev.")
         return
     }
     dev.fonebrew.ui.rooms.SettingsSection(
@@ -166,3 +166,6 @@ fun AgentFacet() {
         }
     }
 }
+
+/** The size of a model's file on this phone; 0 for one that has none. */
+internal fun bytesOf(s: dev.fonebrew.domain.model.ModelSpec): Long = s.modelPath?.let { java.io.File(it).length() } ?: 0L

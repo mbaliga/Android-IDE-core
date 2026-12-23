@@ -45,7 +45,7 @@ class ConditionDraftTest {
         assertNull(GatewayConditionPresenter.notEvaluatedNote("length>10"))
         assertNull(GatewayConditionPresenter.notEvaluatedNote(null))
         assertNotNull(GatewayConditionPresenter.notEvaluatedNote("score > 0.8"))
-        assertTrue(GatewayConditionPresenter.notEvaluatedNote("score > 0.8")!!.contains("not evaluated"))
+        assertTrue(GatewayConditionPresenter.notEvaluatedNote("score > 0.8")!!.contains("Not checked"))
         assertFalse(GatewayConditionPresenter.isEvaluable("matches(a+)"))
     }
 }
