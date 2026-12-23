@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
+/// What the app calls the thing it runs on, in "this phone".
+@MainActor let here = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "phone"
+
 /// Hyle's colours. Radium is always this phone and alien blue always the cloud, each with a shape and a word.
 enum Hyle {
     static func two(_ light: UInt32, _ dark: UInt32) -> Color {

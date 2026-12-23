@@ -17,7 +17,7 @@ struct ChatsView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if !c.tags.isEmpty && c.tab == "All" { Chips(all: c.tags.map { ($0, $0) }, now: c.tag ?? "") { s.app.chats.onlyTag(tag: $0) }.padding(.top, 14) }
                     if !c.tidy.isEmpty {
-                        Part("Suggested here on this phone")
+                        Part("Suggested here on this \(here)")
                         ForEach(c.tidy) { t in VStack(alignment: .leading, spacing: 0) { Text(t.title).body15(); Text(t.suggestion).small(); HStack(spacing: 24) { Words("Take it") { s.app.chats.takeSuggestion(id: t.id) }; Words("No", color: Hyle.mid) { s.app.chats.dropSuggestion(id: t.id) } } }.padding(.top, 6) }
                         if c.tidy.count > 1 { Words("Take them all") { s.app.chats.takeAll() } }
                     }

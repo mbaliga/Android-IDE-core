@@ -10,8 +10,8 @@ struct ChatView: View {
     private var c: ChatState { s.chat.now }
     var body: some View {
         VStack(spacing: 0) {
-            Top(c.turns.isEmpty ? "New chat" : c.title, line: c.needsModel ? c.place : "\(c.model), \(c.place)", cloud: c.needsModel ? nil : c.cloud, tapLine: { picking = true }) {
-                Button { way.sheet = .me } label: { Text("Me").font(.jakarta(13, .semibold)).foregroundStyle(Hyle.text).frame(width: 40, height: 40).background(Hyle.surface, in: Circle()).frame(width: 44, height: 44) }.plain().says("Me: what you did here, and what left this phone")
+            Top(c.turns.isEmpty ? "New chat" : c.title, line: c.needsModel ? "No model yet" : "\(c.model), \(c.place)", cloud: c.needsModel ? nil : c.cloud, tapLine: { picking = true }) {
+                Button { way.sheet = .me } label: { Text("Me").font(.jakarta(13, .semibold)).foregroundStyle(Hyle.text).frame(width: 40, height: 40).background(Hyle.surface, in: Circle()).frame(width: 44, height: 44) }.plain().says("Me: what you did here, and what left this \(here)")
             }
             if c.needsModel && c.turns.isEmpty { FirstModel() } else { Thread() }
             Composer()
@@ -32,7 +32,7 @@ struct FirstModel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Pick a size to start").font(.jakarta(30, .medium, .largeTitle)).foregroundStyle(Hyle.text).padding(.top, 36).accessibilityAddTraits(.isHeader)
-                Text(m.shortage ?? "A model downloads once and answers on this phone. Bigger ones answer better and slower.").body15(Hyle.mid).padding(.top, 10)
+                Text(m.shortage ?? "A model downloads once and answers on this \(here). Bigger ones answer better and slower.").body15(Hyle.mid).padding(.top, 10)
                 if let d = m.live { Downloading(d: d).padding(.top, 40) } else {
                     HStack(alignment: .bottom, spacing: 10) {
                         ForEach(Array(m.sizes.enumerated()), id: \.element.id) { i, z in
@@ -204,7 +204,7 @@ struct PickModel: View {
     var body: some View {
         Page("Who answers") {
             ForEach(s.models.now.choices) { m in
-                Line(m.name, m.detail, action: { s.app.models.choose(id: m.id); if m.runnable { dismiss() } }, left: { WhereDot(cloud: m.cloud) }, right: { if m.chosen { Image(systemName: "checkmark").foregroundStyle(Hyle.violetText).accessibilityLabel("Picked") } })
+                Line(m.name, m.detail, action: { s.app.models.choose(id: m.id); if m.runnable { dismiss() } }, left: { WhereDot(cloud: m.cloud) }, right: { if m.chosen { Image(systemName: "checkmark").foregroundStyle(Hyle.violetText).accessibilityLabel("Picked") } }).accessibilityIdentifier("model")
             }
             if s.models.now.choices.isEmpty { Empty1(title: "No model yet", detail: "Download one, or add a key of your own.") }
             Words("Get another model") { dismiss(); way.settingsTab = "Models"; way.go(.settings) }.padding(.top, 8)
@@ -280,7 +280,7 @@ struct Composer: View {
             }
             HStack(alignment: .bottom, spacing: 6) {
                 Button { Sounds.tap(); adding = true } label: { Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Hyle.text).frame(width: 48, height: 48) }.plain().says("Add something")
-                TextField("", text: $text, prompt: Text(hearing ? "Listening" : c.canSend || c.busy ? "Message" : "Your first message can wait here").foregroundStyle(Hyle.mid), axis: .vertical)
+                TextField("", text: $text, prompt: Text(hearing ? "Listening" : c.canSend || c.busy ? "Message" : "Your first message").foregroundStyle(Hyle.mid), axis: .vertical)
                     .font(.jakarta(16)).foregroundStyle(Hyle.text).lineLimit(1...8).focused($focus).padding(.vertical, 14).accessibilityIdentifier("box")
                     .onChange(of: text) { _, _ in keep() }
                 Button { dictate() } label: { Image(systemName: hearing ? "stop.fill" : "mic").font(.system(size: 18)).foregroundStyle(hearing ? Hyle.radiumText : Hyle.mid).frame(width: 40, height: 48) }.plain().says(hearing ? "Stop listening" : "Dictate")
@@ -316,7 +316,7 @@ struct AddPage: View {
         Page(choosing ? "Your documents" : "Add") {
             if choosing {
                 ForEach(s.documents.now.all) { d in Line(d.title, d.detail, action: { s.app.chat.addDocument(id: d.id); dismiss() }) }
-                if s.documents.now.all.isEmpty { Empty1(title: "No documents yet", detail: "Pick a file and Fonebrew keeps its words on this phone.") }
+                if s.documents.now.all.isEmpty { Empty1(title: "No documents yet", detail: "Pick a file and Fonebrew keeps its words on this \(here).") }
             } else {
                 PhotosPicker(selection: $photos, maxSelectionCount: 6, matching: .any(of: [.images, .videos])) { row("Photo or video", "photo.on.rectangle") }.plain()
                 if UIImagePickerController.isSourceTypeAvailable(.camera) { MenuLine("Take a picture", "camera") { camera = true } }

@@ -41,6 +41,7 @@ object ThisPhone {
     private var app: Fonebrew? = null; private var asked: Long? = null; private val quiet = HashSet<String>()
 
     fun setUp(llama: LlamaHost?, sign: SignHost?) {
+        dev.fonebrew.portable.Here.kind = if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) "iPad" else "phone"
         Phone.secrets = Keychain()
         Phone.pictures = Pictures { b, edge -> shrink(b, edge) }
         Phone.pdf = PhonePdf; Phone.photo = PhonePhotos; Phone.video = PhoneVideo; Phone.ears = PhoneFileEars

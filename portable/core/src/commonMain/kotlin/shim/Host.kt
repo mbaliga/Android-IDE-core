@@ -21,6 +21,9 @@ expect class HostLock() {
     fun unlock()
 }
 
+/** What the app calls the thing it runs on, in "this phone". An iPad says so before anything else starts. */
+object Here { var kind = "phone" }
+
 expect object Host {
     fun nowMillis(): Long
     fun nanoTime(): Long

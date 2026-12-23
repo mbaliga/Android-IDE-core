@@ -96,7 +96,7 @@ actual object Host {
         } finally { deflateEnd(z.ptr) }
     }
 
-    actual fun normalize(s: String, form: String): String = (s as NSString).let { when (form) { "NFC" -> it.precomposedStringWithCanonicalMapping; "NFD" -> it.decomposedStringWithCanonicalMapping; "NFKC" -> it.precomposedStringWithCompatibilityMapping; else -> it.decomposedStringWithCompatibilityMapping } }
+    actual fun normalize(s: String, form: String): String = (s as NSString).let { when (form) { "NFC" -> it.precomposedStringWithCanonicalMapping; "NFD" -> it.decomposedStringWithCanonicalMapping; "NFKC" -> (it.precomposedStringWithCompatibilityMapping as NSString).precomposedStringWithCanonicalMapping; else -> it.decomposedStringWithCompatibilityMapping } }
     actual fun wordBoundaries(text: String, language: String): List<Int> {
         if (text.isEmpty()) return listOf(0)
         val out = java.util.TreeSet<Int>(); out.add(0); out.add(text.length)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.iphone
 
+import dev.fonebrew.portable.Here
 import dev.fonebrew.domain.backup.CopyEvery
 import dev.fonebrew.domain.backup.CopySchedule
 import dev.fonebrew.domain.format.LocaleFormat
@@ -83,7 +84,7 @@ class SettingsRoom internal constructor(private val f: Fonebrew) {
 
     // What leaves this phone
     val uses: List<UiUse> = dev.fonebrew.domain.privacy.NetworkUses.inThisBuild(watch = false, geminiNano = false).filter { it.id !in ANDROID_ONLY }.map { UiUse(it.id, it.title, it.starts, it.to, it.carries, it.reach.heading) } +
-        UiUse("ios-speech", "Speech in and out", "You dictate, talk, or have a reply read aloud.", "iOS itself, on this device. Fonebrew asks for on-device speech and does without when a language has none.", "Your voice, which never leaves the device.", "Stays on this phone")
+        UiUse("ios-speech", "Speech in and out", "You dictate, talk, or have a reply read aloud.", "iOS itself, on this device. Fonebrew asks for on-device speech and does without when a language has none.", "Your voice, which never leaves the device.", "Stays on this ${Here.kind}")
     val promise: String get() = dev.fonebrew.domain.privacy.NetworkUses.PROMISE
 
     // Git hosts

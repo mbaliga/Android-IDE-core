@@ -30,9 +30,9 @@ struct ProjectsPane: View {
     @Environment(Shown.self) private var s; @State private var new = false; @State private var clone = false; @State private var name = ""; @State private var kind = ""; @State private var address = ""
     var body: some View {
         Pane {
-            if s.develop.now.projects.isEmpty { Empty1(title: "No projects yet", detail: "Get one from Git, or start one here. Fonebrew edits, commits and pushes on this phone. Your Git host builds it and runs its tests.") }
+            if s.develop.now.projects.isEmpty { Empty1(title: "No projects yet", detail: "Get one from Git, or start one here. Fonebrew edits, commits and pushes on this \(here). Your Git host builds it and runs its tests.") }
             ForEach(s.develop.now.projects) { p in
-                Line(p.title, p.detail, action: { s.app.develop.open(id: p.id) }, left: { Image(systemName: "folder").foregroundStyle(Hyle.text).frame(width: 28) }, right: { Menu { Button("Delete from this phone", role: .destructive) { s.app.develop.delete(id: p.id) } } label: { Image(systemName: "ellipsis").foregroundStyle(Hyle.mid).frame(width: 44, height: 44) }.says("More for \(p.title)") })
+                Line(p.title, p.detail, action: { s.app.develop.open(id: p.id) }, left: { Image(systemName: "folder").foregroundStyle(Hyle.text).frame(width: 28) }, right: { Menu { Button("Delete from this \(here)", role: .destructive) { s.app.develop.delete(id: p.id) } } label: { Image(systemName: "ellipsis").foregroundStyle(Hyle.mid).frame(width: 44, height: 44) }.says("More for \(p.title)") })
             }
             Part("Get or start one")
             Line("Get a project from Git", nil, action: { clone = true }, left: { Image(systemName: "arrow.down.circle").frame(width: 28) })
@@ -185,7 +185,7 @@ struct AgentPane: View {
             else if a.mine && (a.busy || a.done) { atWork(a) }
             else {
                 if let e = a.elsewhere { Text("It is at work on \(e).").small().padding(.top, 14) }
-                Part("What it should do", info: "It reads the project and writes changes on this phone. Building and testing happen on your Git host after you push.")
+                Part("What it should do", info: "It reads the project and writes changes on this \(here). Building and testing happen on your Git host after you push.")
                 Field("Mend the total in the basket when it is empty…", text: $goal, lines: 8)
                 if s.app.develop.isPractice && goal.isEmpty { Words("Use the example's task") { goal = s.app.develop.practiceGoal } }
                 Part("Who does it")
@@ -195,7 +195,7 @@ struct AgentPane: View {
                 if ways {
                     Toggle1(title: "Ask before each change", on: !a.withoutAsking) { set(without: !$0) }
                     Toggle1(title: "Work on a branch of its own", on: a.ownBranch) { set(own: $0) }
-                    Toggle1(title: "Watch that it keeps to the point", info: "A model on this phone looks at each step and asks you when the work seems to be going round or off.", on: a.judge) { set(judge: $0) }
+                    Toggle1(title: "Watch that it keeps to the point", info: "A model on this \(here) looks at each step and asks you when the work seems to be going round or off.", on: a.judge) { set(judge: $0) }
                     Field("The most it may spend, in \(s.settings.now.currency)", text: $limit, keyboard: .decimalPad, plain: true).onChange(of: limit) { _, _ in set() }
                     Toggle1(title: "No limit", on: a.noLimit) { set(none: $0) }
                 }

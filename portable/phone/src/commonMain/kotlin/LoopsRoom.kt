@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.iphone
 
+import dev.fonebrew.portable.Here
 import androidx.compose.runtime.Snapshots
 import dev.fonebrew.data.docs.AddResult
 import dev.fonebrew.domain.bpmn.BpmnArchive
@@ -205,9 +206,9 @@ class LoopsRoom internal constructor(private val f: Fonebrew) {
                 readsBesides = { n -> if (n.ext[dev.fonebrew.domain.docs.DocLoopKeys.DOC_ID] == null) 0 else dev.fonebrew.domain.docs.Grounding.budget(c.loopRunner.modelOf(n, models)?.contextWindow ?: 0, used = 900) })
             val w = t.worst
             then(UiTrial(
-                count(w.steps, "step") + (if (w.cloudSteps > 0) ", ${w.cloudSteps} in the cloud" + (w.costMinor?.let { ", about ${f.money(it)}" } ?: ", at a price that isn't set") else ", all on this phone, at no cost"),
+                count(w.steps, "step") + (if (w.cloudSteps > 0) ", ${w.cloudSteps} in the cloud" + (w.costMinor?.let { ", about ${f.money(it)}" } ?: ", at a price that isn't set") else ", all on this ${Here.kind}, at no cost"),
                 t.steps.mapIndexed { i, s -> val tool = s.tool; val m = s.model
-                    UiRow("$i", s.name, when { tool != null -> when (tool.sideEffect) { ToolSideEffect.NETWORK -> "Would reach ${tool.hosts.joinToString(", ").ifEmpty { "an address it is given" }}"; ToolSideEffect.EXECUTE -> "Would run a command, ${tool.argsSummary}"; ToolSideEffect.READ_LOCAL -> "Would look through your chats and notes" }; m == null -> "No model to run it yet"; m.onDevice -> "${m.name}, on this phone"; else -> "${m.name}, in the cloud" }, mark = if (m?.onDevice == false) "cloud" else if (m != null) "phone" else "") },
+                    UiRow("$i", s.name, when { tool != null -> when (tool.sideEffect) { ToolSideEffect.NETWORK -> "Would reach ${tool.hosts.joinToString(", ").ifEmpty { "an address it is given" }}"; ToolSideEffect.EXECUTE -> "Would run a command, ${tool.argsSummary}"; ToolSideEffect.READ_LOCAL -> "Would look through your chats and notes" }; m == null -> "No model to run it yet"; m.onDevice -> "${m.name}, on this ${Here.kind}"; else -> "${m.name}, in the cloud" }, mark = if (m?.onDevice == false) "cloud" else if (m != null) "phone" else "") },
                 if (t.reachedEnd) null else "It doesn't reach an end: ${t.ended}.",
             ))
         }

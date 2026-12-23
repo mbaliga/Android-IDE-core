@@ -79,4 +79,3 @@ skipjs | data/loop/LoopSigningTest.kt | signed by CryptoKit
 swap | data/record/RunRecordsTest.kt | kotlin.io.path.createTempDirectory("runs").toFile() | java.nio.file.Files.createTempDirectory("runs").toFile()
 skip | inference/LoadedModelSlotTest.kt | starts threads of its own
 skip | data/loop/LoopSigningTest.kt | signs with the iPhone's own CryptoKit, which only Swift can call
-swap | data/incognito/IncognitoChatTest.kt | @Test fun `it knows of no place to write to` | private fun `reads the app's source, which a phone doesn't have`

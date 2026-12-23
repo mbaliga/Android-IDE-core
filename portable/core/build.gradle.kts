@@ -16,6 +16,12 @@ val domain = mirror("domain")
 val app = mirror("app", "--app")
 val domainTests = mirror("domain-tests", "--tests")
 val appTests = mirror("app-tests", "--app", "--tests")
+/** Some tests read the app's own files. The simulator can see them, once a test starts where the JVM's would. */
+val whereTestsStart = tasks.register("whereTestsStart") {
+    val out = layout.buildDirectory.dir("start"); val repo = rootDir.parentFile.path
+    inputs.property("repo", repo); outputs.dir(out)
+    doLast { out.get().file("Start.kt").asFile.apply { parentFile.mkdirs() }.writeText("@file:OptIn(ExperimentalStdlibApi::class)\npackage dev.fonebrew.portable\n\n@EagerInitialization\nprivate val start = platform.posix.chdir(\"$repo\")\n") }
+}
 val rooms = tasks.register<Exec>("mirrorRooms") {
     val out = layout.buildDirectory.dir("mirror/rooms")
     inputs.dir(engine.resolve("src/main/java/dev/fonebrew/data")); inputs.file("rooms.py"); outputs.dir(out)
@@ -39,6 +45,7 @@ kotlin {
             for (m in listOf(domainTests, appTests)) kotlin.srcDir(m)
             dependencies { implementation(libs.kotlin.test); implementation(libs.coroutines.test) }
         }
+        iosTest { kotlin.srcDir(whereTestsStart) }
     }
 }
 

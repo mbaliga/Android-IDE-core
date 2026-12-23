@@ -107,7 +107,7 @@ struct RunPage: View {
                 Words(limits ? "Fewer settings" : "Limits and checks", color: Hyle.mid) { limits.toggle() }.padding(.top, 6)
                 if limits {
                     HStack(spacing: 10) { Field("Most steps", text: $steps, keyboard: .numberPad, plain: true); Field("Most minutes", text: $minutes, keyboard: .numberPad, plain: true) }
-                    Toggle1(title: "Watch that it keeps to the point", info: "A model on this phone looks at each step and asks you when the loop seems to be going round or off.", on: judge) { judge = $0 }
+                    Toggle1(title: "Watch that it keeps to the point", info: "A model on this \(here) looks at each step and asks you when the loop seems to be going round or off.", on: judge) { judge = $0 }
                 }
                 if x.needsYes { Toggle1(title: "Yes, it may do that", on: agreed) { agreed = $0 }.padding(.top, 6) }
                 if let wrong { Text(wrong).small(Hyle.taken).padding(.top, 8) }
@@ -196,7 +196,7 @@ struct ImportPage: View {
         Page(it.name.isEmpty ? "A loop" : it.name) {
             if let p = it.problem { Empty1(title: "This can't be brought in", detail: p) } else {
                 Text(it.signedBy).body15(Hyle.mid)
-                Part("What it can reach"); if it.reaches.isEmpty { Text("Nothing outside this phone").body15() }; ForEach(it.reaches, id: \.self) { Text($0).body15().padding(.vertical, 4) }
+                Part("What it can reach"); if it.reaches.isEmpty { Text("Nothing outside this \(here)").body15() }; ForEach(it.reaches, id: \.self) { Text($0).body15().padding(.vertical, 4) }
                 Part("Its steps"); ForEach(Array(it.steps.enumerated()), id: \.offset) { i, t in Text("\(i + 1). \(t)").body15().padding(.vertical, 4) }
                 Capsule1(title: "Bring it in") { s.app.loops.bringIn(path: path) { _ in dismiss() } }.padding(.top, 20)
             }
@@ -226,7 +226,7 @@ struct DocumentsPage: View {
         let d = s.documents.now
         Page(d.openId == nil ? "Your documents" : d.title) {
             if d.openId == nil {
-                Text("PDF, Word, web pages, text and photos of pages. The words are read and kept on this phone.").body15(Hyle.mid)
+                Text("PDF, Word, web pages, text and photos of pages. The words are read and kept on this \(here).").body15(Hyle.mid)
                 HStack(spacing: 24) { Words("Pick a file") { file = true }; Words("Paste text or an address") { paste.toggle() } }
                 if paste { Field("Text, or a web address", text: $text, lines: 8); Words("Add it") { s.app.documents.addText(text: text) { s.app.documents.open(id: $0) }; text = ""; paste = false } }
                 if let a = d.adding { HStack(spacing: 10) { ProgressView().controlSize(.small); Text(a).small() }.padding(.vertical, 8) }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.iphone
 
+import dev.fonebrew.portable.Here
 import android.net.Uri
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.cost.ChatLimit
@@ -101,13 +102,13 @@ class ChatRoom internal constructor(private val f: Fonebrew) {
             turns += UiTurn("live", false, text, Blocks.of(text), nameOf(s.activeModelId), s.answeringInCloud, 1, 1, emptyList(), emptyList(), null, null, false, 0, true)
         }
         val notice = if (s.activeIsCloud) ChatLimits.notice(spend.use, spend.limit, f::money) else null
-        val name = when { s.choosing -> "This phone chooses"; s.noModelActive -> "No model yet"; else -> s.activeModelLabel.removePrefix("☁").trim() }
+        val name = when { s.choosing -> "This ${Here.kind} chooses"; s.noModelActive -> "No model yet"; else -> s.activeModelLabel.removePrefix("☁").trim() }
         return ChatState(
             root, root?.let { m.names[it] } ?: s.steps.firstOrNull()?.node?.content?.trim()?.lineSequence()?.first()?.take(60)?.ifEmpty { null } ?: "New chat",
             turns, s.councilCards.map { k -> UiVoiceAnswer(k.nodeId ?: k.agent, k.agent, Blocks.of(StreamingMarkdown.reconcile(k.text).text), k.done, k.nodeId != null && s.genPhase == GenPhase.IDLE) },
-            name, s.activeIsCloud, if (s.noModelActive) "Pick a size to start" else if (s.activeIsCloud) "in the cloud" else "on this phone",
+            name, s.activeIsCloud, if (s.noModelActive) "Pick a size to start" else if (s.activeIsCloud) "in the cloud" else "on this ${Here.kind}",
             s.offersModel && s.steps.isEmpty(), !s.sendWaitsForModel && s.engineAvailable && s.genPhase == GenPhase.IDLE, s.genPhase != GenPhase.IDLE,
-            when { s.deciding -> "Choosing who answers"; s.genPhase == GenPhase.LOADING -> "Getting the model ready"; s.genPhase == GenPhase.GENERATING -> if (s.answeringInCloud) "Answering in the cloud" else "Answering on this phone"; else -> null },
+            when { s.deciding -> "Choosing who answers"; s.genPhase == GenPhase.LOADING -> "Getting the model ready"; s.genPhase == GenPhase.GENERATING -> if (s.answeringInCloud) "Answering in the cloud" else "Answering on this ${Here.kind}"; else -> null },
             s.error ?: s.unavailableReason?.takeIf { !s.engineAvailable && !s.noModelActive },
             a.attached, s.documents.map { UiRow(it.id, it.title, null) }, a.video,
             when (s.composerMode) { ComposerMode.SINGLE -> "one"; ComposerMode.PERSONAS -> "voices"; ComposerMode.MODELS -> "models"; ComposerMode.IMAGE -> "picture"; ComposerMode.OBJECT3D -> "object" },
@@ -168,7 +169,7 @@ class ChatRoom internal constructor(private val f: Fonebrew) {
     fun plain(id: String): String = vm.uiState.value.steps.firstOrNull { it.node.id == id }?.node?.content.orEmpty()
 
     /** The part of a document an answer leans on. */
-    fun openPlace(place: UiPlace, then: (String) -> Unit) { f.go { then(c.documentStore.search(place.documentId)?.document?.sections?.getOrNull(place.section)?.text ?: "That document is no longer on this phone.") } }
+    fun openPlace(place: UiPlace, then: (String) -> Unit) { f.go { then(c.documentStore.search(place.documentId)?.document?.sections?.getOrNull(place.section)?.text ?: "That document is no longer on this ${Here.kind}.") } }
     fun sources(id: String): List<UiSource> = vm.uiState.value.steps.firstOrNull { it.node.id == id }?.node?.metadata?.get(Conversations.SOURCES_KEY)?.let { dev.fonebrew.domain.tree.Sources.decode(it) }.orEmpty().map { UiSource(it.title.orEmpty().ifBlank { it.url }, it.url) }
     fun placesLine(turn: UiTurn): String? = turn.places.takeIf { it.isNotEmpty() }?.let { "From " + it.first().document + ", " + Grounding.placesText(it.map { p -> p.label }) }
 

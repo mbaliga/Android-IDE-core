@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.iphone
 
+import dev.fonebrew.portable.Here
 import dev.fonebrew.data.DocumentFetcher
 import dev.fonebrew.data.docs.AddResult
 import dev.fonebrew.data.docs.DocRecord
@@ -45,7 +46,7 @@ class DocumentsRoom internal constructor(private val f: Fonebrew) {
 
     val state: Feed<DocumentsState> = combine(store.documents, page, adding, c.localModelStore.models, c.providerStore.providers) { docs, p, (busy, problem), _, _ ->
         DocumentsState(
-            docs.map { UiRow(it.id, it.title, it.size) }, busy, problem, p.doc?.id, p.doc?.title.orEmpty(), p.doc?.let { "${it.size}, read on this phone" }.orEmpty(),
+            docs.map { UiRow(it.id, it.title, it.size) }, busy, problem, p.doc?.id, p.doc?.title.orEmpty(), p.doc?.let { "${it.size}, read on this ${Here.kind}" }.orEmpty(),
             p.procedures.mapIndexed { i, x -> UiProposal(i, x.name, null, count(x.steps.size, "step") + places(x.sections, p.labels, x.name), i in p.picked) },
             p.plan?.loops.orEmpty().mapIndexed { i, x -> UiProposal(i, x.name, x.goal, count(x.steps.size, "step") + places(x.sections, p.labels, ""), i in p.kept) },
             p.plan?.takeIf { it.sectionsRead < it.sectionsTotal }?.let { "It read ${it.sectionsRead} of ${it.sectionsTotal} places to suggest these. When a loop runs, each step looks things up in all of them." },
@@ -99,7 +100,7 @@ class DocumentsRoom internal constructor(private val f: Fonebrew) {
             try {
                 val search = store.search(doc.id); val engine = c.engineProvider.engineFor(with)
                 when {
-                    search == null -> bad = "That document is no longer on this phone."
+                    search == null -> bad = "That document is no longer on this ${Here.kind}."
                     engine == null -> bad = "${with.displayName} can't run right now."
                     else -> when (val r = DocumentLoopPlanner(EngineGenerator(engine, with.modelPath, with.contextWindow), room(with.contextWindow)).plan(search, wish) { s -> page.value = page.value.with(saying = s) }) {
                         is PlanResult.Ok -> page.value = page.value.with(plan = r, kept = r.loops.indices.toSet())

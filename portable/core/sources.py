@@ -6,6 +6,8 @@ import os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 
+HERE_WORDS = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+
 def rules(name):
     out = []
     for n, line in enumerate(open(os.path.join(HERE, name), encoding="utf-8"), 1):
@@ -45,6 +47,8 @@ def main():
             texts[hit[0]] = texts[hit[0]].replace("\ninternal ", "\n")
     if "--tests" in sys.argv:  # Kotlin for iPhone allows fewer signs in a name than the JVM does
         for r in texts: texts[r] = re.sub(r"fun `([^`]+)`", lambda m: "fun `" + re.sub(r"[.;,()\[\]{}/<>:\\$&~*?#|§%@\"]", " ", m[1]) + "`", texts[r])
+    else:  # "this phone" is an iPad now and then
+        for r in texts: texts[r] = "\n".join(l if "const val" in l or l.lstrip()[:2] in ("//", "/*", "* ") else HERE_WORDS.sub(lambda m: re.sub(r"\b([Tt]his) phone\b", r"\1 ${dev.fonebrew.portable.Here.kind}", m[0]), l) for l in texts[r].split("\n"))
     if js:  # Kotlin's Node library already has an org.w3c.dom, the browser's
         for r in texts: texts[r] = texts[r].replace("org.w3c.dom", "org.w3c.domx")
     if bad:

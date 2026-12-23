@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.iphone
 
+import dev.fonebrew.portable.Here
 import dev.fonebrew.data.DownloadCenter
 import dev.fonebrew.domain.catalog.CatalogModel
 import dev.fonebrew.domain.catalog.ModelCatalogMapper
@@ -73,11 +74,11 @@ class ModelsRoom internal constructor(private val f: Fonebrew) {
             else -> "${gb(got)} of ${gb(total)}. You can leave this screen."
         }, s.running, s.failed)
     }
-    internal fun row(s: ModelSpec, chosen: Boolean) = UiModel(s.id, (vm.uiState.value.models.firstOrNull { it.id == s.id }?.displayName ?: s.displayName).removePrefix("☁").trim(), !s.isOnDevice, chosen, c.engineProvider.isRunnable(s), c.engineProvider.unavailableReason(s) ?: if (s.isOnDevice) "On this phone" else "In the cloud")
+    internal fun row(s: ModelSpec, chosen: Boolean) = UiModel(s.id, (vm.uiState.value.models.firstOrNull { it.id == s.id }?.displayName ?: s.displayName).removePrefix("☁").trim(), !s.isOnDevice, chosen, c.engineProvider.isRunnable(s), c.engineProvider.unavailableReason(s) ?: if (s.isOnDevice) "On this ${Here.kind}" else "In the cloud")
     internal fun runnable(): List<UiModel> = c.modelRegistry.allSpecs().filter { (it.runtime != Runtime.ECHO_DEV || dev.fonebrew.phone.Phone.standInModel) && c.engineProvider.isRunnable(it) }.map { row(it, it.id == c.sessionStore.activeModelId.value) }
     private fun choices(now: String?): List<UiModel> {
         val specs = c.modelRegistry.allSpecs().map { row(it, it.id == now) }.sortedBy { it.cloud }
-        val phone = if (c.chooser.ready()) listOf(UiModel(dev.fonebrew.data.Chooser.MODEL_ID, "Let this phone choose", false, now == dev.fonebrew.data.Chooser.MODEL_ID, true, "A model here picks who answers each message")) else emptyList()
+        val phone = if (c.chooser.ready()) listOf(UiModel(dev.fonebrew.data.Chooser.MODEL_ID, "Let this ${Here.kind} choose", false, now == dev.fonebrew.data.Chooser.MODEL_ID, true, "A model here picks who answers each message")) else emptyList()
         val free = if (c.freeAllowanceStore.choices.value.on) listOf(UiModel(dev.fonebrew.data.FreeAllowanceStore.MODEL_ID, "Whoever has a free allowance left", true, now == dev.fonebrew.data.FreeAllowanceStore.MODEL_ID, true, c.freeAllowanceStore.pick()?.line ?: FreeAllowance.NOBODY)) else emptyList()
         return phone + specs.filter { it.id != dev.fonebrew.data.FreeAllowanceStore.MODEL_ID } + free
     }

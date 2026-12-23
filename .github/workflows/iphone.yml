@@ -50,6 +50,7 @@ jobs:
         with: { distribution: temurin, java-version: "17", cache: gradle, cache-dependency-path: "portable/**/*.gradle.kts" }
       - run: xcodebuild -version && brew install xcodegen && cd iphone && xcodegen generate
       - name: Build it
+        id: build
         working-directory: iphone
         run: |
           set -o pipefail
@@ -66,6 +67,7 @@ jobs:
             -derivedDataPath build/dd -resultBundlePath build/tour.xcresult > tour.log 2>&1 || { grep -E "error:|failed|passed" tour.log | head -80; exit 1; }
           grep -E "passed|Executed" tour.log | tail -8
       - name: Walk through it on an iPad
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: iphone
         run: |
           mkdir -p build/pictures/iPad; set -o pipefail

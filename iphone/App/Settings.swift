@@ -25,7 +25,7 @@ struct ModelSettings: View {
     struct Editing: Identifiable { let id: String }
     private var m: ModelsState { s.models.now }
     var body: some View {
-        Part("On this phone")
+        Part("On this \(here)")
         if let d = m.live { Downloading(d: d).padding(.vertical, 12) }
         ForEach(m.here, id: \.name) { f in
             Line(f.title, f.size, left: { WhereDot(cloud: false) }, right: { Menu { Button("Delete \(f.title)", role: .destructive) { s.app.models.delete(name: f.name) } } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44).foregroundStyle(Hyle.mid) }.says("More for \(f.title)") })
@@ -40,7 +40,7 @@ struct ModelSettings: View {
         ForEach(m.providers) { p in Line(p.name, p.hasKey ? "\(p.known), \(p.model)" : "Needs a key", action: { provider = .init(id: p.id) }, left: { WhereDot(cloud: true) }, right: { Chevron() }) }
         Words("Add a provider") { provider = .init(id: "") }
         Part("Who answers")
-        Toggle1(title: "Let this phone choose", detail: m.whoChooses.map { "\($0) picks, on this phone" } ?? "A model on this phone picks who answers each message", info: "The pick is made here, so a message only leaves this phone when a cloud model is chosen.", on: m.chooses) { s.app.models.letPhoneChoose(on: $0) }
+        Toggle1(title: "Let this \(here) choose", detail: m.whoChooses.map { "\($0) picks, on this \(here)" } ?? "A model on this \(here) picks who answers each message", info: "The pick is made here, so a message only leaves this \(here) when a cloud model is chosen.", on: m.chooses) { s.app.models.letPhoneChoose(on: $0) }
         if m.chooses {
             Toggle1(title: "Ask before it goes to the cloud", on: m.asksFirst) { s.app.models.askFirst(on: $0) }
             ForEach(m.seats) { x in
@@ -62,7 +62,7 @@ struct ShelfPage: View {
     @Environment(Shown.self) private var s
     var body: some View {
         let m = s.models.now
-        Page("Models for this phone") {
+        Page("Models for this \(here)") {
             Text(m.memory + ".").small()
             ForEach(m.shelf) { x in
                 VStack(alignment: .leading, spacing: 0) {
@@ -155,7 +155,7 @@ struct LookSettings: View {
         Toggle1(title: "Say when something finishes", detail: "Only while Fonebrew isn't on screen", on: x.notices) { on in if on { ThisPhone.shared.askToTell { ok in s.app.settings.notices(on: ok.boolValue); if !ok.boolValue { s.app.chat.say(line: "iOS doesn't let Fonebrew show notices. You can change that in Settings.") } } } else { s.app.settings.notices(on: false) } }
         Toggle1(title: "Show what each answer cost", on: x.costs) { s.app.settings.showCosts(on: $0) }
         Part("Tidying")
-        Toggle1(title: "Suggest names, tags and projects for chats", info: "A model on this phone does it while the chat is quiet. Nothing changes until you take a suggestion.", on: x.tidies) { s.app.settings.tidy(on: $0) }
+        Toggle1(title: "Suggest names, tags and projects for chats", info: "A model on this \(here) does it while the chat is quiet. Nothing changes until you take a suggestion.", on: x.tidies) { s.app.settings.tidy(on: $0) }
     }
 }
 
@@ -219,7 +219,7 @@ struct DataSettings: View {
     var body: some View {
         let x = s.settings.now
         Part("Where things go")
-        Line("What leaves this phone", s.app.settings.promise, action: { leaves = true }, right: { Chevron() })
+        Line("What leaves this \(here)", s.app.settings.promise, action: { leaves = true }, right: { Chevron() })
         Line("Me", x.me.stayedLine, action: { way.sheet = .me }, right: { Chevron() })
         Line("What ran, and where", "Every run of a loop or the agent, in an open file", action: { way.sheet = .runs }, right: { Chevron() })
         Part("Copies")
@@ -245,7 +245,7 @@ struct ShareSheet: UIViewControllerRepresentable {
 struct LeavesPage: View {
     @Environment(Shown.self) private var s; @State private var open: String?
     var body: some View {
-        Page("What leaves this phone") {
+        Page("What leaves this \(here)") {
             Text(s.app.settings.promise).body15(Hyle.mid).padding(.bottom, 8)
             let all = s.app.settings.uses, names = all.reduce(into: [String]()) { if !$0.contains($1.heading) { $0.append($1.heading) } }
             ForEach(names, id: \.self) { n in
@@ -270,7 +270,7 @@ struct MePage: View {
             Text(m.stayedLine).font(.jakarta(22, .medium, .title2)).foregroundStyle(Hyle.text).padding(.vertical, 12)
             if !m.none {
                 GeometryReader { g in HStack(spacing: 3) { Capsule().fill(Hyle.radium).frame(width: max(4, (g.size.width - 3) * m.stayed)); Capsule().strokeBorder(Hyle.alien, lineWidth: 2) } }.frame(height: 14).accessibilityHidden(true)
-                HStack(spacing: 18) { HStack(spacing: 7) { WhereDot(cloud: false); Text("On this phone").small() }; HStack(spacing: 7) { WhereDot(cloud: true); Text("In the cloud").small() } }.padding(.top, 10)
+                HStack(spacing: 18) { HStack(spacing: 7) { WhereDot(cloud: false); Text("On this \(here)").small() }; HStack(spacing: 7) { WhereDot(cloud: true); Text("In the cloud").small() } }.padding(.top, 10)
                 Part("In all"); ForEach(m.facts) { f in HStack { Text(f.title).body15(Hyle.mid); Spacer(); Text(f.detail ?? "").body15() }.frame(minHeight: 44) }
                 Part("By model"); ForEach(m.models) { x in Line(x.title, x.detail, left: { WhereDot(cloud: x.mark == "cloud") }) }
             }
@@ -349,7 +349,7 @@ struct IncognitoPage: View {
             }.padding(20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    if x.turns.isEmpty { Empty1(title: "Nothing here is kept", detail: x.cloud ? "Not on this phone. The model is in the cloud, so its provider still sees what you write." : "Not in your chats, not in search, not in copies. The model is on this phone, so nothing leaves it either.") }
+                    if x.turns.isEmpty { Empty1(title: "Nothing here is kept", detail: x.cloud ? "Not on this \(here). The model is in the cloud, so its provider still sees what you write." : "Not in your chats, not in search, not in copies. The model is on this \(here), so nothing leaves it either.") }
                     ForEach(x.turns) { t in if t.mine { Text(t.text).body15().padding(.horizontal, 18).padding(.vertical, 13).background(Hyle.raised, in: RoundedRectangle(cornerRadius: 24, style: .continuous)).frame(maxWidth: .infinity, alignment: .trailing) } else { Reply(blocks: t.blocks) } }
                     if x.writing && x.turns.last?.mine != false { ProgressView() }
                     if let p = x.problem { Text(p).small(Hyle.taken); Words("Try again") { s.app.incognito.again() } }

@@ -108,7 +108,7 @@ struct Top<Left: View>: View {
                             Text(line).font(.jakarta(13, .regular, .footnote)).foregroundStyle(Hyle.mid).lineLimit(1)
                             if tapLine != nil { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Hyle.mid) }
                         }.frame(minHeight: tapLine == nil ? 0 : 28)
-                    }.plain().disabled(tapLine == nil)
+                    }.plain().disabled(tapLine == nil).accessibilityIdentifier("who")
                 }
             }
             Spacer(minLength: 8)
