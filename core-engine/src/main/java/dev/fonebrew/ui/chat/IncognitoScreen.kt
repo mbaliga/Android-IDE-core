@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,7 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -79,7 +85,7 @@ private fun IncognitoScreen(chat: IncognitoChat, state: IncognitoChat.State, mod
     BackHandler { leave() }
     KeepOffScreenshots()
 
-    Column(modifier.fillMaxSize().background(c.ink).systemBarsPadding().imePadding().padding(6.dp).border(2.dp, c.textMid, RoundedCornerShape(28.dp))) {
+    PrivateClipboard { Column(modifier.fillMaxSize().background(c.ink).systemBarsPadding().imePadding().padding(6.dp).border(2.dp, c.textMid, RoundedCornerShape(28.dp))) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Incognito", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium, color = c.textHigh, modifier = Modifier.semantics { heading() })
@@ -131,6 +137,8 @@ private fun IncognitoScreen(chat: IncognitoChat, state: IncognitoChat.State, mod
         }
     }
 
+    }
+
     if (choosing) ChatSheet({ choosing = false }) {
         val (cloud, here) = models.partition { it.watched }
         @Composable
@@ -172,10 +180,32 @@ private fun Answer(text: String, stopped: Boolean, done: Boolean = true) {
         if (stopped) Text("Stopped here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
         if (done) HyleGlyphButton(HyleGlyph.COPY, "Copy", {
             // Marked as private, so the clipboard shows no preview of it.
-            val clip = ClipData.newPlainText("", answer).apply { description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) } }
+            val clip = ClipData.newPlainText("", answer).hushed()
             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
         }, Modifier.offset(x = (-15).dp), tint = c.textMid, glyphSize = 18.dp)
     }
+}
+
+/** Asks the phone to show no preview of it, and keyboards not to keep it. */
+private fun ClipData.hushed(): ClipData = apply { description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) } }
+
+/** Whatever is selected and copied in here goes to the clipboard marked as private, like the Copy button's. */
+@Suppress("DEPRECATION")
+@Composable
+private fun PrivateClipboard(content: @Composable () -> Unit) {
+    val board = LocalClipboard.current
+    val old = LocalClipboardManager.current
+    val marked = remember(board) {
+        object : Clipboard by board {
+            override suspend fun setClipEntry(clipEntry: ClipEntry?) = board.setClipEntry(clipEntry?.also { it.clipData.hushed() })
+        }
+    }
+    val oldMarked = remember(old) {
+        object : androidx.compose.ui.platform.ClipboardManager by old {
+            override fun setText(annotatedString: AnnotatedString) = old.setClip(ClipEntry(ClipData.newPlainText("", annotatedString.text).hushed()))
+        }
+    }
+    CompositionLocalProvider(LocalClipboard provides marked, LocalClipboardManager provides oldMarked, content = content)
 }
 
 /** Screenshots, screen recordings and the picture in Recents come out blank for as long as this is showing. */

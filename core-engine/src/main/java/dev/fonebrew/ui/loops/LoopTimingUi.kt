@@ -84,7 +84,7 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
             )
             if (graph == null) { SettingsNote("This loop has no steps yet."); return@Column }
             val objective = graph.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext?.get("objective").orEmpty()
-            val cloud = remember { container.loopRunner.cloudModels(graph, container.loopRunner.models().sortedBy { !it.isOnDevice }) }
+            val cloud = remember { container.loopRunner.cloudModels(graph, container.loopRunner.models().sortedBy { !it.isOnDevice }, attended = false) }
             val priced = remember { cloud.all(container::isPriced) }
             val keys = remember { LoopParams.scan(graph, objective) }
             val at = LoopSchedule.time(time)

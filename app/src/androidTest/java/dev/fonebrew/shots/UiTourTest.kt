@@ -266,6 +266,8 @@ class UiTourTest {
         )) stop(name) {
             scenario?.onActivity { showVoicePreview(it, phase, words) }
         }
+        stop("10-choosing") { scenario?.onActivity { dev.fonebrew.choosepreview.showChooserPreview(it) } }
+        stop("10-choosing-cloud") { scenario?.onActivity { dev.fonebrew.choosepreview.showCloudSuggestionPreview(it) } }
         assertTrue("only $taken screenshots taken", taken >= MIN_SHOTS)
     }
 
@@ -381,6 +383,6 @@ class UiTourTest {
 
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 57
+        const val MIN_SHOTS = 59
     }
 }

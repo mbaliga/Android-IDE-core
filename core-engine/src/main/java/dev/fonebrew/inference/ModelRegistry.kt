@@ -29,6 +29,8 @@ class ModelRegistry(
     private val aiCoreEnabled: () -> Boolean = { false },
     /** Who would answer on a free allowance now: null when that is off, NOBODY's null provider when none has room. */
     private val freeAllowance: () -> FreeSeat? = { null },
+    /** Who stands in for "whoever this phone chooses" where one model has to be named. */
+    private val standIn: () -> ModelSpec? = { null },
 ) {
     /** The free allowances, turned on; [provider] is the one that has room now. */
     class FreeSeat(val provider: CloudProvider?)
@@ -43,6 +45,7 @@ class ModelRegistry(
     /** [FreeAllowanceStore.MODEL_ID] gives the model of whoever has room now, or one that can't run when nobody has. */
     fun byId(id: String): ModelSpec? =
         if (id == FreeAllowanceStore.MODEL_ID) freeAllowance()?.let { it.provider?.toSpec() ?: NOBODY_FREE }
+        else if (id == dev.fonebrew.data.Chooser.MODEL_ID) standIn()
         else allSpecs().firstOrNull { it.id == id }
 
     val models: List<ModelSpec> get() = allSpecs()

@@ -352,14 +352,15 @@ class GraphRunner(
                         // Call-time re-check (defence in depth): the host actually about to be
                         // contacted must be one the user confirmed, whatever path got us here.
                         val gaps = tool.hosts(args).filterNot { it in confirmed.hosts } +
-                            (if (toolId in confirmed.toolIds) emptyList() else listOf(toolId))
+                            (if (toolId in confirmed.toolIds) emptyList() else listOf(toolId)) +
+                            listOfNotNull(tool.detail(args)?.takeIf { it !in confirmed.details }?.let { "command ${it.take(80)}" })
                         if (gaps.isNotEmpty()) {
                             val ask = mayUse ?: return finish("egress not confirmed: ${gaps.joinToString(", ")}", reachedEnd = false)
                             tool.validate(args)?.let { return finish("tool node \"${current.id}\" is invalid: $it", reachedEnd = false) }
-                            val use = ToolUse(current.id, current.name.ifBlank { current.id }, toolId, tool.sideEffect, tool.hosts(args), tool.summarize(args))
+                            val use = ToolUse(current.id, current.name.ifBlank { current.id }, toolId, tool.sideEffect, tool.hosts(args), tool.summarize(args), tool.detail(args))
                             val yes = try { ask(use) } catch (c: CancellationException) { return finish("cancelled", reachedEnd = false) }
                             if (!yes) return finish("$REFUSED ${use.nodeName}", reachedEnd = false)
-                            confirmed = RunConfirmation(confirmed.toolIds + toolId, confirmed.hosts + use.hosts)
+                            confirmed = RunConfirmation(confirmed.toolIds + toolId, confirmed.hosts + use.hosts, confirmed.details + listOfNotNull(use.detail))
                         }
 
                         val role = "tool:$toolId"

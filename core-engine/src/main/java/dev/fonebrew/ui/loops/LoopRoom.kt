@@ -75,6 +75,7 @@ import dev.fonebrew.domain.loop.GraphStep
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.LoopParams
+import dev.fonebrew.domain.loop.LoopProvenance
 import dev.fonebrew.domain.loop.LoopState
 import dev.fonebrew.domain.loop.RecordingGatewayPolicy
 import dev.fonebrew.domain.loop.StepTokens
@@ -455,11 +456,12 @@ fun LoopRoom(
     // two entry points can't silently drift apart.
     fun applyImportedPackage(graph: BpmnGraph, importedObjective: String, provenanceExt: Map<String, String>) {
         newHistory()
-        nodes.clear(); nodes.addAll(fromBpmnNodes(graph))
+        nodes.clear(); nodes.addAll(fromBpmnNodes(LoopProvenance.cleaned(graph)))
         edges.clear(); edges.addAll(fromBpmnEdges(graph))
         // Merge import provenance into the start event, same carrier distillation uses.
         val startIdx = nodes.indexOfFirst { it.kind == BpmnNodeKind.START_EVENT }
-        if (startIdx >= 0) nodes[startIdx] = nodes[startIdx].copy(provenanceExt = nodes[startIdx].provenanceExt + provenanceExt)
+        val seal = LoopProvenance.seal(toBpmnGraph("", "", nodes.toList(), edges.toList()), importedObjective)
+        if (startIdx >= 0) nodes[startIdx] = nodes[startIdx].copy(provenanceExt = nodes[startIdx].provenanceExt + provenanceExt + (LoopProvenance.SEAL to seal))
         objective = importedObjective
         loopId = null // a fresh local draft — Save mints this device's own id, per LOOP_IMPORT_ACTIVATION_CONTRACT.md §8 (installed vs. locally edited are distinct)
         loopName = graph.name.ifBlank { "Imported loop" }
@@ -843,7 +845,11 @@ fun LoopRoom(
                     ?.let { prov ->
                         Text(
                             "Imported from “${prov["importedLoopId"]}” v${prov["importedSemanticVersion"]} " +
-                                (prov["importedKey"]?.let { k -> "(signed by ${container.loopKeys.known.value[k] ?: "key " + dev.fonebrew.domain.loop.LoopSigning.short(k)}) " } ?: "(not signed) ") +
+                                when (val s = LoopProvenance.signed(toBpmnGraph("", "", nodes.toList(), edges.toList()), objective)) {
+                                    is LoopProvenance.Signed.By -> "(signed by ${container.loopKeys.known.value[s.key] ?: "key " + dev.fonebrew.domain.loop.LoopSigning.short(s.key)}) "
+                                    LoopProvenance.Signed.ChangedSince -> "(changed here since it was signed) "
+                                    LoopProvenance.Signed.No -> "(not signed) "
+                                } +
                                 "on ${prov["importedOn"]?.substringBefore('T')}.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -237,6 +237,7 @@ fun ChatScreen(
     var input by remember(draftKey) { mutableStateOf(viewModel.draft()) }
     LaunchedEffect(draftKey, input) { viewModel.keepDraft(draftKey, input) }
     val unanswered by viewModel.unanswered.collectAsState()
+    val givenBack by viewModel.givenBack.collectAsState()
     var showModelSheet by remember { mutableStateOf(false) }
     var showPlus by remember { mutableStateOf(false) }
     val appContext = LocalContext.current.applicationContext
@@ -269,8 +270,6 @@ fun ChatScreen(
     // The object3d node currently opened in the viewer — (relativePath, format) from the tapped
     // node's metadata; the loaded content/error is resolved async below (file I/O off the tap).
     var object3dViewerTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var object3dViewerContent by remember { mutableStateOf<dev.fonebrew.ui.object3d.ObjectViewerContent?>(null) }
-    var object3dViewerError by remember { mutableStateOf<String?>(null) }
     // WhatsApp-style: the header title opens participants/group info (the interaction-mode
     // chooser now lives there — see ParticipantsScreen's currentMode/onModeChange), superseding
     // the old composer-row chips + separate "Participants" TextButton.
@@ -280,12 +279,10 @@ fun ChatScreen(
     // Curation sheet's "Mark branch as Version…" (STUDIO_UX_SPEC.md §4.4): a lightweight
     // name-entry dialog, same shape as flagStep's own follow-on dialog above.
     var versionNameStep by remember { mutableStateOf<PathView.Step?>(null) }
-    var versionNameInput by remember { mutableStateOf("") }
     // THREAD_TOPOLOGY_PLAN.md WP1's TurnActionsSheet rows ("Mark chapter here…"/"Start fresh
     // session here"): the chapter name prompt reuses versionNameStep's own dialog pattern above;
     // session-start needs no name prompt, it fires straight from the sheet.
     var chapterNameStep by remember { mutableStateOf<PathView.Step?>(null) }
-    var chapterNameInput by remember { mutableStateOf("") }
     // Lane A3 (TurnActionsSheet parity): "Read aloud" — the id of the turn currently being
     // spoken, or null when nothing is. Drives the sheet row's toggle to "Stop reading" and its
     // visible stop affordance for exactly the turn that's actually playing (see the
@@ -347,30 +344,6 @@ fun ChatScreen(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let { viewModel.importObject3d(it, queryDisplayName(ctx0, it)) } }
 
-    // §3: loads the tapped object3d node's bytes off the main thread and decodes them into
-    // whatever ObjectViewerRoom needs — a real model file, or (for the on-device DSL path) the
-    // scene JSON text via ProceduralSceneCodec. Re-runs whenever a different node is tapped.
-    LaunchedEffect(object3dViewerTarget) {
-        val target = object3dViewerTarget
-        object3dViewerContent = null
-        object3dViewerError = null
-        if (target == null) return@LaunchedEffect
-        val (relativePath, format) = target
-        runCatching {
-            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                container0.object3dStore.readBytes(relativePath)
-            }
-            if (format == dev.fonebrew.data.Object3dNodeMeta.DSL_JSON_FORMAT) {
-                val scene = dev.fonebrew.domain.object3d.ProceduralSceneCodec.fromJsonString(String(bytes, Charsets.UTF_8))
-                dev.fonebrew.ui.object3d.ObjectViewerContent.Procedural(scene)
-            } else {
-                dev.fonebrew.ui.object3d.ObjectViewerContent.Model(bytes, dev.fonebrew.domain.object3d.Object3dFormat.valueOf(format))
-            }
-        }.fold(
-            onSuccess = { object3dViewerContent = it },
-            onFailure = { object3dViewerError = it.message ?: "couldn't open this 3D object" },
-        )
-    }
     // THREAD_TOPOLOGY_PLAN.md WP4: Settings → Gestures — every switch OFF collapses
     // Modifier.messageGestures back to nothing but the always-available long-press (parity rule,
     // binding constraint 4: gestures are additive sugar, never the only way in).
@@ -749,7 +722,8 @@ fun ChatScreen(
                                 entropyColoring = entropyColoring,
                                 imageMode = state.imageMode,
                                 object3dMode = state.object3dMode,
-                                watched = state.models.find { it.id == state.activeModelId }?.watched ?: false,
+                                watched = state.answeringInCloud,
+                                deciding = state.deciding,
                             )
                         }
                     }
@@ -916,6 +890,8 @@ fun ChatScreen(
         )
     }
 
+    LaunchedEffect(givenBack) { givenBack?.let { if (input.isBlank()) input = it; viewModel.tookBack() } }
+
     if (talking) VoiceScreen(viewModel, onClose = { talking = false })
 
     if (showDocuments) {
@@ -1043,30 +1019,7 @@ fun ChatScreen(
         )
     }
 
-    // docs/design/objects-3d.md §3: tapping an object3d node opens the offline viewer once its
-    // bytes/scene are loaded (see the LaunchedEffect above); a load error surfaces honestly
-    // instead of a blank/garbled viewer.
-    if (object3dViewerTarget != null) {
-        val content = object3dViewerContent
-        val loadError = object3dViewerError
-        when {
-            content != null -> dev.fonebrew.ui.object3d.ObjectViewerRoom(
-                content = content,
-                onClose = { object3dViewerTarget = null },
-            )
-            loadError != null -> AlertDialog(
-                onDismissRequest = { object3dViewerTarget = null },
-                confirmButton = { TextButton(onClick = { object3dViewerTarget = null }) { Text("Close") } },
-                title = { Text("Couldn't open this 3D object") },
-                text = { Text(loadError) },
-            )
-            else -> Dialog(onDismissRequest = { object3dViewerTarget = null }) {
-                Surface(shape = MaterialTheme.shapes.large) {
-                    Box(Modifier.padding(32.dp)) { CircularProgressIndicator() }
-                }
-            }
-        }
-    }
+    object3dViewerTarget?.let { Object3dViewer(it, container0.object3dStore) { object3dViewerTarget = null } }
 
     if (showParticipants) {
         Dialog(
@@ -1084,31 +1037,7 @@ fun ChatScreen(
         }
     }
 
-    // Who answers is settled once a chat starts (IA §B4): changing it carries on in a new branch.
-    val pendingMode by viewModel.pendingInteractionChange.collectAsState()
-    pendingMode?.let { mode ->
-        ChatSheet({ viewModel.cancelInteractionChange() }) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                Text(
-                    when (mode) {
-                        ComposerMode.MODELS -> "Carry on with all your models?"
-                        ComposerMode.PERSONAS -> "Carry on with your voices?"
-                        else -> "Carry on with one model?"
-                    },
-                    style = MaterialTheme.typography.headlineSmall, color = LocalHyleColors.current.textHigh, textAlign = TextAlign.Center,
-                )
-                Text(
-                    "This starts a new branch with a summary of the chat so far. The chat itself stays as it is.",
-                    style = MaterialTheme.typography.bodyMedium, color = LocalHyleColors.current.textMid, textAlign = TextAlign.Center,
-                )
-                HylePill("Start the branch", { viewModel.confirmInteractionChange() }, height = 56.dp)
-                HylePill("Take me back", { viewModel.cancelInteractionChange() }, tone = HylePillTone.TEXT)
-            }
-        }
-    }
+    SheetsOfTheChat(viewModel, state)
 
     actionStep?.let { step ->
         val close = { actionStep = null }
@@ -1144,8 +1073,8 @@ fun ChatScreen(
             onSpawn = { viewModel.spawnFrom(step.node.id); close() },
             onRewind = { viewModel.rewindFrom(step.node.id); close() },
             onReRunWithModels = { roundtableRequest = RoundtableRequest(originMsgId = step.node.id); close() },
-            onMarkVersion = { versionNameInput = ""; versionNameStep = step; close() },
-            onMarkChapter = { chapterNameInput = ""; chapterNameStep = step; close() },
+            onMarkVersion = { versionNameStep = step; close() },
+            onMarkChapter = { chapterNameStep = step; close() },
             onStartSessionHere = { viewModel.markSessionStart(step.node.id); close() },
             onCompactFromHere = { viewModel.openCompactionPreview(step.node.id); close() },
             onSetFidelity = { fidelity ->
@@ -1177,6 +1106,63 @@ fun ChatScreen(
         }
     }
 
+    if (showInstruments) InstrumentsOfTheChat(state, container0) { showInstruments = false }
+
+    flagStep?.let { step ->
+        FlagOutputDialog(
+            content = step.node.content,
+            modelId = step.node.modelId,
+            onDismiss = { flagStep = null },
+        )
+    }
+
+    versionNameStep?.let { step ->
+        NameDialog("Mark branch as Version", "Name", "e.g. auth-flow v2", { viewModel.markVersion(step.node.id, it) }) { versionNameStep = null }
+    }
+
+    chapterNameStep?.let { step ->
+        NameDialog("Mark chapter here", "Chapter name", "e.g. Auth flow rewrite", { viewModel.markChapter(step.node.id, it) }) { chapterNameStep = null }
+    }
+}
+
+// ChatScreen is split into the parts below because Android gives one function 255 easy places to keep
+// things in, and refuses to open a screen that is compiled past what it can check. The tour on the
+// simulated phone opens this screen, so it finds out first.
+
+/** What the chat itself asks for: who may answer, a change of who answers, versions, and shortening. */
+@Composable
+private fun SheetsOfTheChat(viewModel: ChatViewModel, state: ChatUiState) {
+    val cloudSuggestion by viewModel.cloudSuggestion.collectAsState()
+    cloudSuggestion?.let { s ->
+        dev.fonebrew.ui.chat.CloudSuggestionSheet(s, onGo = viewModel::acceptCloud, onStay = viewModel::stayHere, onDismiss = viewModel::dropSuggestion)
+    }
+
+    // Who answers is settled once a chat starts (IA §B4): changing it carries on in a new branch.
+    val pendingMode by viewModel.pendingInteractionChange.collectAsState()
+    pendingMode?.let { mode ->
+        ChatSheet({ viewModel.cancelInteractionChange() }) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Text(
+                    when (mode) {
+                        ComposerMode.MODELS -> "Carry on with all your models?"
+                        ComposerMode.PERSONAS -> "Carry on with your voices?"
+                        else -> "Carry on with one model?"
+                    },
+                    style = MaterialTheme.typography.headlineSmall, color = LocalHyleColors.current.textHigh, textAlign = TextAlign.Center,
+                )
+                Text(
+                    "This starts a new branch with a summary of the chat so far. The chat itself stays as it is.",
+                    style = MaterialTheme.typography.bodyMedium, color = LocalHyleColors.current.textMid, textAlign = TextAlign.Center,
+                )
+                HylePill("Start the branch", { viewModel.confirmInteractionChange() }, height = 56.dp)
+                HylePill("Take me back", { viewModel.cancelInteractionChange() }, tone = HylePillTone.TEXT)
+            }
+        }
+    }
+
     // Every version of one turn, reached from the row that steps through them and from a turn's own menu.
     val compareSheet by viewModel.compareSheet.collectAsState()
     compareSheet?.let { compare ->
@@ -1191,7 +1177,6 @@ fun ChatScreen(
         )
     }
 
-    // THREAD_TOPOLOGY_PLAN.md WP3: the Compaction preview sheet + its loud F3-violation dialog.
     val compactionPreview by viewModel.compactionPreview.collectAsState()
     val compactionRunning by viewModel.compactionRunning.collectAsState()
     compactionPreview?.let { rows ->
@@ -1206,119 +1191,111 @@ fun ChatScreen(
     compactionFailure?.let { violations ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissCompactionFailure() },
-            title = { Text("Compaction failed") },
+            title = { Text("The chat wasn't shortened") },
             text = {
-                Column {
-                    Text(
-                        "${violations.size} message(s) marked \"reproduce exactly\" came back " +
-                            "altered. Nothing was saved — the conversation is unchanged.",
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    for (v in violations.take(5)) {
-                        Text("• ${v.msgId}", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+                val many = violations.size
+                Text(
+                    (if (many == 1) "One message that had to stay word for word came back changed" else "$many messages that had to stay word for word came back changed") +
+                        ", so nothing was kept. The chat is as it was.",
+                )
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.dismissCompactionFailure() }) { Text("OK") }
             },
         )
     }
+}
 
-    // THREAD_TOPOLOGY_PLAN.md WP7: the Instruments panel, entered from the expanded
-    // InstrumentsStrip above. Mounts ContextAssembly's ledger (via the ViewModel's
-    // instrumentsAssembly), the last turn's token-confidence heatmap (via lastTurnTokens), and
-    // this conversation's on-device usage totals (folded from the ledger the "Myself" screen
-    // already reads, scoped to this chat's root id — same on-device-only source, no telemetry).
-    if (showInstruments) {
-        val ledgerEntries by remember { container0.ledgerStore.entries() }.collectAsState(initial = emptyList())
-        val chatId = state.steps.firstOrNull()?.node?.id
-        val ledgerTotals = remember(ledgerEntries, chatId) {
-            dev.fonebrew.domain.instrument.InstrumentsAssembly.totalsForChat(ledgerEntries, chatId ?: "")
+/** Opens a 3D object once its bytes are read, and says so when it can't. */
+@Composable
+private fun Object3dViewer(target: Pair<String, String>, store: dev.fonebrew.data.Object3dStore, onClose: () -> Unit) {
+    var content by remember { mutableStateOf<dev.fonebrew.ui.object3d.ObjectViewerContent?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    // §3: loads the tapped object3d node's bytes off the main thread and decodes them into
+    // whatever ObjectViewerRoom needs — a real model file, or (for the on-device DSL path) the
+    // scene JSON text via ProceduralSceneCodec. Re-runs whenever a different node is tapped.
+    LaunchedEffect(target) {
+        content = null
+        loadError = null
+        val (relativePath, format) = target
+        runCatching {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                store.readBytes(relativePath)
+            }
+            if (format == dev.fonebrew.data.Object3dNodeMeta.DSL_JSON_FORMAT) {
+                val scene = dev.fonebrew.domain.object3d.ProceduralSceneCodec.fromJsonString(String(bytes, Charsets.UTF_8))
+                dev.fonebrew.ui.object3d.ObjectViewerContent.Procedural(scene)
+            } else {
+                dev.fonebrew.ui.object3d.ObjectViewerContent.Model(bytes, dev.fonebrew.domain.object3d.Object3dFormat.valueOf(format))
+            }
+        }.fold(
+            onSuccess = { content = it },
+            onFailure = { loadError = it.message ?: "couldn't open this 3D object" },
+        )
+    }
+    val shown = content
+    val problem = loadError
+    when {
+        shown != null -> dev.fonebrew.ui.object3d.ObjectViewerRoom(
+            content = shown,
+            onClose = onClose,
+        )
+        problem != null -> AlertDialog(
+            onDismissRequest = onClose,
+            confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+            title = { Text("Couldn't open this 3D object") },
+            text = { Text(problem) },
+        )
+        else -> Dialog(onDismissRequest = onClose) {
+            Surface(shape = MaterialTheme.shapes.large) {
+                Box(Modifier.padding(32.dp)) { CircularProgressIndicator() }
+            }
         }
-        val (tokenScores, tokenAvailability) = remember(state.lastTurnTokens) {
-            dev.fonebrew.domain.instrument.InstrumentsAssembly.tokenScores(state.lastTurnTokens)
-        }
-        val currencyCode by container0.pricingStore.currencyCode.collectAsState()
-        InstrumentsPanel(
-            assembled = state.instrumentsAssembly,
-            tokenScores = tokenScores,
-            tokenAvailability = tokenAvailability,
-            tokenNote = state.steps.lastOrNull { it.node.role == Role.ASSISTANT && it.node.modelId != null }.let { last ->
-                val spec = state.models.find { it.id == last?.node?.modelId }?.let { container0.modelRegistry.byId(it.id) }
-                dev.fonebrew.domain.inspect.ConfidenceWords.note(
-                    tokenAvailability, spec?.runtime, spec?.providerId?.let { container0.providerStore.byId(it)?.kind }, spec?.displayName,
-                )
-            },
-            ledgerTotals = ledgerTotals,
-            delegationCounts = state.delegationCounts,
-            locale = java.util.Locale.getDefault(),
-            currencyCode = currencyCode,
-            onDismiss = { showInstruments = false },
-        )
     }
+}
 
-    flagStep?.let { step ->
-        FlagOutputDialog(
-            content = step.node.content,
-            modelId = step.node.modelId,
-            onDismiss = { flagStep = null },
-        )
+/** The reading of this chat: what the model was given, how sure it was, and what it used. */
+@Composable
+private fun InstrumentsOfTheChat(state: ChatUiState, container: dev.fonebrew.di.AppContainer, onDismiss: () -> Unit) {
+    val ledgerEntries by remember { container.ledgerStore.entries() }.collectAsState(initial = emptyList())
+    val chatId = state.steps.firstOrNull()?.node?.id
+    val ledgerTotals = remember(ledgerEntries, chatId) {
+        dev.fonebrew.domain.instrument.InstrumentsAssembly.totalsForChat(ledgerEntries, chatId ?: "")
     }
+    val (tokenScores, tokenAvailability) = remember(state.lastTurnTokens) {
+        dev.fonebrew.domain.instrument.InstrumentsAssembly.tokenScores(state.lastTurnTokens)
+    }
+    val currencyCode by container.pricingStore.currencyCode.collectAsState()
+    InstrumentsPanel(
+        assembled = state.instrumentsAssembly,
+        tokenScores = tokenScores,
+        tokenAvailability = tokenAvailability,
+        tokenNote = state.steps.lastOrNull { it.node.role == Role.ASSISTANT && it.node.modelId != null }.let { last ->
+            val spec = state.models.find { it.id == last?.node?.modelId }?.let { container.modelRegistry.byId(it.id) }
+            dev.fonebrew.domain.inspect.ConfidenceWords.note(
+                tokenAvailability, spec?.runtime, spec?.providerId?.let { container.providerStore.byId(it)?.kind }, spec?.displayName,
+            )
+        },
+        ledgerTotals = ledgerTotals,
+        delegationCounts = state.delegationCounts,
+        locale = java.util.Locale.getDefault(),
+        currencyCode = currencyCode,
+        onDismiss = onDismiss,
+    )
+}
 
-    versionNameStep?.let { step ->
-        AlertDialog(
-            onDismissRequest = { versionNameStep = null },
-            title = { Text("Mark branch as Version") },
-            text = {
-                HyleField(
-                    value = versionNameInput,
-                    onValueChange = { versionNameInput = it },
-                    label = "Name",
-                    singleLine = true,
-                    placeholder = "e.g. auth-flow v2",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = versionNameInput.isNotBlank(),
-                    onClick = {
-                        viewModel.markVersion(step.node.id, versionNameInput.trim())
-                        versionNameStep = null
-                    },
-                ) { Text("Mark") }
-            },
-            dismissButton = { TextButton(onClick = { versionNameStep = null }) { Text("Cancel") } },
-        )
-    }
-
-    // THREAD_TOPOLOGY_PLAN.md WP1: TurnActionsSheet's "Mark chapter here…" naming prompt — same
-    // shape as versionNameStep's own dialog above.
-    chapterNameStep?.let { step ->
-        AlertDialog(
-            onDismissRequest = { chapterNameStep = null },
-            title = { Text("Mark chapter here") },
-            text = {
-                HyleField(
-                    value = chapterNameInput,
-                    onValueChange = { chapterNameInput = it },
-                    label = "Chapter name",
-                    singleLine = true,
-                    placeholder = "e.g. Auth flow rewrite",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = chapterNameInput.isNotBlank(),
-                    onClick = {
-                        viewModel.markChapter(step.node.id, chapterNameInput.trim())
-                        chapterNameStep = null
-                    },
-                ) { Text("Mark") }
-            },
-            dismissButton = { TextButton(onClick = { chapterNameStep = null }) { Text("Cancel") } },
-        )
-    }
+@Composable
+private fun NameDialog(title: String, label: String, example: String, onName: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { HyleField(value = name, onValueChange = { name = it }, label = label, singleLine = true, placeholder = example) },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = { onName(name.trim()); onDismiss() }) { Text("Mark") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** Far enough to reach the end of any thread in one go; a scroll stops at the end by itself. */
@@ -1634,6 +1611,7 @@ private fun StreamingBubble(
     imageMode: Boolean,
     object3dMode: Boolean = false,
     watched: Boolean = false,
+    deciding: Boolean = false,
 ) {
     val c = LocalHyleColors.current
     val said = remember(tokens.size) { Thinking.split(tokens.joinToString("") { it.text }) }
@@ -1642,6 +1620,7 @@ private fun StreamingBubble(
     val waiting = when {
         imageMode -> "Making the image. On this phone it can take a minute"
         object3dMode -> "Making the 3D object"
+        deciding -> "Choosing who answers"
         phase == GenPhase.LOADING -> "Getting the model ready. The first time takes longest"
         tokens.isEmpty() -> "Thinking"
         said.open -> "Working it out"
@@ -1826,6 +1805,7 @@ private fun MessageTurn(
                 // "sources" is only ever non-empty when the provider's tool actually returned one.
                 webSearch = step.node.metadata[Conversations.WEB_SEARCH_KEY] == "true",
                 free = step.node.metadata[Conversations.FREE_KEY],
+                chosen = step.node.metadata[Conversations.CHOSEN_KEY],
                 searchPaused = step.node.metadata[Conversations.SEARCH_PAUSED_KEY] == "true",
                 sources = Sources.decode(step.node.metadata[Conversations.SOURCES_KEY]),
                 places = DocMetadata.decodePlaces(step.node.metadata[DocMetadata.PLACES_KEY]),
@@ -1944,6 +1924,8 @@ private fun MessageBubble(
     webSearch: Boolean = false,
     /** Set on an answer that used a free allowance: who was asked and why. */
     free: String? = null,
+    /** Set on an answer from a model that this phone chose: how it came to that. */
+    chosen: String? = null,
     searchPaused: Boolean = false,
     sources: List<Source> = emptyList(),
     /** Where in the chat's documents this reply was given to read. */
@@ -2098,6 +2080,10 @@ private fun MessageBubble(
                     Column(if (highlighted && !fromUser) Modifier.padding(10.dp) else Modifier) {
                         if (watched) {
                             CloudLine(webSearch, free)
+                            Spacer(Modifier.height(if (chosen == null) 8.dp else 2.dp))
+                        }
+                        if (chosen != null) {
+                            Text(chosen, style = MaterialTheme.typography.bodySmall, color = c.textMid)
                             Spacer(Modifier.height(8.dp))
                         }
                         // W1: user-node photo attachments render as a thumbnail row above the

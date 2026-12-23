@@ -186,13 +186,20 @@ internal fun RunConfirmationBlock(
         Text("Confirm before running", style = MaterialTheme.typography.titleSmall)
         Text(sheet.headline, style = MaterialTheme.typography.bodySmall)
         sheet.toolLines.forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
+        sheet.commands.forEach { CommandWhole(it) }
         sheet.hostLines.forEach { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
         sheet.warnings.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = LocalHyleColors.current.violet) }
         if (!sheet.blocked) {
-            HyleChoicePill(confirmed, { onConfirmedChange(!confirmed) }, if (confirmed) "✓ I confirm these tools and hosts" else "☐ Tap to confirm these tools and hosts")
+            HyleChoicePill(confirmed, { onConfirmedChange(!confirmed) }, if (confirmed) "✓ I confirm all of this" else "☐ Tap to confirm all of this")
         }
     }
 }
+
+/** A command as it will run, every character of it. */
+@Composable
+internal fun CommandWhole(command: String) = Text(
+    command, style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = LocalHyleColors.current.textHigh,
+)
 
 /** The import review's egress notice, prominent and glyph-led. */
 @Composable

@@ -398,7 +398,7 @@ private fun ChangesSection(c: ProjectController, st: ProjectStatus?) {
     }
     HyleField(message, { message = it }, label = "Commit message", singleLine = false, modifier = Modifier.fillMaxWidth())
     if (c.identity == null) Hint("No commit identity yet - set it under Git access (back on the project list).")
-    HylePill("Commit ${staged.size} file(s)", enabled = busy == null && staged.isNotEmpty() && message.isNotBlank(), onClick = { c.commit(message); message = "" })
+    HylePill(if (staged.size == 1) "Commit 1 file" else "Commit ${staged.size} files", enabled = busy == null && staged.isNotEmpty() && message.isNotBlank(), onClick = { c.commit(message); message = "" })
 }
 
 @Composable

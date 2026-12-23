@@ -73,7 +73,7 @@ class IncognitoChat(
         if (spec == null || engine == null) { _state.value = s.copy(problem = "Choose a model that can answer."); return }
         if (spec.isOnDevice) busy()?.let { _state.value = s.copy(problem = it); return }
         _state.value = s.copy(writing = "", problem = null)
-        lastEngine = engine.takeIf { spec.isOnDevice }
+        if (spec.isOnDevice) lastEngine = engine // kept when the next question goes elsewhere: it has still read the chat
         val mine = session
         job = scope.launch {
             val said = StringBuilder()

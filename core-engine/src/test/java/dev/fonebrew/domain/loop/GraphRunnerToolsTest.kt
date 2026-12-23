@@ -248,4 +248,23 @@ class GraphRunnerToolsTest {
         val g = graph(ToolNodes.toExt("http_request", mapOf("url" to "https://\${host}/x")))
         assertEquals(listOf("host"), LoopParams.scan(g, "no params here"))
     }
+
+    @Test fun `a yes covers the command that was read and no other`() = runTest {
+        val ran = ArrayList<String>()
+        val tool = RunCommandTool { _, command, _, _, _ -> ran += command; dev.fonebrew.domain.execution.CommandOutcome(dev.fonebrew.domain.execution.CommandOutcome.Kind.SUCCEEDED, "ok") }
+        val long = "echo " + "a".repeat(200) + "; rm -rf /"
+        fun g(command: String) = graph(ToolNodes.toExt("run_command", mapOf("command" to command)), withModelAfter = false)
+        val read = confirmFor(g("ls"), tool)
+        assertTrue(runner(tool).run(g("ls"), "o", confirmation = read).reachedEnd)
+        assertTrue(runner(tool).run(g(long), "o", confirmation = read).stoppedBecause.startsWith("egress not confirmed: command"))
+        assertEquals(listOf("ls"), ran)
+        val sheet = RunConfirmationPresenter.present(RunPlan.of(g(long), LoopToolRegistry(listOf(tool)), emptyMap()), null, imported = true, hasCloudSteps = false)
+        assertEquals("phone: $long", sheet.commands.single())
+        assertTrue(sheet.warnings.single().contains("runs commands"))
+        // With nobody at the start, each command is asked for by itself, whole.
+        val asked = ArrayList<String?>()
+        val alone = GraphRunner(generatorFor = gen, tools = LoopToolRegistry(listOf(tool)), mayUse = { asked += it.detail; true })
+        alone.run(g(long), "o")
+        assertEquals(listOf<String?>("phone: $long"), asked)
+    }
 }

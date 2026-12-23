@@ -38,6 +38,8 @@ class AgentEngineTurnSource(
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
 ) : AgentTurnSource {
 
+    private val till = dev.fonebrew.domain.cost.Till()
+
     override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply {
         val startedAt = clock()
         val nodes = ArrayList<MessageNode>(messages.size)
@@ -77,6 +79,7 @@ class AgentEngineTurnSource(
                 appendLedger = { e -> captured = e; appendLedger(e) },
                 priceFor = priceFor,
                 recordFreeTier = recordFreeTier,
+                till = till,
             )
         }
         val e = captured

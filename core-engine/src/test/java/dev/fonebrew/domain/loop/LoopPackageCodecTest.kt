@@ -264,4 +264,26 @@ class LoopPackageCodecTest {
         assertEquals(d1.digestHex, d2.digestHex)
         assertFalse(d1.digestHex.isBlank())
     }
+
+    @Test
+    fun `whatever a hostile file holds, it is refused and never a crash`() {
+        val good = String(LoopPackageCodec.encode(sampleRequest()))
+        fun changed(f: (org.json.JSONObject) -> Unit) = org.json.JSONObject(good).also(f).toString()
+        val bad = listOf(
+            changed { it.getJSONObject("manifest").getJSONObject("provenance").put("createdAtUtc", "x") },
+            changed { it.getJSONObject("definition").getJSONArray("nodes").getJSONObject(0).put("x", 1e300) },
+            changed { it.getJSONObject("manifest").put("packageContentDigest", "none") },
+            "{\"manifest\":" + "[".repeat(200_000),
+        )
+        for (b in bad) try {
+            LoopPackageCodec.decode(b.toByteArray()); fail(b.take(80))
+        } catch (_: LoopPackageCodec.UnsafePackageException) {}
+    }
+
+    @Test
+    fun `where this phone got a loop is not sent on with it`() {
+        val r = sampleRequest()
+        val from = r.graph.copy(nodes = r.graph.nodes.map { it.copy(ext = it.ext + ("importedKey" to "someone")) })
+        assertFalse(String(LoopPackageCodec.encode(r.copy(graph = from))).contains("importedKey"))
+    }
 }

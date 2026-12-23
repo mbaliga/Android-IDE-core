@@ -89,8 +89,10 @@ object LoopPackageCodec {
     // =====================================================================================
 
     fun encode(request: ExportRequest, signer: LoopSigner? = null): ByteArray {
-        val definition = graphToJson(request.graph, request.objective)
-        val bpmnXml = BpmnArchive.write(request.graph)
+        // Where this phone got the loop from, and whose signature it had then, is no part of what is sent on.
+        val graph = LoopProvenance.cleaned(request.graph)
+        val definition = graphToJson(graph, request.objective)
+        val bpmnXml = BpmnArchive.write(graph)
         val readme = request.readme?.takeIf { it.isNotBlank() }
         val licenseText = request.licenseText?.takeIf { it.isNotBlank() }
         val id = LoopPackageIdentity(request.loopId, request.semanticVersion)
@@ -182,6 +184,9 @@ object LoopPackageCodec {
             JSONObject(String(bytes, Charsets.UTF_8))
         } catch (e: JSONException) {
             throw UnsafePackageException("Not a valid Fonebrew loop package document: ${e.message}")
+        } catch (e: StackOverflowError) {
+            // Brackets inside brackets, thousands deep: nothing this app writes looks like that.
+            throw UnsafePackageException("Not a valid Fonebrew loop package document: it is nested too deeply.")
         }
         val manifestObj = doc.optJSONObject("manifest")
             ?: throw UnsafePackageException("Package document is missing its required 'manifest' object.")
@@ -194,7 +199,8 @@ object LoopPackageCodec {
             // Every LoopPackageManifest/CapabilityRequest/etc. init{} require() surfaces here —
             // covers the unsupported-schemaVersion-major and missing-egress-allowlist (LOOP-PKG-007) classes.
             throw UnsafePackageException("Package manifest failed validation: ${e.message}")
-        } catch (e: JSONException) {
+        } catch (e: Exception) {
+            // A date that isn't one, a number out of range: whatever a file can hold, it is refused and never a crash.
             throw UnsafePackageException("Package manifest is malformed: ${e.message}")
         }
 
@@ -283,11 +289,13 @@ object LoopPackageCodec {
             val n = nodesArr.getJSONObject(i)
             val kind = BpmnNodeKind.entries.firstOrNull { it.name == n.getString("kind") }
                 ?: throw IllegalArgumentException("Unknown node kind '${n.optString("kind")}' at node '${n.optString("id")}'.")
+            val at = listOf(n.optDouble("x", 0.0), n.optDouble("y", 0.0), n.optDouble("width", 130.0), n.optDouble("height", 64.0))
+            require(at.all { it.isFinite() && it in -1e6..1e6 }) { "Node '${n.optString("id")}' has no real place." }
             val extObj = n.optJSONObject("ext") ?: JSONObject()
             val ext = extObj.keys().asSequence().associateWith { extObj.getString(it) }
             BpmnNode(
                 id = n.getString("id"), kind = kind, name = n.optString("name", ""),
-                bounds = Bounds(n.optDouble("x", 0.0), n.optDouble("y", 0.0), n.optDouble("width", 130.0), n.optDouble("height", 64.0)),
+                bounds = Bounds(at[0], at[1], at[2], at[3]),
                 ext = ext,
             )
         }

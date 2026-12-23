@@ -39,6 +39,8 @@ fun modelLine(state: ChatUiState): ModelLine {
     if (state.noModelActive || (state.standInActive && !state.standInChosen)) return ModelLine("No model yet", null)
     if (state.standInActive) return ModelLine("Test replies, no model", null)
     if (state.onFree) return ModelLine(state.free?.use?.let { "${it.name}, in the cloud, free" } ?: "No free allowance left", state.free?.use?.let { true })
+    // Neither here nor in the cloud until it has chosen, so no mark claims either.
+    if (state.choosing) return ModelLine("This phone chooses the model", null)
     val cloud = state.models.firstOrNull { it.id == state.activeModelId }?.watched == true
     return ModelLine("${modelName(state.activeModelLabel)}, ${if (cloud) "in the cloud" else "on this phone"}", cloud)
 }

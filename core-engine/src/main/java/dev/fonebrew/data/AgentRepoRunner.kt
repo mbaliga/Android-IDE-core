@@ -250,6 +250,8 @@ class AgentRepoRunner(
         policy: dev.fonebrew.domain.agent.ConsentPolicy = dev.fonebrew.domain.agent.ConsentPolicy(),
         /** Made once the engine is ready, because its judge may be the model that is doing the work. */
         course: (suspend (dev.fonebrew.domain.model.ModelSpec, dev.fonebrew.inference.InferenceEngine) -> dev.fonebrew.domain.drift.CourseWatch)? = null,
+        /** How [modelId] was come to, when this phone chose it; goes into the run's record. */
+        choice: RunEvent.Choice? = null,
         /** What to look up before the first turn; asked for once the tools exist. */
         opening: suspend () -> dev.fonebrew.domain.agent.Opening = { dev.fonebrew.domain.agent.Opening.NONE },
         toolsFor: (AgentWorkspace) -> dev.fonebrew.domain.agent.ToolRegistry = BuiltinTools::registry,
@@ -272,6 +274,7 @@ class AgentRepoRunner(
         )
         val writing = AgentRunRecording(record, writeDown.identify(spec), writeDown.currency, observer, clock) { name -> tools.get(name)?.effect?.name?.lowercase() }
         try {
+            choice?.let(record::record)
             val seed = AgentSeed.build(ws, picks)
             for ((path, text) in seed.files) record.record(RunEvent.ContextPart(part = "file", name = path, fate = Fate.INCLUDED, bytesAfter = text.toByteArray().size.toLong(), text = Words.of(text)))
             seed.notes.forEach { record.record(RunEvent.Note(Words.of(it))) }
@@ -434,6 +437,7 @@ class AgentRepoRunner(
             appendLedger: suspend (LedgerEntry) -> Unit,
             priceFor: (String) -> UsagePricing,
             recordFreeTier: (String, Long, Long) -> Unit,
+            till: dev.fonebrew.domain.cost.Till = dev.fonebrew.domain.cost.Till(),
         ) {
             val tier = if (spec.isOnDevice) Tier.ON_DEVICE else Tier.CLOUD
             val usage = reported?.takeIf { it.totalTokens > 0 }
@@ -450,7 +454,7 @@ class AgentRepoRunner(
                 estimatedIn = estIn,
                 estimatedOut = estOut,
                 latencyMs = finishedAt - startedAt,
-                priceMinor = { u -> u.toAdviceCost(priceFor(tokenizerId)).moneyMinor },
+                priceMinor = { u -> till.take(u, priceFor(tokenizerId)) },
             ) ?: return
             if (usage != null) spec.providerId?.let { recordFreeTier(it, usage.inputTokens, usage.outputTokens) }
             appendLedger(entry)

@@ -74,6 +74,9 @@ class RunRecordView(private val money: (Long, String?) -> String, private val si
         val left = r.entries.count { it.type == RunFormat.CONTEXT && it.text("fate") == Fate.LEFT_OUT.wire }
         val cut = r.entries.count { it.type == RunFormat.CONTEXT && it.text("fate") in setOf(Fate.SHORTENED.wire, Fate.SUMMARISED.wire) }
         if (left + cut > 0) add("Not all remembered" to listOfNotNull(if (left > 0) "$left left out" else null, if (cut > 0) "$cut shortened" else null).joinToString(", "))
+        dev.fonebrew.domain.drift.RecordWatch.signs(r).takeIf { it.isNotEmpty() }?.let { s ->
+            add("Worth a look" to s.take(4).joinToString("\n") { "Step ${it.step}: ${it.kind.label.replaceFirstChar(Char::lowercase)}. ${it.detail}" } + if (s.size > 4) "\nand ${s.size - 4} more" else "")
+        }
         add(
             "This file" to when (val c = r.chain) {
                 Chain.Whole -> "Its lines agree with each other"

@@ -45,8 +45,10 @@ class LoopSyncRepo(
         for (id in LoopSync.toPull(loopStore.loops.value.map { it.id }.toSet(), ids)) {
             val xml = mirror.read(LoopSync.pathFor(id))?.toString(Charsets.UTF_8) ?: continue
             // A file that isn't a loop diagram stays where it is.
-            val name = runCatching { LoopConfigBpmn.fromGraph(BpmnArchive.read(xml)).name }.getOrNull() ?: continue
-            loopStore.save(Loop(id = id, name = name.ifBlank { id }, bpmnXml = xml))
+            val graph = runCatching { BpmnArchive.read(xml) }.getOrNull() ?: continue
+            val name = runCatching { LoopConfigBpmn.fromGraph(graph).name }.getOrNull() ?: continue
+            val clean = dev.fonebrew.domain.loop.LoopProvenance.unsigned(graph)
+            loopStore.save(Loop(id = id, name = name.ifBlank { id }, bpmnXml = if (clean === graph) xml else BpmnArchive.write(clean)))
             n++
         }
         n

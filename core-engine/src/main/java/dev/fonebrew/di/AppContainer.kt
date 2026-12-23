@@ -605,7 +605,17 @@ class AppContainer(context: Context) {
         // A copy brought over from another build may say yes; only a build that has it lists it.
         aiCoreEnabled = { dev.fonebrew.flavor.GeminiNano.IN_THIS_BUILD && sessionStore.aiCoreEnabled.value },
         freeAllowance = { freeAllowanceStore.pick()?.let { ModelRegistry.FreeSeat(it.use?.let { u -> providerStore.byId(u.providerId) }) } },
+        standIn = { chooser.standIn() },
     )
+
+    /** A model on this phone that chooses which model answers. Off until it is turned on. */
+    val chooser: dev.fonebrew.data.Chooser by lazy {
+        dev.fonebrew.data.Chooser(
+            context, modelRegistry::allSpecs,
+            sizeOf = { s -> localModelStore.models.value.firstOrNull { it.path == s.modelPath }?.sizeBytes },
+            engineFor = { engineProvider.engineFor(it) },
+        )
+    }
 
     /** The free cloud allowances the owner lets chats use, in their order. */
     val freeAllowanceStore: dev.fonebrew.data.FreeAllowanceStore by lazy {
@@ -742,7 +752,7 @@ class AppContainer(context: Context) {
                     dev.fonebrew.domain.execution.LaunchSource.AGENT,
                 )
             },
-            judge = ::judgeFor, jobs = backgroundJobs,
+            judge = ::judgeFor, jobs = backgroundJobs, chooser = chooser,
             keepAlive = { on ->
                 if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "agent-project")
                 else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "agent-project")
@@ -759,6 +769,8 @@ class AppContainer(context: Context) {
     }
 
     /** Files a cloud model's use that belongs to no turn of a chat: amounts only, under [under]. */
+    private val till = dev.fonebrew.domain.cost.Till()
+
     private suspend fun countCloud(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine, under: String) {
         val u = (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 } ?: return
         spec.providerId?.let { freeTierUsageStore.record(it, u.inputTokens.toLong(), u.outputTokens.toLong()) }
@@ -766,7 +778,7 @@ class AppContainer(context: Context) {
             dev.fonebrew.domain.ledger.LedgerCapture.singleTurn(
                 System.currentTimeMillis(), under, java.util.UUID.randomUUID().toString(), null, spec.id, spec.providerId ?: "cloud",
                 dev.fonebrew.domain.ledger.Tier.CLOUD, u.inputTokens.toLong(), u.outputTokens.toLong(),
-                u.toAdviceCost(pricingStore.book.value.priceFor(engine.tokenizerId)).moneyMinor, 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
+                till.take(u, pricingStore.book.value.priceFor(engine.tokenizerId)), 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
             ),
         )
     }

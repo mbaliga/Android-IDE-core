@@ -35,6 +35,8 @@ touches the self reflection features, which stay off.
 - Where the phone's key store can make an Ed25519 key itself, the private half never leaves it
   (`PHONE_KEYSTORE`). Elsewhere the key is kept locked by one that the key store holds (`SOFT_KEY`).
 - A changed file is turned away, as `LOOP_PACKAGE_SPEC.md` section 11 asks. An unsigned one opens and says so.
+- A loop shows as signed only while it is the loop that was signed: the first change made here ends it. What a
+  file says about its own origin is dropped when it comes in and when it goes out.
 - There is no list of withdrawn keys and no publisher's name behind a key. A person names a key themselves.
 - The key is in no backup. A new phone signs with a new key, and people have to be told.
 
@@ -57,6 +59,7 @@ be about 700 words.
   late and the turn is skipped.
 - Nothing asks to start with the phone, so after a restart the times hold again once Fonebrew is opened.
 - A step with no model of its own turns to a model on the phone first.
+- A command is shown whole before a yes, and the yes is for that command only.
 - A step that reaches the network, runs a command or searches your chats waits for a yes each time, with a
   notification. If Android closes the app meanwhile, the list says that the run was cut off.
 - Android gives a job about ten minutes and may refuse to let work go on after that. How long a real phone

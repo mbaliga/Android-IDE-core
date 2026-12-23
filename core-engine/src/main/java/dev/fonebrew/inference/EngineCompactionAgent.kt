@@ -20,7 +20,11 @@ import kotlinx.coroutines.flow.collect
  * compacting many messages in one run only pays the load cost once (same division of
  * responsibility [dev.fonebrew.ui.ChatViewModel.runTurn] already uses for the main chat loop).
  */
-class EngineCompactionAgent(private val engine: InferenceEngine) : CompactionAgent {
+class EngineCompactionAgent(
+    private val engine: InferenceEngine,
+    /** Hears of each answer, so what it used can be counted; what it throws ends the run. */
+    private val after: suspend (asked: String, said: String) -> Unit = { _, _ -> },
+) : CompactionAgent {
 
     override suspend fun compact(original: MessageNode, fate: MessageFate, resolution: ResolvedFidelity): String {
         val instruction = instructionFor(fate)
@@ -32,6 +36,7 @@ class EngineCompactionAgent(private val engine: InferenceEngine) : CompactionAge
         )
         val sb = StringBuilder()
         engine.generate(messages, SamplingParams()).collect { sb.append(it.text) }
+        after(instruction + original.content, sb.toString())
         return sb.toString().trim().ifBlank { "$FALLBACK_PREFIX${fate.name}]" }
     }
 

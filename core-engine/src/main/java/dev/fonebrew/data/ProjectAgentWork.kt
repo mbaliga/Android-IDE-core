@@ -59,6 +59,7 @@ class ProjectAgentWork(
     private val allowCommands: (target: String) -> Unit,
     private val judge: suspend (ModelSpec, InferenceEngine) -> OnTaskJudge?,
     private val jobs: BackgroundJobs,
+    private val chooser: Chooser? = null,
     private val keepAlive: (Boolean) -> Unit = {},
 ) {
     data class Ask(
@@ -95,6 +96,8 @@ class ProjectAgentWork(
         val busy: Boolean = false,
         val status: String? = null,
         val branch: String? = null,
+        /** How the model was come to, when this phone chose it. */
+        val chosen: String? = null,
         val steps: List<AgentStep> = emptyList(),
         val totals: RunTotals = RunTotals(),
         val question: Question? = null,
@@ -135,7 +138,17 @@ class ProjectAgentWork(
         return true
     }
 
-    private suspend fun go(ask: Ask, token: CancelToken, jobId: String): Boolean {
+    private suspend fun go(asked: Ask, token: CancelToken, jobId: String): Boolean {
+        var choice: dev.fonebrew.domain.record.RunEvent.Choice? = null
+        val ask = if (asked.modelId != Chooser.MODEL_ID) asked else {
+            _state.update { it.copy(status = "Choosing a model") }
+            val v = checkNotNull(chooser).choose(dev.fonebrew.domain.choose.ToAnswer("Work on a coding project, changing files and running tests until it is done. The task: ${asked.objective}"))
+            val spec = checkNotNull(chooser.spec(v)) { v.why }
+            choice = v.toChoice("the model for the run")
+            _state.update { it.copy(chosen = v.line) }
+            asked.copy(modelId = spec.id, onDevice = spec.isOnDevice, budgets = if (spec.isOnDevice) asked.budgets.copy(maxSpendMinor = null) else asked.budgets)
+        }
+        _state.update { it.copy(ask = ask) }
         val path = pathOf(ask.project)
         val before = git.status(path)
         check(before.operation == null) { "a merge is unfinished in this project. Finish or cancel it first" }
@@ -156,6 +169,7 @@ class ProjectAgentWork(
                 wait(Question.Allow(request), jobId).also { yes -> if (yes && (request.tool == ProjectWork.COMMAND || request.tool == ProjectWork.TEST)) allowCommands(ask.orders.testTarget) }
             },
             subject = AgentRepoRunner.Subject(ask.project.name, branch),
+            choice = choice,
             mode = AgentMode.WORK,
             policy = ConsentPolicy(allowedForRun = ask.orders.allowedTools),
             course = { spec, engine ->

@@ -16,6 +16,7 @@ import dev.fonebrew.ui.chatharness.observe
 import dev.fonebrew.ui.chatharness.ofRole
 import dev.fonebrew.ui.chatharness.pathContents
 import dev.fonebrew.ui.chatharness.settle
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -87,5 +88,19 @@ class ChatViewModelPickUpTest {
         assertTrue(vm.uiState.value.error!!.contains("allowed"))
         vm.switchModel(ECHO_A.id); vm.send("two"); settle()
         assertEquals(4, h.nodes().size)
+    }
+
+    @Test fun `an answer that broke off counts against the chat's limit too`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel().also { observe(it); settle(); it.switchModel(CLOUD_SPEC.id); settle() }
+        h.cloud.script = listOf(GeneratedToken("half an answer")); h.cloud.failAfterScript = IllegalStateException("the line dropped")
+        vm.send("tell me everything"); settle()
+        val row = dev.fonebrew.data.LedgerStore(h.ledgerDao).entries().first().single()
+        assertEquals(Status.ERROR, row.status)
+        assertTrue(row.estimated && row.outputTokens > 0)
+        vm.setChatLimit(ChatLimit(tokens = 1), everyChat = false); settle()
+        h.cloud.failAfterScript = null
+        vm.send("again"); settle()
+        assertEquals(1, h.cloud.generateCalls)
     }
 }

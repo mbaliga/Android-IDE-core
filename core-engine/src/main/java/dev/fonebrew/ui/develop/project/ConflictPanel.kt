@@ -46,7 +46,7 @@ fun ConflictPanel(c: ProjectController, st: ProjectStatus, snapshot: ConflictSna
     Text("⚠ ${op.kind.name.lowercase().replaceFirstChar { it.uppercase() }} in progress", style = MaterialTheme.typography.titleSmall)
     Hint(
         if (!op.ready) "This operation was interrupted while it was writing. It can only be aborted."
-        else "$unresolved file(s) still need a decision. Nothing is committed until you continue.",
+        else (if (unresolved == 1) "1 file still needs" else "$unresolved files still need") + " a decision. Nothing is committed until you continue.",
     )
     Spacer(Modifier.height(6.dp))
 

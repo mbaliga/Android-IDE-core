@@ -7,6 +7,7 @@ import dev.fonebrew.data.loop.OkHttpLoopTransport
 import dev.fonebrew.di.AppContainer
 import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNode
+import dev.fonebrew.domain.choose.ToAnswer
 import dev.fonebrew.domain.docs.DocLoopKeys
 import dev.fonebrew.domain.docs.DocSearch
 import dev.fonebrew.domain.docs.GroundedGenerator
@@ -83,9 +84,45 @@ class LoopRunner(private val container: AppContainer, context: Context) {
 
     fun modelOf(node: BpmnNode, models: List<ModelSpec> = models()): ModelSpec? = models.of(node.ext["model"])
 
-    /** The cloud models [graph] would use. Empty means everything stays on this phone. */
-    fun cloudModels(graph: BpmnGraph, models: List<ModelSpec> = models()): List<ModelSpec> =
-        LoopSpending.modelSteps(graph).mapNotNull { modelOf(it, models) }.filterNot { it.isOnDevice }.distinctBy { it.id }
+    private fun open(graph: BpmnGraph) = LoopSpending.modelSteps(graph).filter { it.ext["model"].isNullOrBlank() }
+
+    /**
+     * The cloud models [graph] could use. Empty means everything stays on this phone. Where this phone
+     * chooses for the steps that name none, every cloud model it may choose counts; a run nobody is watching
+     * never gets one that way.
+     */
+    fun cloudModels(graph: BpmnGraph, models: List<ModelSpec> = models(), attended: Boolean = true): List<ModelSpec> {
+        val chooses = container.chooser.ready() && open(graph).isNotEmpty()
+        val named = LoopSpending.modelSteps(graph).filterNot { chooses && it.ext["model"].isNullOrBlank() }.mapNotNull { modelOf(it, models) }
+        val chosen = if (chooses && attended) container.chooser.seats().filter { it.cloud }.mapNotNull { s -> models.firstOrNull { it.id == s.modelId } } else emptyList()
+        return (named + chosen).filterNot { it.isOnDevice }.distinctBy { it.id }
+    }
+
+    /** Has this phone choose a model for each step that names none, before the first one runs, and writes each choice down. */
+    private suspend fun chooseModels(ask: LoopAsk, record: LoopRunRecording): LoopAsk {
+        val chooser = container.chooser
+        if (!chooser.ready()) return ask
+        val open = open(ask.graph).mapTo(HashSet()) { it.id }
+        if (open.isEmpty()) return ask
+        // Every step hands on what came before it, so a secret anywhere in the job goes to all of them.
+        val secret = (listOf(ask.objective) + ask.params.values + ask.graph.nodes.flatMap { it.ext.values }).any(dev.fonebrew.domain.choose.WhoAnswers::holdsSecret) ||
+            ask.graph.nodes.mapNotNull { it.ext[DocLoopKeys.DOC_ID] }.distinct().any { id ->
+                container.documentStore.search(id)?.document?.sections.orEmpty().any { dev.fonebrew.domain.choose.WhoAnswers.holdsSecret(it.text) }
+            }
+        return ask.copy(graph = ask.graph.copy(nodes = ask.graph.nodes.map { n ->
+            if (n.id !in open) return@map n
+            val v = chooser.choose(
+                ToAnswer(
+                    "One step of a longer job. The job: ${ask.objective.take(600)}\nThe step: ${n.name}. ${n.ext["systemPrompt"].orEmpty()}",
+                    stayHere = if (ask.attended) null else "nobody is watching this run", secretAlong = secret,
+                ),
+            )
+            record.note(v.toChoice("the model for ${n.name.ifBlank { "a step" }}"))
+            // With nobody for it the run ends here. Going on would give the step to the first model there is, which may be the one just refused.
+            val seat = v.seat ?: error("Nobody could take ${n.name.ifBlank { "a step" }}. ${v.why}")
+            n.copy(ext = n.ext + ("model" to seat.modelId))
+        }))
+    }
 
     /** Why [ask] can't start now, or null. */
     fun refusal(ask: LoopAsk): String? {
@@ -93,7 +130,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         return when {
             work.running -> "${work.name.ifBlank { "Another loop" }} is running. One runs at a time."
             models.isEmpty() && LoopSpending.modelSteps(ask.graph).isNotEmpty() -> "There is no model to run it."
-            else -> LoopSpending.refusal(cloudModels(ask.graph, models).map { it.displayName }, ask.budget?.maxSpendMinor, ask.noSpendLimit)
+            else -> LoopSpending.refusal(cloudModels(ask.graph, models, ask.attended).map { it.displayName }, ask.budget?.maxSpendMinor, ask.noSpendLimit)
         }
     }
 
@@ -150,7 +187,8 @@ class LoopRunner(private val container: AppContainer, context: Context) {
 
         return try {
             val policy = RecordingGatewayPolicy()
-            val result = walk(ask, runnable, fallback, policy, record, ::hold)
+            val settled = chooseModels(ask, record)
+            val result = walk(settled, runnable, fallback, policy, record, ::hold)
             // A run the person stopped is kept like any other.
             withContext(NonCancellable) {
                 record.finish(result)
@@ -167,11 +205,13 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         } catch (e: CancellationException) {
             record.stopped()
             work.error = "You stopped it."
+            keepWhatRan(ask, "stopped", runnable, fallback)
             container.backgroundJobs.finish(jobId, failed = true)
             null
         } catch (e: Throwable) {
             record.failed(e.message)
             work.error = e.message ?: "It stopped with an error."
+            keepWhatRan(ask, "error: ${e.message}", runnable, fallback)
             container.backgroundJobs.finish(jobId, failed = true)
             null
         }
@@ -200,6 +240,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         // right one when it asks what the step used and cost.
         var engine: InferenceEngine? = null
         var spec: ModelSpec? = null
+        val till = dev.fonebrew.domain.cost.Till()
         fun usage() = (engine as? CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 }
 
         val course = LoopCourse(
@@ -228,7 +269,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
                 commands = container.commandService,
             ),
             // A cloud step costs what its provider says it used at the price the person set. Without a price it is unknown, never a guess.
-            stepCost = StepCostResolver { _, _ -> StepPricing.price(isCloud = engine is CloudEngine, usage = usage(), tokenizerId = spec?.tokenizerId, book = container.pricingStore.book.value) },
+            stepCost = StepCostResolver { _, _ -> StepPricing.price(isCloud = engine is CloudEngine, usage = usage(), tokenizerId = spec?.tokenizerId, book = container.pricingStore.book.value, till = till) },
             gatewayPolicy = policy,
             tokenCounter = { system, user, output ->
                 val e = engine
@@ -275,6 +316,12 @@ class LoopRunner(private val container: AppContainer, context: Context) {
                 work.view = RunViewReducer.reduce(work.view, ev)
             }
         }
+    }
+
+    /** The steps before the one that broke off were run and paid for, so they are kept and counted like any others. */
+    private suspend fun keepWhatRan(ask: LoopAsk, why: String, runnable: List<ModelSpec>, fallback: ModelSpec?) = withContext(NonCancellable) {
+        val steps = work.steps
+        if (steps.isNotEmpty()) runCatching { keep(ask, GraphRunResult(steps, why, reachedEnd = false), runnable, fallback) }
     }
 
     /** Keeps the run in the tree with every step, and what it used in the ledger. */

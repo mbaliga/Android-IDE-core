@@ -9,10 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,14 +21,23 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HylePill
-import com.asystemofcells.hyle.cells.HylePanel
+import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.component.HyleOnOffToggle
 import com.asystemofcells.hyle.cells.HyleTitle
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.diff.ChangeSet
+import dev.fonebrew.domain.diff.ChangeOp
 import dev.fonebrew.domain.diff.Decision
 import dev.fonebrew.domain.diff.FileChange
 import dev.fonebrew.domain.diff.LineDiff
@@ -69,7 +79,7 @@ fun ReviewSheet(
         HyleTitle(title)
         if (files.isEmpty()) {
             Text(
-                "No changes proposed.",
+                "There is nothing to change.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(20.dp),
@@ -77,14 +87,14 @@ fun ReviewSheet(
         } else {
             val totalHunks = sessions.sumOf { it.hunks.size }
             Text(
-                "${files.size} file(s) · $totalHunks hunk(s). Toggle any hunk off to leave it out.",
-                style = MaterialTheme.typography.labelMedium,
+                (if (files.size == 1) "1 file" else "${files.size} files") + (if (totalHunks == 1) ", changed in one place" else ", changed in $totalHunks places") + ". Turn off what you don't want.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = 24.dp),
             )
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
             ) {
                 files.indices.forEach { i ->
@@ -92,16 +102,15 @@ fun ReviewSheet(
                 }
             }
         }
-        HorizontalDivider()
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HylePill("Cancel", onClick = onCancel)
+            HylePill("Take me back", onClick = onCancel, tone = HylePillTone.TEXT)
             Spacer(Modifier.weight(1f))
             HylePill(
-                if (busy) "…" else commitLabel,
+                if (busy) "Working" else commitLabel,
                 onClick = { onCommit(approvedChangeSet()) },
                 enabled = anyApproved && !busy && files.isNotEmpty(),
             )
@@ -112,57 +121,49 @@ fun ReviewSheet(
 @Composable
 private fun FileHunks(fc: FileChange, session: ReviewSession, approved: MutableList<Boolean>) {
     val c = LocalHyleColors.current
-    HylePanel(modifier = Modifier.fillMaxWidth()) {
-        Text(fc.path, style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace, maxLines = 1)
+    Column(Modifier.fillMaxWidth()) {
+        Text(fc.path, style = MaterialTheme.typography.titleMedium, color = c.textHigh, modifier = Modifier.semantics { heading() })
         Text(
-            "${fc.op.name.lowercase()} · +${fc.stat.added} −${fc.stat.removed} · ${session.hunks.size} hunk(s)",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            when (fc.op) { ChangeOp.CREATE -> "New file, ${lines(fc.stat.added)}"; ChangeOp.DELETE -> "Deleted, ${lines(fc.stat.removed)}"; else -> "${lines(fc.stat.added)} in, ${lines(fc.stat.removed)} out" },
+            style = MaterialTheme.typography.bodySmall, color = c.textMid,
         )
-        if (session.hunks.isEmpty()) {
-            Text("(no textual hunks — whole-file change)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        if (session.hunks.isEmpty()) Text("There are no single lines to show for this change.", style = MaterialTheme.typography.bodySmall, color = c.textMid)
         session.hunks.forEachIndexed { j, hunk ->
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "@@ -${hunk.oldStart},${hunk.oldCount} +${hunk.newStart},${hunk.newCount} @@",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = c.violet,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(if (approved[j]) "apply" else "skip", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HyleOnOffToggle(checked = approved[j], onCheckedChange = { approved[j] = it })
+            val at = if (hunk.newCount > 1) "Lines ${hunk.newStart} to ${hunk.newStart + hunk.newCount - 1}" else "Line ${hunk.newStart.coerceAtLeast(1)}"
+            Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(at, style = MaterialTheme.typography.bodyMedium, color = c.textHigh, modifier = Modifier.weight(1f))
+                Text(if (approved[j]) "Keep" else "Leave out", style = MaterialTheme.typography.bodySmall, color = c.textMid)
+                HyleOnOffToggle(checked = approved[j], onCheckedChange = { approved[j] = it }, description = "Keep $at of ${fc.path}")
             }
-            HunkLines(hunk)
+            HunkLines(hunk, approved[j])
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
 
+private fun lines(n: Int) = if (n == 1) "1 line" else "$n lines"
+
+/** New lines are bright, old ones dim and struck through, so nothing hangs on telling red from green. */
 @Composable
-private fun HunkLines(hunk: LineDiff.Hunk) {
+private fun HunkLines(hunk: LineDiff.Hunk, kept: Boolean) {
     val c = LocalHyleColors.current
     Column(
-        Modifier
-            .fillMaxWidth()
-            .height(if (hunk.lines.size > 10) 200.dp else (hunk.lines.size * 18 + 8).dp)
-            .horizontalScroll(rememberScrollState())
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(6.dp),
+        Modifier.fillMaxWidth().background(c.inset, RoundedCornerShape(12.dp)).horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp).alpha(if (kept) 1f else 0.5f),
     ) {
         hunk.lines.forEach { line ->
-            val (prefix, color) = when (line) {
-                is LineDiff.Line.Add -> "+" to c.success
-                is LineDiff.Line.Remove -> "-" to MaterialTheme.colorScheme.error
-                is LineDiff.Line.Context -> " " to MaterialTheme.colorScheme.onSurfaceVariant
+            val (mark, color) = when (line) {
+                is LineDiff.Line.Add -> "+" to c.textHigh
+                is LineDiff.Line.Remove -> "−" to c.textMid
+                is LineDiff.Line.Context -> " " to c.textMid
             }
             Text(
-                "$prefix${line.text}".ifBlank { " " },
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
-                color = color,
-                maxLines = 1,
+                buildAnnotatedString {
+                    append("$mark ")
+                    if (line is LineDiff.Line.Remove) withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(line.text) } else append(line.text)
+                },
+                style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                fontWeight = if (line is LineDiff.Line.Add) FontWeight.Medium else FontWeight.Normal, color = color, maxLines = 1, softWrap = false,
             )
         }
     }

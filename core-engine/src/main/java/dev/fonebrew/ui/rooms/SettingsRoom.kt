@@ -189,9 +189,11 @@ private fun ColumnScope.ModelsSettings(
         ) { scope = it }
     }
     when (modality) {
-        ModelModality.TEXT ->
+        ModelModality.TEXT -> {
             if (scope == ProviderScope.CLOUD) TextSettings(viewModel)
             else LocalModels("chat")
+            SettingsLink("Let this phone choose", { openOverlay { ChooserScreen(onClose = closeOverlay) } }, "Who answers what")
+        }
         ModelModality.IMAGE ->
             if (scope == ProviderScope.CLOUD) ImageSettings(viewModel)
             else LocalModels("image")

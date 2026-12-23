@@ -186,7 +186,11 @@ fun ModelSheet(
         Box(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) { download() }
     } else {
         SheetHeading("On this phone")
-        here.forEach { ModelRow(it, it.id == state.activeModelId, onSelect) }
+        if (state.canChoose) SheetRow(
+            "Let this phone choose", HyleGlyph.LOOP, "A model here reads each message and picks who answers", trailing = if (state.choosing) { { InUse() } } else null,
+            onClick = { onSelect(dev.fonebrew.data.Chooser.MODEL_ID) },
+        )
+        here.forEach { ModelRow(it, !state.choosing && it.id == state.activeModelId, onSelect) }
     }
     if (cloud.isNotEmpty()) {
         SheetHeading("In the cloud. What you send leaves this phone")

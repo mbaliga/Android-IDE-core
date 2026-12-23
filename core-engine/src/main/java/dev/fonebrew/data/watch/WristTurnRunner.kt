@@ -90,6 +90,7 @@ class WristTurnRunner(
     private val clock: () -> Long = System::currentTimeMillis,
     private val idGen: () -> String = { UUID.randomUUID().toString() },
 ) : WristTurns {
+    private val till = dev.fonebrew.domain.cost.Till()
 
     override suspend fun run(prompt: String, emit: suspend (WristTurnEvent) -> Unit) {
         val ready = when (val resolution = resolver.resolve()) {
@@ -187,7 +188,7 @@ class WristTurnRunner(
             val cloudUsage = cloudEngine?.lastUsage?.takeIf { it.totalTokens > 0 }
             val costMinor: Long? = cloudUsage?.let { reported ->
                 spec.providerId?.let { recordFreeTier(it, reported.inputTokens, reported.outputTokens) }
-                reported.toAdviceCost(priceFor(engine.tokenizerId)).moneyMinor
+                till.take(reported, priceFor(engine.tokenizerId))
             }
             val costMeta = if (cloudUsage != null) {
                 mapOf(

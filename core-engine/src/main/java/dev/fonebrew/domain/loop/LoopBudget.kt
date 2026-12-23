@@ -55,10 +55,10 @@ object StepPricing {
      * when provider usage exists AND the user set an explicit price for [tokenizerId]:
      * [PricingBook]'s fallback is a labelled placeholder, not a quote.
      */
-    fun price(isCloud: Boolean, usage: UsageReport?, tokenizerId: String?, book: PricingBook): StepCost {
+    fun price(isCloud: Boolean, usage: UsageReport?, tokenizerId: String?, book: PricingBook, till: dev.fonebrew.domain.cost.Till = dev.fonebrew.domain.cost.Till()): StepCost {
         if (!isCloud) return StepCost.Free
         if (usage == null || usage.totalTokens <= 0) return StepCost.Unknown("the provider reported no usage")
         if (tokenizerId == null || !book.isExplicit(tokenizerId)) return StepCost.Unknown("no price is set for this model")
-        return StepCost.Priced(usage.toAdviceCost(book.priceFor(tokenizerId)).moneyMinor)
+        return StepCost.Priced(till.take(usage, book.priceFor(tokenizerId)))
     }
 }
