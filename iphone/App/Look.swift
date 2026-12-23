@@ -255,7 +255,7 @@ struct Page<Content: View>: View {
                 Text(title).font(.jakarta(20, .semibold, .title3)).foregroundStyle(Hyle.text).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Hyle.text).frame(width: 44, height: 44).background(Hyle.surface, in: Circle()) }.plain().says("Close")
-            }.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
+            }.padding(.leading, 24).padding(.trailing, 20).padding(.top, 20).padding(.bottom, 8)
             ScrollView { VStack(alignment: .leading, spacing: 0) { content }.padding(.horizontal, 24).padding(.bottom, 40).frame(maxWidth: 700, alignment: .leading).frame(maxWidth: .infinity) }
                 .scrollDismissesKeyboard(.interactively)
         }.background(Hyle.ground).presentationBackground(Hyle.ground).presentationDragIndicator(.visible)

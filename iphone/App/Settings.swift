@@ -343,13 +343,13 @@ struct IncognitoPage: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Private chat").font(.jakarta(18, .medium, .headline)).foregroundStyle(Hyle.text).accessibilityAddTraits(.isHeader)
-                    Button { pick = true } label: { HStack(spacing: 7) { WhereDot(cloud: x.cloud); Text(x.model.isEmpty ? "Pick a model" : x.model).small(); Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Hyle.mid) }.frame(minHeight: 28) }.plain()
+                    Button { pick = true } label: { HStack(spacing: 7) { if !x.model.isEmpty { WhereDot(cloud: x.cloud) }; Text(x.model.isEmpty ? "Pick a model" : x.model).small(); Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Hyle.mid) }.frame(minHeight: 28) }.plain()
                 }
                 Spacer(); Button { s.app.incognito.close(); dismiss() } label: { Text("Close and forget").font(.jakarta(15, .medium)).foregroundStyle(Hyle.violetText).frame(minHeight: 44) }.plain()
-            }.padding(20)
+            }.padding(.horizontal, 24).padding(.vertical, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    if x.turns.isEmpty { Empty1(title: "Nothing here is kept", detail: x.cloud ? "Not on this \(here). The model is in the cloud, so its provider still sees what you write." : "Not in your chats, not in search, not in copies. The model is on this \(here), so nothing leaves it either.") }
+                    if x.turns.isEmpty { Empty1(title: "Nothing here is kept", detail: x.cloud ? "Not on this \(here). The model is in the cloud, so its provider still sees what you write." : "Not in your chats, not in search, not in copies." + (x.model.isEmpty ? "" : " The model is on this \(here), so nothing leaves it either.")) }
                     ForEach(x.turns) { t in if t.mine { Text(t.text).body15().padding(.horizontal, 18).padding(.vertical, 13).background(Hyle.raised, in: RoundedRectangle(cornerRadius: 24, style: .continuous)).frame(maxWidth: .infinity, alignment: .trailing) } else { Reply(blocks: t.blocks) } }
                     if x.writing && x.turns.last?.mine != false { ProgressView() }
                     if let p = x.problem { Text(p).small(Hyle.taken); Words("Try again") { s.app.incognito.again() } }

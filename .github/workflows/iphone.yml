@@ -33,7 +33,7 @@ jobs:
   app:
     # One Mac for all of it: GitHub lends few, and the shared code then compiles once. The older
     # image has Xcode 26 too and a shorter queue.
-    name: The app and its tests, on a simulated iPhone
+    name: The app and its tests, on a simulated iPhone, and the build for a real one
     runs-on: macos-15
     permissions: { contents: write }   # for the branch of pictures
     timeout-minutes: 120
@@ -100,6 +100,22 @@ jobs:
             iphone/build.log
             iphone/tour*.log
           retention-days: 7
+      - name: A small model answers through the same bridge
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          src=core-engine/src/main/cpp/llama.cpp
+          cmake -S $src -B /tmp/l -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=OFF -DGGML_BLAS=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_COMMON=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF > /dev/null
+          cmake --build /tmp/l --target llama -j 4 > /dev/null
+          curl -sfL -o /tmp/m.gguf https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
+          clang -c iphone/Llama/try.c -o /tmp/try.o
+          clang++ -std=c++17 -Iiphone/Llama/shim -I$src/include -I$src/ggml/include iphone/Llama/fb_llama.cpp /tmp/try.o $(find /tmp/l -name '*.a') -framework Accelerate -framework Foundation -o /tmp/try && /tmp/try /tmp/m.gguf /tmp/m.kept
+      - name: The app for a real iPhone, unsigned
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: iphone
+        run: |
+          xcodebuild archive -project Fonebrew.xcodeproj -scheme Fonebrew -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/Fonebrew.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > archive.log 2>&1 || { grep -E "error:|ld: |Undefined" archive.log | sort -u | head -60; tail -20 archive.log; exit 1; }
+          du -sh build/Fonebrew.xcarchive/Products/Applications/Fonebrew.app; ls build/Fonebrew.xcarchive/Products/Applications/Fonebrew.app
       - name: The tests of what the screens stand on
         if: always()
         timeout-minutes: 20
@@ -129,41 +145,13 @@ jobs:
                   for x in c.findall('failure'): print(c.get('classname'), '|', c.get('name'), '|', (x.get('message') or '')[:300].replace('\n', ' '))
           PY
 
-  phone:
-    name: The app for a real iPhone, unsigned
-    runs-on: macos-15
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with: { persist-credentials: false }
-      - run: git submodule update --init --depth 1 core-engine/src/main/cpp/llama.cpp
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        with: { distribution: temurin, java-version: "17", cache: gradle, cache-dependency-path: "portable/**/*.gradle.kts" }
-      - name: The newest Xcode 26 on this Mac
-        run: x=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); echo "DEVELOPER_DIR=$x/Contents/Developer" >> "$GITHUB_ENV"; echo "$x"
-      - name: A small model answers through the same bridge
-        run: |
-          src=core-engine/src/main/cpp/llama.cpp
-          cmake -S $src -B /tmp/l -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=OFF -DGGML_BLAS=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_COMMON=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF > /dev/null
-          cmake --build /tmp/l --target llama -j 4 > /dev/null
-          curl -sfL -o /tmp/m.gguf https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
-          clang -c iphone/Llama/try.c -o /tmp/try.o
-          clang++ -std=c++17 -Iiphone/Llama/shim -I$src/include -I$src/ggml/include iphone/Llama/fb_llama.cpp /tmp/try.o $(find /tmp/l -name '*.a') -framework Accelerate -framework Foundation -o /tmp/try && /tmp/try /tmp/m.gguf /tmp/m.kept
-      - run: brew install xcodegen && cd iphone && xcodegen generate
-      - name: Archive
-        working-directory: iphone
-        run: |
-          xcodebuild archive -project Fonebrew.xcodeproj -scheme Fonebrew -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/Fonebrew.xcarchive \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > archive.log 2>&1 || { grep -E "error:|ld: |Undefined" archive.log | sort -u | head -60; tail -20 archive.log; exit 1; }
-          du -sh build/Fonebrew.xcarchive/Products/Applications/Fonebrew.app; ls build/Fonebrew.xcarchive/Products/Applications/Fonebrew.app
-
   # Started by hand (Actions, iPhone, Run workflow). Create the `apple-signing` environment with yourself as the
   # reviewer, and put these in it: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 (the whole .p8 file).
   # Apple makes and keeps the certificate itself, so no certificate or profile is stored here.
   testflight:
     name: Sign and send to TestFlight
     if: github.event_name == 'workflow_dispatch' && inputs.testflight
-    needs: [app, phone]
+    needs: [app]
     environment: apple-signing
     runs-on: macos-26
     timeout-minutes: 75

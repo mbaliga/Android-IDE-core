@@ -23,7 +23,8 @@ final class Tour: XCTestCase {
         guard b.waitForExistence(timeout: 10) else { snap("Stopped, no \(words)"); return XCTFail("no \(words) here") }
         b.tap()
     }
-    private func go(_ room: String) { tap("map"); tap(room) }
+    /// Waits until the map is up: the room behind it may have a button of the same name.
+    private func go(_ room: String) { tap("map"); XCTAssert(app.buttons["Close the map"].waitForExistence(timeout: 10)); usleep(400_000); tap(room) }
     /// A field that grows is a text view to the test, and one that doesn't is a text field.
     private func write(_ text: String, in id: String) {
         let f = app.descendants(matching: .any).matching(NSPredicate(format: "(identifier == %@ OR label == %@) AND (elementType == %d OR elementType == %d)", id, id, XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue)).firstMatch

@@ -25,7 +25,7 @@ class IncognitoRoom internal constructor(private val f: Fonebrew) {
         val spec = s?.modelId?.let(c.modelRegistry::byId)
         val turns = s?.turns.orEmpty().mapIndexed { i, t -> UiPrivateTurn(i, t.mine, t.text, if (t.mine) emptyList() else Blocks.of(t.text), t.stopped, false) } +
             listOfNotNull(s?.writing?.let { UiPrivateTurn(100_000, false, it, Blocks.of(dev.fonebrew.domain.markdown.StreamingMarkdown.reconcile(it).text), false, true) })
-        IncognitoState(s != null, spec?.displayName?.removePrefix("☁")?.trim() ?: "No model", spec?.isOnDevice == false, s?.modelId, turns, s?.draft.orEmpty(), s?.writing != null, s?.problem)
+        IncognitoState(s != null, spec?.displayName?.removePrefix("☁")?.trim().orEmpty(), spec?.isOnDevice == false, s?.modelId, turns, s?.draft.orEmpty(), s?.writing != null, s?.problem)
     }.feed(f.scope, IncognitoState(false, "", false, null, emptyList(), "", false, null))
     fun open() = c.openIncognito()
     fun close() = c.incognito.close()
