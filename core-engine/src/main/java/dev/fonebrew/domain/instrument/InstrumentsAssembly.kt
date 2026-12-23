@@ -93,18 +93,11 @@ object InstrumentsAssembly {
      * Map a turn's streamed [GeneratedToken]s to [TokenScore]s + the honest [Availability]
      * this turn's source actually reported.
      *
-     * On-device (llama.cpp) turns carry both [GeneratedToken.logprob] and
-     * [GeneratedToken.entropy] on every token → [Availability.FULL]. A cloud turn carries
-     * neither (no provider wired in this codebase returns per-token logprobs, handoff §3) →
-     * [Availability.UNAVAILABLE], with an **empty** score list rather than a fabricated
-     * reading. A sequence that is only partially populated (should not happen from a single
-     * engine, but never assumed) is treated the same honest way — [Availability.UNAVAILABLE]
-     * — rather than rendering a heatmap with silent holes.
-     *
-     * [Availability.TOPK_ONLY] is never produced here: no engine in this codebase reports a
-     * top-k-only shape today ([GeneratedToken] carries no `topK` field). The case is matched
-     * so a future top-k-capable cloud provider has a home without a [TokenInspector] /
-     * `TokenHeatmap` change.
+     * On-device (llama.cpp) turns carry both figures from the whole spread of choices →
+     * [Availability.FULL]. A cloud turn whose provider answered the question carries an estimate
+     * from the likeliest few ([GeneratedToken.estimated]) → [Availability.TOPK_ONLY]. Anything
+     * else, a partly filled sequence included → [Availability.UNAVAILABLE] with an **empty** list,
+     * rather than a heatmap with silent holes.
      */
     fun tokenScores(tokens: List<GeneratedToken>): Pair<List<TokenScore>, Availability> {
         if (tokens.isEmpty()) return emptyList<TokenScore>() to Availability.UNAVAILABLE
@@ -113,7 +106,7 @@ object InstrumentsAssembly {
         val scores = tokens.map { t ->
             TokenScore(token = t.text, logprob = t.logprob!!.toDouble(), entropy = t.entropy!!.toDouble())
         }
-        return scores to Availability.FULL
+        return scores to if (tokens.any { it.estimated }) Availability.TOPK_ONLY else Availability.FULL
     }
 
     /**

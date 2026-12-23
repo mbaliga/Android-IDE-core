@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
  * Raw sockets (not a mock-server library) so a test controls the bytes exactly: status,
  * headers, chunk framing, mid-codepoint TCP splits and abrupt connection drops.
  */
-class FakeProviderServer(private val reply: Reply) : AutoCloseable {
+class FakeProviderServer(private val first: Reply, private val then: Reply = first) : AutoCloseable {
 
     /** What to send back. [body] is written as one chunked-encoding chunk, in [splitAt] pieces. */
     class Reply(
@@ -65,6 +65,7 @@ class FakeProviderServer(private val reply: Reply) : AutoCloseable {
             if (n < 0) break
             read += n
         }
+        val reply = if (requests.isEmpty()) first else then
         requests.add(Captured(head.toString().trimEnd(), String(body, Charsets.UTF_8)))
 
         val out = s.getOutputStream()

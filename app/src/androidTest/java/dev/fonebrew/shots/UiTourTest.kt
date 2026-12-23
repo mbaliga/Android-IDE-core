@@ -25,6 +25,8 @@ import dev.fonebrew.data.docs.AddResult
 import dev.fonebrew.docs.SamplePdf
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
+import dev.fonebrew.domain.cloud.CloudProvider
+import dev.fonebrew.domain.cloud.ProviderKind
 import dev.fonebrew.domain.docs.DocMetadata
 import dev.fonebrew.domain.docs.DocPlace
 import dev.fonebrew.domain.docs.DocRef
@@ -155,6 +157,10 @@ class UiTourTest {
 
         seedChats()
         stop("02-chat-reply") { room("Chats"); tap("Plan a weekend in Hampi") }
+        stop("02-chat-versions") { tap("Versions"); tap("What did it come to?") }
+        back()
+        stop("02-chat-limit") { tap("This conversation"); tap("What this chat may spend") }
+        back()
         seedDocument()
         seedRuns()
         stop("02-chat-document") { room("Chats"); tap("How often is a scaffold inspected?") }
@@ -168,6 +174,8 @@ class UiTourTest {
         back()
         stop("02-chats") { room("Chats") }
         stop("02-chats-projects") { tap("Projects") }
+        stop("02-chats-tidy") { tap("Tidy up") }
+        back()
         back()
 
         stop("02-search") {
@@ -190,9 +198,16 @@ class UiTourTest {
         stop("03-settings-model-list") { tap("Models"); byLabel("Get the newest").performScrollTo() }
         stop("03-settings-me") { tap("General"); tap("Me · Myself · I") }
         back()
+        val groq = CloudProvider("tour-groq", "Groq", ProviderKind.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", 131_072)
+        container.providerStore.upsert(groq, "not-a-real-key")
+        container.freeAllowanceStore.setOn(true)
+        container.freeAllowanceStore.toggle(groq.id)
         stop("03-settings-free") { tap("Models"); tap("Cloud, your key"); tap("Free tiers") }
         back()
         back()
+        container.freeAllowanceStore.toggle(groq.id)
+        container.freeAllowanceStore.setOn(false)
+        container.providerStore.remove(groq.id)
         stop("04-todo") { room("To-do") }
         back()
         stop("05-develop") { room("Develop") }
@@ -285,6 +300,7 @@ class UiTourTest {
         add("tour-2", "tour-1", Role.ASSISTANT, "Two days is enough for the main ruins.\n\n**Saturday:** Virupaksha temple at sunrise, then the bazaar.\n\n**Sunday:** Vittala temple early, before the heat.", 5_300_000)
         add("tour-3", "tour-2", Role.USER, "Which day is quieter?", 5_200_000)
         add("tour-4", "tour-3", Role.ASSISTANT, "Sunday morning, if you're at Vittala by seven.", 5_100_000)
+        add("tour-4b", "tour-3", Role.ASSISTANT, "Both are busy in winter. Go on a weekday if you can.", 5_150_000)
         add("tour-5", null, Role.USER, "Turn these notes into a checklist", 90_000_000)
         add("tour-6", "tour-5", Role.ASSISTANT, "- Book the hall\n- Confirm the caterer\n- Print the badges", 89_000_000)
         suspend fun used(node: String, model: String, provenance: Provenance, tokensIn: Long, tokensOut: Long, cost: Long) = container.ledgerStore.append(
@@ -334,6 +350,6 @@ class UiTourTest {
 
     private companion object {
         const val DIR = "/sdcard/Pictures/fonebrew-shots"
-        const val MIN_SHOTS = 48
+        const val MIN_SHOTS = 53
     }
 }

@@ -30,6 +30,7 @@ open class FonebrewApp : Application() {
             container = AppContainer(this)
             container.let { dev.fonebrew.service.WorkNoticePoster(this, it.sessionStore.finishedNotices, it.backgroundJobs, it.agentReview, it.generationStatus, it.copiesByItself.kept).start(it.workScope) }
             container.copiesByItself.schedule()
+            container.startOrganiser()
             container.loopsByThemselves.resume()
         } catch (e: Throwable) {
             CrashRecovery.captureInitError(this, appLabel = "Fonebrew", e)

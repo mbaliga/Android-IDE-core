@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.asystemofcells.interactionmode.InteractionMode
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.ui.layout.ProvideDisplayEnvironment
@@ -43,12 +44,15 @@ fun AppRoot(dark: Boolean) {
     // which shell shows is unchanged (docs/design/docked-layout.md; the desktop shell is later).
     ProvideDisplayEnvironment {
         Box(Modifier.fillMaxSize()) {
-            when {
+            val hidden = container.incognito.state.collectAsState().value != null
+            // Behind an incognito chat the rest is out of reach for a screen reader too.
+            Box(if (hidden) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) { when {
                 showSplash -> FonebrewSplash(dark = dark, onFinished = { showSplash = false })
                 !onboarded -> OnboardingScreen(onDone = { container.sessionStore.setOnboardingDone() })
                 interactionMode == InteractionMode.REGULAR -> RegularShell()
                 else -> SpatialRoot()
-            }
+            } }
+            if (!showSplash) dev.fonebrew.ui.chat.IncognitoHost()
             // Visible-at-launch build-identity signal (permanent — keep in every build).
             VersionBadge(modifier = Modifier.align(Alignment.BottomStart))
         }

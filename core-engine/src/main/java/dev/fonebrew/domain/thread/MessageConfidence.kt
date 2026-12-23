@@ -30,6 +30,9 @@ object MessageConfidence {
      *  [String.toDoubleOrNull]) — never present in metadata when [fromEntropies] returns null. */
     const val METADATA_KEY = "confidence"
 
+    /** Set beside [METADATA_KEY] when the figures were estimated from a cloud model's likeliest few choices. */
+    const val ESTIMATED_KEY = "confidenceEstimated"
+
     /**
      * Mean of every token's [Confidence.fromEntropy] this turn reported; `null` if none of
      * [entropies] carried one (never averages a partial/empty set into a fake number — the same

@@ -176,6 +176,8 @@ internal class ChatHarness(
             shellExec = shell::run,
             photoStore = if (realPhotoDecode) null else photos::store,
             documents = documents,
+            chatLimits = dev.fonebrew.data.ChatLimitStore(context),
+            pickUp = dev.fonebrew.data.PickUpStore(context),
         )
     }
 

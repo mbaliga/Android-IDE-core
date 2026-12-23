@@ -1,5 +1,6 @@
 package dev.fonebrew.inference
 
+import dev.fonebrew.data.FreeAllowanceStore
 import dev.fonebrew.data.LocalModel
 import dev.fonebrew.data.LocalModelStore
 import dev.fonebrew.data.ProviderStore
@@ -26,7 +27,12 @@ class ModelRegistry(
     /** True once the onboarding wizard's [dev.fonebrew.flavor.GeminiNano] probe has
      *  confirmed on-device Gemini Nano actually works on this phone — never assumed. */
     private val aiCoreEnabled: () -> Boolean = { false },
+    /** Who would answer on a free allowance now: null when that is off, NOBODY's null provider when none has room. */
+    private val freeAllowance: () -> FreeSeat? = { null },
 ) {
+    /** The free allowances, turned on; [provider] is the one that has room now. */
+    class FreeSeat(val provider: CloudProvider?)
+
 
     fun allSpecs(): List<ModelSpec> =
         locals.models.value.map { it.toSpec() } +
@@ -34,10 +40,18 @@ class ModelRegistry(
             (if (aiCoreEnabled()) listOf(aiCoreNanoSpec()) else emptyList()) +
             providers.providers.value.map { it.toSpec() }
 
-    fun byId(id: String): ModelSpec? = allSpecs().firstOrNull { it.id == id }
+    /** [FreeAllowanceStore.MODEL_ID] gives the model of whoever has room now, or one that can't run when nobody has. */
+    fun byId(id: String): ModelSpec? =
+        if (id == FreeAllowanceStore.MODEL_ID) freeAllowance()?.let { it.provider?.toSpec() ?: NOBODY_FREE }
+        else allSpecs().firstOrNull { it.id == id }
 
     val models: List<ModelSpec> get() = allSpecs()
 }
+
+private val NOBODY_FREE = ModelSpec(
+    id = FreeAllowanceStore.MODEL_ID, displayName = "Free allowances", family = "cloud", contextWindow = 8192,
+    tokenizerId = "cloud:none", templateId = TemplateId.PLAIN, runtime = Runtime.CLOUD, watched = true,
+)
 
 /** The echo dev stand-ins (debug builds only): run the chat loop with no native lib. */
 fun echoDevSpecs(): List<ModelSpec> = listOf(

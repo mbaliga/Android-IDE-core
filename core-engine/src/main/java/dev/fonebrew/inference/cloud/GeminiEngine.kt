@@ -5,6 +5,7 @@ import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.cloud.CloudProvider
 import dev.fonebrew.domain.cloud.Source
+import dev.fonebrew.domain.inspect.ProviderLogprobs
 import dev.fonebrew.domain.tree.Attachments
 import dev.fonebrew.domain.tree.Conversations
 import okhttp3.MediaType.Companion.toMediaType
@@ -40,13 +41,18 @@ class GeminiEngine(
     private val webSearchEnabled: Boolean = false,
 ) : CloudEngine(provider, apiKey) {
 
-    override fun buildRequest(messages: List<MessageNode>, params: SamplingParams): Request {
+    override val asksForLogprobs = true
+
+    override fun tokensOf(data: String, text: String) = ProviderLogprobs.fromGemini(data, text)
+
+    override fun buildRequest(messages: List<MessageNode>, params: SamplingParams, askLogprobs: Boolean): Request {
         val body = buildGeminiRequestBody(
             messages,
             params,
             supportsSampling = provider.kind.supportsSampling,
             supportsVision = provider.supportsVision,
             webSearchEnabled = webSearchEnabled,
+            askLogprobs = askLogprobs,
         )
 
         val url = provider.baseUrl.trimEnd('/') +
@@ -147,6 +153,7 @@ internal fun buildGeminiRequestBody(
     supportsSampling: Boolean,
     supportsVision: Boolean = false,
     webSearchEnabled: Boolean = false,
+    askLogprobs: Boolean = false,
 ): JSONObject {
     val contents = JSONArray()
     for (m in messages) {
@@ -174,6 +181,7 @@ internal fun buildGeminiRequestBody(
             .put("temperature", params.temperature.toDouble())
             .put("topP", params.topP.toDouble())
     }
+    if (askLogprobs) ProviderLogprobs.askGemini(generationConfig)
     body.put("generationConfig", generationConfig)
 
     if (webSearchEnabled) {

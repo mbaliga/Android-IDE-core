@@ -9,6 +9,7 @@ import dev.fonebrew.domain.cloud.Source
 import dev.fonebrew.domain.cost.UsageAccumulator
 import dev.fonebrew.domain.cost.UsageReport
 import dev.fonebrew.domain.cost.UseMeter
+import dev.fonebrew.domain.inspect.ProviderLogprobs
 import dev.fonebrew.inference.InferenceEngine
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -27,9 +28,9 @@ import kotlin.math.ceil
  * specifics (request shape, how a delta is pulled from an event) are the subclass's
  * job.
  *
- * Cloud turns carry **no logprobs** (handoff §3), so [supportsLogprobs] is false
- * and [GeneratedToken.entropy] is always null — the token-internals layer goes
- * dark, which is itself honest data the self-observation tool surfaces (§5c).
+ * How sure the model was of each token is asked for only when [wantsLogprobs] says the owner
+ * is looking, and only of the kinds that document an answer ([asksForLogprobs]). A model that
+ * refuses the question is asked again without it, once, and not asked it again.
  * Token counts are a coarse chars/4 estimate since the provider exposes no
  * tokenizer.
  */
@@ -39,7 +40,16 @@ abstract class CloudEngine(
 ) : InferenceEngine {
 
     override val tokenizerId: String = "cloud:${provider.model}"
-    override val supportsLogprobs: Boolean = false
+    override val supportsLogprobs: Boolean get() = asksForLogprobs && wantsLogprobs() && !refused
+
+    /** Whether the owner has the confidence view on. Set by [CloudEngineFactory]. */
+    var wantsLogprobs: () -> Boolean = { false }
+
+    /** Whether this kind of provider documents a way to ask how sure the model was. */
+    protected open val asksForLogprobs: Boolean = false
+
+    private val refusalKey get() = "${provider.baseUrl} ${provider.model}"
+    private val refused: Boolean get() = refusalKey in REFUSED_LOGPROBS
     override val supportsSamplingParams: Boolean = provider.kind.supportsSampling
     override val isLoaded: Boolean = true
 
@@ -112,12 +122,15 @@ abstract class CloudEngine(
         sessionSavePath: String?,
     ): Flow<GeneratedToken> = callbackFlow {
         meter?.check() // before anything leaves the phone
-        val request = buildRequest(messages, params)
+        var asking = supportsLogprobs
+        var said = false
         val usage = UsageAccumulator()
         lastUsage = UsageReport.ZERO
         val sources = mutableListOf<Source>()
         lastSources = emptyList()
         wasPaused = false
+        var source: EventSource? = null
+        lateinit var ask: () -> Unit
         val listener = object : EventSourceListener() {
             override fun onEvent(es: EventSource, id: String?, type: String?, data: String) {
                 runCatching { usageOf(type, data) }
@@ -151,7 +164,12 @@ abstract class CloudEngine(
                 val text = runCatching { parseDelta(type, data) }
                     .onFailure { logSseParseFailure("parseDelta", type, it) }
                     .getOrNull()
-                if (!text.isNullOrEmpty()) trySend(GeneratedToken(text))
+                if (text.isNullOrEmpty()) return
+                said = true
+                val tokens = if (!asking) null else runCatching { tokensOf(data, text) }
+                    .onFailure { logSseParseFailure("tokensOf", type, it) }
+                    .getOrNull()
+                (tokens ?: listOf(GeneratedToken(text))).forEach { trySend(it) }
             }
 
             override fun onClosed(es: EventSource) {
@@ -164,15 +182,26 @@ abstract class CloudEngine(
                 val detail = response?.let { r ->
                     runCatching { r.body?.string() }.getOrNull()?.let { redact(it) }?.take(500)
                 }
+                if (asking && !said && ProviderLogprobs.refusesLogprobs(response?.code, detail)) {
+                    REFUSED_LOGPROBS += refusalKey
+                    asking = false
+                    ask()
+                    return
+                }
                 close(t ?: IllegalStateException("Cloud request failed: ${response?.code} $detail"))
             }
         }
-        val source = EventSources.createFactory(client).newEventSource(request, listener)
+        ask = { source = EventSources.createFactory(client).newEventSource(buildRequest(messages, params, asking), listener) }
+        ask()
         // Counted however the stream ends: a reply that was stopped halfway was still paid for.
-        awaitClose { source.cancel(); meter?.used(usage.current) }
+        awaitClose { source?.cancel(); meter?.used(usage.current) }
     }
 
-    protected abstract fun buildRequest(messages: List<MessageNode>, params: SamplingParams): Request
+    /** [askLogprobs] is only ever true where [asksForLogprobs] is. */
+    protected abstract fun buildRequest(messages: List<MessageNode>, params: SamplingParams, askLogprobs: Boolean): Request
+
+    /** One event's text as tokens that say how sure the model was, where the event carries that. */
+    protected open fun tokensOf(data: String, text: String): List<GeneratedToken> = listOf(GeneratedToken(text))
 
     /** True when this event marks end-of-stream. Default: OpenAI's "[DONE]". */
     protected open fun isDone(type: String?, data: String): Boolean = data.trim() == "[DONE]"
@@ -206,6 +235,11 @@ abstract class CloudEngine(
     /** Strip this engine's API key from any string headed for a message or a log line. */
     private fun redact(text: String): String =
         if (apiKey.isBlank()) text else text.replace(apiKey, "[redacted-key]")
+
+    private companion object {
+        /** The models that refused to say how sure they were, for as long as the app is running. */
+        val REFUSED_LOGPROBS: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    }
 }
 
 /**
