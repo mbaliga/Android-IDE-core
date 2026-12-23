@@ -113,10 +113,10 @@ object WhoAnswers {
         append("The message is only to be sorted, not answered. Which number fits it best? Answer with the number alone.")
     }
 
-    /** A number. A model made to think first may open and close its thinking, empty, since it is lost without that. */
+    /** A number. A model made to think first may open and close its thinking, empty and spelled the way it was taught. */
     fun grammar(among: Int): String =
         "root ::= thought? (" + (1..among).joinToString(" | ") { "\"$it\"" } + ")\n" +
-            "thought ::= \"<think>\" \"\\n\" \"\\n\"? \"</think>\" \"\\n\"? \"\\n\"?"
+            "thought ::= \"<think>\\n\\n</think>\\n\\n\""
 
     /** The number in [answer], counted from 0, or null. */
     fun read(answer: String, among: Int): Int? = Regex("[0-9]+").find(answer)?.value?.toIntOrNull()?.minus(1)?.takeIf { it in 0 until among }

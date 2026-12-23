@@ -119,7 +119,12 @@ class Chooser(
 }
 
 /** Asks a loaded model for a number and nothing else, and reads how sure it was of the one it gave. */
-class OnPhonePicker(private val engine: InferenceEngine, private val name: String) : SeatPicker {
+class OnPhonePicker(
+    private val engine: InferenceEngine,
+    private val name: String,
+    /** Every piece as it comes, for a test to look at. */
+    private val heard: (GeneratedToken) -> Unit = {},
+) : SeatPicker {
     override suspend fun pick(question: String, among: Int): Picked? {
         val said = StringBuilder()
         var sure: Double? = null
@@ -127,6 +132,7 @@ class OnPhonePicker(private val engine: InferenceEngine, private val name: Strin
             listOf(MessageNode("choose-0", null, Role.USER, question, createdAt = 0)),
             SamplingParams(temperature = 0f, topK = 1, repeatPenalty = 1f, maxTokens = 12, grammar = WhoAnswers.grammar(among)),
         ).transformWhile<GeneratedToken, Unit> { t ->
+            heard(t)
             if (sure == null && t.text.any(Char::isDigit)) sure = t.logprob?.let { Math.exp(it.toDouble()) }
             said.append(t.text)
             WhoAnswers.read(said.toString(), among) == null
