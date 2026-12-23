@@ -37,8 +37,8 @@ env:
 
 jobs:
   app:
-    # One Mac for all of it: GitHub lends few, and the shared code then compiles once. This one asks for the older
-    # image and the other job for the newer, so that a queue for one doesn't hold up both.
+    # One Mac for all of it: GitHub lends few, and the shared code then compiles once. The older
+    # image has Xcode 26 too and a shorter queue.
     name: The app and its tests, on a simulated iPhone
     runs-on: macos-15
     permissions: { contents: write }   # for the branch of pictures
@@ -137,7 +137,7 @@ jobs:
 
   phone:
     name: The app for a real iPhone, unsigned
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -145,6 +145,8 @@ jobs:
       - run: git submodule update --init --depth 1 core-engine/src/main/cpp/llama.cpp
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with: { distribution: temurin, java-version: "17", cache: gradle, cache-dependency-path: "portable/**/*.gradle.kts" }
+      - name: The newest Xcode 26 on this Mac
+        run: x=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); echo "DEVELOPER_DIR=$x/Contents/Developer" >> "$GITHUB_ENV"; echo "$x"
       - name: A small model answers through the same bridge
         run: |
           src=core-engine/src/main/cpp/llama.cpp
