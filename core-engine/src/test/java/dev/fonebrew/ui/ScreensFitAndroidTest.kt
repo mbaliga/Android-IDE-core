@@ -31,7 +31,7 @@ class ScreensFitAndroidTest(private val name: String, private val places: Int) {
         }
 
         private fun eachClass(use: (DataInputStream) -> Unit) {
-            val home = File(Class.forName("dev.fonebrew.ui.ChatScreenKt").protectionDomain.codeSource.location.toURI())
+            val home = File(Class.forName("dev.fonebrew.ui.ChatScreenKt").protectionDomain!!.codeSource.location.toURI())
             if (home.isDirectory) File(home, "dev/fonebrew/ui").walkTopDown().filter { it.extension == "class" }.forEach { f -> f.inputStream().buffered().use { use(DataInputStream(it)) } }
             else ZipFile(home).use { z -> z.entries().asSequence().filter { it.name.startsWith("dev/fonebrew/ui/") && it.name.endsWith(".class") }.forEach { e -> z.getInputStream(e).buffered().use { use(DataInputStream(it)) } } }
         }
