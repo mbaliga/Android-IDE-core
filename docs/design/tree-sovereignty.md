@@ -22,9 +22,12 @@ entirely without losing anything.**
 One file per node — nodes are immutable, so files are *created, never edited*:
 
 ```
-aarso/manifest.json            { "format": "aarso-tree", "version": 1 }
-aarso/nodes/<nodeId>.json      one node each
+fonebrew/manifest.json         { "format": "fonebrew-tree", "version": 1 }
+fonebrew/nodes/<nodeId>.json   one node each
 ```
+
+Copies made before the app was called Fonebrew have the same files under `aarso/`. They are still read, and
+never written.
 
 A node file (see `TreeArchive`):
 

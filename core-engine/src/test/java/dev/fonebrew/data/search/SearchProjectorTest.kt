@@ -98,12 +98,12 @@ class SearchProjectorTest {
             tree,
             starredRoots = setOf("u1"),
             archivedRoots = setOf("u1"),
-            projects = mapOf("u1" to "Aarso"),
+            projects = mapOf("u1" to "Fonebrew"),
             ledgerByConversation = emptyMap(),
         ).single()
         assertTrue(row.starred)
         assertTrue(row.archived)
-        assertEquals("Aarso", row.projectId)
+        assertEquals("Fonebrew", row.projectId)
     }
 
     @Test fun `unstarred unarchived unassigned conversation has empty facets`() {

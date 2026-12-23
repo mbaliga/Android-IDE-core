@@ -107,7 +107,7 @@ this repo ships, since the full SARIF 2.1.0 object model is out of scope to rede
   "level": "error",
   "message": { "text": "Hardcoded credential-shaped string detected." },
   "locations": [
-    { "physicalLocation": { "artifactLocation": { "uri": "app/src/main/java/dev/aarso/data/Config.kt" }, "region": { "startLine": 42 } } }
+    { "physicalLocation": { "artifactLocation": { "uri": "app/src/main/java/dev/fonebrew/data/Config.kt" }, "region": { "startLine": 42 } } }
   ],
   "properties": {
     "scannerName": "Gitleaks",

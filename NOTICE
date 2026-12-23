@@ -1,5 +1,5 @@
-android-ide-core / Aarso / Workbench (dev.fonebrew) — Third-Party NOTICE
-========================================================================
+Fonebrew (android-ide-core, dev.fonebrew) — Third-Party NOTICE
+==============================================================
 
 This file lists the runtime dependencies packaged into the app (the `full`,
 `play` and `foss` dist flavors), grouped by license, and is generated from the gate's

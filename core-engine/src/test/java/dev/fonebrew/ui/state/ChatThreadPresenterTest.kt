@@ -44,7 +44,7 @@ class ChatThreadPresenterTest {
 
     @Test
     fun `active path projects root user assistant in order`() {
-        val root = node("root", null, Role.SYSTEM, "you are aarso", createdAt = t0)
+        val root = node("root", null, Role.SYSTEM, "you are fonebrew", createdAt = t0)
         val user = node("u1", "root", Role.USER, "hello", createdAt = t0 + 1)
         val asst = node("a1", "u1", Role.ASSISTANT, "hi there", modelId = "qwen", createdAt = t0 + 2)
         val tree = MessageTree(listOf(root, user, asst))

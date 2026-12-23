@@ -17,7 +17,7 @@ import dev.fonebrew.domain.bpmn.BpmnNodeKind
  * Each pattern is a valid BPMN 2.0 graph: it round-trips through
  * `domain/bpmn/BpmnArchive` (so it opens in any BPMN tool and syncs to the user's
  * Git host as `.bpmn`), carries its **provenance** in the start event's
- * `<aarso:meta>` extension, and is **model-agnostic** — nodes name a `role`, and
+ * `<fonebrew:meta>` extension, and is **model-agnostic** — nodes name a `role`, and
  * where model-diversity is the research point a `diversity` hint, but **no node
  * defaults to a watched cloud model** (CLAUDE.md #2: on-device is the default; the
  * user assigns models when a loop moves Unused → Running).

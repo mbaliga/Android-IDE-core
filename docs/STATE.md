@@ -11,9 +11,8 @@
 > **Current state (2026-11-11):** product **Fonebrew** (host app; "Workbench" is retired, "Aarso"
 > is only the inert self-reflection lens). **Version 0.4.1 (versionCode 32)** — the launch spine
 > reset of 2026-07-16; the old "v0.13.0" below is the pre-reset dev-line number and is historical.
-> **Source package `dev.fonebrew`** (`core-engine/src/main/java/dev/fonebrew/`); the installed
-> **applicationId is still `dev.aarso`** (play) / `dev.aarso.full` (full) for installed-base
-> continuity — `app/build.gradle.kts` says why. Modules: `:app` (thin shell), `:core-engine`
+> **Source package `dev.fonebrew`** (`core-engine/src/main/java/dev/fonebrew/`); the
+> **applicationId is `dev.fonebrew`** (play), `dev.fonebrew.full` (full) and `dev.fonebrew.foss` (F-Droid). Modules: `:app` (thin shell), `:core-engine`
 > (all app code + tests), `:sdengine`, `:hyle-probe`, `:watch-bridge`, `:watchbrew`; Hyle and
 > crash-recovery come from submodules via `includeBuild`. The JVM gate is **six tasks**
 > (`CLAUDE.md` "Building"; same as CI): `:core-engine:testFullDebugUnitTest`
@@ -38,7 +37,7 @@ on-device Claude Code with loop engineering," extending into a real **agentic ID
 propose+review+commit changes, drive devices like a Pi/Arduino), with **deterministic on-device
 search** across everything you've ever said to a model. Free and open to *build*; a paid
 "Studio" layer to *ship & sell* a product. Current build: **v0.4.1 (32)**, delivered on the
-`apk-dist` branch as `fonebrew-sd.apk` (+ `fonebrew-watch.apk`; the older `aarso-sd.apk` is pre-rename). The app compiles, all JVM tests pass, the full APK assembles; everything
+`apk-dist` branch as `fonebrew-sd.apk` (+ `fonebrew-watch.apk`). The app compiles, all JVM tests pass, the full APK assembles; everything
 runtime/device-side is **owner-verified only** (no device, board, or SSH host in CI).
 
 ---
@@ -60,7 +59,7 @@ the dependency direction sinks toward the routing engine.
 
 | Component | What it is | Source | Status |
 |---|---|---|---|
-| **Aarso / Workbench** (main app) | The computing environment: chat, models, loops, tree, agentic IDE | **Open core** (this repo, `mbaliga/mobile-llm`) | Shipping (v0.4.1 / 32; the v0.13.0 label is the pre-reset dev-line number) |
+| **Fonebrew** (main app) | The computing environment: chat, models, loops, tree, agentic IDE | **Open core** (this repo, `mbaliga/mobile-llm`) | Shipping (v0.4.1 / 32; the v0.13.0 label is the pre-reset dev-line number) |
 | **Hyle** | The render-side **design system** (tokens + contract; later the Compose atoms) | **Open** | **Done** — its own repo `mbaliga/Hyle-Design-System`, single source of `com.asystemofcells:hyle:0.2.0`, consumed here via git submodule + includeBuild (vendored copy deleted; `0.1.0` retired) |
 | **PM + authoring** | A companion project-management surface | not in this repo | New repo pending owner; code mostly lives in main today, to be carved out |
 | **Sound & haptics authoring** | A companion authoring app | **Open** | Not started here |
@@ -323,8 +322,7 @@ to 0.1.0 on 2026-07-16 and is now **0.4.1 (32)**).
 ---
 
 ## 10. Where things live (map)
-- `core-engine/src/main/java/dev/fonebrew/` (was `app/src/main/java/dev/aarso/` before the de-fork and
-  the package rename; `:app` is now a thin shell) — `domain/` (pure, JVM-tested: tree, council, bpmn, loop, diff,
+- `core-engine/src/main/java/dev/fonebrew/` (it was in `app/` before the de-fork; `:app` is now a thin shell) — `domain/` (pure, JVM-tested: tree, council, bpmn, loop, diff,
   device, git, ide, remote, **search** + `search/query/`), `data/` (Room tree, stores, repos,
   transports, AgentRepoRunner, DeviceRepo, **search/** — the FTS5 index, projector, indexer,
   retrieval), `inference/` (engines, cloud), `ui/` (rooms, loops, develop, codelens,

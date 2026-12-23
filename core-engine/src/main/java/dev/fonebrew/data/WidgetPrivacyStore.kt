@@ -39,8 +39,21 @@ class WidgetPrivacyStore(
         const val KEY_TASKS = "show_task_titles"
         const val KEY_LOOPS = "show_loop_names"
 
+        /** Read once, so that what was chosen before the app was called Fonebrew isn't lost. */
+        private const val BEFORE_THE_RENAME = "aarso.widget.privacy"
+
+        /** What to bring from the old file: the choices the new one doesn't have yet. */
+        fun carryOver(old: Map<String, *>, have: Set<String>): Map<String, Boolean> =
+            listOf(KEY_TASKS, KEY_LOOPS).filter { it !in have }.mapNotNull { k -> (old[k] as? Boolean)?.let { k to it } }.toMap()
+
         fun forContext(context: Context): WidgetPrivacyStore {
-            val prefs = context.applicationContext.getSharedPreferences("aarso.widget.privacy", Context.MODE_PRIVATE)
+            val app = context.applicationContext
+            val prefs = app.getSharedPreferences("fonebrew.widget.privacy", Context.MODE_PRIVATE)
+            val old = app.getSharedPreferences(BEFORE_THE_RENAME, Context.MODE_PRIVATE)
+            carryOver(old.all, prefs.all.keys).takeIf { it.isNotEmpty() }?.let { kept ->
+                // The old file goes only once the new one is really on disk.
+                if (prefs.edit().apply { kept.forEach { (k, v) -> putBoolean(k, v) } }.commit()) old.edit().clear().apply()
+            }
             return WidgetPrivacyStore(
                 read = { key -> if (prefs.contains(key)) prefs.getBoolean(key, false) else null },
                 write = { key, value -> prefs.edit().putBoolean(key, value).apply() },

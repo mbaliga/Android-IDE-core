@@ -50,7 +50,7 @@ each wrapped in a `ReferencePattern { id, title, source, summary, graph }`. They
 
 - **round-trip through `BpmnArchive`** (verified) — i.e. they are valid, transportable
   BPMN 2.0 that opens in any BPMN tool and syncs to the user's Git host as `.bpmn`;
-- carry **provenance** in the start event's `<aarso:meta>` (`source`, `summary`,
+- carry **provenance** in the start event's `<fonebrew:meta>` (`source`, `summary`,
   `pattern`, and the pattern's knob — `layers` / `samples` / `rounds`);
 - are **model-agnostic**: nodes carry a `role` and, where model-diversity is the
   research point, `diversity="encouraged"` — but **no node defaults to a watched
@@ -95,14 +95,14 @@ propose→critique→refine engine already built and Echo-tested.
 4. **No preset zoo.** If this becomes "generate 40 loops nobody inspects," it betrays
    legibility. Guardrail, enforced by the lifecycle: a distilled loop **always lands
    Unused** (must be opened/edited before it can run) and **always carries provenance**
-   in `<aarso:meta>` — *"distilled from `<source>` by `<model>` on `<date>`; these
+   in `<fonebrew:meta>` — *"distilled from `<source>` by `<model>` on `<date>`; these
    assumptions were made."* Influence stays visible; that's the binding rule, applied
    to method instead of chrome.
 
 ## What exists to build on (don't reinvent)
 
 - **`domain/bpmn/BpmnGraph.kt` + `BpmnArchive.kt`** — the loop model and its BPMN 2.0
-  transport; Fonebrew semantics ride in `<aarso:meta>` extension elements. The library's
+  transport; Fonebrew semantics ride in `<fonebrew:meta>` extension elements. The library's
   output target and its validity oracle.
 - **`domain/council/Workflow.kt`** (`WorkflowRunner`, `Expert`, `Stop`, `Generator`,
   `Gating`) — the refine-loop engine the distiller *is*.

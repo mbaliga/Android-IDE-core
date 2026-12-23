@@ -75,12 +75,13 @@ jobs:
             [ "$attempt" = 3 ] && exit 1
             sleep $((attempt * 20))
           done
-          mkdir -p "$RUNNER_TEMP/out" && cp app/build/outputs/apk/foss/release/*.apk "$RUNNER_TEMP/out/${{ matrix.name }}.apk"
-          sha256sum "$RUNNER_TEMP/out/${{ matrix.name }}.apk"
-          python3 .github/scripts/no_closed_google.py "$RUNNER_TEMP/out/${{ matrix.name }}.apk"
+          mkdir -p "$RUNNER_TEMP/out" && cp app/build/outputs/apk/foss/release/*.apk "$RUNNER_TEMP/out/fonebrew-foss-${{ matrix.name }}.apk"
+          sha256sum "$RUNNER_TEMP/out/fonebrew-foss-${{ matrix.name }}.apk"
+          python3 .github/scripts/no_closed_google.py "$RUNNER_TEMP/out/fonebrew-foss-${{ matrix.name }}.apk"
+          python3 -I .github/scripts/old_name.py "$RUNNER_TEMP/out/fonebrew-foss-${{ matrix.name }}.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: foss-${{ matrix.name }}
+          name: fonebrew-foss-${{ matrix.name }}
           path: ${{ runner.temp }}/out/*.apk
           retention-days: 5
 
@@ -94,8 +95,8 @@ jobs:
           submodules: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: foss-*
+          pattern: fonebrew-foss-*
           merge-multiple: true
           path: apks
       - name: Compare them, file by file
-        run: python3 .github/scripts/compare_apks.py apks/first.apk apks/second.apk
+        run: python3 .github/scripts/compare_apks.py apks/fonebrew-foss-first.apk apks/fonebrew-foss-second.apk

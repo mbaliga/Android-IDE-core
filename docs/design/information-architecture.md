@@ -131,7 +131,7 @@ data-flow visualization (which stage, done/running/blocked, data on edges).
 
 ## "Me / Myself / I" — the user meta  ⚠️ placement TBD
 Linked to the **Aarso mirror engine** (within-axis self-reflection). Contents:
-- **Drift & self-observation** (the Fonebrew engine). 🚫 **BLOCKED — binding rule 4 / GitHub
+- **Drift & self-observation** (the mirror engine). 🚫 **BLOCKED — binding rule 4 / GitHub
   Issue #2.** The §5b drift metric + §5c self-observation engine require the owner's idiolect
   baseline; *do not invent it.* The bounded inert `MirrorLens` seam may exist; the metric may
   not.

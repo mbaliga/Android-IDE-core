@@ -33,7 +33,7 @@ symptom from the Data Layer's rules, not one observed here.
       or publish either APK to `apk-dist`: the phone's native cross-compile was not attempted there
       and the container has no CMake. The first pair on `apk-dist` must be built together; see
       `CLAUDE.md` "APK delivery". The watch APK builds with `./gradlew :watchbrew:assembleFullDebug`,
-      output `watchbrew/build/outputs/apk/full/debug/watchbrew-full-debug.apk`, published as
+      output `watchbrew/build/outputs/apk/full/debug/fonebrew-watch-full-debug.apk`, published as
       `fonebrew-watch.apk`.)
 - [ ] Their signing certificates match. On a machine with the Android build-tools:
       `apksigner verify --print-certs fonebrew-sd.apk` and the same for `fonebrew-watch.apk`; the

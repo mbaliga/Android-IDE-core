@@ -27,10 +27,9 @@ dependencyResolutionManagement {
 
 // com.asystemofcells:crash-recovery and :interaction-mode are single-sourced from
 // mbaliga/Shared-Libraries-asoc, pinned as a git submodule at ./shared-libraries and composited
-// in via includeBuild. The shared libraries live under the `com.asystemofcells` group, NOT under
-// `dev.aarso`: Aarso is a distinct module of the constellation and does not lend its name to
-// shared infrastructure (see that repo's README, "Coordinate change"). Hyle's old
-// `dev.aarso:crash-recovery` tombstone is on a different group now, so it can no longer contend
+// in via includeBuild. The shared libraries live under the `com.asystemofcells` group, not
+// under any one app's name (see that repo's README, "Coordinate change"). Hyle's old crash-recovery
+// tombstone is on a different group now, so it can no longer contend
 // with shared-libraries for the same coordinate; the explicit substitutions below stay anyway
 // because they make each composite offer exactly what it is meant to. Update the pin with:
 //   git -C shared-libraries fetch && git -C shared-libraries checkout <sha> && git add shared-libraries
@@ -53,8 +52,8 @@ includeBuild("shared-libraries") {
 //   git -C hyle-design-system fetch && git -C hyle-design-system checkout <sha> && git add hyle-design-system
 //
 // Explicit substitution, scoped to exactly what this includeBuild provides (:hyle). Its
-// :crash-recovery module is only a tombstone for the retired `dev.aarso:crash-recovery`
-// coordinate and must never be picked up as a real dependency.
+// :crash-recovery module is only a tombstone for a retired coordinate
+// and must never be picked up as a real dependency.
 includeBuild("hyle-design-system") {
     dependencySubstitution {
         substitute(module("com.asystemofcells:hyle")).using(project(":hyle"))

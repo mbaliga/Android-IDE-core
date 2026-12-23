@@ -97,9 +97,9 @@ class SearchIndexerSyncTest {
         val handle = freshIndex(listOf(row("a", projectId = null)))
         assertEquals(listOf("a"), ids(handle, "gradle is:orphan"))
 
-        SearchIndexer.sync(handle.database, listOf(row("a", projectId = "Aarso")), NOW)
+        SearchIndexer.sync(handle.database, listOf(row("a", projectId = "Fonebrew")), NOW)
         assertEquals(emptyList<String>(), ids(handle, "gradle is:orphan"))
-        assertEquals(listOf("a"), ids(handle, "gradle project:aarso"))
+        assertEquals(listOf("a"), ids(handle, "gradle project:fonebrew"))
     }
 
     @Test fun `a turn-count change is picked up`() {

@@ -57,7 +57,7 @@ honest about the no-device build environment).
 - **`domain/council/Workflow.kt`** (`Generator`/`Expert`/`Stop`/`WorkflowRunner`)
   + `WorkflowRunnerTest` — the refine-loop engine vs a fake generator. (headless)
 - **`domain/bpmn/`** (`BpmnGraph`, `BpmnArchive`) + `EscalationBpmn` — loops ("Loops")
-  serialize to **standard BPMN 2.0** with `<aarso:meta>` extension elements; the
+  serialize to **standard BPMN 2.0** with `<fonebrew:meta>` extension elements; the
   Cost-gate is a macro that ⇄ a gateway + approval-tasks. `BpmnArchiveTest`,
   `EscalationBpmnTest` (full round-trip). The transport format for loop definitions.
   (headless — see `workflow-builder.md` §1/§3.)

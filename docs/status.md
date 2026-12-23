@@ -162,7 +162,7 @@ controls; it presents material whose physics you read for yourself.
 | Cloud SSE streaming | `inference/cloud/{Anthropic,OpenAI,Gemini}Engine` | any vendor; watched badge |
 | Council / multi-model | `domain/council/Agent`, `WorkflowRunner` | fan-out, personas, model-diversity modes |
 | Loop engine (headless) | `domain/council/Workflow`, `Escalation`, `CostEstimator` | objective→propose→critique→refine; escalation gates; AGENT/human rungs |
-| BPMN serialisation | `domain/bpmn/{BpmnGraph,BpmnArchive}` | loops as BPMN 2.0 XML with `<aarso:meta>`; DI bounds; round-trip tested |
+| BPMN serialisation | `domain/bpmn/{BpmnGraph,BpmnArchive}` | loops as BPMN 2.0 XML with `<fonebrew:meta>`; DI bounds; round-trip tested |
 | Progressive disclosure | `domain/disclosure/Disclosure` | CORE/STUDIO/POWER tiers; mandatory surfaces can't be hidden |
 | SD image generation | `sdengine/`, `inference/image/SdImageEngine` | DreamShaper8 / SD1.5 / SDXL-Turbo |
 | Cloud image generation | `inference/image/{GptImage1,StabilitySD3,ImagenEngine}` | watched |

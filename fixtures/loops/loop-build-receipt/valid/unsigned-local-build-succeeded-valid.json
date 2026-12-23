@@ -87,7 +87,7 @@
   },
   "signatureAction": null,
   "builderProducer": {
-    "name": "aarso-loop-builder",
+    "name": "fonebrew-loop-builder",
     "version": "1.0.0",
     "instanceId": "android-full-debug"
   },

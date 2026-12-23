@@ -17,8 +17,8 @@ def good():
     return [
         ident("fonebrew-full-debug.apk", "full", "phone", "dev.fonebrew.full", [KEY]),
         ident("fonebrew-play-debug.apk", "play", "phone", "dev.fonebrew", [KEY]),
-        ident("watchbrew-full-debug.apk", "full", "watch", "dev.fonebrew.full", [KEY]),
-        ident("watchbrew-play-debug.apk", "play", "watch", "dev.fonebrew", [KEY]),
+        ident("fonebrew-watch-full-debug.apk", "full", "watch", "dev.fonebrew.full", [KEY]),
+        ident("fonebrew-watch-play-debug.apk", "play", "watch", "dev.fonebrew", [KEY]),
     ]
 
 

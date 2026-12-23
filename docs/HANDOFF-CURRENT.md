@@ -1,4 +1,4 @@
-# aarso — Detailed Handoff (current)
+# Fonebrew — Detailed Handoff (current)
 
 > **Supersedes `docs/HANDOFF.md`** (dated 2026-06-21, pre-split). This is the authoritative,
 > detailed state of the app against the **Consolidated Build Brief**, after the constellation
@@ -25,8 +25,8 @@
 > **Brand supersedes "FoneBru" (2026-07-16):** the display brand is **"Fonebrew"** — owner legal
 > research found "Bru" is HUL-owned and litigious in India; "Fonebrew" (coffee-evocative) was
 > chosen instead, domains `fonebrew.dev` + `fonebrew.app` secured. This supersedes the "FoneBru"
-> ruling above and in `docs/CORE_PHASES.md` §Invariants 7. `applicationId`/package stay `dev.aarso`
-> (unaffected — display-only rename); this build establishes `dev.aarso` as canonical.
+> ruling above and in `docs/CORE_PHASES.md` §Invariants 7. `applicationId` and package
+> followed in November 2026 and are `dev.fonebrew`.
 >
 > **P2 — Watchlist — REMOVED (2026-07-17):** the Watch tab (`WatchedItemEntity`/`WatchDao`/
 > `WatchStore` substrate, `ProductRoomFree`'s Watch tab, `WatchKind`/`WatchDue`/`WatchSeeds`) has
@@ -129,10 +129,10 @@
   git-proxy blocks out-of-scope GitHub, but `codeload.github.com` tarballs work — pull the pinned
   commits (`app/src/main/cpp/llama.cpp` @ `5343f450`, `sdengine/.../stable-diffusion.cpp` @
   `cfbc19d1`, SD's `ggml` @ `0ce7ad34`).
-- **Flavors:** `full` (sideload, appId `dev.aarso.full`) / `play` (policy-safe, appId `dev.aarso`).
+- **Flavors:** `full` (sideload, appId `dev.fonebrew.full`) / `play` (policy-safe, appId `dev.fonebrew`).
 - **Invariants (never regress):** no telemetry/phone-home ever · on-device default, cloud = a
   visible **watched object** · keys/credentials Keystore-encrypted, never logged, never exported by
-  default · **Council never "MoE"** · no aarso backend/build-farm/store-account/payment-backend
+  default · **Council never "MoE"** · no Fonebrew backend/build-farm/store-account/payment-backend
   (use the user's runner/CI + accounts) · user owns the substrate (exportable tree; projects =
   repos; unbind/delete never touches their git) · consume **Hyle tokens**, not literals · never
   claim on-device behaviour works.
@@ -297,7 +297,7 @@ Tabs over one git-like tree:
 ## 7. Develop (bottom room) ✅ restructured — `ui/develop/DevelopRoom.kt`
 
 Tabs are now **exactly Hardware / Files / Terminal / Audit** (brief §7). Underlying spine: the
-brain/runner split (on-device orchestration; heavy compute on the user's runner; **no aarso build
+brain/runner split (on-device orchestration; heavy compute on the user's runner; **no Fonebrew build
 farm**).
 
 - **Hardware** ✅ 🟡 — former Devices facet (`HardwareFacet`): the four control paths (Pi-over-SSH,
@@ -312,7 +312,7 @@ farm**).
 - **Audit** ✅ (`AuditFacet` + JVM-tested `domain/audit/AuditChecklist`) — a **to-do list of
   checks, not a scanner**. Default checklist across categories; "Run" fires the check as a **prompt
   into Chat** (via `SharedIntake`); Pass/Fail/Skip record outcome; an **external-QA-app** connect is
-  a stub (watched). aarso doesn't build heavy scanners.
+  a stub (watched). Fonebrew doesn't build heavy scanners.
 - **DELETED:** the "Agent" mode (review lives in Files); the **Cost** tab (→ Loops); **Builds**
   (→ Tree).
 - **Launch** (store-publish) is the **paid Studio** tab via `DevelopTabs` (S2 seam) — not in core.

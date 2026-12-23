@@ -22,7 +22,7 @@ upgrade in verification rigor WP-2's earlier addendum brought to WP-1/WP-1L.
 
 ## 0. What was built
 
-New files, all under `core-engine/src/main/java/dev/aarso/`:
+New files, all under `core-engine/src/main/java/dev/fonebrew/`:
 
 - `domain/contracts/JsonInterop.kt` — `org.json` interop helpers (`optStringOrNull`,
   `optLongOrNull`, `optJSONObjectOrNull`) plus `jsonValueToKotlin`/`kotlinValueToJson` recursive

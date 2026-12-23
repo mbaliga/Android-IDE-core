@@ -50,7 +50,7 @@ class FacetEvaluatorTest {
     @Test fun `is orphan means no project`() {
         assertTrue(matches("is:orphan", subject(projectId = null)))
         assertTrue(matches("is:orphan", subject(projectId = "  ")))
-        assertFalse(matches("is:orphan", subject(projectId = "Aarso")))
+        assertFalse(matches("is:orphan", subject(projectId = "Fonebrew")))
     }
 
     @Test fun `has image and has code`() {
@@ -103,8 +103,8 @@ class FacetEvaluatorTest {
     // ---- project / model ----
 
     @Test fun `project matches case-insensitively`() {
-        assertTrue(matches("project:Aarso", subject(projectId = "aarso")))
-        assertFalse(matches("project:Aarso", subject(projectId = "Hyle")))
+        assertTrue(matches("project:Fonebrew", subject(projectId = "fonebrew")))
+        assertFalse(matches("project:Fonebrew", subject(projectId = "Hyle")))
     }
 
     @Test fun `in is an alias for project`() {

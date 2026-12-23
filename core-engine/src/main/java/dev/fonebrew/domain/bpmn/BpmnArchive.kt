@@ -23,7 +23,7 @@ object BpmnArchive {
     private const val FONEBREW = "https://fonebrew.dev/bpmn"
 
     /** Pre-rename namespace — read-only, never written. Files and `.floop` packages in the wild carry it. */
-    private const val LEGACY_AARSO = "https://aarso.dev/bpmn"
+    private const val LEGACY = "https://aarso.dev/bpmn"
 
     fun write(g: BpmnGraph): String {
         val s = StringBuilder()
@@ -132,7 +132,7 @@ object BpmnArchive {
                 val kind = BpmnNodeKind.fromElement(c.localName) ?: continue
                 val ext = LinkedHashMap<String, String>()
                 childNS(c, BPMN, "extensionElements")?.let { ee ->
-                    (childNS(ee, FONEBREW, "meta") ?: childNS(ee, LEGACY_AARSO, "meta"))?.let { meta ->
+                    (childNS(ee, FONEBREW, "meta") ?: childNS(ee, LEGACY, "meta"))?.let { meta ->
                         val attrs = meta.attributes
                         for (j in 0 until attrs.length) {
                             val a = attrs.item(j)

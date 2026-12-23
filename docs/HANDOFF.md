@@ -1,6 +1,9 @@
 > **MERGE-NOTE (2026-08-21):** the launch line (`fix/models-carousel-and-terminal`) carries its own parallel history of this doc; this copy kept the dev line's version wholesale during reunification — reconcile when next editing.
 
-# Aarso — Handoff (complete)
+# Fonebrew — Handoff (complete)
+
+> Written when the app was called Aarso, which today is only the name of the mirror. The app's name was
+> brought up to date here on 23 December 2026; the rest is as it stood.
 
 > Single, self-contained handoff for any session (human or agent) picking this up.
 > Pairs with `CLAUDE.md` (binding rules) and `docs/status.md` (running snapshot) and
@@ -29,7 +32,7 @@
 
 ## 1. North star
 
-**Aarso** (*mirror*; package `dev.fonebrew`) is a **local-first Android app for working with
+**Fonebrew** (package `dev.fonebrew`) is a **local-first Android app for working with
 multiple AI models**, whose design thesis is **legibility + cognitive sovereignty** — a
 *tool-as-argument* artifact, not a generic chat client. One thesis sentence:
 
@@ -42,13 +45,13 @@ It is a **physics engine for thought**:
   you own your history (mirrored to your Git host), you make the surface yours.
 - **The loop is the product**: objective → propose → critique → refine, made visual,
   editable, named, shareable.
-- **Your repos, your builds**: Aarso is where you *develop* Android apps — browse code,
+- **Your repos, your builds**: Fonebrew is where you *develop* Android apps — browse code,
   run loops over it, see CI, install builds.
 - **Legibility over power**: non-technical users can read what it's doing and feel in
   control; nothing important is hidden.
 
 ### Expanded direction (owner, 2026-06-19)
-Aarso (esp. the Play build) is also an **agentic Android IDE** — conceive → build → test
+Fonebrew (esp. the Play build) is also an **agentic Android IDE** — conceive → build → test
 → launch an Android app **end-to-end from the phone** ("TikTok for Android app dev"),
 plus **project management** and **app-launch generation** in-app. Sequencing chosen:
 **foundation first, then the three pillars equally.** A fourth pillar, **Cost**, was added
@@ -94,14 +97,14 @@ stopping at the device/design/Issue-#2 ceiling (§E there). Package rename is de
 - JDK 17 (foojay resolver auto-provisions). `git submodule update --init --recursive`.
 - **Two product flavors** (`dist` dimension):
   - **`full`** (default; sideload/`apk-dist`): full catalog, all §7 tiers, in-app APK
-    install. appId `dev.aarso.full`.
+    install. appId `dev.fonebrew.full`.
   - **`play`** (Google Play): policy-safe catalog, no overlay/screen-capture, output
-    flagging, no `REQUEST_INSTALL_PACKAGES`. appId `dev.aarso`.
+    flagging, no `REQUEST_INSTALL_PACKAGES`. appId `dev.fonebrew`.
 - Commands: `./gradlew :app:testFullDebugUnitTest :app:testPlayDebugUnitTest :hyle:test`
   (both flavors must stay green); `:app:assembleFullDebug` (native, heavy);
   `:app:bundlePlayRelease` (AAB).
-- **APK delivery:** orphan branch **`apk-dist`** holds `aarso-sd.apk` (+ `hyle-probe.apk`),
-  force-pushed. Install URL: `https://github.com/mbaliga/mobile-llm/raw/apk-dist/aarso-sd.apk`
+- **APK delivery:** orphan branch **`apk-dist`** holds `fonebrew-sd.apk` (+ `hyle-probe.apk`),
+  force-pushed. Install URL: `https://github.com/mbaliga/mobile-llm/raw/apk-dist/fonebrew-sd.apk`
   (private repo).
 - **Environment honesty:** the build container compiles everything but has **no
   device/emulator**. All runtime behaviour (inference quality, image output, overlay/
@@ -133,7 +136,7 @@ stopping at the device/design/Issue-#2 ceiling (§E there). Package rename is de
 
 ```
 app/  (Kotlin + Compose, manual DI)
-  src/main/java/dev/aarso/
+  src/main/java/dev/fonebrew/
     domain/        pure JVM-tested logic:
       tree/ template/ catalog/ council/ prompt/ instrument/ model/ cloud/
       image/ codelens/ disclosure/ git/ builds/ bpmn/ material/
@@ -228,7 +231,7 @@ Legend: ✅ built & CI-green · 🟡 partial · 🔌 headless engine, UI/runtime
 ### 6.6 Launch generation  ✅ (this session)
 - `domain/launch/StoreListing` — Play title/short/full/what's-new within the real char
   limits; deterministic, rebrand-proof.
-- `docs/brand/` — clean-room "mirror" logo (`aarso-logo.svg`), adaptive-icon foreground,
+- `docs/brand/` — clean-room "mirror" logo (now `archive/mirror-seam-logo.svg`), adaptive-icon foreground,
   palette, raster-export notes.
 - UI: **Launch facet** — generated listing w/ live char-limit meters + Play checklist.
 - 📱 **Next:** feature graphic 1024×500, owner-captured screenshots; provider-generated copy.
