@@ -1,5 +1,9 @@
 package dev.fonebrew.data.organise
 
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
+import android.content.Context
 import dev.fonebrew.data.MessageTreeRepository
 import dev.fonebrew.data.OnPhoneWriter
 import dev.fonebrew.data.SessionStore
@@ -9,6 +13,8 @@ import dev.fonebrew.domain.organise.ChatFacts
 import dev.fonebrew.domain.organise.Organise
 import dev.fonebrew.domain.organise.Tidying
 import dev.fonebrew.domain.tree.MessageTree
+import dev.fonebrew.service.JobIds
+import dev.fonebrew.service.QuietJobService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,6 +46,7 @@ class Organiser(
     private var last: List<Before> = emptyList()
     private var waiting: Job? = null
     private var tidying: Job? = null
+    @Volatile private var chatting = false
 
     /** A chat got an answer. If nothing more happens in it for a while, it gets read once. */
     fun chatWentQuiet(rootId: String) {
@@ -60,11 +67,37 @@ class Organiser(
         scope.launch {
             var was = false
             busy.collect { now ->
+                chatting = now
                 if (now) waiting?.cancel()
                 else if (was) openChat()?.let { leaf -> repository.tree().pathToRoot(leaf).firstOrNull()?.let { chatWentQuiet(it.id) } }
                 was = now
             }
         }
+    }
+
+    /**
+     * Once a day while the phone charges and nobody is using it: reads what is still untidy. This one may load
+     * a model, because nothing is waiting for the phone then. It stops as soon as a chat needs the model.
+     */
+    suspend fun whileItCharges(busy: () -> Boolean = { chatting }) {
+        if (!store.state.value.on || busy() || tidying?.isActive == true) return
+        tidyUp()
+        val job = tidying ?: return
+        try {
+            while (job.isActive) { if (busy() || !store.state.value.on) { job.cancel(); break }; delay(LOOK_MS) }
+            job.join()
+        } finally { job.cancel() }
+    }
+
+    /** Has Android look once a day, for as long as this is on. */
+    fun schedule(context: Context) {
+        val jobs = context.applicationContext.getSystemService(JobScheduler::class.java) ?: return
+        if (!store.state.value.on) { jobs.cancel(JobIds.TIDY); return }
+        if (jobs.getPendingJob(JobIds.TIDY) != null) return
+        jobs.schedule(
+            JobInfo.Builder(JobIds.TIDY, ComponentName(context.applicationContext, QuietJobService::class.java))
+                .setPeriodic(24L * 60 * 60 * 1000).setRequiresCharging(true).setRequiresDeviceIdle(true).build(),
+        )
     }
 
     /** Reads every chat that has no name, tags or group yet. [spec] is a model the person picked for this; null uses one on this phone. */
@@ -148,6 +181,7 @@ class Organiser(
 
     private companion object {
         const val QUIET_MS = 90_000L
+        const val LOOK_MS = 500L
         const val MOST_AT_ONCE = 40
     }
 }

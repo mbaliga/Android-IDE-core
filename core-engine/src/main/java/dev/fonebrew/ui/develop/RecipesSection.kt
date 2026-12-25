@@ -63,7 +63,7 @@ fun RecipesSection(termuxReady: Boolean, onRunStep: (command: String) -> Unit, o
         Text(r.title, style = MaterialTheme.typography.labelLarge)
         Hint(r.summary)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            WireButton("Create example project", onClick = {
+            WireButton("Make the example", onClick = {
                 scope.launch {
                     runCatching {
                         val rec = container.projectRegistry.reserve("${r.id}-example", null)
@@ -71,8 +71,8 @@ fun RecipesSection(termuxReady: Boolean, onRunStep: (command: String) -> Unit, o
                         RecipeProjects.materialize(container.projectWorkspace(rec), r, androidFixtureSource(context))
                         container.projectGit.initWithCommit(dir.absolutePath, "Example project: ${r.title}", Identity("Fonebrew example", "example@fonebrew.invalid"))
                         container.projectRegistry.commit(rec)
-                        onMessage("Created ${rec.name}. Select it under Project, then run a step.")
-                    }.onFailure { onMessage("Could not create the example: ${it.message}") }
+                        onMessage("${rec.name} is made. Pick it above, then run a step.")
+                    }.onFailure { onMessage("The example could not be made. ${it.message}") }
                 }
             })
             r.steps.forEach { s ->
@@ -82,9 +82,9 @@ fun RecipesSection(termuxReady: Boolean, onRunStep: (command: String) -> Unit, o
     }
     preview?.let { port ->
         Spacer(Modifier.height(6.dp))
-        Hint("Serving on 127.0.0.1:$port once the step is running (this phone only).")
-        WireButton("Open preview", onClick = { onMessage("Opening http://127.0.0.1:$port/public/index.html"); previewOpen = port })
-        WireButton("Close preview", onClick = { preview = null; previewOpen = null })
+        Hint("The page is there once the step is running. Only this phone can open it.")
+        WireButton("Open the page", onClick = { previewOpen = port })
+        WireButton("Done with it", onClick = { preview = null; previewOpen = null })
     }
     previewOpen?.let { port -> PreviewDialog(port) { previewOpen = null } }
 }
@@ -94,11 +94,11 @@ private var previewOpen by mutableStateOf<Int?>(null)
 /** An in-app browser for a page this phone serves on loopback only: navigation anywhere else is refused. */
 @Composable
 private fun PreviewDialog(port: Int, onDismiss: () -> Unit) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    WholePage(onDismiss) {
             androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WireButton("‹ Close", onClick = onDismiss); Text("127.0.0.1:$port", style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    com.asystemofcells.hyle.cells.HyleGlyphButton(com.asystemofcells.hyle.cells.HyleGlyph.CLOSE, "Close the page", onDismiss)
+                    Text("From this phone, port $port", style = MaterialTheme.typography.titleSmall)
                 }
                 AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
                     android.webkit.WebView(ctx).apply {
@@ -113,6 +113,5 @@ private fun PreviewDialog(port: Int, onDismiss: () -> Unit) {
                     }
                 })
             }
-        }
     }
 }

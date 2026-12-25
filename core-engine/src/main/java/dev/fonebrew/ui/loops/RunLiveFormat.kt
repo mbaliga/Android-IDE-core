@@ -16,7 +16,7 @@ object RunLiveFormat {
         AgentStatus.RUNNING -> "●"
         AgentStatus.DONE -> "✓"
         AgentStatus.FAILED -> "✕"
-        AgentStatus.CANCELLED -> "⏹"
+        AgentStatus.CANCELLED -> "■"
     }
 
     fun word(s: AgentStatus) = when (s) {
@@ -38,19 +38,18 @@ object RunLiveFormat {
     /** Header line: where the run is, in words. */
     fun header(view: RunView, nowMs: Long): String = buildString {
         when (view.phase) {
-            RunPhase.IDLE -> append("not started")
+            RunPhase.IDLE -> append("Not started")
             RunPhase.RUNNING -> {
                 val active = view.runningAgents.filter { it.id != "run" }
-                append("running")
-                if (active.isNotEmpty()) append(" · ").append(active.joinToString(", ") { it.label })
+                append("Running")
+                if (active.isNotEmpty()) append(" ").append(active.joinToString(", ") { it.label })
                 append(" · step ").append(view.steps.size + active.size)
-                if (view.hardCap > 0) append(" of ≤").append(view.hardCap)
             }
-            RunPhase.FINISHED -> append("finished · ").append(view.steps.size).append(" step(s)")
+            RunPhase.FINISHED -> append("Finished · ").append(if (view.steps.size == 1) "1 step" else "${view.steps.size} steps")
         }
         if (view.phase != RunPhase.IDLE) append(" · ").append(elapsed(view.elapsedMs(nowMs)))
         val tin = view.tokensIn; val tout = view.tokensOut
-        if (tin != null && tout != null) append(" · ").append(tin + tout).append(" tok")
+        if (tin != null && tout != null) append(" · ").append("%,d tokens".format(java.util.Locale.US, tin + tout))
     }
 
     /** One agent row's trailing meta: model · elapsed · tokens (only what was measured). */
@@ -58,15 +57,15 @@ object RunLiveFormat {
         a.model?.let { append(it).append(" · ") }
         append(elapsed(a.elapsedMs(nowMs)))
         val tin = a.tokensIn; val tout = a.tokensOut
-        if (tin != null && tout != null) append(" · ").append(tin + tout).append(" tok")
+        if (tin != null && tout != null) append(" · ").append("%,d tokens".format(java.util.Locale.US, tin + tout))
     }
 
-    /** "◇ Reviewer ok? → approve (not: refine)" — the branch taken, and what was passed over. */
+    /** "Reviewer ok? → Approved, passing over Not approved" — the branch taken, and what was passed over. */
     fun gateway(g: GatewayDecision, labelOf: (String) -> String?, edgeLabel: (String) -> String?): String = buildString {
-        append("◇ ").append(labelOf(g.nodeId) ?: g.nodeId).append(" → ")
-        append(g.chosenLabel ?: edgeLabel(g.chosenEdgeId) ?: g.chosenEdgeId)
+        append(labelOf(g.nodeId) ?: "A choice").append(" → ")
+        append(edgeLabel(g.chosenEdgeId) ?: LoopWords.wayName(g.chosenLabel))
         if (g.alternativeEdgeIds.isNotEmpty()) {
-            append(" (not: ").append(g.alternativeEdgeIds.joinToString(", ") { edgeLabel(it) ?: it }).append(")")
+            append(", passing over ").append(g.alternativeEdgeIds.joinToString(", ") { edgeLabel(it) ?: "another way" })
         }
     }
 

@@ -46,12 +46,12 @@ object PromptLinter {
         val words = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
 
         if (words.size < 4) {
-            findings += LintFinding(LintSeverity.SUGGESTION, "Very short — add detail about what you want.")
+            findings += LintFinding(LintSeverity.SUGGESTION, "Very short. Say more about what you want.")
         }
 
         val firstWord = words.firstOrNull()?.trimEnd('.', ',', ':', ';')?.lowercase()
         if (firstWord in VAGUE_OPENERS) {
-            findings += LintFinding(LintSeverity.SUGGESTION, "Opens with a vague pronoun (\"$firstWord\") — name the subject.")
+            findings += LintFinding(LintSeverity.SUGGESTION, "Opens with a vague pronoun (\"$firstWord\"). Name the subject.")
         }
 
         // "Missing X" notes only once the prompt looks like a real instruction.
@@ -72,7 +72,7 @@ object PromptLinter {
         if (variables.isNotEmpty()) {
             findings += LintFinding(
                 LintSeverity.SUGGESTION,
-                "Detected ${variables.size} variable slot(s) — templatize for reuse?",
+                "${if (variables.size == 1) "One blank" else "${variables.size} blanks"} to fill. Save it as a template?",
             )
         }
 

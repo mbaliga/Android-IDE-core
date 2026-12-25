@@ -76,7 +76,7 @@ internal fun RunLivePanel(
                             fontFamily = if (a.status == AgentStatus.RUNNING) FontFamily.Monospace else null,
                         )
                         a.status == AgentStatus.RUNNING -> Text(
-                            "waiting for the model…",
+                            "Waiting for the model",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

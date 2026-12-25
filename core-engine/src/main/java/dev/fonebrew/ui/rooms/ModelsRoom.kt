@@ -23,7 +23,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.cells.HylePill
 import androidx.compose.ui.platform.LocalContext
 import com.asystemofcells.hyle.cells.HylePanel
@@ -549,8 +549,8 @@ private fun DownloadAction(
             LinearProgressIndicator(progress = { progress?.fraction ?: 0f }, modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Paused · ${((progress?.fraction ?: 0f) * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
-                TextButton(onClick = onResume) { Text("Resume") }
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                HylePill("Resume", onResume, tone = HylePillTone.TEXT)
+                HylePill("Cancel", onCancel, tone = HylePillTone.TEXT)
             }
         }
         state != null && state.failed -> Column {
@@ -566,8 +566,8 @@ private fun DownloadAction(
                 overflow = TextOverflow.Ellipsis,
             )
             Row {
-                TextButton(onClick = onResume) { Text("Retry") }
-                TextButton(onClick = onCancel) { Text("Dismiss") }
+                HylePill("Retry", onResume, tone = HylePillTone.TEXT)
+                HylePill("Dismiss", onCancel, tone = HylePillTone.TEXT)
             }
         }
         state != null && state.running -> Column {
@@ -580,8 +580,8 @@ private fun DownloadAction(
                     },
                     style = MaterialTheme.typography.labelSmall,
                 )
-                TextButton(onClick = onPause) { Text("Pause") }
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                HylePill("Pause", onPause, tone = HylePillTone.TEXT)
+                HylePill("Cancel", onCancel, tone = HylePillTone.TEXT)
             }
         }
         else -> HylePill(
@@ -608,7 +608,7 @@ private fun LocalRow(name: String, size: Long, modifier: Modifier = Modifier, on
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = onDelete) { Text("Delete") }
+            HylePill("Delete", onDelete, tone = HylePillTone.TEXT)
         }
     }
 }

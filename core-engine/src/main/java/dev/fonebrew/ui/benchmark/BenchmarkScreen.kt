@@ -14,7 +14,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HylePanel
 import dev.fonebrew.FonebrewApp
@@ -81,7 +81,7 @@ fun BenchmarkScreen(models: List<LocalModel>, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("On-device benchmark", style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = onClose) { Text("Close") }
+            HylePill("Close", onClose, tone = HylePillTone.TEXT)
         }
         Spacer(Modifier.height(8.dp))
         when (val s = state) {
@@ -96,7 +96,7 @@ fun BenchmarkScreen(models: List<LocalModel>, onClose: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (history.isEmpty()) {
-            Text("? No results yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            Text("No results yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
         } else {
             Spacer(Modifier.height(8.dp))
             HylePill(
@@ -142,22 +142,19 @@ private fun SetupPanel(
     Spacer(Modifier.height(12.dp))
     Text("Model", style = MaterialTheme.typography.titleSmall)
     models.forEach { m ->
-        val isSel = m.name == selected
-        TextButton(onClick = { onSelect(m.name) }) {
-            Text((if (isSel) "● selected: " else "○ ") + m.name)
-        }
+        com.asystemofcells.hyle.cells.HyleChoicePill(m.name == selected, { onSelect(m.name) }, m.name)
     }
 
     val spec = models.firstOrNull { it.name == selected }?.toSpec()
     val willUnload = spec != null && controller.wouldUnloadResidentModel(spec)
     if (willUnload) {
         Text(
-            "⚠ A model is currently loaded for chat. Starting unloads it first; any chat using it will have to reload.",
+            "A model is currently loaded for chat. Starting unloads it first; any chat using it will have to reload.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
     refusal?.let {
-        Text("✗ Not started: $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+        Text("Not started: $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
     }
     Spacer(Modifier.height(8.dp))
     HylePill(

@@ -57,6 +57,7 @@ import dev.fonebrew.ui.ChatUiState
 import dev.fonebrew.ui.ModelOption
 import dev.fonebrew.ui.curation.RoundtableSlot
 import dev.fonebrew.ui.curation.VersionSuggestSlot
+import dev.fonebrew.ui.rooms.severalAnswersCost
 import dev.fonebrew.ui.theme.ModelMark
 
 /** A sheet from the bottom, always scrollable, always the same margins. */
@@ -75,6 +76,27 @@ fun ChatSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit
         )
     }
 }
+
+/** What a sheet is about, when a row's own words don't say it. */
+@Composable
+fun SheetTitle(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.titleMedium, color = LocalHyleColors.current.textHigh, maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() },
+    )
+}
+
+/** Something that happened and needs no choice: what it was, and why. */
+@Composable
+fun SaySheet(title: String, text: String, onDismiss: () -> Unit) = ChatSheet(onDismiss) {
+    SheetTitle(title)
+    Text(text, style = MaterialTheme.typography.bodyLarge, color = LocalHyleColors.current.textMid, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+    HylePill("OK", onDismiss, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp), secondary = true)
+}
+
+/** A place in a chat somebody gave a name: [ends] is the text it ends on, [here] says the chat is on it now. */
+data class NamedVersion(val tip: String, val name: String, val at: Long, val ends: String, val here: Boolean)
 
 /** A sheet's group name. */
 @Composable
@@ -245,6 +267,9 @@ fun ConversationSheet(
     /** Null where there is no Loops room to take it to. */
     onLoop: (() -> Unit)?,
     onVoices: () -> Unit,
+    /** How many versions were named in this chat. */
+    versions: Int,
+    onVersions: () -> Unit,
     onCompact: () -> Unit,
     onInstruments: () -> Unit,
     /** What this chat has taken from the cloud and may take, in a line; null where that isn't kept. */
@@ -258,15 +283,13 @@ fun ConversationSheet(
     if (state.steps.isNotEmpty()) {
         SheetRow("Find in this chat", HyleGlyph.SEARCH, onClick = onFind)
         SheetRow("See its branches", HyleGlyph.TREE, onClick = onTree)
+        if (versions > 0) SheetRow("Versions you named", HyleGlyph.BOOKMARK, versions.toString(), onClick = onVersions)
         if (onLoop != null) SheetRow("Make a loop from this chat", HyleGlyph.LOOP, "Your model turns what you worked out here into steps", onClick = onLoop)
     }
     SheetRow(
         "Who answers", HyleGlyph.CELL,
-        when {
-            state.councilEnabled && state.modelDiversity -> "Several models"
-            state.councilEnabled -> "Several voices"
-            else -> "One model"
-        },
+        if (!state.councilEnabled) "One model"
+        else listOfNotNull(if (state.modelDiversity) "Several models" else "Several voices", severalAnswersCost(state.modelDiversity)).joinToString("  ·  "),
         onClick = onVoices,
     )
     if (state.steps.isNotEmpty()) {
@@ -377,16 +400,10 @@ fun TurnActionsSheet(
         if (InvocationFeatures.FLAG_OUTPUT_ENABLED && assistant) SheetRow("Report this answer", onClick = onFlag)
     }
     if (showRaw) {
-        AlertDialog(
-            onDismissRequest = { showRaw = false },
-            title = { Text("Stored text") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text(step.node.content, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                }
-            },
-            confirmButton = { HylePill("Close", { showRaw = false }, tone = HylePillTone.TEXT) },
-        )
+        ChatSheet({ showRaw = false }) {
+            SheetTitle("Stored text")
+            Text(step.node.content, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        }
     }
 }
 

@@ -124,4 +124,13 @@ class ProjectAgentTest {
     }
 
     private fun ws2(dir: File) = PrivateProjectWorkspace("c", dir)
+
+    @Test fun `a file with words that aren't saved is left alone, and the words stay`() {
+        ws.write("a.txt", "one\n".toByteArray()); ws.write("b.txt", "bee\n".toByteArray())
+        journal.put(Draft("a.txt", null, "one, and more\n", 1)); journal.put(Draft("b.txt", null, "bee, and more\n", 1))
+        val res = ProjectEditApplier(ws, journal).apply(ChangeSet(listOf(FileChange("a.txt", "one\n", "ONE\n"), FileChange("b.txt", "bee\n", ""))))
+        assertTrue(res.all { it is ProjectEditApplier.Result.Failed })
+        assertEquals("one\n", File(base, "p/a.txt").readText()); assertEquals("bee\n", File(base, "p/b.txt").readText())
+        assertEquals("one, and more\n", journal.get("a.txt")!!.text); assertEquals("bee, and more\n", journal.get("b.txt")!!.text)
+    }
 }

@@ -1,6 +1,8 @@
 package dev.fonebrew.ui.loops
 
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import com.asystemofcells.hyle.cells.HylePillTone
@@ -11,6 +13,9 @@ import androidx.compose.runtime.collectAsState
 import com.asystemofcells.hyle.cells.HyleField
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.loop.Ed25519
+import dev.fonebrew.domain.loop.AuthorityDecision
+import dev.fonebrew.domain.loop.LoopImportOutcome
+import dev.fonebrew.domain.loop.LoopImportPresenter
 import dev.fonebrew.domain.loop.LoopSignature
 import dev.fonebrew.domain.loop.LoopSigning
 import dev.fonebrew.domain.loop.ModelBindingSlot
@@ -21,11 +26,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,9 +46,6 @@ import com.asystemofcells.hyle.cells.HyleFocusLens
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.contracts.loops.ValidationReportFinding
 import dev.fonebrew.domain.bpmn.BpmnGraph
-import dev.fonebrew.domain.loop.AuthorityDecision
-import dev.fonebrew.domain.loop.LoopImportOutcome
-import dev.fonebrew.domain.loop.LoopImportPresenter
 import dev.fonebrew.domain.loop.LoopImportPreview
 import dev.fonebrew.domain.loop.LoopImportReview
 import dev.fonebrew.domain.loop.LoopPackageCodec
@@ -70,7 +68,7 @@ private fun look(bytes: ByteArray): ImportStage = try {
         else -> ImportStage.Reviewing(bytes, preview)
     }
 } catch (e: LoopPackageCodec.UnsafePackageException) {
-    ImportStage.Rejected(e.message ?: "It couldn't be opened.", e.findings)
+    ImportStage.Rejected(LoopWords.refused(e.message), e.findings)
 } catch (_: Exception) {
     ImportStage.Rejected("It isn't a loop this app can read.", emptyList())
 }
@@ -99,7 +97,7 @@ fun ImportLoopPackageDialog(
     initialBytes: ByteArray? = null,
     /** [dev.fonebrew.contracts.loops.TransferEnvelope.sourceDescription] — shown in the
      *  installed loop's own import provenance. */
-    sourceDescription: String = "SAF document",
+    sourceDescription: String = "a file",
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -116,7 +114,7 @@ fun ImportLoopPackageDialog(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) { onDismiss(); return@rememberLauncherForActivityResult }
         val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-        if (bytes == null) { stage = ImportStage.Rejected("Couldn't read that file.", emptyList()); return@rememberLauncherForActivityResult }
+        if (bytes == null) { stage = ImportStage.Rejected("That file couldn't be read.", emptyList()); return@rememberLauncherForActivityResult }
         stage = look(bytes)
     }
     // A Templates pick already has its bytes — only the SAF flow needs the picker launched.
@@ -124,7 +122,7 @@ fun ImportLoopPackageDialog(
 
     when (val s = stage) {
         is ImportStage.PickingFile -> {}
-        is ImportStage.Installing -> BusyLens("Installing…")
+        is ImportStage.Installing -> BusyLens("Opening it")
         is ImportStage.Rejected -> RejectedPackageLens(s.reason, s.findings, onDismiss)
         is ImportStage.Reviewing -> AuthorityReviewLens(
             preview = s.preview, localModels = localModels, onCancel = onDismiss,
@@ -139,7 +137,7 @@ fun ImportLoopPackageDialog(
                     )
                     when (outcome) {
                         is LoopImportOutcome.Installed -> onImported(withModels(outcome.graph, s.preview.modelBindingSlots, bindings), outcome.objective, outcome.importProvenanceExt)
-                        is LoopImportOutcome.Rejected -> stage = ImportStage.Rejected(outcome.reason, outcome.findings)
+                        is LoopImportOutcome.Rejected -> stage = ImportStage.Rejected(LoopWords.refused(outcome.reason), outcome.findings)
                         is LoopImportOutcome.Cancelled -> onDismiss()
                     }
                 }
@@ -178,11 +176,7 @@ private fun SignatureBlock(signature: LoopSignature) {
 @Composable
 private fun BusyLens(label: String) {
     HyleFocusLens(visible = true, onDismiss = null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-        }
+        Text(label, style = MaterialTheme.typography.titleMedium, color = LocalHyleColors.current.textHigh, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 
@@ -192,7 +186,7 @@ private fun RejectedPackageLens(reason: String, findings: List<ValidationReportF
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("This loop can't be opened", style = MaterialTheme.typography.headlineSmall, color = LocalHyleColors.current.textHigh, textAlign = TextAlign.Center)
             Text(reason, style = MaterialTheme.typography.bodyMedium, color = LocalHyleColors.current.textMid, textAlign = TextAlign.Center)
-            findings.forEach { SettingsNote(it.message) }
+            findings.map { LoopWords.finding(it.code, it.message) }.distinct().forEach { SettingsNote(it) }
             HylePill("Close", onDismiss, height = 56.dp)
         }
     }
@@ -240,12 +234,14 @@ private fun AuthorityReviewLens(
 
             // The runner itself refuses any address the person hasn't confirmed, however the loop got here.
             if (preview.egress.present) SettingsSection("What it reaches") { EgressNoticeBlock(preview.egress) }
-            if (preview.findings.isNotEmpty()) SettingsSection("Worth a look") { preview.findings.forEach { SettingsNote(it.message) } }
+            if (preview.findings.isNotEmpty()) SettingsSection("Worth a look") { preview.findings.map { LoopWords.finding(it.code, it.message) }.distinct().forEach { SettingsNote(it) } }
             if (preview.capabilityItems.isNotEmpty()) SettingsSection("What it asks for") {
                 preview.capabilityItems.forEach { item ->
                     val id = item.request.capabilityId
-                    SettingsSwitch(id, id in approved, { on -> approved = if (on) approved + id else approved - id })
-                    SettingsNote("${item.bucket}${if (!item.recognized) ", and this version doesn't know it" else ""}. ${item.request.justification.orEmpty()}")
+                    SettingsSwitch(LoopWords.asks(id), id in approved, { on -> approved = if (on) approved + id else approved - id })
+                    SettingsNote(LoopWords.atWorst(item.bucket))
+                    // Whoever made the loop wrote this, so it is shown as their words.
+                    item.request.justification?.takeIf { it.isNotBlank() }?.let { SettingsNote("Its maker says: “$it”") }
                 }
             }
             if (localModels.isNotEmpty()) SettingsSection("Which model runs it") {

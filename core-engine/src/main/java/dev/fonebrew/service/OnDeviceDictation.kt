@@ -81,7 +81,7 @@ class OnDeviceDictation(private val context: Context) {
         fun isAvailable(context: Context): Boolean = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
         private fun errorMessage(error: Int): String = when (error) {
-            SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that — try again."
+            SpeechRecognizer.ERROR_NO_MATCH -> "I didn't catch that. Try again."
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected."
             SpeechRecognizer.ERROR_AUDIO -> "Microphone error."
             SpeechRecognizer.ERROR_CLIENT -> "Cancelled."
@@ -89,7 +89,7 @@ class OnDeviceDictation(private val context: Context) {
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
                 "Network error (unexpected for on-device recognition)."
             SpeechRecognizer.ERROR_SERVER -> "Recognizer error."
-            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer busy — try again."
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "The microphone is busy. Try again."
             else -> "Voice recognition error ($error)."
         }
     }

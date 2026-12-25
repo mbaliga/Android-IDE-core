@@ -1,6 +1,7 @@
 package dev.fonebrew.ui.develop.project
 
 import dev.fonebrew.data.project.GitAccessStore
+import dev.fonebrew.data.project.ProjectPlaceStore
 import dev.fonebrew.data.project.ProjectRecord
 import dev.fonebrew.data.project.ProjectRegistry
 import dev.fonebrew.domain.gitcore.GitException
@@ -10,12 +11,24 @@ import dev.fonebrew.domain.gitcore.client.GitClientException
 import dev.fonebrew.domain.gitcore.client.TransferEvent
 import dev.fonebrew.domain.project.BranchList
 import dev.fonebrew.domain.project.ConflictSnapshot
+import dev.fonebrew.domain.project.DocumentSession
+import dev.fonebrew.domain.project.DraftJournal
+import dev.fonebrew.domain.project.PracticeProject
 import dev.fonebrew.domain.project.ProjectEvent
+import dev.fonebrew.domain.project.FileAnswer
+import dev.fonebrew.domain.project.ProjectFiles
 import dev.fonebrew.domain.project.ProjectGit
+import dev.fonebrew.domain.project.ProjectPart
+import dev.fonebrew.domain.project.ProjectPlace
 import dev.fonebrew.domain.project.ProjectStatus
+import dev.fonebrew.domain.project.ProjectWorkspace
 import dev.fonebrew.domain.project.PullResult
 import dev.fonebrew.domain.project.ResolveChoice
+import dev.fonebrew.domain.project.Trashed
 import dev.fonebrew.domain.project.WorkspaceException
+import dev.fonebrew.domain.workspace.files.UndoToken
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -25,7 +38,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * State and actions behind Develop → Project. UI-framework-free: composables observe the flows and
+ * State and actions behind Develop → Project. It lives as long as the app does, so leaving the tab or the room
+ * keeps the project, the open file and a clone under way; where it was is also written down ([places]), for
+ * when Android closes the app. UI-framework-free: composables observe the flows and
  * call these methods; each long operation runs once at a time ([busy]) and reports a plain-language
  * [message] (a failure is words, never a stack trace, and never contains a credential).
  */
@@ -34,6 +49,13 @@ class ProjectController(
     private val registry: ProjectRegistry,
     private val git: ProjectGit,
     private val access: GitAccessStore,
+    private val workspaceOf: (ProjectRecord) -> ProjectWorkspace,
+    private val draftsOf: (ProjectRecord) -> DraftJournal,
+    private val places: ProjectPlaceStore,
+    private val filesOf: (ProjectRecord) -> ProjectFiles,
+    /** Told when a project has been deleted, so nothing goes on speaking of it. */
+    private val whenGone: (ProjectRecord) -> Unit = {},
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     val projects: StateFlow<List<ProjectRecord>> get() = registry.projects
 
@@ -50,12 +72,20 @@ class ProjectController(
     val conflicts: StateFlow<ConflictSnapshot?> = _conflicts.asStateFlow()
 
     private val _busy = MutableStateFlow<String?>(null)
-    /** What is running right now ("Cloning…"), or null when idle. */
+    /** What is running right now ("Cloning"), or null when idle. */
     val busy: StateFlow<String?> = _busy.asStateFlow()
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
     fun clearMessage() { _message.value = null }
+
+    /** Goes up each time files were made, moved or deleted here, so a list of them is read again. */
+    private val _filesChanged = MutableStateFlow(0)
+    val filesChanged: StateFlow<Int> = _filesChanged.asStateFlow()
+
+    private val _justDeleted = MutableStateFlow<Pair<String, UndoToken>?>(null)
+    /** The last thing sent to the trash, while it can still be taken back with one tap. */
+    val justDeleted: StateFlow<Pair<String, UndoToken>?> = _justDeleted.asStateFlow()
 
     private val _progress = MutableStateFlow<String?>(null)
     val progress: StateFlow<String?> = _progress.asStateFlow()
@@ -67,17 +97,123 @@ class ProjectController(
 
     // ------------------------------------------------------------------ selection
 
-    fun open(p: ProjectRecord) { _selected.value = p; _status.value = null; _branches.value = null; _conflicts.value = null; refresh() }
-    fun close() { _selected.value = null; _status.value = null; _branches.value = null; _conflicts.value = null }
+    private val _place = MutableStateFlow<ProjectPlace?>(null)
+    /** Where in the open project the screen is; null when none is open. */
+    val place: StateFlow<ProjectPlace?> = _place.asStateFlow()
+
+    /** The open project's files, for reading and editing. Null when none is open. */
+    var workspace: ProjectWorkspace? = null
+        private set
+    private var file: OpenFile? = null
+
+    init {
+        places.load()?.let { was ->
+            val p = registry.find(was.projectId)
+            if (p == null) places.save(null)
+            else runCatching { was.stillThere(workspaceOf(p)) { draftsOf(p).get(it) != null } }.getOrNull()?.let { show(p, it) }
+        }
+        // A project can go without a word to this screen; it must not go on showing one that isn't there.
+        scope.launch { registry.projects.collect { left -> _selected.value?.let { open -> if (left.none { it.id == open.id }) close() } } }
+    }
+
+    fun open(p: ProjectRecord, part: ProjectPart = if (p.name == PracticeProject.NAME) ProjectPart.AGENT else ProjectPart.FILES) {
+        leaveFile(tell = true)
+        _justDeleted.value = null
+        show(p, ProjectPlace(p.id, part))
+    }
+
+    private fun show(p: ProjectRecord, at: ProjectPlace) {
+        workspace = workspaceOf(p)
+        moveTo(at)
+        _status.value = null; _branches.value = null; _conflicts.value = null
+        _selected.value = p
+        refresh()
+    }
+
+    fun close() {
+        leaveFile(tell = true)
+        _selected.value = null; _status.value = null; _branches.value = null; _conflicts.value = null
+        moveTo(null); workspace = null; _justDeleted.value = null
+    }
+
+    private fun moveTo(at: ProjectPlace?) { if (_place.value != at) { _place.value = at; places.save(at) } }
+    fun showPart(part: ProjectPart) { _place.value?.let { moveTo(it.copy(part = part)) } }
+    fun showFolder(folder: String) { _place.value?.let { moveTo(it.copy(folder = folder)) } }
+
+    // ------------------------------------------------------------------ the open file
+
+    fun openFile(spot: FileSpot) {
+        val p = _selected.value ?: return
+        leaveFile(tell = true)
+        file = OpenFile(spot, DocumentSession.open(workspace ?: return, spot.path, draftsOf(p)))
+        _place.value?.let { moveTo(it.copy(file = spot.path)) }
+    }
+
+    /** What the editor shows. After Android has closed the app it is opened again, with the words that weren't saved. */
+    fun currentFile(): OpenFile? {
+        val path = _place.value?.file ?: return null
+        file?.takeIf { it.spot.path == path }?.let { return it }
+        val p = _selected.value ?: return null
+        return OpenFile(FileSpot(path, 0, 0, 0), DocumentSession.open(workspace ?: return null, path, draftsOf(p))).also { it.resume(); file = it }
+    }
+
+    fun closeFile() {
+        leaveFile(tell = false)
+        _place.value?.let { moveTo(it.copy(file = null)) }
+        refresh()
+    }
+
+    private fun leaveFile(tell: Boolean) {
+        val f = file ?: return
+        f.keep(now())
+        if (f.notKept) _message.value = "There was no room on this phone to keep what you hadn't saved in ${f.spot.path}."
+        else if (tell && f.unsaved) _message.value = "What you hadn't saved in ${f.spot.path} is kept. Open it again to go on."
+        file = null
+    }
 
     fun refresh() {
         val p = _selected.value ?: return
         scope.launch {
-            runCatching {
-                _status.value = git.status(path(p))
-                _branches.value = git.branches(path(p))
-                _conflicts.value = if (_status.value?.operation != null) git.conflicts(path(p)) else null
-            }.onFailure { _message.value = describe(it) }
+            runCatching { refreshNow(p) }.onFailure { if (_selected.value?.id == p.id) _message.value = describe(it) }
+        }
+    }
+
+    // ------------------------------------------------------------------ files by hand
+
+    fun forgetDeleted() { _justDeleted.value = null }
+
+    fun newFile(folder: String, name: String) = files({ it.newFile(folder, name) }) { openFile(FileSpot(it.path, 0, 0, 0)) }
+    fun newFolder(folder: String, name: String) = files({ it.newFolder(folder, name) }) { showFolder(it.path) }
+    fun rename(path: String, name: String) = files({ it.rename(path, name) })
+
+    /** To the trash, then [done]. When it doesn't fit there nothing happens yet: [tooBig] asks whether it should go for good. */
+    fun trash(path: String, tooBig: (words: String) -> Unit, done: () -> Unit) = files(
+        { it.delete(path) },
+        refused = { if (it.tooBig) tooBig(it.words) else { _message.value = it.words; done() } },
+    ) { d -> d.token?.let { _justDeleted.value = path.substringAfterLast('/') to it }; done() }
+
+    fun deleteForGood(path: String) = files({ it.deleteForGood(path) })
+    fun putBack(token: UndoToken) = files({ it.putBack(token) }) { if (_justDeleted.value?.second == token) _justDeleted.value = null; _message.value = "${it.path} is back." }
+
+    suspend fun trashed(): List<Trashed> = _selected.value?.let { p -> withContext(Dispatchers.IO) { filesOf(p).trashed() } }.orEmpty()
+
+    fun emptyTrash() {
+        val p = _selected.value ?: return
+        scope.launch {
+            withContext(Dispatchers.IO) { filesOf(p).emptyTrash() }
+            _justDeleted.value = null; _filesChanged.value++
+        }
+    }
+
+    private fun files(act: (ProjectFiles) -> FileAnswer, refused: (FileAnswer.No) -> Unit = { _message.value = it.words }, done: (FileAnswer.Done) -> Unit = {}) {
+        val p = _selected.value ?: return
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { filesOf(p).run(act) }
+            if (_selected.value?.id != p.id) return@launch
+            when (r) {
+                is FileAnswer.No -> refused(r)
+                is FileAnswer.Done -> { _message.value = null; done(r); _filesChanged.value++; refresh() }
+            }
         }
     }
 
@@ -89,7 +225,7 @@ class ProjectController(
         val rec = try { registry.reserve(name?.takeIf { it.isNotBlank() } ?: ProjectRegistry.nameFromUrl(u), u) } catch (e: IllegalArgumentException) {
             _message.value = e.message; return
         }
-        launch("Cloning ${rec.name}…") {
+        launch("Cloning ${rec.name}") {
             val dir = registry.directoryOf(rec)
             dir.parentFile?.mkdirs()
             try {
@@ -111,8 +247,8 @@ class ProjectController(
         }
     }
 
-    /** Starts a project here, with no network: [files] and one first commit in the person's own name. */
-    fun createNew(name: String, files: Map<String, String> = emptyMap(), opened: () -> Unit = {}) {
+    /** Starts a project here, with no network: the [files] for it and one first commit in the person's own name. */
+    fun createNew(name: String, files: (name: String) -> Map<String, ByteArray>, opened: () -> Unit = {}) {
         val who = identity
         if (who == null) { _message.value = "Set your name and email under Git access first. Each commit carries them."; return }
         if (registry.projects.value.any { it.name.equals(name.trim(), ignoreCase = true) }) { _message.value = "There is already a project called ${name.trim()}."; return }
@@ -120,9 +256,9 @@ class ProjectController(
         launch("Starting ${rec.name}") {
             val dir = registry.directoryOf(rec)
             try {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     dir.mkdirs()
-                    files.ifEmpty { mapOf("README.md" to "# ${rec.name}\n") }.forEach { (p, text) -> java.io.File(dir, p).also { it.parentFile?.mkdirs() }.writeText(text) }
+                    files(rec.name).forEach { (p, bytes) -> java.io.File(dir, p).also { it.parentFile?.mkdirs() }.writeBytes(bytes) }
                 }
                 git.initWithCommit(dir.absolutePath, "Start ${rec.name}", who)
                 registry.commit(rec)
@@ -132,54 +268,68 @@ class ProjectController(
     }
 
     fun delete(p: ProjectRecord) {
-        launch("Deleting ${p.name}…") {
+        launch("Deleting ${p.name}") {
             if (_selected.value?.id == p.id) close()
-            registry.remove(p.id)
+            withContext(Dispatchers.IO) { registry.remove(p.id) }
+            whenGone(p)
             _message.value = "Deleted ${p.name} from this phone."
         }
     }
 
     // ------------------------------------------------------------------ changes
 
-    fun stage(paths: List<String>) = act("Staging…") { git.stage(it, paths) }
-    fun unstage(paths: List<String>) = act("Unstaging…") { git.unstage(it, paths) }
-    fun discard(paths: List<String>) = act("Discarding…") { git.discard(it, paths) }
+    fun stage(paths: List<String>) = act("Staging") { git.stage(it, paths) }
+    fun unstage(paths: List<String>) = act("Unstaging") { git.unstage(it, paths) }
+    fun discard(paths: List<String>) = act("Discarding") { git.discard(it, paths) }
 
     fun commit(message: String) {
         val who = identity
-        if (who == null) { _message.value = "Set your name and email under Git access first - commits are never made under an invented identity."; return }
-        act("Committing…") { _message.value = "Committed ${git.commit(it, message, who).take(10)}." }
+        if (who == null) { _message.value = "Set your name and email under Git access first. Each commit carries them."; return }
+        act("Committing") { _message.value = "Committed ${git.commit(it, message, who).take(10)}." }
     }
 
     // ------------------------------------------------------------------ branches / network
 
-    fun checkout(branch: String) = act("Switching to $branch…") { git.checkout(it, branch) }
-    fun createBranch(name: String) = act("Creating $name…") { git.createBranch(it, name.trim()) }
-    fun fetch() = act("Fetching…") { git.fetch(it) { e -> _progress.value = transferText(e) }; _message.value = "Fetched." }
-    fun push() = act("Pushing…") { git.push(it, onEvent = { e -> _progress.value = transferText(e) }); _message.value = "Pushed." }
+    fun checkout(branch: String) = act("Switching to $branch") { git.checkout(it, branch) }
+    fun createBranch(name: String) = act("Creating $name") { git.createBranch(it, name.trim()) }
+    fun fetch() = act("Fetching") { git.fetch(it) { e -> _progress.value = transferText(e) }; _message.value = "Fetched." }
+    fun push() = act("Pushing") { git.push(it, onEvent = { e -> _progress.value = transferText(e) }); _message.value = "Pushed." }
+
+    /** Says where a project started on this phone goes, and sends it there the first time. */
+    fun sendTo(address: String) {
+        val p = _selected.value ?: return
+        act("Pushing") { path ->
+            val url = address.trim()
+            ProjectRegistry.checkAddress(url)
+            // Kept only once it has worked, so an address with a slip in it can be typed again.
+            git.firstPush(path, url) { e -> _progress.value = transferText(e) }
+            p.copy(remoteUrl = url).let { registry.commit(it); if (_selected.value?.id == it.id) _selected.value = it }
+            _message.value = "Pushed. From now on this project goes to $url."
+        }
+    }
 
     fun pull() {
-        act("Pulling…") { p ->
+        act("Pulling") { p ->
             _message.value = when (val r = git.pull(p, identity = identity, onEvent = { e -> _progress.value = transferText(e) })) {
                 PullResult.UpToDate -> "Already up to date."
-                is PullResult.FastForwarded -> "Fast-forwarded to ${r.head.take(10)}."
-                is PullResult.Merged -> "Merged cleanly as ${r.head.take(10)}. Push when you are ready."
-                is PullResult.Conflicts -> "Merge stopped: ${if (r.paths.size == 1) "1 file clashes" else "${r.paths.size} files clash"}. Resolve them below - nothing is lost, and you can abort."
+                is PullResult.FastForwarded -> "Up to date with the newest, ${r.head.take(10)}."
+                is PullResult.Merged -> "Yours and theirs are joined, ${r.head.take(10)}. Push when you're ready."
+                is PullResult.Conflicts -> "${if (r.paths.size == 1) "1 file clashes" else "${r.paths.size} files clash"} with yours. Settle that below. Nothing is lost, and you can still go back."
             }
         }
     }
 
     // ------------------------------------------------------------------ conflicts
 
-    fun resolveFile(file: String, choice: ResolveChoice) = act("Resolving $file…") { git.resolveFile(it, file, choice) }
-    fun resolveRegions(file: String, choices: Map<Int, ResolveChoice>) = act("Resolving $file…") { git.resolveRegions(it, file, choices) }
+    fun resolveFile(file: String, choice: ResolveChoice) = act("Resolving $file") { git.resolveFile(it, file, choice) }
+    fun resolveRegions(file: String, choices: Map<Int, ResolveChoice>) = act("Resolving $file") { git.resolveRegions(it, file, choices) }
 
     fun continueMerge(message: String?) {
-        act("Finishing the merge…") { _message.value = "Merge committed as ${git.continueOperation(it, message, identity).take(10)}. Push when you are ready." }
+        act("Finishing") { _message.value = "Joined and committed, ${git.continueOperation(it, message, identity).take(10)}. Push when you're ready." }
     }
 
     fun abortMerge(discardLocalChanges: Boolean) {
-        act("Aborting the merge…") { git.abortOperation(it, discardLocalChanges); _message.value = "Merge abandoned; your files are back as they were." }
+        act("Going back") { git.abortOperation(it, discardLocalChanges); _message.value = "Your files are back as they were." }
     }
 
     // ------------------------------------------------------------------ plumbing
@@ -190,9 +340,9 @@ class ProjectController(
     }
 
     private suspend fun refreshNow(p: ProjectRecord) {
-        _status.value = git.status(path(p))
-        _branches.value = git.branches(path(p))
-        _conflicts.value = if (_status.value?.operation != null) git.conflicts(path(p)) else null
+        val s = git.status(path(p)); val b = git.branches(path(p)); val c = if (s.operation != null) git.conflicts(path(p)) else null
+        // Another project may have been opened meanwhile, and what is shown is acted on.
+        if (_selected.value?.id == p.id) { _status.value = s; _branches.value = b; _conflicts.value = c }
     }
 
     private fun launch(label: String, body: suspend () -> Unit) {
@@ -214,6 +364,7 @@ class ProjectController(
             is GitClientException -> t.failure.explanation
             is GitException -> t.message ?: "Git could not complete that."
             is WorkspaceException -> t.message ?: "The file operation failed."
+            is IllegalArgumentException -> t.message ?: "That can't be used."
             is dev.fonebrew.domain.gitcore.merge.SessionException -> t.message ?: "That conflict could not be resolved."
             else -> "That did not work (${t.javaClass.simpleName})."
         }

@@ -74,8 +74,8 @@ class UsbFlasher(private val context: Context) {
             // rather than failing later inside the parser with "record must start with ':'".
             val firstRecord = text.lineSequence().firstOrNull { it.isNotBlank() }?.trimStart()
             require(firstRecord?.startsWith(":") == true) {
-                "that isn't an Intel .hex — its first line has no ':' record. A compiled sketch's .hex " +
-                    "is text; the .bin/.elf/.zip built alongside it won't work here."
+                "That isn't a .hex file. Pick the .hex from your build; " +
+                    "the .bin, .elf or .zip beside it won't work here."
             }
             text
         }
@@ -111,44 +111,44 @@ class UsbFlasher(private val context: Context) {
         allowBoardMismatch: Boolean = false,
         onProgress: (String) -> Unit,
     ): Result<Unit> = runCatching {
-        onProgress("parsing .hex…")
+        onProgress("Reading the file")
         val image = IntelHex.parse(hexText)
-        require(image.size > 0) { "empty .hex" }
+        require(image.size > 0) { "That .hex file is empty." }
         usb.withCdcLink(device) { link ->
-            onProgress("resetting & syncing…")
+            onProgress("Waking the board")
             val stk = Stk500(link)
             stk.connect()
 
-            onProgress("reading device signature…")
+            onProgress("Asking the board what it is")
             val signature = stk.readSignature()
             val part = AvrParts.bySignature(signature)
                 ?: error(
-                    "unknown device signature ${AvrParts.signatureHex(signature)} — refusing to write " +
-                        "flash to a part this app can't identify. Nothing was written.",
+                    "The board says it is ${AvrParts.signatureHex(signature)}, which Fonebrew " +
+                        "doesn't know. Nothing was written.",
                 )
             if (part.protocol != BootloaderProtocol.STK500V1) {
                 error(
-                    "that's a ${part.name}, whose bootloader speaks ${part.protocol.name} — this app only " +
-                        "implements STK500v1. Nothing was written.",
+                    "That's a ${part.name}, which takes files in a way Fonebrew " +
+                        "can't send (${part.protocol.name}). Nothing was written.",
                 )
             }
             if (expectedPart != null && !partMatches(found = part, expected = expectedPart)) {
                 if (!allowBoardMismatch) throw BoardMismatch(found = part, expected = expectedPart)
-                onProgress("board check overridden — writing a ${expectedPart.name} image to a ${part.name}…")
+                onProgress("Writing a file for a ${expectedPart.name} to a ${part.name}, as you asked")
             }
             // The image's own top address, not just its length: a .hex based high in flash still
             // has to land inside the part. The boot section isn't modelled here on purpose —
             // refusing images that reach it would also refuse a deliberate bootloader write.
             val topAddress = image.baseAddress + image.size
             require(topAddress <= part.flashBytes) {
-                "this .hex reaches address $topAddress and a ${part.name} has only ${part.flashBytes} " +
-                    "bytes of flash — wrong board, or wrong build target. Nothing was written."
+                "This file needs $topAddress bytes and a ${part.name} has ${part.flashBytes}. " +
+                    "It was probably built for another board. Nothing was written."
             }
 
             val pages = IntelHex.pages(image, pageSize = part.flashPageSize)
-            onProgress("flashing ${image.size} bytes to a ${part.name} in ${pages.size} pages…")
+            onProgress("Writing ${image.size} bytes to the ${part.name}")
             stk.program(pages)
-            onProgress("done — flashed ${pages.size} pages to a ${part.name}.")
+            onProgress("Done. ${image.size} bytes are on the ${part.name}.")
         }
     }.onFailure { if (it is CancellationException) throw it }
 

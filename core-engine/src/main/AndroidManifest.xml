@@ -265,6 +265,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Android's job scheduler is the only caller: chats to a Git host, and tidying up while the phone charges. -->
+        <service
+            android:name="dev.fonebrew.service.QuietJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Android's job scheduler is the only caller: a loop the owner set a time for is due. -->
         <service
             android:name="dev.fonebrew.service.LoopJobService"

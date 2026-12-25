@@ -169,7 +169,7 @@ class RealModelAgentTest {
     }
 
     private object NoDrafts : DraftJournal {
-        override fun put(draft: Draft) = Unit
+        override fun put(draft: Draft) = true
         override fun get(path: String): Draft? = null
         override fun clear(path: String) = Unit
     }

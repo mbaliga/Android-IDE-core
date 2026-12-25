@@ -51,7 +51,8 @@ fun MeScreen(onClose: () -> Unit) {
                 InputOutputCard(used.totals, locale, currency, showCost = true)
             }
             SettingsSection("By model") {
-                used.byModel.forEach { (id, m) ->
+                // A search or a tool is kept in the same book, but it isn't a model and has no tokens.
+                used.byModel.filterValues { it.totalTokens > 0 }.forEach { (id, m) ->
                     FigureRow(
                         container.modelRegistry.byId(id)?.displayName ?: id.substringAfter(':'),
                         LocaleFormat.tokens(m.totalTokens, locale) + " tokens", cloud = m.provenance != Provenance.LOCAL,

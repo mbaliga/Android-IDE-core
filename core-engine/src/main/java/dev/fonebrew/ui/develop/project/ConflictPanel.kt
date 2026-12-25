@@ -26,6 +26,7 @@ import dev.fonebrew.domain.gitcore.merge.FileResolution
 import dev.fonebrew.domain.project.ConflictSnapshot
 import dev.fonebrew.domain.project.ProjectStatus
 import dev.fonebrew.domain.project.ResolveChoice
+import dev.fonebrew.ui.develop.AskSheet
 import dev.fonebrew.ui.develop.Hint
 import dev.fonebrew.ui.develop.WireButton
 
@@ -43,27 +44,27 @@ fun ConflictPanel(c: ProjectController, st: ProjectStatus, snapshot: ConflictSna
     var confirmAbort by remember { mutableStateOf(false) }
     val unresolved = snapshot?.files?.count { it.file.resolution != FileResolution.RESOLVED } ?: op.unresolved.size
 
-    Text("⚠ ${op.kind.name.lowercase().replaceFirstChar { it.uppercase() }} in progress", style = MaterialTheme.typography.titleSmall)
+    Text("Two versions to join", style = MaterialTheme.typography.titleSmall)
     Hint(
-        if (!op.ready) "This operation was interrupted while it was writing. It can only be aborted."
-        else (if (unresolved == 1) "1 file still needs" else "$unresolved files still need") + " a decision. Nothing is committed until you continue.",
+        if (!op.ready) "This was cut off while it was writing. All you can do is go back to how it was."
+        else (if (unresolved == 1) "1 file still needs" else "$unresolved files still need") + " a decision. Nothing is committed until you finish.",
     )
     Spacer(Modifier.height(6.dp))
 
     snapshot?.files?.forEach { f ->
         HylePanel(Modifier.fillMaxWidth()) {
-            Text("${f.file.resolution.glyph} ${f.file.path}  (${f.file.code}, ${f.file.resolution.label})", style = MaterialTheme.typography.labelMedium)
+            Text("${f.file.path}, ${f.file.resolution.label}", style = MaterialTheme.typography.labelMedium)
             if (f.file.resolution == FileResolution.RESOLVED) return@HylePanel
             val chosen = remember(f.file.path, f.regions.size) { mutableStateMapOf<Int, ResolveChoice>() }
             f.regions.forEach { r ->
                 Spacer(Modifier.height(6.dp))
-                Text("Region ${r.index + 1}", style = MaterialTheme.typography.labelSmall)
+                Text("Place ${r.index + 1}", style = MaterialTheme.typography.labelSmall)
                 Hint("Mine:")
                 Text(r.oursText.ifEmpty { "(nothing)" }.take(1200), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                 Hint("Theirs:")
                 Text(r.theirsText.ifEmpty { "(nothing)" }.take(1200), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                 r.baseText?.let { b ->
-                    Hint("Common ancestor:")
+                    Hint("Before either:")
                     Text(b.ifEmpty { "(nothing)" }.take(1200), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -75,30 +76,26 @@ fun ConflictPanel(c: ProjectController, st: ProjectStatus, snapshot: ConflictSna
             Spacer(Modifier.height(8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (f.file.textual && f.regions.isNotEmpty()) {
-                    WireButton("Apply my choices", enabled = busy == null && chosen.size == f.regions.size, onClick = { c.resolveRegions(f.file.path, chosen.toMap()) })
+                    WireButton("Use these", enabled = busy == null && chosen.size == f.regions.size, onClick = { c.resolveRegions(f.file.path, chosen.toMap()) })
                 }
-                WireButton("Whole file: mine", enabled = busy == null, onClick = { c.resolveFile(f.file.path, ResolveChoice.OURS) })
-                WireButton("Whole file: theirs", enabled = busy == null, onClick = { c.resolveFile(f.file.path, ResolveChoice.THEIRS) })
+                WireButton("All mine", enabled = busy == null, onClick = { c.resolveFile(f.file.path, ResolveChoice.OURS) })
+                WireButton("All theirs", enabled = busy == null, onClick = { c.resolveFile(f.file.path, ResolveChoice.THEIRS) })
             }
-            if (f.file.textual && f.regions.isNotEmpty() && chosen.size < f.regions.size) Hint("Choose for every region (${chosen.size}/${f.regions.size}) to apply.")
+            if (f.file.textual && f.regions.isNotEmpty() && chosen.size < f.regions.size) Hint("${chosen.size} of ${f.regions.size} places chosen.")
         }
         Spacer(Modifier.height(8.dp))
     }
 
-    HyleField(message, { message = it }, label = "Merge commit message", singleLine = false, modifier = Modifier.fillMaxWidth())
+    HyleField(message, { message = it }, label = "Commit message", singleLine = false, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HylePill("Continue (commit merge)", enabled = busy == null && op.ready && unresolved == 0, onClick = { c.continueMerge(message.ifBlank { null }) })
-        HylePill("Abort merge", secondary = true, enabled = busy == null, onClick = { confirmAbort = true })
+        HylePill("Finish and commit", enabled = busy == null && op.ready && unresolved == 0, onClick = { c.continueMerge(message.ifBlank { null }) })
+        HylePill("Go back to before", secondary = true, enabled = busy == null, onClick = { confirmAbort = true })
     }
-    if (unresolved > 0 && op.ready) Hint("Continue is available once every file shows ✓ resolved.")
-    if (confirmAbort) {
-        Spacer(Modifier.height(6.dp))
-        Hint("Abort puts your files back exactly as they were before the pull. If you edited files since, abort refuses and tells you which ones.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HylePill("Abort", onClick = { c.abortMerge(false); confirmAbort = false })
-            HylePill("Abort and discard my edits since", onClick = { c.abortMerge(true); confirmAbort = false }, secondary = true)
-            HylePill("Keep going", onClick = { confirmAbort = false }, secondary = true)
-        }
-    }
+    if (unresolved > 0 && op.ready) Hint("You can finish once every file is settled.")
+    if (confirmAbort) AskSheet(
+        "Go back to before the pull?", "Your files become what they were. If you changed any since, it stops and says which.",
+        "Go back", { c.abortMerge(false); confirmAbort = false }, { confirmAbort = false },
+        other = "Go back and drop what I changed since" to { c.abortMerge(true); confirmAbort = false },
+    )
 }

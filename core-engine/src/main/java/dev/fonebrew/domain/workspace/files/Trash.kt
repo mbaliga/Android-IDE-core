@@ -97,6 +97,12 @@ class Trash(
         TrashRestore.Ok(item.rootId, item.rel)
     }
 
+    /** Destroys everything in the trash. Returns how many items went. The caller has asked first. */
+    fun empty(): Int = synchronized(lock) {
+        val slots = dir.listFiles()?.filter { it.isDirectory }.orEmpty()
+        slots.count { try { deleteTree(it.toPath()); true } catch (_: IOException) { false } }
+    }
+
     fun purge(): Int = synchronized(lock) { purgeLocked(clock()) }
 
     private fun purgeLocked(now: Long): Int {

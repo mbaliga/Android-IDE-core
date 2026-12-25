@@ -1,5 +1,7 @@
 package dev.fonebrew.ui.components
 
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,13 +81,12 @@ internal fun AssemblyMode.uiLabel(): String = when (this) {
  * `internal`, not `private` — see [uiLabel]'s own KDoc; same reuse, same reason.
  */
 internal fun AssemblyMode.reason(): String = when (this) {
-    AssemblyMode.Verbatim -> "the whole scoped corpus fit the budget — nothing was cut"
+    AssemblyMode.Verbatim -> "Everything fitted, so nothing was left out"
     AssemblyMode.PrioritizedTruncation ->
-        "over budget — included by explicit priority (pinned, then most recent); the rest cut"
+        "Too much to fit. What you pinned went first, then the most recent; the rest was left out"
     AssemblyMode.GraphAdjacent ->
-        "graph recall — search hits expanded through recorded graph edges (parent/children/" +
-            "branches/lineage/decisions), each one citable; no embedder"
-    AssemblyMode.Recall -> "semantic recall (embedder-driven retrieval)"
+        "What matched, and what it is linked to: the messages around it, other versions and decisions"
+    AssemblyMode.Recall -> "Found by meaning"
 }
 
 /**
@@ -100,9 +100,9 @@ internal fun GraphAdjacentRecall.Relation.uiLabel(): String = when (this) {
     GraphAdjacentRecall.Relation.PARENT -> "Parent"
     GraphAdjacentRecall.Relation.CHILDREN -> "Reply"
     GraphAdjacentRecall.Relation.ALTERNATIVES -> "Alternative branch"
-    GraphAdjacentRecall.Relation.LINEAGE_SOURCE -> "Forked/spawned from"
+    GraphAdjacentRecall.Relation.LINEAGE_SOURCE -> "The chat it came from"
     GraphAdjacentRecall.Relation.DECISION_ANCHOR -> "Decision"
-    GraphAdjacentRecall.Relation.BRIDGE -> "Spawn bridge"
+    GraphAdjacentRecall.Relation.BRIDGE -> "What it was started with"
 }
 
 /** A short, human-facing description of a [CorpusSource] — its provenance kind, for the ledger. */
@@ -209,7 +209,7 @@ fun ScopeInspector(
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onChangeScope) { Text("Change scope") }
+            HylePill("Change scope", onChangeScope, tone = HylePillTone.TEXT)
         }
         Text(
             "Scope: ${assembled.scope.label}",
@@ -237,7 +237,7 @@ fun ScopeInspector(
         val pct = (fraction * 100).toInt()
         val budgetSpoken =
             "Context budget $pct percent used: ${meter.usedTokens} of ${meter.totalTokens} tokens" +
-                (if (meter.overBudget) ", over the corpus budget — pinned pieces were kept" else "")
+                (if (meter.overBudget) ", too much to fit, so pinned pieces were kept" else "")
         Box(
             Modifier
                 .fillMaxWidth()
@@ -274,7 +274,7 @@ fun ScopeInspector(
         Spacer(Modifier.height(4.dp))
         if (assembled.included.isEmpty()) {
             Text(
-                "Nothing — the scoped corpus is empty.",
+                "Nothing yet.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -74,7 +74,7 @@ class ProjectEditApplier(
                 ChangeOp.DELETE -> {
                     val cur = ws.read(path)
                     val text = (TextBuffer.open(cur.bytes) as? OpenResult.Opened)?.buffer?.toString()
-                    if (text != oldText) Result.Stale(path) else { ws.delete(path); Result.Applied(path, true) }
+                    if (text != oldText) Result.Stale(path) else if (journal.get(path).let { it != null && it.text != text }) Result.Failed(path, UNSAVED) else { ws.delete(path); Result.Applied(path, true) }
                 }
                 ChangeOp.MODIFY -> {
                     val open = openSession(path)
@@ -87,7 +87,8 @@ class ProjectEditApplier(
                     } else {
                         when (val o = DocumentSession.open(ws, path, journal)) {
                             is DocumentSession.Companion.Opened.Refused -> Result.Failed(path, o.detail)
-                            is DocumentSession.Companion.Opened.Ok -> when (o.session.applyApproved(oldText, newText)) {
+                            // Saving would let go of the words kept for this file.
+                            is DocumentSession.Companion.Opened.Ok -> if (o.recovered != null) Result.Failed(path, UNSAVED) else when (o.session.applyApproved(oldText, newText)) {
                                 ApplyResult.Applied -> saved(path, o.session.save())
                                 ApplyResult.Stale -> Result.Stale(path)
                                 is ApplyResult.Refused -> Result.Failed(path, "the editor rejected the change")
@@ -108,6 +109,8 @@ class ProjectEditApplier(
         is SaveOutcome.Unrepresentable -> Result.Failed(path, "the file's encoding cannot represent the new text")
         is SaveOutcome.Failed -> Result.Failed(path, o.message)
     }
+
+    private companion object { const val UNSAVED = "it has words you haven't saved. Open it, and save them or let them go" }
 }
 
 /**

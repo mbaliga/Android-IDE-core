@@ -27,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -382,7 +381,7 @@ private fun GeneralSettings(
         val observer by session.observerEnabled.collectAsState()
         SettingsSwitch(
             "Describe the shape of my chats", observer, session::setObserverEnabled,
-            info = "Counts messages, forks and hand-offs on this phone and shows them in Tree, under Graph. It interprets nothing.",
+            info = "Counts messages, forks and hand-offs on this phone and shows them in Tree, under Map. It interprets nothing.",
         )
     }
 
@@ -696,7 +695,7 @@ private fun PricingRowEditor(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HylePill("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null)
             if (row.origin == dev.fonebrew.ui.state.PriceOrigin.EXPLICIT) {
-                TextButton(onClick = onClear) { Text("Clear") }
+                HylePill("Clear", onClear, tone = HylePillTone.TEXT)
             }
         }
     }
@@ -844,9 +843,16 @@ private fun GitConnect() {
         var showActions by remember(h.id) { mutableStateOf(false) }
         SettingsLink(h.displayName, { showActions = true }, h.kind.label + ", " + (if (h.kind == GitHostKind.PLAIN) h.branch else "${h.owner}/${h.repo}") + if (store.canSignIn(h)) "" else ", needs a token")
         status?.let { SettingsNote(it) }
+        val byItself by container.gitCopiesByItself.kept.collectAsState()
+        if (byItself.folder == h.id) dev.fonebrew.domain.backup.CopySchedule.line(byItself, java.time.ZoneId.systemDefault())?.let { SettingsNote("Saves there by itself. $it") }
         if (showActions) {
             GitHostActionsSheet(
                 title = h.displayName, hasBuilds = h.kind.hasBuilds,
+                byItself = byItself.every.takeIf { byItself.folder == h.id },
+                onByItself = { every ->
+                    showActions = false
+                    if (every != null && !store.canSignIn(h)) status = "Add a token first." else container.gitCopiesByItself.set(h.id, h.displayName, every)
+                },
                 onTest = {
                     showActions = false
                     val token = store.token(h.id).orEmpty()
@@ -912,6 +918,7 @@ private fun GitConnect() {
                 onRemove = {
                     showActions = false
                     store.remove(h.id)
+                    container.gitCopiesByItself.hostGone(h.id)
                     container.syncScope.launch { container.gitMirrors.remove(h.id) }
                 },
                 onDismiss = { showActions = false },
@@ -922,11 +929,15 @@ private fun GitConnect() {
     GitConnectForm(newId = store.newId(), transport = transport, look = container.gitMirrors::look) { host, token -> store.upsert(host, token) }
 }
 
+private val GIT_TIMES = listOf(null to "Never", dev.fonebrew.domain.backup.CopyEvery.DAY to "Every day", dev.fonebrew.domain.backup.CopyEvery.WEEK to "Every week")
+
 /** What can be done with a connected Git host. Taking it out asks first, since its token goes too. */
 @Composable
 private fun GitHostActionsSheet(
     title: String,
     hasBuilds: Boolean,
+    byItself: dev.fonebrew.domain.backup.CopyEvery?,
+    onByItself: (dev.fonebrew.domain.backup.CopyEvery?) -> Unit,
     onTest: () -> Unit,
     onBackUp: () -> Unit,
     onPull: () -> Unit,
@@ -936,8 +947,17 @@ private fun GitHostActionsSheet(
     onDismiss: () -> Unit,
 ) {
     var removing by remember { mutableStateOf(false) }
+    var timing by remember { mutableStateOf(false) }
     dev.fonebrew.ui.chat.ChatSheet(onDismiss) {
-        if (removing) {
+        if (timing) {
+            dev.fonebrew.ui.chat.SheetHeading("Save my chats and loops there")
+            GIT_TIMES.forEach { (every, label) ->
+                dev.fonebrew.ui.chat.SheetRow(
+                    label, trailing = if (every == byItself) { { com.asystemofcells.hyle.cells.HyleGlyphIcon(HyleGlyph.CHECK, LocalHyleColors.current.textHigh) } } else null,
+                    onClick = { onByItself(every) },
+                )
+            }
+        } else if (removing) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -951,6 +971,7 @@ private fun GitHostActionsSheet(
             }
         } else {
             dev.fonebrew.ui.chat.SheetRow("Save my chats and loops there", HyleGlyph.UP, "Only what isn't there yet", onClick = onBackUp)
+            dev.fonebrew.ui.chat.SheetRow("Save there by itself", HyleGlyph.LOOP, GIT_TIMES.first { it.first == byItself }.second, onClick = { timing = true })
             dev.fonebrew.ui.chat.SheetRow("Bring chats and loops from there", HyleGlyph.DOWN, "Changes nothing you have here", onClick = onPull)
             dev.fonebrew.ui.chat.SheetRow("Look through its files", HyleGlyph.SEARCH, onClick = onBrowse)
             if (hasBuilds) dev.fonebrew.ui.chat.SheetRow("Its builds and checks", HyleGlyph.LOOP, onClick = onCi)
@@ -1005,7 +1026,7 @@ private fun BuildsSection() {
         when {
             err != null -> Text("✗ $err", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             list == null -> Text("Loading…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            list.isEmpty() -> Text("No builds found — push a release or set up apk-dist on your repo.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            list.isEmpty() -> Text("No builds yet. Push a release, or set up apk-dist in your repository.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (build in list.take(5)) {
                     var installProgress by remember(build.id) { mutableStateOf<Float?>(null) }
@@ -1035,7 +1056,7 @@ private fun BuildsSection() {
                                         color = if (prog < 0f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                     )
                                 } else {
-                                    TextButton(onClick = {
+                                    HylePill(text = "Install", onClick = {
                                         installProgress = 0f
                                         installError = null
                                         scope.launch {
@@ -1043,7 +1064,7 @@ private fun BuildsSection() {
                                                 installProgress = if (p.error != null) { installError = p.error; -1f } else if (p.done) null else p.fraction
                                             }
                                         }
-                                    }) { Text("Install") }
+                                    }, tone = HylePillTone.TEXT)
                                 }
                             }
                         }
@@ -1147,7 +1168,7 @@ private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generato
                             maxLines = 1,
                         )
                     }
-                    TextButton(onClick = onClose) { Text("Close") }
+                    HylePill("Close", onClose, tone = HylePillTone.TEXT)
                 }
                 HorizontalDivider()
                 // Up removed: chevron collapse on each row is the visible replacement affordance
@@ -1155,7 +1176,7 @@ private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generato
                 // chevron does what "Up" used to (steps back out of that directory) without
                 // discarding the rest of the tree the old single-pane drill-down had to.
                 if (file != null) {
-                    TextButton(onClick = { file = null }) { Text("‹ Back") }
+                    HylePill("Back", { file = null }, tone = HylePillTone.TEXT)
                 }
                 if (status.isNotBlank()) {
                     Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1268,10 +1289,10 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("CI — ${host.owner}/${host.repo}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        Text("watched · your host only", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Builds of ${host.owner}/${host.repo}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text("Asks your host and nobody else", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TextButton(onClick = onClose) { Text("Close") }
+                    HylePill("Close", onClose, tone = HylePillTone.TEXT)
                 }
                 HorizontalDivider()
                 if (status.isNotBlank()) {
@@ -1288,7 +1309,7 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         HyleDropdownField(
-                            value = selectedWorkflow?.name ?: "—",
+                            value = selectedWorkflow?.name ?: "None",
                             options = workflows.map { it.name },
                             onSelect = { selectedWorkflow = workflows[it] },
                             label = "Workflow",
@@ -1478,7 +1499,7 @@ private fun GitConnectForm(
                 connectErr?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
-                if (kind == GitHostKind.PLAIN) SettingsNote("For an address that starts with git@ or ssh://, the key you saved under Develop, Project is used.")
+                if (kind == GitHostKind.PLAIN) SettingsNote("For an address that starts with git@ or ssh://, the key you saved under Develop, Projects is used.")
                 HylePill(
                     "Connect",
                     onClick = {
@@ -1510,7 +1531,7 @@ private fun GitConnectForm(
             ConnectStep.REPO_PICK -> {
                 val user = resolvedUser!!
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { step = ConnectStep.TOKEN; connectErr = null }) { Text("‹ Back") }
+                    HylePill("Back", { step = ConnectStep.TOKEN; connectErr = null }, tone = HylePillTone.TEXT)
                     Spacer(Modifier.weight(1f))
                     Text(
                         user.login + (if (user.name.isNotBlank()) " · ${user.name}" else ""),

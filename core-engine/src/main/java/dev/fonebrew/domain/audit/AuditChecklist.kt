@@ -45,62 +45,62 @@ object AuditChecklist {
     fun default(): List<AuditCheck> = listOf(
         AuditCheck(
             id = "tests-green",
-            title = "Unit tests green",
-            description = "The JVM gate passes — every domain + data-layer test is green.",
+            title = "Tests pass",
+            description = "Every test the project has passes.",
             category = AuditCategory.TESTS,
         ),
         AuditCheck(
             id = "lint-clean",
-            title = "Lint clean",
-            description = "No new lint errors; warnings triaged, not ignored.",
+            title = "No new warnings",
+            description = "The code checker finds nothing new, and old warnings have been looked at.",
             category = AuditCategory.LINT,
         ),
         AuditCheck(
             id = "release-build",
-            title = "Release build succeeds",
-            description = "The release variant assembles/bundles without error.",
+            title = "It builds for release",
+            description = "The version people would get builds without an error.",
             category = AuditCategory.BUILD,
         ),
         AuditCheck(
             id = "a11y-sweep",
-            title = "TalkBack / non-gesture sweep",
-            description = "Every surface is reachable and labelled without relying on gestures or colour alone.",
+            title = "Works with a screen reader",
+            description = "Everything can be reached and has a name, without gestures or color alone.",
             category = AuditCategory.ACCESSIBILITY,
         ),
         AuditCheck(
             id = "rtl-pseudoloc",
-            title = "RTL + pseudolocalization",
-            description = "Layout survives RTL mirroring and expanded pseudolocalized strings; nothing clips or overlaps.",
+            title = "Works right to left and in longer languages",
+            description = "Nothing is cut off or overlaps.",
             category = AuditCategory.I18N,
         ),
         AuditCheck(
             id = "no-hardcoded-strings",
-            title = "No hard-coded user-facing strings",
-            description = "User-visible text comes from resources, not string literals in code.",
+            title = "Its words can be translated",
+            description = "Text people see is kept apart from the code.",
             category = AuditCategory.I18N,
         ),
         AuditCheck(
             id = "secrets-safe",
-            title = "Secrets never logged or exported",
-            description = "API keys stay Keystore-encrypted; never logged, and never in any default export.",
+            title = "Keys stay secret",
+            description = "API keys are encrypted, and never show up in a log or an export.",
             category = AuditCategory.SECURITY,
         ),
         AuditCheck(
             id = "offline-state-grid",
-            title = "Offline state-grid correct",
-            description = "Every screen has an honest loading / empty / error / offline state — no dead spinners.",
+            title = "Behaves without a network",
+            description = "Each screen says when it is loading, empty, offline or failing.",
             category = AuditCategory.OFFLINE,
         ),
         AuditCheck(
             id = "perf-no-main-thread-inference",
-            title = "60fps · no main-thread inference",
-            description = "Generation and heavy work run off the main thread; scrolling stays smooth.",
+            title = "Stays smooth",
+            description = "Heavy work never holds up the screen.",
             category = AuditCategory.PERFORMANCE,
         ),
         AuditCheck(
             id = "provenance-watched",
-            title = "Every external touch is watched",
-            description = "Each cloud/off-device path is visibly marked a watched object — no hidden fallback.",
+            title = "Says when it goes online",
+            description = "Anything that leaves the phone is marked where it happens.",
             category = AuditCategory.PROVENANCE,
         ),
     )
@@ -111,22 +111,24 @@ object AuditChecklist {
      * Run pastes one of these into Chat, where the model (with repo/agent access) does the
      * real work and reports back. Never blank.
      */
+    fun promptFor(check: AuditCheck, projectName: String): String = "This is about my project $projectName. " + promptFor(check)
+
     fun promptFor(check: AuditCheck): String = when (check.category) {
         AuditCategory.TESTS ->
-            "Run `./gradlew :app:testFullDebugUnitTest :app:testPlayDebugUnitTest :hyle:test` and " +
+            "Run the project's own tests and " +
                 "report any failures with the offending test name + the smallest fix."
         AuditCategory.LINT ->
-            "Run the Android lint task on the app module and report each error/warning with its " +
+            "Run the project's lint task and report each error/warning with its " +
                 "file:line and a suggested fix; call out anything newly introduced."
         AuditCategory.BUILD ->
-            "Assemble the release variant (`./gradlew :app:assembleFullDebug` / `:app:bundlePlayRelease`) " +
+            "Build the version that would be released, the way the project's own instructions say, " +
                 "and report any build error with the failing task and the cause."
         AuditCategory.ACCESSIBILITY ->
             "Do a TalkBack / non-gesture sweep: walk every screen with the screen reader, list any " +
                 "control that is unreachable, unlabelled, or relies on colour or a gesture alone, and propose the fix."
         AuditCategory.I18N ->
             "Enable RTL and pseudolocalization, then report any clipped, overlapping, or mirrored-wrong " +
-                "layout — and grep for hard-coded user-facing strings that should be resources."
+                "layout. Look for words written into the code that should be resources."
         AuditCategory.SECURITY ->
             "Audit that API keys stay Keystore-encrypted and never appear in logs or any default export: " +
                 "grep for key material in logging and export paths and report every leak with its location."

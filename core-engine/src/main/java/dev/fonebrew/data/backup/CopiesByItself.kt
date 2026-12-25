@@ -11,6 +11,7 @@ import dev.fonebrew.domain.backup.CopiesKept
 import dev.fonebrew.domain.backup.CopyEvery
 import dev.fonebrew.domain.backup.CopySchedule
 import dev.fonebrew.service.CopyJobService
+import dev.fonebrew.service.JobIds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,15 +60,15 @@ class CopiesByItself(context: Context, private val copies: () -> CopyOfEverythin
         val before = _kept.value
         if (before.folder.isNotEmpty()) letGo(before.folder)
         set(CopiesKept())
-        app.getSystemService(JobScheduler::class.java)?.cancel(JOB)
+        app.getSystemService(JobScheduler::class.java)?.cancel(JobIds.COPIES)
     }
 
     fun schedule(again: Boolean = false) {
         if (_kept.value.every == null) return
         val jobs = app.getSystemService(JobScheduler::class.java) ?: return
-        if (!again && jobs.getPendingJob(JOB) != null) return
+        if (!again && jobs.getPendingJob(JobIds.COPIES) != null) return
         jobs.schedule(
-            JobInfo.Builder(JOB, ComponentName(app, CopyJobService::class.java))
+            JobInfo.Builder(JobIds.COPIES, ComponentName(app, CopyJobService::class.java))
                 .setPeriodic(LOOK_EVERY_MS).setRequiresBatteryNotLow(true).setRequiresStorageNotLow(true).build(),
         )
     }
@@ -135,7 +136,6 @@ class CopiesByItself(context: Context, private val copies: () -> CopyOfEverythin
 
     private companion object {
         const val KEY = "kept"
-        const val JOB = 4107
         const val LOOK_EVERY_MS = 6L * 60 * 60 * 1000
         const val ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }

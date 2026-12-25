@@ -175,7 +175,7 @@ jobs:
           rc=$?
           adb logcat -d -v threadtime > "$GITHUB_WORKSPACE/emulator-logcat.txt" || true
           adb pull /sdcard/Pictures/fonebrew-shots "$RUNNER_TEMP/shots" || true
-          grep 'UiTour' "$GITHUB_WORKSPACE/emulator-logcat.txt" | tail -n 40 || true
+          grep 'UiTour' "$GITHUB_WORKSPACE/emulator-logcat.txt" | cut -c1-160 | head -n 80 || true
           if [ "$rc" -ne 0 ]; then
             echo "::group::logcat (crash / fatal / app tags, last 400 matching lines)"
             grep -E 'FATAL EXCEPTION|AndroidRuntime|CrashRecovery|dev\.aarso|dev\.fonebrew|UnsatisfiedLinkError|ANR in' \

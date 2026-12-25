@@ -48,7 +48,7 @@ class PromptLinterTest {
         assertTrue(vars.contains("{{text}}"))
         assertTrue(vars.contains("LANGUAGE"))
         assertTrue(vars.contains("[audience]"))
-        assertTrue(result.findings.any { it.message.contains("variable slot") })
+        assertTrue(result.findings.any { it.message.contains("blanks to fill") })
     }
 
     @Test

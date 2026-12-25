@@ -1,5 +1,7 @@
 package dev.fonebrew.ui.object3d
 
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
 import android.annotation.SuppressLint
 import android.util.Base64
 import android.view.View
@@ -23,7 +25,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,7 +113,7 @@ private fun ObjectViewerRoomBody(content: ObjectViewerContent, onClose: () -> Un
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onClose) { Text("‹ Back") }
+            HylePill("Back", onClose, tone = HylePillTone.TEXT)
             Text("Object viewer", style = MaterialTheme.typography.titleMedium)
             // Balances the "‹ Back" button so the title stays centred — no action here, matching
             // GraphWebRoom's own empty-Text balancing slot.
@@ -124,7 +125,7 @@ private fun ObjectViewerRoomBody(content: ObjectViewerContent, onClose: () -> Un
             if (oversizeBytes != null) {
                 FailureCard(
                     "This model is ${oversizeBytes / (1024 * 1024)} MB, over the ${MAX_MODEL_BYTES / (1024 * 1024)} MB " +
-                        "preview limit — it was never sent to the viewer.",
+                        "preview limit, so it isn't shown.",
                 )
             } else {
                 ObjectViewerWebView(content = content, modifier = Modifier.fillMaxSize())

@@ -3,10 +3,7 @@ package dev.fonebrew.ui.develop.project
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -33,6 +30,7 @@ import dev.fonebrew.domain.project.ProjectEditApplier
 import dev.fonebrew.domain.project.ProjectWorkspace
 import dev.fonebrew.ui.develop.AgentRunLogView
 import dev.fonebrew.ui.develop.Hint
+import dev.fonebrew.ui.develop.WholePage
 import dev.fonebrew.ui.develop.WireButton
 import kotlinx.coroutines.launch
 
@@ -77,30 +75,28 @@ internal fun SuggestPanel(c: ProjectController, project: ProjectRecord, ws: Proj
     proposal?.let { p -> if (applied.isEmpty() && !p.changeSet.isEmpty) WireButton("Look at the changes", onClick = { reviewing = true }) }
     applied.forEach { Hint(it) }
 
-    if (reviewing) androidx.compose.ui.window.Dialog({ reviewing = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            dev.fonebrew.ui.ide.ReviewSheet(
-                changeSet = proposal?.changeSet ?: ChangeSet(emptyList()), title = "What the agent suggests for ${project.name}", commitLabel = "Write to the project", busy = false,
-                onCancel = { reviewing = false },
-                onCommit = { approved ->
-                    reviewing = false
-                    if (approved.isEmpty) status = "Nothing was ticked, so nothing was written."
-                    else {
-                        val results = ProjectEditApplier(ws, container.draftJournal).apply(approved)
-                        val done = results.filterIsInstance<ProjectEditApplier.Result.Applied>().map { it.path }.toSet()
-                        runner.recordApplied(proposal?.recordId, approved, dev.fonebrew.domain.record.AgentRunRecording.written(approved).filter { it.path in done })
-                        applied.clear()
-                        results.forEach { r ->
-                            applied += when (r) {
-                                is ProjectEditApplier.Result.Applied -> "✓ ${r.path}"
-                                is ProjectEditApplier.Result.Stale -> "✗ ${r.path} changed since the agent read it, so nothing was written"
-                                is ProjectEditApplier.Result.Failed -> "✗ ${r.path}: ${r.reason}"
-                            }
+    if (reviewing) WholePage({ reviewing = false }) {
+        dev.fonebrew.ui.ide.ReviewSheet(
+            changeSet = proposal?.changeSet ?: ChangeSet(emptyList()), title = "What the agent suggests for ${project.name}", commitLabel = "Write to the project", busy = false,
+            onCancel = { reviewing = false },
+            onCommit = { approved ->
+                reviewing = false
+                if (approved.isEmpty) status = "Nothing was ticked, so nothing was written."
+                else {
+                    val results = ProjectEditApplier(ws, container.draftJournal(project)).apply(approved)
+                    val done = results.filterIsInstance<ProjectEditApplier.Result.Applied>().map { it.path }.toSet()
+                    runner.recordApplied(proposal?.recordId, approved, dev.fonebrew.domain.record.AgentRunRecording.written(approved).filter { it.path in done })
+                    applied.clear()
+                    results.forEach { r ->
+                        applied += when (r) {
+                            is ProjectEditApplier.Result.Applied -> "${r.path} is written"
+                            is ProjectEditApplier.Result.Stale -> "${r.path} changed since the agent read it, so it was left alone"
+                            is ProjectEditApplier.Result.Failed -> "${r.path} was not written: ${r.reason}"
                         }
-                        c.refresh()
                     }
-                },
-            )
-        }
+                    c.refresh()
+                }
+            },
+        )
     }
 }

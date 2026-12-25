@@ -102,4 +102,15 @@ class ChatWordsTest {
         assertEquals("2.5 GB to download. Fits this phone.", sizeFacts(SizedModel(ModelSize.M, model, FitVerdict.FITS), phone))
         assertTrue(sizeFacts(SizedModel(ModelSize.M, model, FitVerdict.WONT_FIT), phone).endsWith("this phone has 8.0 GB in all."))
     }
+
+    @Test fun `a stop button that is off says why`() {
+        assertNull(noStopReason(ChatUiState(imageMode = true)))
+        assertEquals("An image can't be stopped halfway", noStopReason(ChatUiState(imageMode = true, genPhase = dev.fonebrew.ui.GenPhase.GENERATING)))
+        assertNull(noStopReason(ChatUiState(genPhase = dev.fonebrew.ui.GenPhase.GENERATING)))
+    }
+
+    @Test fun `waiting work names the room where it asks`() {
+        assertEquals("Waiting for your answer, in Loops", waitingLine("loop"))
+        assertEquals("Waiting for your answer, in Develop", waitingLine("agent-project"))
+    }
 }

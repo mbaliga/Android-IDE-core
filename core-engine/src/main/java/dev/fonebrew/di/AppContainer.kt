@@ -425,6 +425,9 @@ class AppContainer(context: Context) {
         )
     }
 
+    /** Loops being worked on, with changes that aren't saved yet. On this phone only. */
+    val loopDrafts: dev.fonebrew.data.LoopDraftStore by lazy { dev.fonebrew.data.LoopDraftStore(context, loopStore) }
+
     /** Connected Git hosts (watched) + their Keystore-encrypted tokens, and the
      *  thin REST transport that talks only to the user's host. */
     val gitHostStore: dev.fonebrew.data.GitHostStore = dev.fonebrew.data.GitHostStore(context)
@@ -471,10 +474,27 @@ class AppContainer(context: Context) {
     val projectRegistry: dev.fonebrew.data.project.ProjectRegistry by lazy {
         dev.fonebrew.data.project.ProjectRegistry(java.io.File(context.applicationContext.filesDir, "projects"))
     }
-    /** Crash journal for unsaved editor buffers; lives beside, never inside, the working trees. */
-    val draftJournal: dev.fonebrew.data.project.FileDraftJournal by lazy {
-        dev.fonebrew.data.project.FileDraftJournal(java.io.File(context.applicationContext.filesDir, "projects/drafts"))
+    private val draftsDir = java.io.File(context.applicationContext.filesDir, "projects/drafts")
+    /** Crash journal for a project's unsaved editor buffers; lives beside, never inside, the working trees. */
+    fun draftJournal(p: dev.fonebrew.data.project.ProjectRecord): dev.fonebrew.data.project.FileDraftJournal =
+        dev.fonebrew.data.project.FileDraftJournal(java.io.File(draftsDir, p.id), shared = draftsDir) { d ->
+            // From when all projects shared one folder. With one project there is nobody else's it could be.
+            projectRegistry.projects.value.size == 1 || d.baseRevision != null && runCatching { projectWorkspace(p).revisionOf(d.path) }.getOrNull() == d.baseRevision
+        }
+    /** The Projects tab's own state. It outlives the screen, so leaving the tab loses neither the project nor the open file. */
+    val projectDesk: dev.fonebrew.ui.develop.project.ProjectController by lazy {
+        dev.fonebrew.ui.develop.project.ProjectController(
+            workScope, projectRegistry, projectGit, gitAccessStore, ::projectWorkspace, ::draftJournal,
+            dev.fonebrew.data.project.ProjectPlaceStore(java.io.File(context.applicationContext.filesDir, "projects/place.json")),
+            filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id) },
+        )
     }
+    /** What a person may do by hand to a project's files. Its trash is beside the working trees, where no search or commit sees it. */
+    private fun projectFiles(p: dev.fonebrew.data.project.ProjectRecord) = dev.fonebrew.domain.project.ProjectFiles(
+        p.id, p.name, projectRegistry.directoryOf(p), dev.fonebrew.domain.workspace.files.Trash(projectRegistry.trashOf(p)), draftJournal(p),
+    )
+    /** How the checks under Develop, Audit went, for as long as the app runs. */
+    val auditBook = kotlinx.coroutines.flow.MutableStateFlow(dev.fonebrew.domain.audit.AuditBook())
     /** The single door for project Git: Develop → Project and the agent's git_* tools both call this. */
     val projectGit: dev.fonebrew.domain.project.ProjectGit by lazy { dev.fonebrew.domain.project.ProjectGit(gitClient) }
     fun projectWorkspace(p: dev.fonebrew.data.project.ProjectRecord): dev.fonebrew.domain.project.ProjectWorkspace =
@@ -745,7 +765,7 @@ class AppContainer(context: Context) {
     val projectAgentWork: dev.fonebrew.data.ProjectAgentWork by lazy {
         dev.fonebrew.data.ProjectAgentWork(
             workScope, agentRepoRunner, projectGit, pathOf = { projectRegistry.directoryOf(it).absolutePath }, workspaceOf = ::projectWorkspace,
-            journal = { draftJournal }, commands = { commandService }, identity = { gitAccessStore.identity() },
+            journalOf = ::draftJournal, commands = { commandService }, identity = { gitAccessStore.identity() },
             allowCommands = { t ->
                 runSessionDriver.grant(
                     if (t == "termux") dev.fonebrew.domain.execution.RunTarget.Termux else dev.fonebrew.domain.execution.RunTarget.Local,
@@ -797,7 +817,22 @@ class AppContainer(context: Context) {
     val organiser: dev.fonebrew.data.organise.Organiser by lazy {
         dev.fonebrew.data.organise.Organiser(workScope, repository, sessionStore, dev.fonebrew.data.organise.OrganiseStore(context), onPhoneWriter)
     }
-    fun startOrganiser() = organiser.watch(chatBusy) { sessionStore.activeLeafId.value }
+    fun startOrganiser(context: Context) { organiser.watch(chatBusy) { sessionStore.activeLeafId.value }; organiser.schedule(context) }
+
+    /** Chats and loops sent to one Git host by themselves, when a person turned that on. */
+    val gitCopiesByItself: dev.fonebrew.data.backup.GitCopiesByItself by lazy {
+        dev.fonebrew.data.backup.GitCopiesByItself(context, { id ->
+            val h = gitHostStore.hosts.value.firstOrNull { it.id == id }
+            when {
+                h == null -> Result.failure(IllegalStateException("that host isn't connected any more"))
+                !gitHostStore.canSignIn(h) -> Result.failure(IllegalStateException("it needs a token"))
+                else -> {
+                    val token = gitHostStore.token(id).orEmpty()
+                    gitBackup.backUp(h, token).mapCatching { loopSyncRepo.push(h to token).getOrThrow(); Unit }
+                }
+            }
+        })
+    }
 
     val branchNoteStore: dev.fonebrew.data.BranchNoteStore by lazy { dev.fonebrew.data.BranchNoteStore(context) }
 

@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.asystemofcells.hyle.cells.HylePill
+import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -150,13 +152,14 @@ fun CodeLensScreen(
             )
             if (onCommit != null) {
                 if (editing) {
-                    androidx.compose.material3.TextButton(
-                        onClick = { reviewing = true },
-                        enabled = draft != code,
-                    ) { Text("Review ▸") }
-                    androidx.compose.material3.TextButton(onClick = { editing = false; draft = code }) { Text("Cancel") }
+                    HylePill(
+            text = "Review",
+            onClick = { reviewing = true },
+                        enabled = draft != code, tone = HylePillTone.TEXT,
+        )
+                    HylePill("Cancel", { editing = false; draft = code }, tone = HylePillTone.TEXT)
                 } else {
-                    androidx.compose.material3.TextButton(onClick = { editing = true; editNote = null }) { Text("✎ Edit") }
+                    HylePill("Edit", { editing = true; editNote = null }, tone = HylePillTone.TEXT)
                 }
             } else {
                 Text("drag the lens", style = MaterialTheme.typography.labelSmall, color = c.textDisabled)
@@ -188,7 +191,7 @@ fun CodeLensScreen(
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = c.ink) {
                         dev.fonebrew.ui.ide.ReviewSheet(
                             changeSet = cs,
-                            title = "Review — $fileName",
+                            title = "Review $fileName",
                             commitLabel = "Commit",
                             busy = commitBusy,
                             onCancel = { reviewing = false },
@@ -281,7 +284,7 @@ fun CodeLensScreen(
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(c.violet)
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
-                                .semantics { contentDescription = "Watched cloud — code is sent off-device to be read" },
+                                .semantics { contentDescription = "In the cloud. Your code leaves this phone to be read" },
                         )
                     }
                 }
@@ -291,7 +294,7 @@ fun CodeLensScreen(
                     // out of focus, until the meaning resolves. Never a status word.
                     LensState.Idle, LensState.Loading ->
                         lastReading.ifBlank { under.joinToString("\n").ifBlank { " " } }
-                    LensState.Empty -> "Nothing meaningful here — blank lines or boilerplate."
+                    LensState.Empty -> "Nothing to explain here."
                     is LensState.Loaded -> s.text
                     is LensState.Error -> s.message
                 }

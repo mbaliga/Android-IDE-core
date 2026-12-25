@@ -14,6 +14,7 @@ import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.LoopEvery
 import dev.fonebrew.domain.loop.LoopSchedule
 import dev.fonebrew.domain.loop.LoopTiming
+import dev.fonebrew.service.JobIds
 import dev.fonebrew.service.LoopJobService
 import dev.fonebrew.ui.loops.LoopAsk
 import dev.fonebrew.ui.loops.LoopRunner
@@ -59,10 +60,10 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
         val android = app.getSystemService(JobScheduler::class.java) ?: return
         val now = System.currentTimeMillis()
         val next = soonest ?: _kept.value.mapNotNull { t -> LoopSchedule.due(t, now, zone())?.let { now } ?: LoopSchedule.next(t, now, zone()) }.minOrNull()
-        if (next == null) { android.cancel(JOB); return }
+        if (next == null) { android.cancel(JobIds.LOOPS); return }
         val wait = (next - now).coerceAtLeast(0)
         android.schedule(
-            JobInfo.Builder(JOB, ComponentName(app, LoopJobService::class.java)).setMinimumLatency(wait).setOverrideDeadline(wait + SLACK_MS).build(),
+            JobInfo.Builder(JobIds.LOOPS, ComponentName(app, LoopJobService::class.java)).setMinimumLatency(wait).setOverrideDeadline(wait + SLACK_MS).build(),
         )
     }
 
@@ -122,7 +123,6 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
 
     companion object {
         private const val KEY = "kept"
-        private const val JOB = 4108
         /** Android may wait this long past the time to do several things in one wake. It refuses anything under 15 minutes. */
         private const val SLACK_MS = 20L * 60 * 1000
 

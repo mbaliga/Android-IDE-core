@@ -1343,7 +1343,7 @@ class ChatViewModel(
         val attachments = _pendingAttachments.value
         if (attachments.isNotEmpty() && !spec.supportsVision) {
             transient.value = transient.value.copy(
-                error = "${spec.displayName} can't see images — switch model or remove the photo",
+                error = "${spec.displayName} can't see images. Switch model or remove the photo.",
             )
             return
         }
@@ -1835,7 +1835,7 @@ class ChatViewModel(
         val cloud = imageProviders.providers.value.firstOrNull { imageProviders.hasApiKey(it.id) }
         if (sdModel == null && cloud == null) {
             transient.value = transient.value.copy(
-                error = "no image model — download one in Models, or add an image provider in Settings",
+                error = "There is no image model. Download one in Models, or add an image service in Settings.",
             )
             return
         }
@@ -1845,7 +1845,7 @@ class ChatViewModel(
         // "never silently drops them" guarantee as the vision-blind-model refusal in send()).
         if (_pendingAttachments.value.isNotEmpty()) {
             transient.value = transient.value.copy(
-                error = "image generation doesn't use a photo attachment — switch mode or remove the photo",
+                error = "Making an image doesn't use a photo. Switch mode or remove the photo.",
             )
             return
         }
@@ -2005,7 +2005,7 @@ class ChatViewModel(
      *  (the mini-chooser), never a silent fallback from the on-device path above. */
     private suspend fun generateObject3dCloud(prompt: String): Object3dGeneration {
         val config = object3dProviders.providers.value.firstOrNull { object3dProviders.hasApiKey(it.id) }
-            ?: throw IllegalStateException("no 3D cloud provider configured — add one in Settings, Models")
+            ?: throw IllegalStateException("No 3D service is set up. Add one in Settings, Models.")
         val apiKey = object3dProviders.apiKey(config.id)
             ?: throw IllegalStateException("no key for ${config.displayName}")
         val engine = CloudObject3dEngineFactory.create(config.kind, apiKey, config.baseUrl)
@@ -2029,7 +2029,7 @@ class ChatViewModel(
                     appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 } ?: throw IllegalStateException("couldn't open the picked file")
                 val format = Object3dFormatSniffer.sniff(bytes, displayName)
-                    ?: throw IllegalStateException("unrecognized 3D format — none of the supported loaders matched this file")
+                    ?: throw IllegalStateException("This isn't a 3D file Fonebrew can open.")
                 val relativePath = object3dStore.save(bytes, format.extensions.first())
 
                 val parent = activeLeafId.value?.let { repository.node(it) }
@@ -2298,6 +2298,18 @@ class ChatViewModel(
     val versionsByTip: StateFlow<Map<String, dev.fonebrew.domain.curation.Version>> = curationStore.versions
         .map { list -> list.associateBy { it.branchTipMsgId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** The versions a person named anywhere in the open chat, newest first. */
+    suspend fun namedVersions(): List<dev.fonebrew.ui.chat.NamedVersion> {
+        val root = uiState.value.steps.firstOrNull()?.node?.id ?: return emptyList()
+        val tree = repository.tree()
+        val onPath = uiState.value.steps.map { it.node.id }.toSet()
+        return curationStore.versions.first().sortedByDescending { it.at }.mapNotNull { v ->
+            val path = tree.pathToRoot(v.branchTipMsgId)
+            val tip = path.lastOrNull()?.takeIf { path.first().id == root } ?: return@mapNotNull null
+            dev.fonebrew.ui.chat.NamedVersion(tip.id, v.name, v.at, tip.content, tip.id in onPath)
+        }
+    }
 
     val compactionDirectives: StateFlow<Map<String, dev.fonebrew.domain.curation.CompactionDirective>> = curationStore.directives
         .map { list -> list.associateBy { it.msgId } }

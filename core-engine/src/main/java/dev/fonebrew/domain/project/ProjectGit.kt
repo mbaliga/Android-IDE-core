@@ -55,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -221,6 +222,16 @@ class ProjectGit(
             }
         }
 
+    /** Pushes a project that was started here to [url] for the first time, and has it go there from now on. When that fails, what was set before stays. */
+    suspend fun firstPush(path: String, url: String, onEvent: (TransferEvent) -> Unit = {}): PushResult {
+        fun put(to: String?) {
+            if (client.remotes(path).any { it.name == ORIGIN }) client.removeRemote(path, ORIGIN)
+            if (to != null) client.addRemote(path, ORIGIN, to)
+        }
+        val before = withContext(io) { client.remotes(path).firstOrNull { it.name == ORIGIN }?.url }
+        return try { withContext(io) { put(url) }; push(path, ORIGIN, onEvent = onEvent) } catch (e: Throwable) { withContext(NonCancellable + io) { runCatching { put(before) } }; throw e }
+    }
+
     /** Pushes [branch] (default: the current one) to [remote], setting upstream tracking when it has none. */
     suspend fun push(path: String, remote: String = "origin", branch: String? = null, force: Boolean = false, onEvent: (TransferEvent) -> Unit = {}): PushResult {
         val b = branch ?: repo(path) { it.currentBranch() } ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached; check out a branch to push")
@@ -344,6 +355,7 @@ class ProjectGit(
     }
 
     companion object {
+        private const val ORIGIN = "origin"
         const val MAX_SUBMODULE_DEPTH = 4
 
         /**

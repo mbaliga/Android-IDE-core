@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.ui.loops
 
 import kotlinx.coroutines.withContext
@@ -95,7 +96,7 @@ internal fun DocumentLoopScreen(
     onBack: () -> Unit,
     onMade: (List<Loop>) -> Unit,
     onAsk: ((DocRef) -> Unit)?,
-    /** The older way in: describe a method and have its shape copied. */
+    /** The other way in: describe a method and have its shape copied. */
     onDescribe: () -> Unit,
 ) {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
@@ -316,27 +317,32 @@ private fun ColumnScope.PlanFromDocument(
             height = 56.dp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
         )
     }
-    if (choosingModel) {
-        ChatSheet({ choosingModel = false }) {
-            runnable.forEach { m ->
-                SheetRow(
-                    m.displayName, detail = if (m.isOnDevice) "On this phone" else "In the cloud. The document goes to it",
-                    lead = { ModelMark(cloud = !m.isOnDevice, size = 11.dp) }, onClick = { modelId = m.id; choosingModel = false },
-                )
-            }
+    if (choosingModel) ModelChoices(runnable, "The document goes to it", { modelId = it }) { choosingModel = false }
+}
+
+/** The models that can read something here, with [cloudNote] on each that would be sent it. */
+@Composable
+internal fun ModelChoices(runnable: List<ModelSpec>, cloudNote: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    ChatSheet(onDismiss) {
+        runnable.forEach { m ->
+            SheetRow(
+                m.displayName, detail = if (m.isOnDevice) "On this phone" else "In the cloud. $cloudNote",
+                lead = { ModelMark(cloud = !m.isOnDevice, size = 11.dp) }, onClick = { onPick(m.id); onDismiss() },
+            )
         }
     }
 }
 
+/** Which model reads it, where, and the way to another. [what] is what a cloud model would be sent. */
 @Composable
-private fun ModelLine(spec: ModelSpec, onChange: () -> Unit) {
+internal fun ModelLine(spec: ModelSpec, what: String = "The document", onChange: () -> Unit) {
     val c = LocalHyleColors.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ModelMark(cloud = !spec.isOnDevice, size = 11.dp)
         Column(Modifier.weight(1f)) {
             Text(spec.displayName, style = MaterialTheme.typography.bodyLarge, color = c.textHigh)
             Text(
-                if (spec.isOnDevice) "Reads it on this phone" else "The document goes to this cloud model",
+                if (spec.isOnDevice) "Reads it on this phone" else "$what goes to this cloud model",
                 style = MaterialTheme.typography.bodySmall, color = c.textMid,
             )
         }

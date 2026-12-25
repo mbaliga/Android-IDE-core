@@ -8,20 +8,16 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +31,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.fonebrew.domain.thread.ThreadGraph
 import dev.fonebrew.domain.thread.ThreadGraphJson
+import dev.fonebrew.ui.rooms.LocalOpenMap
+import dev.fonebrew.ui.rooms.RoomHeader
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -43,7 +41,7 @@ import kotlin.math.roundToInt
  * **WP11** — the G6 "deep graph room" (THREAD_TOPOLOGY_PLAN.md's hybrid-rendering decision:
  * native Compose for the spine/tree/instruments, G6-in-a-locked-down-WebView here for the one
  * surface that benefits from a real graph-visualization engine's layout/interaction machinery).
- * Opened from [GraphRoom]'s "Deep view" entry point as a second full-screen overlay on top of it
+ * Opened from [GraphRoom]'s "Large view" entry point as a second full-screen overlay on top of it
  * (mirrors [GraphRoom]'s own relationship to `TreeRoom`'s "Graph" chip — each step opens its own
  * `Dialog` rather than replacing the previous screen's content, so "Back" always returns exactly
  * one step). [dev.fonebrew.domain.disclosure.Surface.GRAPH_DEEP] gates the entry point itself; this
@@ -98,18 +96,7 @@ fun GraphWebRoom(graph: ThreadGraph, onClose: () -> Unit) {
 @Composable
 private fun GraphWebRoomBody(graph: ThreadGraph, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onClose) { Text("‹ Back") }
-            Text("Deep view", style = MaterialTheme.typography.titleMedium)
-            // Balances the "‹ Back" button so the title stays centred — no action here, unlike
-            // GraphRoom's "Observations" button in the same slot.
-            Text("", style = MaterialTheme.typography.titleMedium)
-        }
-        HorizontalDivider()
+        CompositionLocalProvider(LocalOpenMap provides null) { RoomHeader("Large view", onBack = onClose) }
         Box(Modifier.fillMaxSize()) {
             GraphWebView(graph = graph, modifier = Modifier.fillMaxSize())
         }
@@ -219,9 +206,9 @@ private fun GraphWebView(graph: ThreadGraph, modifier: Modifier = Modifier) {
         if (!pageLoaded && loadError == null) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
-        loadError?.let { message ->
+        if (loadError != null) {
             Text(
-                "Couldn't load the deep view: $message",
+                "The large view could not be opened. Go back and try again.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),

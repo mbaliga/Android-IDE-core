@@ -164,18 +164,8 @@ class QueryParserTest {
         assertFalse(parse("is:unread").diagnostics.filterIsInstance<Diagnostic.UnindexedFacet>().isEmpty())
     }
 
-    @Test fun `is archived is flagged even though its predicate is real`() {
-        // The one facet that used to fall through the honesty net: isBacked says yes (the column
-        // and the predicate exist and are correct), nothing ever writes the column, so the user
-        // got a silent zero with no explanation. The diagnostic now comes from unbackedReason.
-        val diag = parse("is:archived").diagnostics.filterIsInstance<Diagnostic.UnindexedFacet>().single()
-        assertEquals(Field.IS, diag.field)
-        assertEquals("archived", diag.value)
-    }
-
-    @Test fun `is archived still evaluates - the diagnostic does not disable the filter`() {
-        // Flagging it must not turn -is:archived into "no constraint": that would be a wrong
-        // answer the day an archive action exists. See FacetEvaluatorTest for the semantics.
+    @Test fun `is archived is an ordinary filter now that chats can be archived`() {
+        assertTrue(parse("is:archived").diagnostics.isEmpty())
         assertEquals(QueryNode.Facet(Field.IS, Op.EQ, "archived"), parse("is:archived").root)
         assertTrue(isBacked(Field.IS, "archived"))
     }

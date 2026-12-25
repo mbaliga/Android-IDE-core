@@ -40,10 +40,11 @@ class RealModelChoiceTest {
         assumeTrue("no model to ask", !model.isNullOrBlank())
         val engine = LlamaCppEngine()
         val talk = StringBuilder()
+        val heard = StringBuilder()
         var right = 0; var away = 0; var ms = 0L
         runBlocking {
             engine.loadModel(model!!, 8192)
-            val picker = OnPhonePicker(engine, "it")
+            val picker = OnPhonePicker(engine, "it") { t -> if (heard.length < 600) heard.append("${t.text.replace("\n", "\\n")}(${t.logprob}) ") }
             for ((words, want) in cases) {
                 val at = System.nanoTime()
                 val v = WhoAnswers.choose(ToAnswer(words), seats, picker)
@@ -54,6 +55,7 @@ class RealModelChoiceTest {
             }
         }
         val line = "Choosing who answers: $right of ${cases.size} as a person would; $away sent to the cloud that needn't have been; ${ms / cases.size} ms each here.\n"
+        talk.append("Its first words, with how likely each was: $heard\n")
         println(line); println(talk)
         System.getenv("FONEBREW_MODEL_REPORT")?.let { File("$it.choice").writeText(line); File("$it.choice.talk").writeText("$talk") }
     }

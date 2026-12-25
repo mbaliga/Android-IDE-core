@@ -36,6 +36,7 @@ import dev.fonebrew.ui.theme.ModelMark
 internal fun TidyScreen(titles: Map<String, String>, onClose: () -> Unit) {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val organiser = container.organiser
+    val app = LocalContext.current.applicationContext
     val c = LocalHyleColors.current
     val state by organiser.store.state.collectAsState()
     val work by organiser.work.collectAsState()
@@ -74,8 +75,8 @@ internal fun TidyScreen(titles: Map<String, String>, onClose: () -> Unit) {
                 HylePill("Ask a cloud model this once", { choosing = true }, enabled = work.reading == 0, tone = HylePillTone.TEXT)
             }
             SettingsSwitch(
-                "Suggest by itself after a chat", state.on, organiser.store::setOn,
-                info = "A minute or so after a chat goes quiet, a model already loaded on this phone reads its start. It never uses the cloud and never changes anything.",
+                "Suggest by itself", state.on, { organiser.store.setOn(it); organiser.schedule(app) },
+                info = "A minute or so after a chat goes quiet, a model already loaded on this phone reads its start. Once a day, while the phone charges and nobody uses it, it also goes through what is left. It never uses the cloud and never changes anything.",
             )
         }
     }

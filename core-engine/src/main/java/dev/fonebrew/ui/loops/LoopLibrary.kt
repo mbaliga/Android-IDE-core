@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.ui.loops
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -39,6 +40,7 @@ import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.cells.rememberHyleHaptics
 import com.asystemofcells.hyle.theme.LocalHyleColors
+import dev.fonebrew.domain.loop.KeptDraft
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.LoopState
 import dev.fonebrew.ui.chat.ChatSheet
@@ -65,14 +67,16 @@ internal fun loopDetail(loop: Loop, ago: (Long) -> String = ::relativeTime): Str
 internal fun LoopLibrary(
     loops: List<Loop>,
     canDistill: Boolean,
-    unsavedDraft: Boolean,
+    /** What was changed and not saved: a change to one of [loops], or a loop of its own. */
+    drafts: List<KeptDraft>,
+    onDraft: (KeptDraft) -> Unit,
+    onDropDraft: (KeptDraft) -> Unit,
     syncNote: String?,
     /** The loop at work right now, if any. */
     runningId: String?,
     onOpen: (Loop) -> Unit,
     onDuplicate: (Loop) -> Unit,
     onDelete: (Loop) -> Unit,
-    onContinueDraft: () -> Unit,
     onFromDocument: () -> Unit,
     onBlank: () -> Unit,
     onTemplate: () -> Unit,
@@ -93,7 +97,11 @@ internal fun LoopLibrary(
     var starting by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Loop?>(null) }
-    var deleting by remember { mutableStateOf<Loop?>(null) }
+    var pickedDraft by remember { mutableStateOf<KeptDraft?>(null) }
+    /** What is about to be deleted, by name, and how. */
+    var deleting by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    val alone = drafts.filter { d -> loops.none { it.id == d.loopId } }
+    val changed = drafts.mapNotNull { it.loopId }.toSet()
     val haptics = rememberHyleHaptics()
 
     Column(Modifier.fillMaxSize()) {
@@ -104,7 +112,7 @@ internal fun LoopLibrary(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 104.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (loops.isEmpty() && !unsavedDraft) {
+                if (loops.isEmpty() && alone.isEmpty()) {
                     item {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Steps that run themselves", style = MaterialTheme.typography.headlineSmall, color = c.textHigh, modifier = Modifier.semantics { heading() })
@@ -116,12 +124,12 @@ internal fun LoopLibrary(
                     }
                 }
                 if (question != null) item { Column(Modifier.padding(12.dp)) { LoopQuestionPanel(question, onAnswer) } }
-                if (unsavedDraft) {
-                    item { LoopRow("Unsaved draft", "From before this room last closed", onContinueDraft, onMore = null) }
+                items(alone, key = { "draft " + it.key }) { d ->
+                    LoopRow(d.name.ifBlank { "Untitled loop" }, if (d.key == runningId) "Running now" else "Not saved yet  ·  ${relativeTime(d.at)}", { onDraft(d) }, onMore = { haptics.tap(); pickedDraft = d })
                 }
                 items(loops, key = { it.id }) { loop ->
                     LoopRow(
-                        loop.name.ifBlank { "Untitled loop" }, if (loop.id == runningId) (if (question != null) "Waiting for you" else "Running now") else listOfNotNull(loopDetail(loop), timings[loop.id]).joinToString("  ·  "), { onOpen(loop) },
+                        loop.name.ifBlank { "Untitled loop" }, if (loop.id == runningId) (if (question != null) "Waiting for you" else "Running now") else listOfNotNull("Changes not saved".takeIf { loop.id in changed }, loopDetail(loop), timings[loop.id]).joinToString("  ·  "), { onOpen(loop) },
                         onMore = { haptics.tap(); picked = loop },
                     )
                 }
@@ -159,20 +167,26 @@ internal fun LoopLibrary(
             SheetRow("Try it out", HyleGlyph.PLAY, "See where it goes, with no model and no cost", onClick = { picked = null; onTry(loop) })
             SheetRow("Run by itself", HyleGlyph.RETRY, timings[loop.id] ?: "At a time you set", onClick = { picked = null; onTiming(loop) })
             SheetRow("Duplicate", HyleGlyph.COPY, onClick = { picked = null; onDuplicate(loop) })
-            SheetRow("Delete", HyleGlyph.DELETE, onClick = { picked = null; deleting = loop })
+            SheetRow("Delete", HyleGlyph.DELETE, onClick = { picked = null; deleting = loop.name to { onDelete(loop) } })
         }
     }
-    deleting?.let { loop ->
+    pickedDraft?.let { d ->
+        ChatSheet({ pickedDraft = null }) {
+            SheetRow("Open", HyleGlyph.LOOP, onClick = { pickedDraft = null; onDraft(d) })
+            SheetRow("Delete", HyleGlyph.DELETE, onClick = { pickedDraft = null; deleting = d.name to { onDropDraft(d) } })
+        }
+    }
+    deleting?.let { (name, delete) ->
         ChatSheet({ deleting = null }) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Text(
-                    "Delete ${loop.name.ifBlank { "this loop" }}?", style = MaterialTheme.typography.headlineSmall, color = c.textHigh,
+                    "Delete ${name.ifBlank { "this loop" }}?", style = MaterialTheme.typography.headlineSmall, color = c.textHigh,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
-                HylePill("Delete", { deleting = null; onDelete(loop) }, tone = HylePillTone.DANGER, height = 56.dp)
+                HylePill("Delete", { deleting = null; delete() }, tone = HylePillTone.DANGER, height = 56.dp)
                 HylePill("Take me back", { deleting = null }, tone = HylePillTone.TEXT)
             }
         }

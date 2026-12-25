@@ -37,4 +37,17 @@ class AgentModelDefaultTest {
         assertEquals("n", AgentModelDefault.defaultModelId(listOf(spec("c", Runtime.CLOUD), spec("n", Runtime.AICORE_NANO))))
         assertEquals("e", AgentModelDefault.defaultModelId(listOf(spec("e", Runtime.ECHO_DEV))))
     }
+
+    @Test fun `the biggest model on the phone goes first and the one that only repeats goes last`() {
+        val list = listOf(spec("e", Runtime.ECHO_DEV), spec("small", Runtime.LOCAL_GGUF), spec("big", Runtime.LOCAL_GGUF), spec("c", Runtime.CLOUD))
+        val sizes = mapOf("small" to 2_100_000_000L, "big" to 4_700_000_000L, "c" to 9_000_000_000L)
+        assertEquals("big", AgentModelDefault.defaultModelId(list) { sizes[it.id] ?: 0L })
+        assertEquals("small", AgentModelDefault.defaultModelId(list.take(2)))
+    }
+
+    @Test fun `only a model on the phone below about 4B gets the warning`() {
+        assertTrue(AgentModelDefault.seldomFinishes(2_100_000_000L))
+        assertFalse(AgentModelDefault.seldomFinishes(2_490_000_000L))
+        assertFalse(AgentModelDefault.seldomFinishes(0L))
+    }
 }

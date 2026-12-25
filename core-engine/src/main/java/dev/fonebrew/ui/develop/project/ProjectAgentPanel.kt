@@ -1,11 +1,9 @@
 package dev.fonebrew.ui.develop.project
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -14,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +47,10 @@ import dev.fonebrew.domain.project.ProjectWorkspace
 import dev.fonebrew.domain.project.WorkOrders
 import dev.fonebrew.ui.develop.AgentRunLogView
 import dev.fonebrew.ui.develop.Hint
+import dev.fonebrew.ui.develop.bytesOf
+import dev.fonebrew.ui.develop.ModelPick
 import dev.fonebrew.ui.develop.SpendLimitField
+import dev.fonebrew.ui.develop.WholePage
 import dev.fonebrew.ui.develop.WireButton
 import dev.fonebrew.ui.rooms.SettingsChoice
 import dev.fonebrew.ui.rooms.SettingsNote
@@ -93,7 +93,7 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     val termux = remember { container.termuxTransport.isInstalled() }
 
     var objective by rememberSaveable(project.id) { mutableStateOf(if (practice) PracticeProject.OBJECTIVE else "") }
-    var modelId by rememberSaveable(project.id) { mutableStateOf(AgentModelDefault.defaultModelId(runnable)) }
+    var modelId by rememberSaveable(project.id) { mutableStateOf(AgentModelDefault.defaultModelId(runnable, ::bytesOf)) }
     var test by rememberSaveable(project.id) { mutableStateOf(RunCommandPresets.detect(root).orEmpty()) }
     var target by rememberSaveable(project.id) { mutableStateOf(if (termux && !test.startsWith("sh ")) "termux" else "phone") }
     var steps by rememberSaveable(project.id) { mutableStateOf(AgentBudgets.DEFAULT_WORK_STEPS) }
@@ -106,14 +106,14 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
 
     HyleField(objective, { objective = it }, label = "What should it do?", singleLine = false, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(8.dp))
-    Text("Model", style = MaterialTheme.typography.labelMedium)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        // Written work is what it can be let loose on; suggesting stays with a model picked by name.
-        if (choices.works && container.chooser.ready()) WireButton("This phone chooses", selected = phoneChooses, onClick = { modelId = dev.fonebrew.data.Chooser.MODEL_ID })
-        runnable.forEach { s -> WireButton((if (s.isOnDevice) "⌂ " else "☁ ") + s.displayName.removePrefix("☁").trim(), selected = s.id == modelId, onClick = { modelId = s.id }) }
+    // Written work is what the phone can be let loose on; suggesting stays with a model picked by name.
+    ModelPick(runnable, modelId, phoneChooses = if (choices.works && container.chooser.ready()) dev.fonebrew.data.Chooser.MODEL_ID to phoneChooses else null) { modelId = it }
+    if (phoneChooses && cloud.isNotEmpty()) Hint("It may choose ${cloud.joinToString(" or ") { it.displayName.removePrefix("☁").trim() }}, in the cloud, which then gets the files the agent reads.")
+    val small = remember(spec?.id) { spec != null && AgentModelDefault.seldomFinishes(bytesOf(spec)) }
+    if (small && !phoneChooses) {
+        Hint("A model this small seldom finishes this kind of work. One of 4B or more does better, and 7B does best.")
     }
-    if (phoneChooses && cloud.isNotEmpty()) Hint("It may choose ☁ ${cloud.joinToString(" or ") { it.displayName.removePrefix("☁").trim() }}, which then gets the files the agent reads.")
-    if (spec == null && !phoneChooses && AgentModelDefault.needsExplicitCloudChoice(runnable)) Hint("A ☁ model gets the files the agent reads. Pick one to go on.")
+    if (spec == null && !phoneChooses && AgentModelDefault.needsExplicitCloudChoice(runnable)) Hint("There is no model on this phone that can do this. A cloud one gets the files the agent reads, so pick it yourself to go on.")
     Spacer(Modifier.height(8.dp))
     SettingsChoice("How it works", listOf(true to "Does the work", false to "Only suggests"), choices.works, { container.agentChoices.set(choices.copy(works = it)) })
     if (!choices.works) {
@@ -146,9 +146,9 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
         container.agentChoices.set(choices.copy(spendLimitMinor = limit, noSpendLimit = none))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text("At most $steps steps", style = MaterialTheme.typography.labelMedium)
-        WireButton("−", enabled = steps > 4, onClick = { steps -= 4 })
-        WireButton("+", enabled = steps < AgentBudgets.HARD_MAX_STEPS, onClick = { steps = (steps + 4).coerceAtMost(AgentBudgets.HARD_MAX_STEPS) })
+        Text("At most $steps steps", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        WireButton("Fewer", enabled = steps > 4, onClick = { steps -= 4 })
+        WireButton("More", enabled = steps < AgentBudgets.HARD_MAX_STEPS, onClick = { steps = (steps + 4).coerceAtMost(AgentBudgets.HARD_MAX_STEPS) })
     }
     Spacer(Modifier.height(10.dp))
     fun go() {
@@ -253,22 +253,22 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     Text(now.ask?.objective.orEmpty(), style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(4.dp))
     // What it says it did is the next line, so the way it ended needn't say it again.
-    Hint(if (o.stop == dev.fonebrew.domain.agent.StopReason.FINISHED && !o.undone && now.status == o.words) "✓ Finished" else now.status ?: o.words)
+    Hint(if (o.stop == dev.fonebrew.domain.agent.StopReason.FINISHED && !o.undone && now.status == o.words) "Finished" else now.status ?: o.words)
     now.chosen?.let { Hint(it) }
     o.summary?.takeIf { it.isNotBlank() }?.let { Spacer(Modifier.height(6.dp)); Text(it, style = MaterialTheme.typography.bodyMedium) }
     Spacer(Modifier.height(8.dp))
-    SettingsNote(if (files == 0) "No files are different from before." else "$files file${if (files == 1) "" else "s"} changed (+${o.changes.stat.added} −${o.changes.stat.removed})")
+    SettingsNote(if (files == 0) "No files are different from before." else "$files file${if (files == 1) "" else "s"} changed, ${o.changes.stat.added} line${if (o.changes.stat.added == 1) "" else "s"} in and ${o.changes.stat.removed} out")
     SettingsNote(
         when (o.testsPassed) {
-            true -> "✓ The tests passed on what is there now"
-            false -> "✗ The tests failed the last time they ran"
-            null -> "○ The tests haven't run on what is there now"
+            true -> "The tests passed on what is there now"
+            false -> "The tests failed the last time they ran"
+            null -> "The tests haven't run on what is there now"
         },
     )
     SettingsNote(
         when {
-            o.commits.isEmpty() -> "○ Nothing is committed"
-            else -> "✓ Committed ${o.commits.joinToString { it.take(10) }}" + (now.branch?.let { " on $it" } ?: "")
+            o.commits.isEmpty() -> "Nothing is committed"
+            else -> "Committed ${o.commits.joinToString { it.take(10) }}" + (now.branch?.let { " on $it" } ?: "")
         },
     )
     Spacer(Modifier.height(8.dp))
@@ -278,13 +278,11 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     Spacer(Modifier.height(8.dp))
     HylePill("Ask for something else", secondary = true, onClick = { work.clear(); c.refresh() })
 
-    if (looking) androidx.compose.ui.window.Dialog({ looking = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            dev.fonebrew.ui.ide.ReviewSheet(
-                changeSet = o.changes, title = "What the agent changed", commitLabel = "Keep what's on", busy = false,
-                onCancel = { looking = false },
-                onCommit = { kept -> looking = false; scope.launch { work.keep(kept); c.refresh() } },
-            )
-        }
+    if (looking) WholePage({ looking = false }) {
+        dev.fonebrew.ui.ide.ReviewSheet(
+            changeSet = o.changes, title = "What the agent changed", commitLabel = "Keep what's on", busy = false,
+            onCancel = { looking = false },
+            onCommit = { kept -> looking = false; scope.launch { work.keep(kept); c.refresh() } },
+        )
     }
 }

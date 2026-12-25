@@ -458,9 +458,7 @@ private fun highlighted(text: String, ranges: List<IntRange>, color: androidx.co
 
 private fun diagnosticMessage(d: Diagnostic): String = when (d) {
     is Diagnostic.UnknownField -> "There is no filter called ${d.typed}." + (d.suggestion?.let { " Did you mean $it:?" } ?: "")
-    // Says which pair, and why. "isn't indexed yet" was the only reason available before, and it
-    // is the wrong reason for is:archived — that column exists and is indexed, nothing ever
-    // writes it. See dev.fonebrew.domain.search.query.unbackedReason.
+    // Says which pair, and why.
     is Diagnostic.UnindexedFacet ->
         "${d.field.key}:${d.value} " + (unbackedReason(d.field, d.value) ?: "isn't indexed yet")
     is Diagnostic.UnterminatedQuote -> "The quote was never closed, so it runs to the end."

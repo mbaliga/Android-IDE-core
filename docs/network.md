@@ -56,7 +56,7 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### Your Git host
 
-- When: You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. The agent asks you before it pulls or pushes.
+- When: You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. Backing up can also run by itself once a day or week, if you turn that on for the host. The agent asks you before it pulls or pushes.
 - To: The host you added.
 - What: Your sign-in for that host, and the files and messages you push.
 

@@ -202,7 +202,7 @@ class GatewayConditionPresenterTest {
     @Test fun `free-form and saved conditions the runner cannot evaluate are flagged with glyph and text`() {
         assertTrue(!GatewayConditionPresenter.isEvaluable("score > 3"))
         val note = GatewayConditionPresenter.notEvaluatedNote("score > 3")
-        assertTrue(note!!.startsWith("⚠") && note.contains("not evaluated"))
+        assertTrue(note!!.startsWith("Not checked"))
         // Policy really ignores it: the unconditioned edge wins even for APPROVE output.
         val gw = dev.fonebrew.domain.bpmn.BpmnNode(id = "g", kind = dev.fonebrew.domain.bpmn.BpmnNodeKind.EXCLUSIVE_GATEWAY)
         val e = listOf(

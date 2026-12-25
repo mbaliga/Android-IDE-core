@@ -62,4 +62,11 @@ class OrganiserTest {
         seed(); organiser.tidyUp(); store.setOn(false)
         assertEquals(store.state.value, OrganiseStore(h.context).state.value)
     }
+
+    @Test fun `while the phone charges it reads what is left, unless it is off or a chat is using the model`() {
+        seed()
+        store.setOn(false); runBlocking { organiser.whileItCharges() }; assertTrue(store.state.value.waiting.isEmpty())
+        store.setOn(true); runBlocking { organiser.whileItCharges { true } }; assertTrue(store.state.value.waiting.isEmpty())
+        runBlocking { organiser.whileItCharges() }; assertEquals(setOf("a", "b"), store.state.value.waiting.keys)
+    }
 }
