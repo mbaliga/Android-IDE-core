@@ -13,7 +13,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("package", type=pathlib.Path)
 ap.add_argument("--profile")
 ap.add_argument("--model", type=pathlib.Path)
-ap.add_argument("--name", default="fonebrew.asystemofcells")
+ap.add_argument("--name", default="fonebrew.app")
 o = ap.parse_args()
 core = o.package / "core"
 data, cache = (pathlib.Path.home() / p / o.name for p in (".local/share", ".cache"))

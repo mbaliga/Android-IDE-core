@@ -1,6 +1,6 @@
 # The OpenStore page
 
-- **Package name:** `fonebrew.asystemofcells`. It can't be changed after the first upload.
+- **Package name:** `fonebrew.app`. It can't be changed after the first upload.
 - **Title:** Fonebrew
 - **Tagline:** Models, loops and code, all on your phone
 - **Category:** Development Tools

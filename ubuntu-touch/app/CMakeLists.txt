@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" FONEBREW_VERSION LIMIT_COUNT 1)
-set(FONEBREW_PACKAGE "fonebrew.asystemofcells" CACHE STRING "The click package's name")
+set(FONEBREW_PACKAGE "fonebrew.app" CACHE STRING "The click package's name")
 
 find_package(Qt5 REQUIRED COMPONENTS Core Gui Qml Quick)
 
