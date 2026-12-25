@@ -1,0 +1,15 @@
+{
+    "name": "fonebrew.app",
+    "title": "Fonebrew",
+    "version": "@VERSION@",
+    "description": "Chat with models on your phone, turn work into loops, and write code.",
+    "maintainer": "A System of Cells <mbaliga@users.noreply.github.com>",
+    "framework": "@CLICK_FRAMEWORK@",
+    "architecture": "@CLICK_ARCH@",
+    "hooks": {
+        "fonebrew": {
+            "apparmor": "fonebrew.apparmor",
+            "desktop": "fonebrew.desktop"
+        }
+    }
+}

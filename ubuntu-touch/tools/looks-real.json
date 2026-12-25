@@ -1,0 +1,13 @@
+[
+{"do": "", "save": "r01-chat", "wait": 2500},
+{"do": "shell.go('chats')", "save": "r02-chats", "wait": 1500},
+{"do": "shell.go('todo')", "save": "r03-todo", "wait": 1500},
+{"do": "shell.go('develop')", "save": "r04-develop", "wait": 1500},
+{"do": "shell.go('develop', {tab: 'terminal'})", "save": "r05-terminal", "wait": 1500},
+{"do": "shell.go('settings', {tab: 'models'})", "save": "r06-models", "wait": 1500},
+{"do": "shell.go('settings')", "save": "r07-settings", "wait": 1500},
+{"do": "shell.go('settings', {tab: 'about'})", "save": "r08-about", "wait": 1500},
+{"do": "shell.go('tree')", "save": "r09-tree", "wait": 1500},
+{"do": "Core.call('loops.new', {goal: 'Tell me what matters today in five lines'}, function (r) { shell.go('loops', {open: r.id}) })", "save": "r10-loop", "wait": 2500},
+{"do": "shell.go('loops', {open: ''})", "save": "r11-loops", "wait": 1500}
+]

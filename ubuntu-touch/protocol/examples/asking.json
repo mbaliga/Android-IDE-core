@@ -1,0 +1,267 @@
+{
+ "topics": {
+  "agent": {
+   "model": "A cloud model, in the cloud",
+   "canStart": false,
+   "busy": false,
+   "status": "",
+   "steps": [],
+   "question": null,
+   "outcome": null,
+   "job": "Fix the average of an empty list",
+   "test": "python3 -m unittest",
+   "free": false,
+   "ownBranch": true,
+   "spend": "",
+   "noLimit": false,
+   "currency": "USD",
+   "cloud": true,
+   "why": "A cloud model costs money each step. Say how much it may spend."
+  },
+  "loop": {
+   "id": "l1",
+   "name": "Morning summary",
+   "goal": "Tell me what matters today in five lines",
+   "ready": true,
+   "problems": [],
+   "trial": "At most 12 steps. All on this phone, so it costs nothing.",
+   "params": [
+    "home_city"
+   ],
+   "canUndo": true,
+   "canRedo": false,
+   "steps": 4,
+   "nodes": [
+    {
+     "id": "start",
+     "kind": "start",
+     "name": "Start",
+     "x": 124,
+     "y": 23,
+     "w": 36,
+     "h": 36,
+     "text": "",
+     "model": "",
+     "document": null
+    },
+    {
+     "id": "a",
+     "kind": "step",
+     "name": "Read the notes",
+     "x": 77,
+     "y": 106,
+     "w": 130,
+     "h": 64,
+     "text": "Read today's notes and list what is due.",
+     "model": "",
+     "document": null
+    },
+    {
+     "id": "b",
+     "kind": "step",
+     "name": "Write five lines",
+     "x": 77,
+     "y": 235,
+     "w": 130,
+     "h": 64,
+     "text": "Write the summary.",
+     "model": "m",
+     "document": null
+    },
+    {
+     "id": "g",
+     "kind": "check",
+     "name": "Five lines?",
+     "x": 117,
+     "y": 370,
+     "w": 50,
+     "h": 50,
+     "text": "",
+     "model": "",
+     "document": null
+    },
+    {
+     "id": "end",
+     "kind": "end",
+     "name": "Done",
+     "x": 124,
+     "y": 490,
+     "w": 36,
+     "h": 36,
+     "text": "",
+     "model": "",
+     "document": null
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "from": "start",
+     "to": "a",
+     "name": ""
+    },
+    {
+     "id": "e2",
+     "from": "a",
+     "to": "b",
+     "name": ""
+    },
+    {
+     "id": "e3",
+     "from": "b",
+     "to": "g",
+     "name": ""
+    },
+    {
+     "id": "e4",
+     "from": "g",
+     "to": "end",
+     "name": "yes"
+    },
+    {
+     "id": "e5",
+     "from": "g",
+     "to": "b",
+     "name": "no"
+    }
+   ],
+   "timing": {
+    "every": "workday",
+    "time": "07:30",
+    "on": true,
+    "line": "Weekdays at 07:30",
+    "state": "Next Wednesday 07:30."
+   },
+   "kinds": [
+    {
+     "kind": "step",
+     "name": "A step",
+     "line": "A model does one thing"
+    },
+    {
+     "kind": "check",
+     "name": "A check",
+     "line": "Goes on when the step before it says it is good, and back when not"
+    },
+    {
+     "kind": "look",
+     "name": "Look through my chats",
+     "line": "Finds what you said before"
+    },
+    {
+     "kind": "page",
+     "name": "Read a web page",
+     "line": "Asks you before it goes there"
+    },
+    {
+     "kind": "end",
+     "name": "An end",
+     "line": ""
+    }
+   ],
+   "cloud": [
+    "A cloud model"
+   ],
+   "spend": "0.50",
+   "currency": "USD",
+   "models": [
+    {
+     "id": "m",
+     "name": "Medium"
+    },
+    {
+     "id": "l",
+     "name": "Large"
+    }
+   ]
+  },
+  "loops": {
+   "rows": [
+    {
+     "id": "l1",
+     "name": "Morning summary",
+     "line": "4 steps. Weekdays at 07:30",
+     "state": "draft"
+    }
+   ],
+   "templates": [
+    {
+     "id": "draft_check.bpmn",
+     "name": "Draft and check",
+     "line": "Writes, then checks its own work until it passes."
+    },
+    {
+     "id": "plan.bpmn",
+     "name": "Plan, do, review",
+     "line": "Splits a goal into steps and reviews each."
+    }
+   ],
+   "reading": {
+    "line": "The document has no method in it to turn into steps.",
+    "failed": true
+   },
+   "proposed": []
+  },
+  "run": {
+   "loop": "l1",
+   "name": "Morning summary",
+   "phase": "running",
+   "cloud": false,
+   "line": "Step 2 of at most 12",
+   "steps": [
+    {
+     "id": "1",
+     "name": "Read the notes",
+     "by": "Medium",
+     "state": "done",
+     "text": "Three things are due today."
+    }
+   ],
+   "question": {
+    "line": "Let \"Read a web page\" reach example.org?",
+    "detail": "https://example.org/today",
+    "yes": "Allow",
+    "no": "Stop the loop"
+   },
+   "ended": "",
+   "result": ""
+  },
+  "project": {
+   "id": "p1",
+   "name": "practice",
+   "branch": "main",
+   "branches": [
+    "main",
+    "agent/fix-the-average"
+   ],
+   "line": "2 files changed, 1 to push",
+   "changes": [
+    {
+     "path": "src/average.py",
+     "what": "changed"
+    },
+    {
+     "path": "notes.txt",
+     "what": "new"
+    }
+   ],
+   "ahead": 1,
+   "behind": 0,
+   "remote": "https://example.org/practice.git",
+   "log": [
+    {
+     "id": "8dac693",
+     "line": "Look a chat through",
+     "when": "Today"
+    }
+   ],
+   "merge": {
+    "files": [
+     "src/average.py"
+    ],
+    "ready": false
+   }
+  }
+ },
+ "answers": {}
+}

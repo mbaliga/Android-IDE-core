@@ -1,0 +1,9 @@
+[
+{"do": "shell.go('loops')", "save": "30-reading-failed"},
+{"do": "shell.go('loops', {open: 'l1'})"},
+{"do": "((function f(i,n){for(var k=0;k<i.children.length;k++){var c=i.children[k];if(c.title===n&&c.show)return c;var r=f(c,n);if(r)return r}return null})(shell.contentItem||shell,'Before it starts')).show()", "save": "31-loop-ask"},
+{"do": "shell.go('loops', {open: 'l1'})"},
+{"do": "(function f(i){for(var k=0;k<i.children.length;k++){var c=i.children[k];if(c.running!==undefined&&c.open!==undefined&&c.show)return c;var r=f(c);if(r)return r}return null})(shell.contentItem||shell).running=true", "save": "32-run-asks"},
+{"do": "shell.go('develop', {tab: 'agent', project: 'p1'})", "save": "33-agent-cloud", "wait": 1500},
+{"do": "shell.go('develop', {tab: 'projects', project: 'p1'})", "save": "34-merge", "wait": 1500}
+]

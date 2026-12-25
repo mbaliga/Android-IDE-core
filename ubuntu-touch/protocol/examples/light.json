@@ -1,0 +1,29 @@
+{
+ "topics": {
+  "look": {
+   "mode": "light",
+   "dark": false,
+   "accent": "#8E7BFF",
+   "ground": {},
+   "accents": [
+    "#8E7BFF",
+    "#3ED4FF",
+    "#CCEC75",
+    "#F78819"
+   ],
+   "grounds": [
+    {
+     "id": "ink",
+     "name": "Ink",
+     "colour": "#0E0F12"
+    },
+    {
+     "id": "slate",
+     "name": "Slate",
+     "colour": "#15181E"
+    }
+   ],
+   "groundId": "ink"
+  }
+ }
+}
