@@ -21,6 +21,11 @@ echo "modules: $modules"
 "$JAVA_HOME/bin/jlink" --add-modules "$modules" --output "$to/jre" --strip-java-debug-attributes --no-header-files --no-man-pages --compress=zip-6 --generate-cds-archive
 cp -r "$JAVA_HOME/include/." "$to/jni/"
 
+# Phones on 20.04 have glibc 2.31, and this Java has to start there too.
+needs=$(find "$to/jre" -type f \( -name '*.so' -o -path '*/bin/*' \) -exec objdump -T {} + 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 || true)
+echo "Java: $(sed -n 's/^IMPLEMENTOR=//p' "$JAVA_HOME/release") $(sed -n 's/^JAVA_RUNTIME_VERSION=//p' "$JAVA_HOME/release"), needs ${needs:-nothing I could read}"
+[ -n "$needs" ] && [ "$(printf '%s\n' "$needs" GLIBC_2.31 | sort -V | tail -1)" = GLIBC_2.31 ] || { echo "This Java is too new for 20.04."; exit 1; }
+
 # Java keeps what it loads at every start in one file, ready to use, so Fonebrew opens sooner.
 try=$(mktemp -d)
 printf '%s\n' '{"op":"watch","key":"a","topic":"chat"}' '{"op":"watch","key":"b","topic":"look"}' '{"op":"watch","key":"c","topic":"chats"}' '{"op":"watch","key":"d","topic":"todo"}' '{"op":"watch","key":"e","topic":"loops"}' '{"op":"watch","key":"f","topic":"projects"}' >"$try/asks"

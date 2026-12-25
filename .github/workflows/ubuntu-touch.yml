@@ -75,8 +75,10 @@ jobs:
           token: ${{ secrets.CORE_SUBMODULE_TOKEN || github.token }}
           sparse-checkout: interaction-mode
           persist-credentials: false
+      # This Java goes into the package. Amazon builds it from OpenJDK and it runs on old and new systems alike.
+      # Not Temurin for now: Adoptium has its download service offline while it looks into a security incident (24 December 2026).
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        with: { distribution: temurin, java-version: "21" }
+        with: { distribution: corretto, java-version: "21" }
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
       # The plugin site turns a machine away now and then, so this asks it up to three times.
       - name: Fetch Gradle's plugins
