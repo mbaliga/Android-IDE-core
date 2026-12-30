@@ -2,9 +2,13 @@ package dev.fonebrew.domain.gitcore.client
 
 import dev.fonebrew.domain.gitcore.GitErrorKind
 import dev.fonebrew.domain.gitcore.GitException
+import dev.fonebrew.domain.gitcore.transport.NO_CONNECTION
+import dev.fonebrew.domain.gitcore.transport.SignInPlace
 import dev.fonebrew.domain.gitcore.transport.SshKeyTrouble
 import dev.fonebrew.domain.gitcore.transport.TransportErrorKind
 import dev.fonebrew.domain.gitcore.transport.TransportException
+import dev.fonebrew.domain.gitcore.transport.connectionLost
+import dev.fonebrew.domain.net.Trouble
 import java.io.IOException
 
 /**
@@ -19,8 +23,9 @@ sealed class GitFailure {
     data class AuthRequired(val host: String) : GitFailure() {
         override val explanation get() = "$host asked for a sign-in and none is saved. Add an access token for $host and try again."
     }
-    data class AuthFailed(val host: String) : GitFailure() {
-        override val explanation get() = "$host refused the saved sign-in. The token may be wrong, expired, or lack permission for this repository."
+    /** [last] is where the sign-in is saved that was refused last. There may be another one that was refused before it. */
+    data class AuthFailed(val host: String, val last: SignInPlace? = null) : GitFailure() {
+        override val explanation get() = "$host refused the ${if (last == null) "saved sign-in" else "sign-in saved ${last.words}"}. The token may be wrong, expired, or lack permission for this repository."
     }
     /** Signing in by SSH key: none is saved, the server refused it, or it didn't open with its passphrase. */
     data class SshKey(val host: String, val why: SshKeyTrouble) : GitFailure() {
@@ -30,8 +35,9 @@ sealed class GitFailure {
             SshKeyTrouble.LOCKED -> "The SSH key for $host couldn't be opened on this phone. Its passphrase is probably wrong. Save it again under Git access, on the list of projects."
         }
     }
-    data class NotFound(val where: String) : GitFailure() {
-        override val explanation get() = "The repository was not found at $where. Check the address, and that your account can see it (private repositories answer 'not found' to the wrong sign-in)."
+    data class NotFound(val where: String, val last: SignInPlace? = null) : GitFailure() {
+        override val explanation get() = "The repository was not found at $where. Check the address, and that your account can see it (private repositories answer 'not found' to the wrong sign-in)." +
+            last?.let { " The last sign-in tried is the one saved ${it.words}." }.orEmpty()
     }
     /** Refused locally or by the server because the update would discard remote commits. */
     data class NonFastForward(val ref: String, override val remoteReason: String? = null) : GitFailure() {
@@ -56,7 +62,7 @@ sealed class GitFailure {
         override val explanation get() = "The server reported a problem: \"$remoteReason\"."
     }
     data class Network(val detail: String) : GitFailure() {
-        override val explanation get() = "The connection failed ($detail). Check the network and try again."
+        override val explanation get() = Trouble.words(detail, NO_CONNECTION)
     }
     data class RedirectRefused(val detail: String) : GitFailure() {
         override val explanation get() = "The server tried to send the request somewhere unsafe: $detail. No sign-in was sent."
@@ -89,8 +95,8 @@ internal fun Throwable.toGitFailure(): GitFailure = when (this) {
     is GitClientException -> failure
     is TransportException -> key?.let { GitFailure.SshKey(host ?: "the server", it) } ?: when (kind) {
         TransportErrorKind.AUTH_REQUIRED -> GitFailure.AuthRequired(host ?: "the server")
-        TransportErrorKind.AUTH_FAILED -> GitFailure.AuthFailed(host ?: "the server")
-        TransportErrorKind.NOT_FOUND -> GitFailure.NotFound(host ?: "that address")
+        TransportErrorKind.AUTH_FAILED -> GitFailure.AuthFailed(host ?: "the server", signIn)
+        TransportErrorKind.NOT_FOUND -> GitFailure.NotFound(host ?: "that address", signIn)
         TransportErrorKind.PROTOCOL -> GitFailure.ProtocolError(message ?: "malformed answer")
         TransportErrorKind.INTEGRITY -> GitFailure.Integrity(message ?: "damaged data")
         TransportErrorKind.REMOTE_ERROR -> GitFailure.RemoteError((message ?: "").removePrefix("the server reported: "))
@@ -106,6 +112,6 @@ internal fun Throwable.toGitFailure(): GitFailure = when (this) {
         else -> GitFailure.LocalRepository(kind, message ?: "failed")
     }
     is kotlinx.coroutines.CancellationException -> GitFailure.Cancelled
-    is IOException -> GitFailure.Network(javaClass.simpleName)
+    is IOException -> connectionLost(this).toGitFailure()
     else -> GitFailure.LocalRepository(GitErrorKind.IO, "unexpected ${javaClass.simpleName}")
 }

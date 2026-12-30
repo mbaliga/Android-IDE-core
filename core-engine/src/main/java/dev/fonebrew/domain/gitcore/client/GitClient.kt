@@ -371,6 +371,12 @@ class GitClient(
                 }
                 // Remote-tracking bookkeeping for what the server accepted.
                 val ident = repo.reflogIdentity()
+                // A ref the server had already counts too: it may have come there from elsewhere, and "to push" is counted from here.
+                for (ref in noop.keys) if (ref.startsWith("refs/heads/")) {
+                    val tracking = "refs/remotes/$remote/${ref.removePrefix("refs/heads/")}"
+                    val there = advertised.getValue(ref)
+                    if (repo.refs.resolve(tracking) != there) repo.refs.update(tracking, there, Expect.Any, ident, "push: $remote")
+                }
                 for ((_, out) in results) {
                     val ref = out.ref
                     if (!ref.startsWith("refs/heads/")) continue

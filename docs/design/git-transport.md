@@ -40,7 +40,7 @@ the part-2 merge engine is on the head), credential helpers / OAuth device flow,
 management UI (the key store is only a PORT here).
 
 ## Seams and the credential model
-- `CredentialProvider.credentialFor(CredentialRequest(scheme, host, port, usernameHint))` is
+- `CredentialProvider.credentialsFor(CredentialRequest(scheme, host, port, usernameHint, path))` is
   consulted PER HOST and only after the server answered 401 with a Basic challenge (git's own
   order: anonymous first). Credentials are therefore never sent pre-emptively and a redirect to
   another host re-asks the provider for THAT host (which has no entry), so one host's token cannot
@@ -112,7 +112,10 @@ Safety, as implemented
   rides in the command so the server also compare-and-swaps. Server refusals come back verbatim
   (sanitised, one line, 500 chars) as `Rejected` / `NonFastForward(remoteReason)`.
 - Credentials: asked only after a 401 with a Basic challenge, per origin; attached only to requests for
-  that origin; a 401 for another origin asks the provider again by that host name. A Bearer-only
+  that origin; a 401 for another origin asks the provider again by that host name. When one is refused (401,
+  403, or 404) the next different one saved for that same origin is tried, 5 in all: first the token saved with
+  the repository that is asked for, then other tokens for that host, then the login under Git access. The
+  failure says where the last one is saved, never what it is. A Bearer-only
   challenge never calls the provider. `Credential`, `SshKeyMaterial` print as redacted; URLs with a
   password are refused at parse time and addresses are stored/printed without userinfo.
 - Redirects: followed by us for the discovery GET only (5 max); a redirected data POST, an https -> http

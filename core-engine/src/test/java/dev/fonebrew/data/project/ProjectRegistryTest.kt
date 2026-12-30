@@ -88,6 +88,40 @@ class ProjectRegistryTest {
         assertEquals(listOf(a.dirName), File(dir, "trees").list()!!.toList())
     }
 
+    @Test fun `a project counts as half made until all of it is there, and a whole one is never cleaned away`() {
+        val dir = root(); val r = ProjectRegistry(dir)
+        val p = r.reserve("Shop", "https://h.test/o/shop.git"); val half = r.makingOf(p)
+        File(half, ".git").mkdirs(); File(half, "f").writeText("x")
+        // The app is closed here, while the projects inside it are still on their way.
+        val again = ProjectRegistry(dir)
+        assertEquals(listOf(half), again.leftovers()); assertTrue(again.projects.value.isEmpty())
+        r.finish(p)
+        val whole = ProjectRegistry(dir)
+        assertEquals(p, whole.find(p.id)); assertEquals("x", File(whole.directoryOf(p), "f").readText())
+        assertTrue(whole.leftovers().isEmpty()); assertFalse(half.exists())
+    }
+
+    @Test fun `a list made again from the folders takes no half of one, and what is listed is no leftover`() {
+        val dir = root(); val r = ProjectRegistry(dir); val a = r.add("A"); val half = r.makingOf(r.reserve("B", null))
+        half.mkdirs(); File(half, "f").writeText("x"); File(dir, "projects.json").writeText("")
+        val again = ProjectRegistry(dir)
+        assertEquals(listOf(a.dirName), again.projects.value.map { it.dirName }); assertEquals(listOf(half), again.leftovers())
+        // One that got on the list in an earlier version of the app stays a project.
+        again.commit(a.copy(id = "old", dirName = half.name))
+        assertTrue(again.leftovers().isEmpty())
+    }
+
+    @Test fun `a project that cannot be finished stays half made and nothing else is touched`() {
+        val dir = root(); val r = ProjectRegistry(dir); val p = r.reserve("Shop", null)
+        r.makingOf(p).mkdirs(); File(r.directoryOf(p), "mine").mkdirs()
+        try { r.finish(p); fail() } catch (_: java.io.IOException) {}
+        assertTrue(File(r.directoryOf(p), "mine").isDirectory && r.makingOf(p).isDirectory && r.projects.value.isEmpty())
+        // The list can't be written, so the folder goes back to where it is found again.
+        r.directoryOf(p).deleteRecursively(); File(dir, "projects.json.tmp").mkdirs()
+        try { r.finish(p); fail() } catch (_: java.io.IOException) {}
+        assertEquals(listOf(r.makingOf(p)), r.leftovers()); assertFalse(r.directoryOf(p).exists())
+    }
+
     @Test fun `a corrupt registry file with no project is an empty list not a crash and credentials in a url are refused`() {
         val dir = root(); File(dir, "projects.json").writeText("{not json")
         val r = ProjectRegistry(dir)

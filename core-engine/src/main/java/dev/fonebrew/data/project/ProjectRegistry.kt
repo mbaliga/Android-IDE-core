@@ -54,6 +54,16 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
         save(next); state.value = next
     }
 
+    /** Where a new project is put together. Its name says so, and until [finish] it counts as half made. */
+    fun makingOf(p: ProjectRecord): File = File(root, "trees/${p.dirName}${CLONING}new")
+
+    /** All of [p] is in [makingOf]: it gets its own folder and goes on the list. When either fails it is half made again. */
+    @Synchronized fun finish(p: ProjectRecord) {
+        val made = makingOf(p); val home = directoryOf(p)
+        if (home.exists() || !made.renameTo(home)) throw java.io.IOException("the finished project couldn't be put in its place")
+        try { commit(p) } catch (e: Throwable) { home.renameTo(made); throw e }
+    }
+
     /** Forgets the project AND deletes its working tree (callers confirm with the user first). */
     @Synchronized fun remove(id: String) {
         val p = state.value.firstOrNull { it.id == id } ?: return
@@ -62,8 +72,11 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
         save(next); state.value = next
     }
 
-    /** Half a clone that the app was closed in the middle of. Ask before any clone starts. */
-    fun leftovers(): List<File> = File(root, "trees").listFiles().orEmpty().filter { it.isDirectory && CLONING in it.name }
+    /** Half a clone, or half of what was in a zip, that the app was closed in the middle of. Ask before any clone starts. */
+    fun leftovers(): List<File> {
+        val listed = state.value.mapTo(HashSet()) { it.dirName }
+        return File(root, "trees").listFiles().orEmpty().filter { it.isDirectory && CLONING in it.name && it.name !in listed }
+    }
     fun clear(leftovers: List<File>) = leftovers.forEach(::deleteTree)
 
     fun find(id: String): ProjectRecord? = state.value.firstOrNull { it.id == id }
@@ -79,7 +92,7 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
         // The one before can still name a project that was deleted since, and miss one that was added.
         val known = (damaged + read(before)?.list.orEmpty()).distinctBy { it.dirName }.filter { directoryOf(it).isDirectory }
         val names = known.map { it.dirName }.toSet()
-        val found = File(root, "trees").listFiles().orEmpty().filter { it.isDirectory && it.name !in names && !it.list().isNullOrEmpty() }.map(::recognise)
+        val found = File(root, "trees").listFiles().orEmpty().filter { it.isDirectory && it.name !in names && CLONING !in it.name && !it.list().isNullOrEmpty() }.map(::recognise)
         return (known + found).sortedBy { it.name.lowercase() }.also { runCatching { save(it) } }
     }
 
@@ -128,7 +141,7 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
         /** How much of a project's id its folder's name ends with. */
         private const val MARK = 6
 
-        /** In the name of the folder a clone is written into until all of it is there. */
+        /** In the name of the folder a project is written into until all of it is there, also by the Git client while it clones. */
         private const val CLONING = ".fonebrew-clone-"
 
         /** An address is kept in the open, so it can't carry a password. */

@@ -47,7 +47,9 @@ class SshGitTransportTest {
     @Test fun anUnreachableHostIsATypedNetworkErrorAndNoKeyIsEverRequested() {
         var asked = false
         val t = SshGitTransport(RemoteUrl.Ssh("127.0.0.1", 1, "git", "/r.git"), SshKeyProvider { _, _, _ -> asked = true; null }, HostKeyPolicy { _, _ -> true }, { KnownHosts() })
-        try { t.open(GitService.UPLOAD_PACK, true, CancelToken()); fail() } catch (e: TransportException) { assertEquals(TransportErrorKind.NETWORK, e.kind) }
+        try { t.open(GitService.UPLOAD_PACK, true, CancelToken()); fail() } catch (e: TransportException) {
+            assertEquals(TransportErrorKind.NETWORK, e.kind); assertEquals("Nothing answered at that address. Check that it is right and switched on.", e.message)
+        }
         assertFalse("no secret may be requested before a host key is trusted", asked)
     }
 

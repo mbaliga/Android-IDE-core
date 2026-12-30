@@ -187,6 +187,35 @@ class ProjectGitFlowTest {
         assertEquals("server edit\n", File(dir, "f1.txt").readText())
     }
 
+    @Test fun whatTheHostHasAlreadyIsNoLongerCountedAsToPush() = runBlocking<Unit> {
+        val seeded = seed(fx, "same.git")
+        val dir = cloneTo("same.git")
+        for (n in 1..2) { ws(dir).write("n$n.txt", "$n\n".toByteArray()); git.stage(dir.path, listOf("n$n.txt")); git.commit(dir.path, "work $n", me) }
+        // The commits get there another way, so nothing here has heard of it.
+        GitTestSupport.git(dir, "push", "-q", fx.bare("same.git").absolutePath, "main")
+        assertEquals(2, git.status(dir.path).ahead)
+        git.push(dir.path)
+        assertEquals(0, git.status(dir.path).ahead)
+        assertEquals(rev(fx.bare("same.git"), "refs/heads/main"), rev(dir, "refs/remotes/origin/main"))
+        assertTrue("a second push has nothing to move", git.push(dir.path).allOk && seeded.isDirectory)
+    }
+
+    @Test fun aClashSettledByHandIsKeptAsItIs() = runBlocking<Unit> {
+        seed(fx, "hand.git")
+        val dir = cloneTo("hand.git")
+        serverCommit(fx, "hand.git", "f1.txt", "THEIRS\n")
+        ws(dir).write("f1.txt", "MINE\n".toByteArray())
+        git.stage(dir.path, listOf("f1.txt")); git.commit(dir.path, "mine", me)
+        assertTrue(git.pull(dir.path, identity = me) is PullResult.Conflicts)
+        try { git.keepAsItIs(dir.path, "f1.txt"); fail("it still clashes") } catch (_: dev.fonebrew.domain.gitcore.merge.SessionException) {}
+        File(dir, "f1.txt").writeText("both of us\n")
+        val seen = git.conflicts(dir.path)!!.files.single()
+        assertTrue(seen.regions.isEmpty() && seen.file.resolution == dev.fonebrew.domain.gitcore.merge.FileResolution.READY)
+        git.keepAsItIs(dir.path, "f1.txt")
+        git.continueOperation(dir.path, identity = me)
+        assertEquals("both of us\n", GitTestSupport.git(dir, "show", "HEAD:f1.txt"))
+    }
+
     @Test fun branchesCreateCheckoutAndPushNewBranchSetsUpstream() = runBlocking<Unit> {
         seed(fx, "b.git")
         val dir = cloneTo("b.git")
