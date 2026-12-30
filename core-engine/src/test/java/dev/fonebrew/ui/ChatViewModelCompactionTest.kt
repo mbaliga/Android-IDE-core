@@ -99,7 +99,7 @@ class ChatViewModelCompactionTest {
         vm.openCompactionPreview(); settle()
         vm.runCompaction(); settle()
 
-        assertEquals("out of memory", vm.uiState.value.error)
+        assertEquals("This phone ran out of memory for that. Close other apps, or use a smaller model.", vm.uiState.value.error)
         assertTrue(h.receipts.all().first().isEmpty())
         assertTrue(h.markerStore.forRoot(h.nodes().first().id).isEmpty())
         assertFalse(vm.compactionRunning.value)

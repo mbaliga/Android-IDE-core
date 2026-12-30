@@ -77,6 +77,7 @@ import dev.fonebrew.domain.voice.VoiceSession
 import dev.fonebrew.domain.voice.VoiceState
 import dev.fonebrew.service.PhoneEars
 import dev.fonebrew.service.PhoneMouth
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.ui.ChatViewModel
 import dev.fonebrew.ui.GenPhase
 import dev.fonebrew.ui.theme.ModelMark
@@ -157,7 +158,8 @@ fun VoiceScreen(viewModel: ChatViewModel, onClose: () -> Unit) {
                 s.isGenerating -> session.reply(s.streamingText.orEmpty(), finished = false)
                 s.genPhase == GenPhase.IDLE && last?.role == TurnRole.ASSISTANT && last.id != wait.before -> {
                     wait.on = false
-                    session.reply(last.content, finished = true)
+                    // The part that came is in the chat. That the rest isn't coming has to be said here.
+                    if (last.metadata[CutShort.WHY_KEY] != null) session.replyFailed() else session.reply(last.content, finished = true)
                 }
             }
         }

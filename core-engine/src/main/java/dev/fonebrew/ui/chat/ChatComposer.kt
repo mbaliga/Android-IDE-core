@@ -22,6 +22,7 @@ import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import com.asystemofcells.hyle.theme.LocalHyleRoles
+import dev.fonebrew.domain.council.SeveralModels
 import dev.fonebrew.domain.image.PictureMakers
 import dev.fonebrew.ui.ChatUiState
 import dev.fonebrew.ui.GenPhase
@@ -46,7 +47,15 @@ fun canSend(state: ChatUiState, text: String): Boolean =
 fun nextIsCloud(state: ChatUiState): Boolean = when {
     state.imageMode -> state.pictureMaker?.cloud == true
     state.object3dMode -> state.object3dScope == Object3dGenScope.CLOUD
+    state.councilEnabled -> state.cloudVoices.isNotEmpty()
     else -> state.activeIsCloud
+}
+
+/** Who in the cloud a written answer would come from: the chat's model, or those among the several who answer. */
+fun cloudAnswerers(state: ChatUiState): List<String> = when {
+    state.councilEnabled -> state.cloudVoices.map { it.name }
+    state.activeIsCloud -> listOf(modelName(state.activeModelLabel))
+    else -> emptyList()
 }
 
 /** True when the button at the end starts a spoken conversation: one model, ready, nothing typed. */
@@ -123,7 +132,7 @@ fun noStopReason(state: ChatUiState): String? = when {
 
 /** What the next message will do differently, one quiet line each, with the way out beside it. */
 @Composable
-fun ComposerModes(state: ChatUiState, onLeaveMode: () -> Unit, onChooseMaker: () -> Unit, onWebSearchOff: () -> Unit) {
+fun ComposerModes(state: ChatUiState, onLeaveMode: () -> Unit, onChooseMaker: () -> Unit, onChooseVoices: () -> Unit, onWebSearchOff: () -> Unit) {
     val still = state.genPhase == GenPhase.IDLE
     if (state.imageMode) {
         ModeLine(
@@ -137,7 +146,10 @@ fun ComposerModes(state: ChatUiState, onLeaveMode: () -> Unit, onChooseMaker: ()
     }
     if (state.webSearchOn && state.activeSupportsSearch) ModeLine(HyleGlyph.GLOBE, "The next reply can search the web", onWebSearchOff, cloud = true)
     if (state.councilEnabled) {
-        ModeLine(HyleGlyph.CELL, if (state.modelDiversity) "Several models will answer" else "Several voices will answer", null)
+        ModeLine(
+            HyleGlyph.CELL, SeveralModels.before(state.modelDiversity, state.cloudVoices.map { it.name }), null, cloud = state.cloudVoices.isNotEmpty(),
+            change = ("Change" to onChooseVoices).takeIf { still },
+        )
     }
 }
 

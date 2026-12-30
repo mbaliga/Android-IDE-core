@@ -52,6 +52,7 @@ import dev.fonebrew.data.docs.AddResult
 import dev.fonebrew.data.docs.DocRecord
 import dev.fonebrew.data.docs.DocumentStore
 import dev.fonebrew.data.docs.PdfPictures
+import dev.fonebrew.domain.council.SeveralModels
 import dev.fonebrew.domain.docs.DocKind
 import dev.fonebrew.domain.docs.DocPlace
 import dev.fonebrew.domain.docs.DocRef
@@ -180,21 +181,22 @@ fun DocumentsSheet(
     }
 }
 
-/** What this chat answers from, above the composer, with the way to take it off. */
+/** What this chat answers from, above the composer, with the way to take it off. [cloud] names who in the cloud reads it. */
 @Composable
-fun ChatDocuments(documents: List<DocRef>, cloud: Boolean, onOpen: () -> Unit, onRemove: (String) -> Unit) {
+fun ChatDocuments(documents: List<DocRef>, cloud: List<String>, onOpen: () -> Unit, onRemove: (String) -> Unit) {
     val c = LocalHyleColors.current
+    val goes = SeveralModels.ofDocument(cloud)
     documents.forEach { doc ->
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 24.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            HyleGlyphIcon(HyleGlyph.DOCUMENT, if (cloud) LocalHyleRoles.current.cloudText else c.textMid, size = 18.dp)
+            HyleGlyphIcon(HyleGlyph.DOCUMENT, if (goes != null) LocalHyleRoles.current.cloudText else c.textMid, size = 18.dp)
             Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Documents", onClick = onOpen)) {
                 Text(doc.title, style = MaterialTheme.typography.bodyMedium, color = c.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Which side of the glass the passages are on is always said, never only coloured.
-                if (cloud) Text("The parts it needs go to the cloud model", style = MaterialTheme.typography.bodySmall, color = c.textMid)
+                if (goes != null) Text(goes, style = MaterialTheme.typography.bodySmall, color = c.textMid)
             }
             HyleGlyphButton(HyleGlyph.CLOSE, "Stop using ${doc.title}", { onRemove(doc.id) }, size = 40.dp, glyphSize = 16.dp, tint = c.textMid)
         }

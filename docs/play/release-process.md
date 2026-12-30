@@ -30,8 +30,8 @@ stays `full` (`dev.fonebrew.full`) on the `apk-dist` branch.
 ## Console declarations needed
 
 - **Foreground service, dataSync**. Three services in the Play build declare it:
-  - `GenerationService`: keeps a model's answer going on the phone while the app is
-    in the background.
+  - `GenerationService`: keeps an answer going while the app is in the background,
+    whether a model on the phone or one in the cloud is writing it.
   - `DownloadService`: keeps a model download that the person started going, with its
     progress in a notification.
   - `WorkdeckService`: shows Fonebrew on a Kindle that the person has paired, over

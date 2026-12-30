@@ -41,6 +41,15 @@ class CouncilStore(context: Context) {
     private val _participants = MutableStateFlow(load())
     val participants: StateFlow<List<Participant>> = _participants.asStateFlow()
 
+    /** The cloud models that answer along when every model is asked: only ever what the person turned on. */
+    private val _cloudModels = MutableStateFlow(prefs.getStringSet(KEY_CLOUD, null).orEmpty().toSet())
+    val cloudModels: StateFlow<Set<String>> = _cloudModels.asStateFlow()
+
+    fun askCloudModels(ids: Set<String>) {
+        prefs.edit().putStringSet(KEY_CLOUD, ids).apply()
+        _cloudModels.value = ids
+    }
+
     /** Replace the whole roster (the editor saves at once). Empty → the defaults. */
     fun setAll(list: List<Participant>) {
         val clean = list.filter { it.name.isNotBlank() }.ifEmpty { defaults() }
@@ -90,6 +99,7 @@ class CouncilStore(context: Context) {
 
     companion object {
         private const val KEY = "participants"
+        private const val KEY_CLOUD = "cloudModels"
 
         /** The system prompt a member runs with: its instructions plus any long-term memory. */
         fun systemPromptFor(p: Participant): String = buildString {

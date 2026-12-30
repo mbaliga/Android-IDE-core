@@ -13,7 +13,6 @@ import dev.fonebrew.ui.chatharness.toks
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,7 +60,7 @@ class ChatViewModelWatchedObjectTest {
 
         vm.send("private question"); settle()
 
-        assertEquals("out of memory", vm.uiState.value.error)
+        assertEquals("This phone ran out of memory for that. Close other apps, or use a smaller model.", vm.uiState.value.error)
         assertEquals(0, h.cloud.generateCalls)
         assertTrue(h.cloud.loads.isEmpty())
         assertEquals(ECHO_A.id, vm.uiState.value.activeModelId)
@@ -91,11 +90,11 @@ class ChatViewModelWatchedObjectTest {
         val vm = h.newViewModel(); observe(vm); settle()
         vm.send("q"); settle()
 
-        vm.regenerate(); settle()
+        vm.tryAgain(h.nodes().ofRole(Role.ASSISTANT).single().id); settle()
 
         assertEquals(2, h.echoA.generateCalls)
         assertEquals(0, h.cloud.generateCalls)
-        assertNotNull(vm.uiState.value.error)
+        assertEquals("both halves are kept, side by side", listOf("x", "x"), h.nodes().ofRole(Role.ASSISTANT).map { it.content })
     }
 
     @Test fun `a cloud failure stays a cloud failure - no quiet fallback to the on-device engine`() = runTest(main.dispatcher) {
@@ -106,7 +105,7 @@ class ChatViewModelWatchedObjectTest {
 
         vm.send("to the cloud"); settle()
 
-        assertEquals("401 unauthorized", vm.uiState.value.error)
+        assertEquals("The model couldn't answer. Try again, or pick another one.", vm.uiState.value.error)
         assertEquals(0, h.echoA.generateCalls)
         assertEquals(CLOUD_SPEC.id, vm.uiState.value.activeModelId)
     }

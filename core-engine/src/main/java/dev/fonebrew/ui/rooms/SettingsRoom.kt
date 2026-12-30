@@ -68,6 +68,7 @@ import dev.fonebrew.domain.cloud.CloudProvider
 import dev.fonebrew.domain.cost.UsagePricing
 import dev.fonebrew.domain.codelens.CodeLens
 import dev.fonebrew.domain.council.Generator
+import dev.fonebrew.domain.council.SeveralModels
 import dev.fonebrew.ui.codelens.CodeLensScreen
 import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.inference.EngineGenerator
@@ -247,6 +248,28 @@ private fun LocalModels(kind: String) {
     }
 }
 
+/** Who answers when a chat starts, and which of that leaves the phone. */
+@Composable
+private fun NewChatsSection(container: dev.fonebrew.di.AppContainer) {
+    val session = container.sessionStore
+    val council by session.councilDefault.collectAsState()
+    val activeId by session.activeModelId.collectAsState()
+    val voices by container.councilStore.participants.collectAsState()
+    val added by container.councilStore.cloudModels.collectAsState()
+    val cloud = remember(council, activeId, voices, added) {
+        val specs = container.modelRegistry.allSpecs().filter { container.engineProvider.isRunnable(it) }
+        val active = activeId?.let { container.modelRegistry.byId(it) }
+        SeveralModels.cloudNames(
+            if (council == "MODELS") SeveralModels.asked(specs, active, added)
+            else voices.filter { it.on }.ifEmpty { voices }.mapNotNull { v -> v.modelId?.let { container.modelRegistry.byId(it) } ?: active }.filter { container.engineProvider.isRunnable(it) },
+        )
+    }
+    SettingsSection("New chats", info = "Who answers when a conversation starts. You can change it in any chat, from its menu under Who answers.") {
+        SettingsChoice(null, listOf("SINGLE" to "One model", "PERSONAS" to "Personas", "MODELS" to "Several models"), council, session::setCouncilDefault)
+        SeveralModels.forNewChats(council, cloud)?.let { SettingsNote(it) }
+    }
+}
+
 @Composable
 private fun GeneralSettings(
     onShowSpatialMap: () -> Unit,
@@ -303,10 +326,7 @@ private fun GeneralSettings(
         }
     }
 
-    SettingsSection("New chats", info = "Who answers when a conversation starts. You can change it in any chat, from the model name at the top.") {
-        val council by session.councilDefault.collectAsState()
-        SettingsChoice(null, listOf("SINGLE" to "One model", "PERSONAS" to "Personas", "MODELS" to "Several models"), council, session::setCouncilDefault)
-    }
+    NewChatsSection(container)
 
     // One switch per gesture the message drag detector arbitrates: every gesture can be turned off,
     // and its action is always still on the message's own menu.

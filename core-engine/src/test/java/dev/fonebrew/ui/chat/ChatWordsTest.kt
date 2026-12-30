@@ -9,6 +9,7 @@ import dev.fonebrew.domain.catalog.SizedModel
 import dev.fonebrew.domain.device.DeviceSpec
 import dev.fonebrew.domain.device.FitVerdict
 import dev.fonebrew.ui.ChatUiState
+import dev.fonebrew.ui.CloudVoice
 import dev.fonebrew.ui.ModelOption
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -35,6 +36,17 @@ class ChatWordsTest {
         val cloud = ready.copy(models = listOf(option("☁ Big", watched = true)), activeModelLabel = "☁ Big")
         assertEquals("Big, in the cloud", modelLine(cloud).text)
         assertEquals(true, modelLine(cloud).cloud)
+    }
+
+    @Test fun `with several answering, who gets the words is said everywhere before sending`() {
+        val here = ready.copy(councilEnabled = true, modelDiversity = true)
+        assertEquals(ModelLine("Several models, on this phone", false), modelLine(here))
+        assertFalse(nextIsCloud(here)); assertTrue(cloudAnswerers(here).isEmpty())
+        val mixed = here.copy(cloudVoices = listOf(CloudVoice("big", "Big")))
+        assertEquals(ModelLine("Several models, Big in the cloud", true), modelLine(mixed))
+        assertTrue(nextIsCloud(mixed)); assertEquals(listOf("Big"), cloudAnswerers(mixed))
+        assertEquals("a chat's own cloud model that isn't asked claims nothing", emptyList<String>(), cloudAnswerers(here.copy(activeIsCloud = true)))
+        assertEquals(listOf("Big"), cloudAnswerers(ready.copy(activeIsCloud = true, activeModelLabel = "☁ Big")))
     }
 
     @Test fun `without a model the header says so and claims no place`() {

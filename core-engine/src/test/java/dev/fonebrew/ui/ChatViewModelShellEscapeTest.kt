@@ -69,7 +69,7 @@ class ChatViewModelShellEscapeTest {
         vm.send("!boom"); settle()
 
         assertEquals(listOf(Role.USER), h.nodes().map { it.role })
-        assertEquals("exec failed", vm.uiState.value.error)
+        assertEquals("The command couldn't be run.", vm.uiState.value.error)
         assertEquals(GenPhase.IDLE, vm.uiState.value.genPhase)
     }
 

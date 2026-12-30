@@ -160,8 +160,8 @@ fun ChatsRoom(
 
     val current = state.steps.firstOrNull()?.node?.id
     val busy = state.isGenerating
-    // "Watched" is the model's own flag (binding rule 2), not a guess from its id.
-    val watched = state.models.firstOrNull { it.id == state.activeModelId }?.watched == true
+    // Who is writing now, which isn't the chat's own model when several answer or this phone chose.
+    val watched = state.answeringInCloud
     val tabs = ChatsTab.entries.filter { it != ChatsTab.ARCHIVED || archived.isNotEmpty() }
     // Bringing the last archived chat back takes the tab with it.
     if (tab !in tabs) tab = ChatsTab.ALL

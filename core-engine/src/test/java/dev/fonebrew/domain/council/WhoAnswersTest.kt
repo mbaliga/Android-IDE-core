@@ -19,7 +19,7 @@ class WhoAnswersTest {
         assertEquals("Ada and Bo answer, one after the other.", WhoAnswers.line(listOf("Ada", "Bo"), false, 1, "Qwen"))
         assertEquals("Ada, Bo and Cy answer, one after another.", WhoAnswers.line(listOf("Ada", "Bo", "Cy"), false, 1, "Qwen"))
         assertEquals("Ada, Bo and 3 more answer, one after another.", WhoAnswers.line(listOf("Ada", "Bo", "Cy", "Di", "Ed"), false, 1, "Qwen"))
-        assertEquals("Both of your models answer, one after the other.", WhoAnswers.line(listOf("Ada"), true, 2, "Qwen"))
-        assertEquals("All 4 of your models answer, one after another.", WhoAnswers.line(emptyList(), true, 4, "Qwen"))
+        assertEquals("Two models answer, one after the other.", WhoAnswers.line(listOf("Ada"), true, 2, "Qwen"))
+        assertEquals("4 models answer, one after another.", WhoAnswers.line(emptyList(), true, 4, "Qwen"))
     }
 }

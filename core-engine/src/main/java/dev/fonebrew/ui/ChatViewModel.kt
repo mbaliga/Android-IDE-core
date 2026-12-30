@@ -41,6 +41,7 @@ import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.council.Council
+import dev.fonebrew.domain.council.SeveralModels
 import dev.fonebrew.domain.image.ImageParams
 import dev.fonebrew.domain.image.PictureMaker
 import dev.fonebrew.domain.image.PictureMakers
@@ -53,9 +54,11 @@ import dev.fonebrew.domain.model.DefaultModelPolicy
 import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.domain.model.Runtime
 import dev.fonebrew.domain.model.checkContext
+import dev.fonebrew.domain.net.Trouble
 import dev.fonebrew.domain.template.ChatTemplates
 import dev.fonebrew.domain.tree.Attachments
 import dev.fonebrew.domain.tree.Conversations
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.domain.tree.Nodes
 import dev.fonebrew.domain.tree.PathView
 import dev.fonebrew.domain.tree.Sources
@@ -151,7 +154,12 @@ data class CouncilCard(
     /** What this voice was given to read, and any document it should have had and didn't. */
     val places: List<DocPlace> = emptyList(),
     val missing: List<DocRef> = emptyList(),
+    /** Set where it ended before it was done: how, in a sentence. */
+    val cut: String? = null,
 )
+
+/** A model in the cloud that is about to be sent what is written. */
+data class CloudVoice(val modelId: String, val name: String)
 
 /**
  * A photo picked or captured but not yet sent (daily-driver.md W1 — vision input): already
@@ -210,6 +218,8 @@ data class ChatUiState(
     /** Council (§4b): whether council mode is on, and the current panel of voices. */
     val councilEnabled: Boolean = false,
     val councilCards: List<CouncilCard> = emptyList(),
+    /** While several answer: the ones of them that would answer from the cloud. */
+    val cloudVoices: List<CloudVoice> = emptyList(),
     /** Council diversity: false = personas (one model, many hats), true = different models. */
     val modelDiversity: Boolean = false,
     /** Image mode (§6): send generates an image turn instead of a text turn. */
@@ -643,7 +653,7 @@ class ChatViewModel(
     /** Emits whenever the available model set changes (cloud providers or downloads). */
     private val registryChanges = combine(
         providers.providers, locals.models, freeAllowance?.choices ?: MutableStateFlow(null), freeTierUsage.usage, chooser?.choices ?: MutableStateFlow(null),
-    ) { _, _, _, _, _ -> Unit }
+    ) { _, _, _, _, _ -> Unit }.let { models -> combine(models, councilStore.participants, councilStore.cloudModels) { _, _, _ -> Unit } }
 
     /** True while this chat leaves it to the phone, and there is still something to choose from. */
     private fun choosing(modelId: String? = activeModelId.value) = modelId == dev.fonebrew.data.Chooser.MODEL_ID && chooser?.ready() == true
@@ -776,7 +786,7 @@ class ChatViewModel(
      * Many providers say what a request used only once it is over, so one that was stopped or broke off
      * would count as free. What was [asked] and [said] is then counted here instead, and marked as a guess.
      */
-    private suspend fun billOf(spec: ModelSpec, engine: InferenceEngine, asked: String, said: String): CloudBill? {
+    private suspend fun billOf(spec: ModelSpec, engine: InferenceEngine, asked: String, said: String, free: Boolean = onFree()): CloudBill? {
         if (spec.isOnDevice) return null
         val told = (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 }
         val usage = told ?: said.takeIf { it.isNotEmpty() }?.let {
@@ -784,7 +794,7 @@ class ChatViewModel(
         } ?: return null
         spec.providerId?.let { freeTierUsage.record(it, usage.inputTokens.toLong(), usage.outputTokens.toLong()) }
         // On a free allowance no money changes hands, whatever the price list says the model costs.
-        val cost = if (onFree()) 0L else till.take(usage, pricingStore.book.value.priceFor(engine.tokenizerId))
+        val cost = if (free) 0L else till.take(usage, pricingStore.book.value.priceFor(engine.tokenizerId))
         return CloudBill(usage, cost, estimated = told == null)
     }
 
@@ -991,7 +1001,7 @@ class ChatViewModel(
                 setComposerMode(mode)
                 recomputeStatusAsync()
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = t.message ?: "couldn't switch model")
+                transient.value = transient.value.copy(error = Trouble.of(t, "Who answers couldn't be changed. Try again."))
             }
         }
     }
@@ -1055,6 +1065,7 @@ class ChatViewModel(
                             CouncilCard(
                                 it.metadata["agent"] ?: "voice", it.content, true, it.id,
                                 DocMetadata.decodePlaces(it.metadata[DocMetadata.PLACES_KEY]), DocMetadata.decodeRefs(it.metadata[DocMetadata.MISSING_KEY]),
+                                cut = CutShort.line(it.metadata),
                             )
                         }
                 } else {
@@ -1087,6 +1098,8 @@ class ChatViewModel(
                 rewriting = t.rewriting,
                 councilEnabled = t.councilMode,
                 councilCards = councilCards,
+                cloudVoices = if (!t.councilMode) emptyList() else seats(t.modelDiversity, spec).filter { !it.spec.isOnDevice && engines.isRunnable(it.spec) }
+                    .map { CloudVoice(it.spec.id, SeveralModels.name(it.spec)) }.distinctBy { it.name },
                 modelDiversity = t.modelDiversity,
                 imageMode = t.imageMode,
                 pictureMaker = t.pictureMaker,
@@ -1250,7 +1263,7 @@ class ChatViewModel(
                 )
             } catch (e: java.io.IOException) {
                 _pendingVideo.value = null
-                transient.value = transient.value.copy(error = e.message)
+                transient.value = transient.value.copy(error = Trouble.of(e, "The video couldn't be read."))
             }
         }
     }
@@ -1288,7 +1301,7 @@ class ChatViewModel(
                 moveLeaf(made.id)
                 clearPendingAttachments()
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = t.message ?: "The video wasn't started.")
+                transient.value = transient.value.copy(error = Trouble.of(t, "The video wasn't started. Try again."))
             }
         }
     }
@@ -1414,7 +1427,7 @@ class ChatViewModel(
                 clearPendingAttachments()
                 runTurn(spec, engine, userNode, webSearchEnabled = webSearchOn, verdict = verdict)
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = t.message ?: "send failed")
+                transient.value = transient.value.copy(error = Trouble.of(t, NOT_SENT))
             }
         }
     }
@@ -1443,7 +1456,7 @@ class ChatViewModel(
                 repository.insert(resultNode)
                 moveLeaf(resultNode.id)
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = t.message ?: "shell command failed")
+                transient.value = transient.value.copy(error = Trouble.of(t, "The command couldn't be run."))
             } finally {
                 transient.value = transient.value.copy(genPhase = GenPhase.IDLE)
             }
@@ -1498,15 +1511,17 @@ class ChatViewModel(
         val assistantId = java.util.UUID.randomUUID().toString()
         val savePath = if (isLocal) kvCache.pathFor(assistantId) else null
 
-        // Keep the process alive while an ON-DEVICE model loads/generates (survives minimize).
-        // Echo/cloud turns don't hold a model process, so they never need the foreground service —
-        // and starting one for them risks the framework's async "FGS did not start in time" crash
-        // (it sits outside this try, so it can't be caught). This is the dev-Echo send crash.
-        if (isLocal) startGenerationService()
+        // Android may close an app nobody looks at, and an answer from the cloud arrives here just as one from
+        // this phone does. So either goes on when the person leaves. GenerationService sees to an answer that is
+        // over before Android got round to starting it. The test stand-in has nothing to keep.
+        val staysOn = spec.runtime != Runtime.ECHO_DEV
+        if (staysOn) startGenerationService()
         stopRequested = false
         _unanswered.value = null
         val tokens = mutableListOf<GeneratedToken>()
         var sent = ""
+        var reading = emptyMap<String, String>() // what it was given to read
+        var lost = false
         var genStart = System.currentTimeMillis()
         fun keepSoFar(text: String) { pickUp?.unfinished = PickUpStore.Unfinished(assistantId, userNode.id, spec.id, text, System.currentTimeMillis()) }
         keepSoFar("")
@@ -1538,6 +1553,7 @@ class ChatViewModel(
             // representation above the boundary, not the resent verbatim originals.
             val grounded = ground(effectivePromptPath(fullPath), fullPath, spec)
             val path = grounded.path
+            reading = grounded.metadata
             genStart = System.currentTimeMillis()
             sent = path.joinToString("\n") { it.content }
             var keptAt = genStart
@@ -1645,18 +1661,33 @@ class ChatViewModel(
             )
             recomputeStatus(spec, assistantNode.id)
         } catch (t: Throwable) {
-            // It broke off half way. What had come by then was paid for, so a limit has to know of it.
-            if (tokens.isNotEmpty() && !spec.isOnDevice) recordBill(spec, billOf(spec, engine, sent, tokens.joinToString("") { it.text }), rootIdFor(userNode.id), assistantId, genStart, broke = true)
+            // It broke off half way. What had come by then stays, and was paid for, so a limit has to know of it.
+            val said = tokens.joinToString("") { it.text }.trim()
+            val bill = if (tokens.isNotEmpty() && !spec.isOnDevice) billOf(spec, engine, sent, said) else null
+            recordBill(spec, bill, rootIdFor(userNode.id), assistantId, genStart, broke = true)
+            val why = freeRefusal(spec, t) ?: Trouble.of(t, if (said.isEmpty()) NO_ANSWER else HALF_DONE)
+            val kept = if (said.isEmpty() || !viewModelScope.isActive) null else runCatching {
+                repository.node(assistantId) ?: Nodes.child(
+                    userNode, Role.ASSISTANT, said, System.currentTimeMillis(), modelId = spec.id,
+                    metadata = CutShort.brokeOff(why) + bill?.metadata.orEmpty() + reading +
+                        (if (webSearchEnabled) mapOf(Conversations.WEB_SEARCH_KEY to "true") else emptyMap()) + verdict?.let { mapOf(Conversations.CHOSEN_KEY to it.line) }.orEmpty(),
+                    idGen = { assistantId },
+                ).also { repository.insert(it) }
+            }.onFailure { lost = true }.getOrNull()
+            if (kept != null) moveLeaf(kept.id)
             transient.value = transient.value.copy(
                 stream = StreamState(),
-                error = freeRefusal(spec, t) ?: t.message ?: "generation failed",
+                lastTurnTokens = if (kept != null) tokens.toList() else transient.value.lastTurnTokens,
+                // Said beside the answer when there is one, for as long as it is there.
+                error = why.takeIf { kept == null },
                 genPhase = GenPhase.IDLE,
             )
+            if (kept != null) recomputeStatusAsync()
         } finally {
-            // Not when the whole chat is being taken down with the app: then it is what gets picked up.
-            if (viewModelScope.isActive) pickUp?.unfinished = null
+            // Not when the whole chat is being taken down with the app, or it couldn't be written down: then it is what gets picked up.
+            if (viewModelScope.isActive && !lost) pickUp?.unfinished = null
             transient.value = transient.value.copy(answering = null)
-            if (isLocal) stopGenerationService()
+            if (staysOn) stopGenerationService()
         }
     }
 
@@ -1667,7 +1698,7 @@ class ChatViewModel(
         val name = providers.byId(id)?.displayName ?: "That provider"
         free.turnedAway(id)
         val next = free.pick()?.use?.name
-        return "$name said its free allowance is used up. " + (next?.let { "$it is next. Retry to ask it." } ?: dev.fonebrew.domain.cost.FreeAllowance.NOBODY)
+        return "$name said its free allowance is used up. " + (next?.let { "$it is next if you ask again." } ?: dev.fonebrew.domain.cost.FreeAllowance.NOBODY)
     }
 
     fun toggleCouncil() {
@@ -1686,38 +1717,48 @@ class ChatViewModel(
         transient.value = transient.value.copy(webSearchOn = !transient.value.webSearchOn)
     }
 
+    /** One of several who answer: what it is called, the model it speaks with, and who it is where it is a voice of its own. */
+    private class Seat(val label: String, val spec: ModelSpec, val voice: dev.fonebrew.data.Participant? = null)
+
     /** A single voice in a council fan-out: its label, the model + engine it runs on,
      *  and an optional persona system prompt. */
-    private data class Voice(
+    private class Voice(
         val label: String,
         val spec: ModelSpec,
         val engine: InferenceEngine,
         val systemPrompt: String?,
         /** Read by this voice alone, on top of the chat's own documents. */
         val documents: List<DocRef> = emptyList(),
+        /** It speaks with the chat's own model, and that is on a free allowance. */
+        val free: Boolean = false,
     )
 
+    /**
+     * Who is asked when several answer. The one place this is decided, so what the chat says before
+     * sending and who then gets the message can't differ. [active] is the chat's own model.
+     */
+    private fun seats(everyModel: Boolean, active: ModelSpec?): List<Seat> {
+        if (everyModel) {
+            // Each model is a voice (a group chat of models), no personas.
+            return SeveralModels.asked(registry.allSpecs().filter { engines.isRunnable(it) }, active, councilStore.cloudModels.value)
+                .map { Seat(it.displayName, it) }
+        }
+        // Persona council = the editable roster (IA §B4): each member runs its own model
+        // (or the chat's active model) with its instructions + long-term memory folded in.
+        val roster = councilStore.participants.value
+        return roster.filter { it.on }.ifEmpty { roster }.ifEmpty {
+            Council.defaultAgents.map { dev.fonebrew.data.Participant("d-${it.name}", it.name, it.systemPrompt) }
+        }.mapNotNull { p -> (p.modelId?.let { registry.byId(it) } ?: active)?.let { Seat(p.name, it, p) } }
+    }
+
     private fun councilVoices(): List<Voice> {
-        return if (transient.value.modelDiversity) {
-            // Model-diversity: each genuinely different runnable model is a voice
-            // (a group chat of models), no personas.
-            registry.allSpecs()
-                .filter { it.runtime != Runtime.ECHO_DEV && engines.isRunnable(it) }
-                .mapNotNull { spec -> engines.engineFor(spec)?.let { Voice(spec.displayName, spec, it, null) } }
-        } else {
-            // Persona council = the editable roster (IA §B4): each member runs its own model
-            // (or the chat's active model) with its instructions + long-term memory folded in.
-            val activeSpec = activeModelId.value?.let { registry.byId(it) }
-            val roster = councilStore.participants.value
-            roster.filter { it.on }.ifEmpty { roster }.ifEmpty {
-                dev.fonebrew.domain.council.Council.defaultAgents.map {
-                    dev.fonebrew.data.Participant("d-${it.name}", it.name, it.systemPrompt)
-                }
-            }.mapNotNull { p ->
-                val spec = (p.modelId?.let { registry.byId(it) } ?: activeSpec) ?: return@mapNotNull null
-                val engine = engines.engineFor(spec) ?: return@mapNotNull null
-                Voice(p.name, spec, engine, dev.fonebrew.data.CouncilStore.systemPromptFor(p), p.documents)
-            }
+        val active = activeModelId.value?.let { registry.byId(it) }
+        return seats(transient.value.modelDiversity, active).mapNotNull { seat ->
+            val engine = engines.engineFor(seat.spec) ?: return@mapNotNull null
+            Voice(
+                seat.label, seat.spec, engine, seat.voice?.let(dev.fonebrew.data.CouncilStore::systemPromptFor), seat.voice?.documents.orEmpty(),
+                free = onFree() && seat.spec.id == active?.id,
+            )
         }
     }
 
@@ -1732,7 +1773,7 @@ class ChatViewModel(
         val allVoices = councilVoices()
         if (allVoices.isEmpty()) {
             transient.value = transient.value.copy(
-                error = if (transient.value.modelDiversity) "There are no models to ask yet. Add two in Settings, Models." else "The model for this chat can't run on this phone.",
+                error = if (transient.value.modelDiversity) "There is no model on this phone to ask. Get one, or turn on a cloud model under Who answers." else "The model for this chat can't run on this phone.",
             )
             return
         }
@@ -1780,7 +1821,7 @@ class ChatViewModel(
                 repository.insert(userNode)
                 embeddingLogger.onMessageInserted(userNode)
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = t.message ?: "council failed")
+                transient.value = transient.value.copy(error = Trouble.of(t, NOT_SENT))
                 return@launch
             }
             moveLeaf(userNode.id)
@@ -1808,10 +1849,13 @@ class ChatViewModel(
                         continue
                     }
                     // One voice that can't answer never silences the ones after it.
+                    var given = emptyMap<String, String>()
+                    transient.value = transient.value.copy(answering = voice.spec.id)
                     try {
                         voice.engine.loadModel(voice.spec.modelPath ?: "(dev)", voice.spec.contextWindow)
                         if (stopRequested) break
                         val grounded = ground(basePath, basePath, voice.spec, voice.documents)
+                        given = grounded.metadata
                         val msgs = buildList {
                             voice.systemPrompt?.let { add(MessageNode("council-sys-$i", null, Role.SYSTEM, it, createdAt = System.currentTimeMillis())) }
                             addAll(grounded.path)
@@ -1824,7 +1868,7 @@ class ChatViewModel(
                                 transient.value = transient.value.copy(councilStreaming = cards.toList())
                             }
                         }
-                        val bill = billOf(voice.spec, voice.engine, sent, sb.toString())
+                        val bill = billOf(voice.spec, voice.engine, sent, sb.toString(), voice.free)
                         if (sb.isBlank() && stopRequested) break
                         val node = Nodes.child(
                             parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(),
@@ -1840,13 +1884,22 @@ class ChatViewModel(
                         repository.insert(node)
                         recordBill(voice.spec, bill, basePath.firstOrNull()?.id, node.id, startedAt, voice.label)
                         repository.setTokenCount(node.id, voice.spec.tokenizerId, runCatching { voice.engine.countTokens(sb.toString()) }.getOrDefault(0))
-                        cards[i] = cards[i].copy(done = true, nodeId = node.id)
+                        cards[i] = cards[i].copy(done = true, nodeId = node.id, cut = CutShort.line(node.metadata))
                     } catch (c: kotlinx.coroutines.CancellationException) {
                         throw c
                     } catch (t: Throwable) {
-                        if (sb.isNotEmpty()) recordBill(voice.spec, billOf(voice.spec, voice.engine, sent, sb.toString()), basePath.firstOrNull()?.id, java.util.UUID.randomUUID().toString(), startedAt, voice.label, broke = true)
-                        failed += "${voice.label} didn't answer: ${t.message ?: "something went wrong"}"
-                        cards[i] = cards[i].copy(text = "", done = true)
+                        val why = Trouble.of(t, if (sb.isBlank()) NO_ANSWER else HALF_DONE)
+                        val bill = if (sb.isNotEmpty()) billOf(voice.spec, voice.engine, sent, sb.toString(), voice.free) else null
+                        // What it said before it broke off stays, with why beside it, like an answer that was stopped.
+                        val kept = if (sb.isBlank()) null else runCatching {
+                            Nodes.child(
+                                parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(), now = System.currentTimeMillis(), modelId = voice.spec.id,
+                                metadata = mapOf("council" to userNode.id, "agent" to voice.label) + CutShort.brokeOff(why) + given + bill?.metadata.orEmpty(),
+                            ).also { repository.insert(it) }
+                        }.getOrNull()
+                        recordBill(voice.spec, bill, basePath.firstOrNull()?.id, kept?.id ?: java.util.UUID.randomUUID().toString(), startedAt, voice.label, broke = true)
+                        if (kept == null) failed += "${voice.label} didn't answer. $why"
+                        cards[i] = cards[i].copy(done = true, nodeId = kept?.id, cut = kept?.let { CutShort.line(it.metadata) })
                     }
                     transient.value = transient.value.copy(councilStreaming = cards.toList())
                 }
@@ -1854,9 +1907,10 @@ class ChatViewModel(
                 // Leaf stays at the user node: the panel is now held simultaneously.
                 transient.value = transient.value.copy(councilStreaming = null, genPhase = GenPhase.IDLE)
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(councilStreaming = null, genPhase = GenPhase.IDLE, error = t.message ?: "council failed")
+                transient.value = transient.value.copy(councilStreaming = null, genPhase = GenPhase.IDLE, error = Trouble.of(t, "Asking them didn't work. Try again."))
             } finally {
                 turnRunOnDevice.value = null
+                transient.value = transient.value.copy(answering = null)
                 stopGenerationService()
             }
         }
@@ -1903,7 +1957,7 @@ class ChatViewModel(
                 repository.insert(userNode)
                 embeddingLogger.onMessageInserted(userNode)
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = t.message ?: "send failed")
+                transient.value = transient.value.copy(error = Trouble.of(t, NOT_SENT))
                 return@launch
             }
             moveLeaf(userNode.id)
@@ -1925,7 +1979,7 @@ class ChatViewModel(
                     }
                 } else {
                     val key = imageProviders.apiKey(cloud!!.id)
-                        ?: throw IllegalStateException("no key for ${cloud.displayName}")
+                        ?: throw IllegalStateException("There is no key for ${cloud.displayName}. Add it in Settings, Models.")
                     val engine = ImageEngineFactory.create(cloud, key, imageStore)
                     engine.generate(prompt, ImageParams()) to "cloud:image:${cloud.kind.name.lowercase()}"
                 }
@@ -1943,7 +1997,7 @@ class ChatViewModel(
             } catch (t: Throwable) {
                 transient.value = transient.value.copy(
                     genPhase = GenPhase.IDLE,
-                    error = t.message ?: "image generation failed",
+                    error = Trouble.of(t, "The image wasn't made. Try again."),
                 )
             } finally {
                 turnRunOnDevice.value = null
@@ -1977,7 +2031,7 @@ class ChatViewModel(
                 repository.insert(userNode)
                 embeddingLogger.onMessageInserted(userNode)
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = t.message ?: "send failed")
+                transient.value = transient.value.copy(error = Trouble.of(t, NOT_SENT))
                 return@launch
             }
             moveLeaf(userNode.id)
@@ -2012,7 +2066,7 @@ class ChatViewModel(
             } catch (t: Throwable) {
                 transient.value = transient.value.copy(
                     genPhase = GenPhase.IDLE,
-                    error = t.message ?: "3D generation failed",
+                    error = Trouble.of(t, "The 3D object wasn't made. Try again."),
                 )
             } finally {
                 turnRunOnDevice.value = null
@@ -2030,7 +2084,7 @@ class ChatViewModel(
             ?: throw IllegalStateException("There is no model to make it with. Pick one first.")
         if (!spec.isOnDevice) throw IllegalStateException("This way of making it stays on this phone, and ${readableName(spec)} is in the cloud. Pick a model on this phone first.")
         val engine = engines.engineFor(spec)
-            ?: throw IllegalStateException("the active model isn't runnable yet")
+            ?: throw IllegalStateException("The model for this chat can't run on this phone. Pick another one.")
         val generator = EngineGenerator(engine, spec.modelPath)
         return when (val outcome = ProceduralObjectEngine(generator).generate(prompt)) {
             is ProceduralOutcome.Dsl -> {
@@ -2054,7 +2108,7 @@ class ChatViewModel(
         val config = object3dProviders.providers.value.firstOrNull { object3dProviders.hasApiKey(it.id) }
             ?: throw IllegalStateException("No 3D service is set up. Add one in Settings, Models.")
         val apiKey = object3dProviders.apiKey(config.id)
-            ?: throw IllegalStateException("no key for ${config.displayName}")
+            ?: throw IllegalStateException("There is no key for ${config.displayName}. Add it in Settings, Models.")
         val engine = CloudObject3dEngineFactory.create(config.kind, apiKey, config.baseUrl)
         val bytes = engine.textTo3d(prompt)
         val format = Object3dFormatSniffer.sniff(bytes) ?: Object3dFormat.GLB
@@ -2074,7 +2128,7 @@ class ChatViewModel(
             try {
                 val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                } ?: throw IllegalStateException("couldn't open the picked file")
+                } ?: throw IllegalStateException("That file couldn't be opened.")
                 val format = Object3dFormatSniffer.sniff(bytes, displayName)
                     ?: throw IllegalStateException("This isn't a 3D file Fonebrew can open.")
                 val relativePath = object3dStore.save(bytes, format.extensions.first())
@@ -2099,7 +2153,7 @@ class ChatViewModel(
                 repository.insert(objectNode)
                 moveLeaf(objectNode.id)
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = t.message ?: "3D import failed")
+                transient.value = transient.value.copy(error = Trouble.of(t, "The 3D file couldn't be opened."))
             }
         }
     }
@@ -2129,6 +2183,9 @@ class ChatViewModel(
             if (limitReached(spec)) { sayLimitReached(); return@launch }
             startGenerationService()
             stopRequested = false
+            val sb = StringBuilder()
+            var asked = ""
+            val startedAt = System.currentTimeMillis()
             try {
                 transient.value = transient.value.copy(genPhase = GenPhase.LOADING)
                 engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
@@ -2138,12 +2195,12 @@ class ChatViewModel(
                     MessageNode("agg-sys", null, Role.SYSTEM, Council.aggregatorSystemPrompt(), createdAt = now),
                     MessageNode("agg-usr", "agg-sys", Role.USER, Council.aggregatorUserPrompt(userNode.content, answers), createdAt = now + 1),
                 )
+                asked = msgs.joinToString("\n") { it.content }
                 transient.value = transient.value.copy(genPhase = GenPhase.GENERATING)
-                val sb = StringBuilder()
                 collectCancellable {
                     engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
                 }
-                val bill = billOf(spec, engine, msgs.joinToString("\n") { it.content }, sb.toString())
+                val bill = billOf(spec, engine, asked, sb.toString())
                 if (sb.isBlank() && stopRequested) {
                     transient.value = transient.value.copy(genPhase = GenPhase.IDLE)
                     return@launch
@@ -2172,7 +2229,17 @@ class ChatViewModel(
                 )
                 transient.value = transient.value.copy(genPhase = GenPhase.IDLE)
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(genPhase = GenPhase.IDLE, error = t.message ?: "merge failed")
+                val why = freeRefusal(spec, t) ?: Trouble.of(t, "The answers couldn't be merged. Try again.")
+                val bill = if (sb.isNotEmpty()) billOf(spec, engine, asked, sb.toString()) else null
+                val kept = if (sb.isBlank() || !viewModelScope.isActive) null else runCatching {
+                    Nodes.child(
+                        parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(), now = System.currentTimeMillis(), modelId = spec.id,
+                        metadata = mapOf("aggregator" to "model") + CutShort.brokeOff(why) + bill?.metadata.orEmpty(),
+                    ).also { repository.insert(it) }
+                }.getOrNull()
+                recordBill(spec, bill, rootIdFor(userNode.id), kept?.id ?: java.util.UUID.randomUUID().toString(), startedAt, broke = true)
+                if (kept != null) moveLeaf(kept.id)
+                transient.value = transient.value.copy(genPhase = GenPhase.IDLE, error = why.takeIf { kept == null })
             } finally {
                 stopGenerationService()
             }
@@ -2211,7 +2278,7 @@ class ChatViewModel(
                 recordBill(spec, billOf(spec, engine, msgs.joinToString("\n") { it.content }, sb.toString()), activeLeafId.value?.let { rootIdFor(it) }, java.util.UUID.randomUUID().toString(), now)
                 transient.value = transient.value.copy(rewriting = false, promptSuggestion = sb.toString().trim())
             } catch (e: Throwable) {
-                transient.value = transient.value.copy(rewriting = false, error = e.message ?: "rewrite failed")
+                transient.value = transient.value.copy(rewriting = false, error = Trouble.of(e, "The message couldn't be reworded. Try again."))
             }
         }
     }
@@ -2325,7 +2392,7 @@ class ChatViewModel(
                 transient.value = transient.value.copy(genPhase = GenPhase.IDLE)
                 recomputeStatusAsync()
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(genPhase = GenPhase.IDLE, error = t.message ?: "choose for me failed")
+                transient.value = transient.value.copy(genPhase = GenPhase.IDLE, error = Trouble.of(t, "The model couldn't choose. Choose one yourself, or try again."))
             } finally {
                 stopGenerationService()
             }
@@ -2632,7 +2699,7 @@ class ChatViewModel(
                     }
                 }
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = t.message ?: "compaction failed")
+                transient.value = transient.value.copy(error = Trouble.of(t, "The chat couldn't be shortened, and nothing was changed. Try again."))
             } finally {
                 _compactionRunning.value = false
             }
@@ -2731,7 +2798,7 @@ class ChatViewModel(
             val result = runCatching {
                 dev.fonebrew.domain.tree.TreeFork.copySubtree(repository.tree(), nodeId, srcRootId, now)
             }.getOrElse {
-                transient.value = transient.value.copy(error = it.message ?: "fork failed")
+                transient.value = transient.value.copy(error = Trouble.of(it, "The copy of this chat couldn't be made. Try again."))
                 return@launch
             }
             result.nodes.forEach { repository.insert(it) }
@@ -2801,7 +2868,7 @@ class ChatViewModel(
                 recordLineageEvent(dev.fonebrew.domain.thread.ThreadEventKind.SPAWN_CREATED, srcRootId, nodeId, rootNode.id, now)
                 recomputeStatusAsync()
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = t.message ?: "spawn failed")
+                transient.value = transient.value.copy(error = Trouble.of(t, "The new chat couldn't be started. Try again."))
             }
         }
     }
@@ -3117,6 +3184,10 @@ class ChatViewModel(
         private const val REWRITE_SYSTEM =
             "You improve user prompts. Output ONLY the rewritten prompt — clearer, " +
                 "specific, with role/format/constraints where useful. No preamble, no commentary."
+
+        private const val NO_ANSWER = "The model couldn't answer. Try again, or pick another one."
+        private const val HALF_DONE = "The model stopped before it was done. Try again."
+        private const val NOT_SENT = "Your message wasn't sent. Try again."
 
         private const val SUMMARY_SYSTEM =
             "Summarize the conversation below into a concise brief that preserves the goals, " +

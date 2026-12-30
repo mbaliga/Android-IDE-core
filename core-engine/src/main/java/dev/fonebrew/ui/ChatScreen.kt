@@ -95,6 +95,7 @@ import dev.fonebrew.domain.prompt.PromptLinter
 import dev.fonebrew.domain.provenance.MadeWhere
 import dev.fonebrew.domain.tree.Attachments
 import dev.fonebrew.domain.tree.Conversations
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.domain.tree.PathView
 import dev.fonebrew.domain.tree.Sources
 import com.asystemofcells.hyle.cells.HylePill
@@ -154,6 +155,7 @@ import dev.fonebrew.ui.docs.rememberDocumentAdder
 import dev.fonebrew.ui.chat.ChatComposer
 import dev.fonebrew.ui.chat.ChatHeader
 import dev.fonebrew.ui.chat.ComposerModes
+import dev.fonebrew.ui.chat.cloudAnswerers
 import dev.fonebrew.ui.chat.ComposerNotice
 import dev.fonebrew.ui.chat.ConversationSheet
 import dev.fonebrew.ui.chat.ModelLine
@@ -640,12 +642,7 @@ fun ChatScreen(
                     MentionPopup(mentionMatches) { target -> input = applyMention(input, target) }
                 }
 
-                ComposerModes(
-                    state,
-                    onLeaveMode = { viewModel.setComposerMode(ComposerMode.SINGLE) },
-                    onChooseMaker = { open.makingImage = true },
-                    onWebSearchOff = { viewModel.toggleWebSearch() },
-                )
+                ModesOfTheChat(viewModel, state, open)
 
                 // "!cmd" runs locally instead of going to a model (Jupyter/IPython convention) —
                 // flag it before Send so it's never a silent surprise which path a message takes.
@@ -661,7 +658,7 @@ fun ChatScreen(
                 // W1 (vision input): photos picked/captured but not yet sent. State lives on
                 // ChatViewModel, not a bare remember{} here (see the composer-draft-text bug this
                 // deliberately doesn't repeat) — cleared on successful send.
-                ChatDocuments(state.documents, state.activeIsCloud, { open.documents = true }, viewModel::removeDocument)
+                ChatDocuments(state.documents, cloudAnswerers(state), { open.documents = true }, viewModel::removeDocument)
                 AddingLine(documentAdder)
                 if (pendingAttachments.isNotEmpty()) {
                     PendingAttachmentStrip(
@@ -682,8 +679,7 @@ fun ChatScreen(
                         ComposerNotice("There is no model on this phone to answer.", "Get one") { open.models = true }
                     unanswered != null && unanswered == state.steps.lastOrNull()?.node?.id && state.genPhase == GenPhase.IDLE ->
                         ComposerNotice("The app was closed before this was answered.", "Ask again") { viewModel.answerNow() }
-                    state.steps.lastOrNull()?.node?.metadata?.get(Conversations.INTERRUPTED_KEY) == "true" && state.genPhase == GenPhase.IDLE && state.engineAvailable ->
-                        ComposerNotice("The app was closed while this was being written.", "Go on") { viewModel.goOn() }
+                    cutShort(state) != null -> ComposerNotice(cutShort(state).orEmpty(), "Go on") { viewModel.goOn() }
                     state.unavailableReason != null ->
                         ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { open.models = true }
                     spending.notice != null -> ComposerNotice(spending.notice, if (spending.reached) "Choose" else "Change") { open.limit = true }
@@ -1089,6 +1085,20 @@ private fun gestureToggles(container: dev.fonebrew.di.AppContainer): MessageGest
     }
 }
 
+/** What the next message will do differently, and where to change it. */
+@Composable
+private fun ModesOfTheChat(viewModel: ChatViewModel, state: ChatUiState, open: OpenInChat) = ComposerModes(
+    state,
+    onLeaveMode = { viewModel.setComposerMode(ComposerMode.SINGLE) },
+    onChooseMaker = { open.makingImage = true },
+    onChooseVoices = { open.participants = true },
+    onWebSearchOff = { viewModel.toggleWebSearch() },
+)
+
+/** The newest answer ended before it was done, and the model that would go on with it is there. */
+private fun cutShort(state: ChatUiState): String? =
+    if (state.genPhase != GenPhase.IDLE || !state.engineAvailable) null else state.steps.lastOrNull()?.node?.let { CutShort.notice(it.metadata) }
+
 private class Spending(val spend: ChatViewModel.ChatSpend, val notice: String?, val reached: Boolean, val line: String)
 
 @Composable
@@ -1107,11 +1117,15 @@ private fun LimitOfTheChat(viewModel: ChatViewModel, state: ChatUiState, contain
     val makers by viewModel.pictureMakers.collectAsState()
     // What could carry on here is whatever does the same thing, so for an image it is an image model.
     val maker = makers.firstOrNull { !it.cloud }
-    val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }.takeIf { !state.imageMode && !state.object3dMode }
+    val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }.takeIf {
+        // Changing the chat's model would leave the other cloud voices where they are.
+        !state.imageMode && !state.object3dMode && (!state.councilEnabled || state.cloudVoices.all { it.modelId == state.activeModelId })
+    }
     val spec = container.modelRegistry.byId(state.activeModelId)
+    val asked = if (state.councilEnabled) state.cloudVoices.mapNotNull { container.modelRegistry.byId(it.modelId) } else listOfNotNull(spec)
     dev.fonebrew.ui.chat.ChatLimitSheet(
         spend = spending.spend, notice = spending.notice, reached = spending.reached, currency = currency,
-        unpriced = spec?.takeIf { !state.onFree && !container.isPriced(it) }?.let { modelName(it.displayName) },
+        unpriced = asked.firstOrNull { !(state.onFree && it.id == spec?.id) && !container.isPriced(it) }?.let { modelName(it.displayName) },
         here = if (state.imageMode) maker?.name else here?.let { modelName(it.displayName) },
         onHere = { if (state.imageMode) maker?.let(viewModel::makeImagesWith) else here?.let { viewModel.switchModel(it.id) }; onClose() },
         onSave = { limit, every -> viewModel.setChatLimit(limit, every); onClose() },
@@ -1217,7 +1231,7 @@ private fun SheetsOfTheChat(viewModel: ChatViewModel, state: ChatUiState) {
             ) {
                 Text(
                     when (mode) {
-                        ComposerMode.MODELS -> "Carry on with all your models?"
+                        ComposerMode.MODELS -> "Carry on with several models?"
                         ComposerMode.PERSONAS -> "Carry on with your voices?"
                         else -> "Carry on with one model?"
                     },
@@ -1848,8 +1862,7 @@ private fun MessageTurn(
                     val format = step.node.metadata[dev.fonebrew.data.Object3dNodeMeta.KEY_FORMAT]
                     if (path != null && format != null) onOpenObject3d(path, format)
                 },
-                stopped = step.node.metadata["stopped"] == "true",
-                interrupted = step.node.metadata[Conversations.INTERRUPTED_KEY] == "true",
+                cut = CutShort.line(step.node.metadata),
                 // costMinor is only ever recorded for a watched-cloud turn that reported usage
                 // (LedgerComponents.kt) — reuse it as the provenance signal rather than adding a
                 // second source of truth for the same fact.
@@ -1946,6 +1959,7 @@ private fun CouncilCardView(card: CouncilCard, enabled: Boolean, onContinue: () 
             style = MaterialTheme.typography.bodyLarge,
             color = if (card.text.isBlank()) c.textMid else c.textHigh,
         )
+        card.cut?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textMid) }
         if (card.places.isNotEmpty() || card.missing.isNotEmpty()) PlacesFooter(card.places, card.missing, onOpenPlaces)
         if (card.done && card.nodeId != null) HylePill("Continue with this", onContinue, enabled = enabled, secondary = true)
     }
@@ -1973,8 +1987,8 @@ private fun MessageBubble(
     /** W1: user-node photo attachments — a different metadata key and slot from the assistant-
      *  generated-image branch ([imagePath]); the two are never both present on one node. */
     attachments: List<Attachments.Attachment> = emptyList(),
-    stopped: Boolean,
-    interrupted: Boolean = false,
+    /** How it ended before it was done, in words, or null when it was finished. */
+    cut: String?,
     /** costMinor is only ever recorded for a watched-cloud turn that reported usage — reused as
      *  the provenance signal for the "☁"/"⌂" header glyph and Hyle's Radiant/Reflective pulse. */
     watched: Boolean = false,
@@ -2201,7 +2215,7 @@ private fun MessageBubble(
                                 }
                             }
                             ApartFromIt {
-                                if (stopped || costLineText != null || sources.isNotEmpty() || searchPaused || places.isNotEmpty() || missingDocuments.isNotEmpty()) {
+                                if (cut != null || costLineText != null || sources.isNotEmpty() || searchPaused || places.isNotEmpty() || missingDocuments.isNotEmpty()) {
                                     Spacer(Modifier.height(10.dp))
                                     PlacesFooter(places, missingDocuments, onOpenPlaces)
                                     // Cost (G1-MODIFIED, Lane G): a small, subdued per-turn line — only
@@ -2216,8 +2230,8 @@ private fun MessageBubble(
                                             color = c.textMid,
                                         )
                                     }
-                                    if (stopped) {
-                                        Text(if (interrupted) "It stopped here" else "You stopped it here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
+                                    if (cut != null) {
+                                        Text(cut, style = MaterialTheme.typography.bodySmall, color = c.textMid)
                                     }
                                     // W2: sources footer — each row opens the link via ACTION_VIEW;
                                     // runCatching covers the no-app-can-handle-this case (e.g. a device
