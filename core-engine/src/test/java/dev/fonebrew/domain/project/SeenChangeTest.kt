@@ -3,6 +3,7 @@ package dev.fonebrew.domain.project
 
 import dev.fonebrew.domain.gitcore.Change
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,6 +20,7 @@ class SeenChangeTest {
         assertNull(OnlyHere.short(status()))
         assertTrue("1 commit on main isn't pushed." in OnlyHere.say(false, status(ahead = 1)))
         assertTrue("only the open branch was looked at, and that is said each time", listOf(status(), status(ahead = 1), status(files = new)).all { "Other branches" in OnlyHere.say(false, it) })
+        OnlyHere.say(false, status(upstream = null).copy(notThere = true)).let { assertFalse("never pushed" in it); assertTrue("isn't at your Git host any more" in it) }
         assertTrue("The branch main was never pushed." in OnlyHere.say(false, status(upstream = null)))
         assertTrue(OnlyHere.say(false, status()).startsWith("What you pushed is still at your Git host."))
         assertEquals("It was never pushed, so this is the only copy.", OnlyHere.say(true, status()))

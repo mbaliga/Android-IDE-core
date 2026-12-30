@@ -791,4 +791,10 @@ choice were lost when Android closed the app. The smaller ones: a stopped answer
 that can't see is told that a photo was there, tool output is looked through for keys before a cloud step reads it, half-made clones are cleared,
 and a first push to a repository that isn't empty says so.
 
+The twentieth reading, one reader for what had just changed and one for the first week of an ordinary owner, found nothing critical, one
+serious fault and six small ones, all fixed. Serious: after one photo in a chat, "Let this phone choose" no longer offered the phone. The
+small ones: the line beside a clone or a pull showed names out of the code (`TransferWords`), a document picked and not sent was gone after a
+look at another chat, a sum-up wasn't kept going when the app was left, a photo was passed over without a word when a 3D object was made, a
+notice could stay up, and a branch that was merged and deleted at the host was called never pushed.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

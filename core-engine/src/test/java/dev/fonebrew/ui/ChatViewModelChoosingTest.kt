@@ -82,6 +82,26 @@ class ChatViewModelChoosingTest {
         assertEquals(2, h.cloud.generateCalls)
     }
 
+    @Test fun `after a photo this phone can still be asked`() = runTest(main.dispatcher) {
+        val sees = CLOUD_SPEC.copy(id = "cloud:sees", supportsVision = true)
+        val h = ChatHarness(specs = listOf(LOCAL_SPEC, sees))
+        val here = h.extraEngines.getValue(LOCAL_SPEC.id).also { it.script = toks("2") }
+        val there = h.extraEngines.getValue(sees.id).also { it.script = toks("a cat") }
+        h.chooser.setOn(true); h.chooser.let(h.chooser.everyone().single { it.cloud }, true)
+        val vm = h.newViewModel().also { observe(it); settle(); it.switchModel(Chooser.MODEL_ID); settle() }
+        vm.addPendingAttachmentFromBytes(byteArrayOf(1, 2, 3)); settle()
+        vm.send("what is this?"); settle(); vm.acceptCloud(); settle()
+        assertEquals(1, there.generateCalls)
+        vm.send("make that shorter"); settle()
+        assertNotNull(vm.cloudSuggestion.value!!.here)
+        vm.stayHere(); settle()
+        assertEquals(LOCAL_SPEC.id, h.nodes().ofRole(Role.ASSISTANT).last().modelId)
+        // With nothing to ask first, an earlier photo is no reason to leave this phone.
+        h.chooser.setAskFirst(false); here.script = toks("1")
+        vm.send("and shorter"); settle()
+        assertEquals(1, there.generateCalls)
+    }
+
     @Test fun `it can stay here, or go back to the box unsent`() = runTest(main.dispatcher) {
         val vm = open("2")
         vm.send("prove it"); settle()

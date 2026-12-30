@@ -421,6 +421,8 @@ class ChatViewModel(
     private val _settled = MutableStateFlow(false)
     private val _draftKey = MutableStateFlow(PickUpStore.NEW)
     private var carryDraft = false
+    /** The chat that is being opened, until [draftKey] is its. */
+    private var headed: String? = null
     fun draft(): String = waiting?.takeIf { it.chat == _draftKey.value }?.typed ?: pickUp?.draft(_draftKey.value).orEmpty()
     fun keepDraft(chat: String, text: String) {
         val w = waiting?.takeIf { it.chat == chat }?.also { it.typed = text }
@@ -492,10 +494,16 @@ class ChatViewModel(
                     if (_cloudSuggestion.value != null) { _cloudSuggestion.value = null; waiting = null }
                     if (carryDraft && _draftKey.value == PickUpStore.NEW) store.moveDraft(PickUpStore.NEW, key)
                     carryDraft = false
+                    headed = null
                     _draftKey.value = key
+                    // The documents that were picked there and not sent are back with the words.
+                    if (transient.value.documents == null) store.documents(key)?.let { transient.value = transient.value.copy(documents = it) }
                 }
         }
-        viewModelScope.launch { transient.map { it.documents }.distinctUntilChanged().collect { store.setDocuments(_draftKey.value, it) } }
+        viewModelScope.launch { transient.map { it.documents }.distinctUntilChanged().collect {
+            // On the way to another chat they leave the box, not the chat they were picked in.
+            if (headed == null || headed == _draftKey.value) store.setDocuments(_draftKey.value, it)
+        } }
         viewModelScope.launch { _pendingAttachments.collect { l -> store.photos = l.map { PickUpStore.Photo(it.id, it.path, it.mime) } } }
     }
 
@@ -538,7 +546,7 @@ class ChatViewModel(
     private fun Transient.whoAnswers(): String = whoAfter ?: if (!councilMode) Voices.SINGLE else if (modelDiversity) Voices.MODELS else Voices.PERSONAS
 
     /** What was picked for one chat doesn't go along into another: its documents, the web, and a service that makes pictures or objects. */
-    private fun Transient.forAnotherChat() = copy(
+    private fun Transient.forAnotherChat(chat: String) = if (chat == _draftKey.value) this else copy(
         documents = null, webSearchOn = false,
         imageMode = imageMode && pictureMaker?.cloud != true,
         object3dMode = object3dMode && object3dScope != Object3dGenScope.CLOUD,
@@ -695,8 +703,11 @@ class ChatViewModel(
     fun newChat() {
         if (transient.value.genPhase != GenPhase.IDLE) return
         carryDraft = false
+        headed = PickUpStore.NEW
+        val next = transient.value.forAnotherChat(PickUpStore.NEW)
+        transient.value = next
         moveLeaf(null)
-        transient.value = transient.value.forAnotherChat().copy(
+        transient.value = next.copy(documents = transient.value.documents).copy(
             context = null,
             tokenStats = null,
             error = null,
@@ -767,10 +778,15 @@ class ChatViewModel(
                 val q = dev.fonebrew.domain.choose.ToAnswer(
                     words, tokens = (before.sumOf { it.forModel().length.toLong() } + words.length) / 3,
                     secretAlong = seats.any { it.cloud } && holdsSecret(before, whole),
-                    pictures = pictures || before.any(::hasPhoto), search = transient.value.webSearchOn, stayHere = stay,
+                    // With the question first, someone who sees the earlier photos is offered. Without it, they are no reason to leave this phone.
+                    pictures = pictures || c.choices.value.askFirst && before.any(::hasPhoto), search = transient.value.webSearchOn, stayHere = stay,
                 )
                 // Someone who sees the earlier photos comes first. With nobody like that, they don't stand in the way.
-                return c.choose(q).let { if (it.seat == null && !pictures && q.pictures) c.choose(q.copy(pictures = false)) else it }
+                val v = c.choose(q)
+                if (pictures || !q.pictures) return v
+                val blind = q.copy(pictures = false)
+                // Whoever is on this phone can still be asked. They are told that there was a photo.
+                return if (v.seat == null) c.choose(blind) else v.copy(options = v.options + v.passed.map { it.first }.filter { !it.cloud && dev.fonebrew.domain.choose.WhoAnswers.whyNot(it, blind) == null })
             }
             val v = try {
                 val cloud = seats.firstOrNull { it.cloud }?.let { registry.byId(it.modelId) }
@@ -1112,7 +1128,8 @@ class ChatViewModel(
         transient.value = transient.value.copy(error = null, summarizing = true, genPhase = GenPhase.GENERATING)
         stopRequested = false
         var done: String? = null
-        try { collectCancellable { done = summarizeActivePath(leafId) }; return done?.takeIf { !stopRequested } } finally { transient.value = transient.value.copy(summarizing = false, genPhase = GenPhase.IDLE) }
+        startGenerationService()
+        try { collectCancellable { done = summarizeActivePath(leafId) }; return done?.takeIf { !stopRequested } } finally { stopGenerationService(); transient.value = transient.value.copy(summarizing = false, genPhase = GenPhase.IDLE) }
     }
 
     private suspend fun summarizeActivePath(leafId: String? = activeLeafId.value): String {
@@ -1490,7 +1507,8 @@ class ChatViewModel(
         // user actually opens a chat (on-device only; nothing leaves the device).
         session.recordConversationOpen(rootId)
         carryDraft = false
-        transient.value = transient.value.forAnotherChat()
+        headed = rootId
+        transient.value = transient.value.forAnotherChat(rootId)
         viewModelScope.launch {
             val tree = repository.tree()
             val leaf = tree.descendToLeaf(at) ?: return@launch
@@ -1755,11 +1773,11 @@ class ChatViewModel(
         /** How this model came to answer, when this phone chose it. */
         verdict: dev.fonebrew.domain.choose.Verdict? = null,
     ) {
-        if (limitReached(spec)) { sayLimitReached(); return }
+        if (limitReached(spec)) { choosingService(false); sayLimitReached(); return }
         // An answer that couldn't be written down is still here. It comes first, and nobody pays for it twice.
         pickUp?.let { store ->
             val waits = store.unfinished?.takeIf { it.text.isNotBlank() } ?: return@let
-            if (!bringBack(store, waits) || waits.parentId == userNode.id) return
+            if (!bringBack(store, waits) || waits.parentId == userNode.id) { choosingService(false); return }
         }
         val isLocal = spec.runtime == Runtime.LOCAL_GGUF
         val loadPath = userNode.parentId
@@ -2307,6 +2325,11 @@ class ChatViewModel(
      * node, including 3D turns, exactly like [sendImage]'s image turns.
      */
     private fun sendObject3d(prompt: String, scope: Object3dGenScope, again: MessageNode? = null) {
+        if (again == null && _pendingAttachments.value.isNotEmpty()) {
+            transient.value = transient.value.copy(error = "Making a 3D object doesn't use a photo. Switch mode or remove the photo.")
+            _givenBack.value = prompt
+            return
+        }
         viewModelScope.launch {
             transient.value = transient.value.copy(error = null)
             if (scope == Object3dGenScope.CLOUD && limitReached()) { sayLimitReached(); _givenBack.value = prompt; return@launch }

@@ -53,8 +53,14 @@ class PickUpStore(context: Context) {
         set(p) = put(CAMERA, p?.let { JSONObject().put("path", it) })
 
     /** Documents picked for a chat's next message; null when nothing has changed since its last one. */
-    fun documents(chat: String): List<DocRef>? = json(DOCS)?.takeIf { it.optString("chat") == chat }?.let { DocMetadata.decodeRefs(it.optString("refs")) }
-    fun setDocuments(chat: String, refs: List<DocRef>?) = put(DOCS, refs?.let { JSONObject().put("chat", chat).put("refs", DocMetadata.encodeRefs(it)) })
+    fun documents(chat: String): List<DocRef>? = json(DOCS)?.optString(chat)?.takeIf { it.isNotEmpty() }?.let { DocMetadata.decodeRefs(it) }
+    fun setDocuments(chat: String, refs: List<DocRef>?) {
+        val all = json(DOCS) ?: JSONObject()
+        if (refs == null && !all.has(chat)) return
+        if (refs == null) all.remove(chat) else all.put(chat, DocMetadata.encodeRefs(refs))
+        while (all.length() > MOST_DRAFTS) all.remove(all.keys().next())
+        put(DOCS, all.takeIf { it.length() > 0 })
+    }
 
     private fun json(key: String): JSONObject? = prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     private fun put(key: String, o: JSONObject?) { prefs.edit().apply { if (o == null) remove(key) else putString(key, o.toString()) }.apply() }
@@ -64,6 +70,6 @@ class PickUpStore(context: Context) {
         const val NEW = "new"
         private const val MOST_DRAFTS = 30
         private const val DRAFTS = "drafts"; private const val PLACE = "place"; private const val UNFINISHED = "unfinished"
-        private const val PHOTOS = "photos"; private const val CAMERA = "camera"; private const val DOCS = "documents"
+        private const val PHOTOS = "photos"; private const val CAMERA = "camera"; private const val DOCS = "documents_by_chat"
     }
 }

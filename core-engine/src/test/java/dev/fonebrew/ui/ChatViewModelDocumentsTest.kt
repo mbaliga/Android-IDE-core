@@ -84,6 +84,18 @@ class ChatViewModelDocumentsTest {
         assertEquals("What did it say?", h.echoA.prompts.last().last().content)
     }
 
+    @Test fun `a document picked and not sent waits in its own chat, as the words do`() = runTest(main.dispatcher) {
+        val h = harness(); val vm = h.newViewModel(); observe(vm); settle()
+        vm.send("Hello"); settle()
+        val first = h.nodes().first().id
+        vm.addDocument(ref); settle()
+        vm.newChat(); settle()
+        assertTrue(vm.uiState.value.documents.isEmpty())
+        vm.openConversation(first); settle()
+        assertEquals(listOf(ref), vm.uiState.value.documents)
+        assertEquals("also when the app was closed in between", listOf(ref), h.newViewModel().also { observe(it); settle() }.uiState.value.documents)
+    }
+
     @Test fun `a question put differently has its documents again`() = runTest(main.dispatcher) {
         val h = harness(); val vm = h.newViewModel(); observe(vm); settle()
         vm.addDocument(ref); settle()

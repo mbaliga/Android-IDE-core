@@ -480,9 +480,6 @@ class ProjectController(
         /** A failure in plain words. Never includes URLs with userinfo, tokens or stack frames. */
         fun describe(t: Throwable): String = ProjectTrouble.of(t)
 
-        fun transferText(e: TransferEvent): String = e.toString().substringBefore('(').ifBlank { "working" } + when (e) {
-            is TransferEvent.Receiving -> " ${e.bytes / 1024} KB"
-            else -> ""
-        }
+        fun transferText(e: TransferEvent): String = dev.fonebrew.domain.project.TransferWords.of(e)
     }
 }

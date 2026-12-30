@@ -11,6 +11,7 @@ object OnlyHere {
         val s = status ?: return "Fonebrew couldn't see whether all of it was pushed."
         val open = listOfNotNull(
             when {
+                s.upstream == null && s.notThere -> null
                 s.upstream == null -> "${s.branch?.let { "The branch $it" } ?: "What is open now"} was never pushed."
                 s.ahead == 1 -> "1 commit on ${s.branch} isn't pushed."
                 s.ahead > 1 -> "${s.ahead} commits on ${s.branch} aren't pushed."
@@ -21,7 +22,9 @@ object OnlyHere {
             inner(s)?.let { "There are changes in $it, which can't be committed here." },
         )
         // Only the branch that is open was looked at.
-        return (open + (if (open.isEmpty()) "" else "All that is only here. ") + "What you pushed is still at your Git host. Other branches, and files Git leaves out, may be only here.")
+        return (open + (if (open.isEmpty()) "" else "All that is only here. ") +
+            // Merged there and tidied away, most likely, but that can't be seen from here.
+            (if (s.notThere) "The branch ${s.branch} isn't at your Git host any more, so its newest commits may be only here. " else "") + "What you pushed is still at your Git host. Other branches, and files Git leaves out, may be only here.")
             .joinToString(" ").replace("  ", " ").trim()
     }
 

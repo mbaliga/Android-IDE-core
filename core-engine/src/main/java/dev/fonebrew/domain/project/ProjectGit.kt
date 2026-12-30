@@ -141,7 +141,7 @@ class ProjectGit(
         val st = r.status(includeUntracked = true)
         val branch = r.currentBranch()
         val head = r.headCommitId()
-        var ahead = 0; var behind = 0; var upstream: String? = null
+        var ahead = 0; var behind = 0; var upstream: String? = null; var notThere = false
         if (branch != null && head != null) {
             val remote = r.config.branchRemote(branch)
             val merge = r.config.branchMerge(branch)
@@ -152,7 +152,7 @@ class ProjectGit(
                     upstream = "$remote/${merge.removePrefix("refs/heads/")}"
                     ahead = r.log(listOf(head), LogOptions(limit = 10_000, hide = listOf(up))).size
                     behind = r.log(listOf(up), LogOptions(limit = 10_000, hide = listOf(head))).size
-                }
+                } else notThere = true
             }
         }
         val op = operationOf(r)
@@ -168,6 +168,7 @@ class ProjectGit(
             files = st.entries.filter { it.unstaged != Change.IGNORED && it.path.removeSuffix("/") !in strays }
                 .map { FileState(it.path, it.staged, it.unstaged) },
             operation = op,
+            notThere = notThere,
         )
     }
 
@@ -611,6 +612,8 @@ data class ProjectStatus(
     val files: List<FileState>,
     val operation: PendingOperation?,
     val inner: List<InnerProject> = emptyList(),
+    /** This branch belongs to one at the Git host that isn't there: deleted after it was merged, say. */
+    val notThere: Boolean = false,
 ) {
     val isClean: Boolean get() = files.none { it.staged != null || (it.unstaged != null && it.unstaged != Change.UNTRACKED) }
 }
