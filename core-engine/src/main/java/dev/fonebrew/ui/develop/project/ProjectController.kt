@@ -231,17 +231,19 @@ class ProjectController(
         launch("Cloning ${rec.name}") {
             val dir = registry.directoryOf(rec)
             dir.parentFile?.mkdirs()
+            var missing: String? = null; var part: String? = null
             try {
                 git.clone(u, dir.absolutePath, CloneOptions()).collect { ev ->
                     _progress.value = when (ev) {
                         is ProjectEvent.Transfer -> transferText(ev.event)
-                        is ProjectEvent.Submodule -> "submodule ${ev.path}: ${ev.note}"
+                        is ProjectEvent.Submodule -> { part = ev.path; "submodule ${ev.path}: ${ev.note}" }
+                        is ProjectEvent.PartMissing -> { missing = ev.why; null }
                         ProjectEvent.Done -> null
                     }
                 }
                 registry.commit(rec)
-                _message.value = "Cloned ${rec.name}."
                 open(rec)
+                _message.value = "Cloned ${rec.name}." + missing?.let { why -> " A project inside it${part?.let { ", $it," }.orEmpty()} couldn't be brought along, so its folder may be empty. $why" }.orEmpty()
             } catch (e: Throwable) {
                 // never leave a half clone behind (the engine already removes its staging dir; this covers submodules)
                 if (dir.exists()) dir.deleteRecursively()
@@ -394,6 +396,8 @@ class ProjectController(
     }
 
     fun pull() {
+        // Joining theirs with yours makes a commit, and finding that out in the middle leaves the project half joined.
+        if (identity == null) { _message.value = "Set your name and email under Git access first. Joining their work with yours makes a commit that carries them."; return }
         move("Pulling") { p ->
             _message.value = when (val r = git.pull(p, identity = identity, onEvent = { e -> _progress.value = transferText(e) })) {
                 PullResult.UpToDate -> "Already up to date."

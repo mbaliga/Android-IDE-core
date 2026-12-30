@@ -28,6 +28,7 @@ import dev.fonebrew.ui.develop.AgentRunLogView
 import dev.fonebrew.ui.develop.Hint
 import dev.fonebrew.ui.develop.StartOver
 import dev.fonebrew.ui.develop.WholePage
+import dev.fonebrew.ui.develop.PutAway
 import dev.fonebrew.ui.develop.WireButton
 import dev.fonebrew.ui.rooms.SettingsLink
 import java.util.Locale
@@ -71,7 +72,7 @@ internal fun SuggestPanel(c: ProjectController, project: ProjectRecord, ws: Proj
     else if (now.steps.isNotEmpty()) (log?.engine ?: engine)?.let { AgentRunLogView(it, emptyList(), now.steps, now.totals, null, money) }
     if (now.waiting) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         WireButton("Look at the changes", onClick = { reviewing = true })
-        WireButton("Put them away", onClick = work::clear)
+        PutAway(work::clear)
     }
     now.proposal?.let { p -> dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.ofChanges(p.rawModelOutput, p.changeSet, p.log?.engine?.name ?: engine?.name) }) }
     now.said.forEach { Hint(it) }

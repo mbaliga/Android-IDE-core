@@ -114,7 +114,11 @@ class ProjectGit(
             }
         }
         check(done)
-        if (recurseSubmodules) updateSubmodules(directory, url).collect { emit(it) }
+        // What the project itself holds is here now. A part of it that can't be reached is said, and doesn't take the rest away.
+        if (recurseSubmodules) try {
+            updateSubmodules(directory, url).collect { emit(it) }
+        } catch (e: GitException) { emit(ProjectEvent.PartMissing(e.message.orEmpty()))
+        } catch (e: dev.fonebrew.domain.gitcore.client.GitClientException) { emit(ProjectEvent.PartMissing(e.failure.explanation)) }
         emit(ProjectEvent.Done)
     }.flowOn(io)
 
@@ -465,6 +469,8 @@ class ProjectGit(
 sealed interface ProjectEvent {
     data class Transfer(val event: TransferEvent) : ProjectEvent
     data class Submodule(val path: String, val note: String) : ProjectEvent
+    /** A project inside this one couldn't be brought along. The rest is here. */
+    data class PartMissing(val why: String) : ProjectEvent
     object Done : ProjectEvent
 }
 

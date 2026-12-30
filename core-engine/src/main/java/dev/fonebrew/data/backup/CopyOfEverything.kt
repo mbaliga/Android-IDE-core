@@ -63,6 +63,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
     private fun go(doing: String, failed: String, work: suspend () -> String) {
         if (!_busy.compareAndSet(expect = false, update = true)) return
         _note.value = doing
+        container.keepAlive("copy", true)
         container.workScope.launch {
             _note.value = try {
                 withContext(Dispatchers.IO) { work() }
@@ -76,6 +77,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
                 e.message ?: failed
             } finally {
                 _busy.value = false
+                container.keepAlive("copy", false)
             }
         }
     }
@@ -139,14 +141,15 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         val had = container.repository.tree().allNodes().map { it.id }.toSet()
         val incoming = texts.entries.flatMap { (k, v) -> runCatching { TreeArchive.read(mapOf(k to v)) }.getOrDefault(emptyList()) }
         val plan = TreeBackup.importPlan(incoming, had)
-        container.repository.insertAll(plan.toInsert.map { it.movedFrom(p.filesDir, filesDir.absolutePath) })
-
+        // What is said about a chat goes in before the chat: if the app is closed in between, a second try still sees the chat as new and puts both right.
         val s = container.sessionStore
         val newRoots = plan.toInsert.filter { it.parentId == null }.map { it.id }.toSet()
         for (id in p.starred) if (id in newRoots && id !in s.bookmarkedRoots.value) s.toggleBookmark(id)
         for (id in p.archived) if (id in newRoots && id !in s.archivedRoots.value) s.toggleArchived(id)
         for ((id, title) in p.titles) if (id in newRoots) s.setConversationTitle(id, title)
         for ((id, name) in p.projects) if (id in newRoots) s.setConversationProject(id, name)
+
+        container.repository.insertAll(plan.toInsert.map { it.movedFrom(p.filesDir, filesDir.absolutePath) })
 
         val loops = p.loops.filter { container.loopStore.get(it.id) == null }.onEach { container.loopCommandYes.forget(it.id); container.loopStore.save(it) }.size
         val tasks = container.taskStore.addMissing(p.tasks)

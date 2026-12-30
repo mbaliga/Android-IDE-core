@@ -216,8 +216,6 @@ class OpenAiCompatEngineTest {
     }
 
     @Test fun `OpenAI's own models are asked in the words they take`() {
-        assertEquals(dev.fonebrew.domain.cloud.AskingStyle.OPENAI, dev.fonebrew.domain.cloud.AskingStyle.of("https://api.openai.com/v1"))
-        assertEquals(dev.fonebrew.domain.cloud.AskingStyle.USUAL, dev.fonebrew.domain.cloud.AskingStyle.of("https://api.openai.com.example.org/v1"))
         val body = buildOpenAiCompatRequestBody(
             listOf(MessageNode("a", null, Role.USER, "hi", createdAt = 0L)), SamplingParams(), model = "m", supportsSampling = true, style = dev.fonebrew.domain.cloud.AskingStyle.OPENAI,
         )

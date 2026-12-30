@@ -159,7 +159,7 @@ fun ChatsRoom(
     }
 
     val current = state.steps.firstOrNull()?.node?.id
-    val busy = state.isGenerating
+    val busy = state.genPhase != dev.fonebrew.ui.GenPhase.IDLE
     // Who is writing now, which isn't the chat's own model when several answer or this phone chose.
     val watched = state.answeringInCloud
     val tabs = ChatsTab.entries.filter { it != ChatsTab.ARCHIVED || archived.isNotEmpty() }
@@ -230,6 +230,12 @@ fun ChatsRoom(
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (several == null) 104.dp else 160.dp),
                     verticalArrangement = Arrangement.spacedBy(if (tab == ChatsTab.IMAGES) 20.dp else 2.dp),
                 ) {
+                    if (busy) item(key = "busy") {
+                        Text(
+                            "Something is still being made in the open chat. The others open when it is done, or when you stop it.",
+                            style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
                     if (tab == ChatsTab.ARCHIVED) item(key = "archived") {
                         Text(
                             "Hidden from your list. They are still on this phone, in search and in the copies you save.",

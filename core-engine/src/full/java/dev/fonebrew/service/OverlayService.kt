@@ -15,7 +15,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.TextView
 import dev.fonebrew.core_engine.R
 import dev.fonebrew.ui.MainActivity
 import dev.fonebrew.ui.ScreenCaptureActivity
@@ -57,11 +56,11 @@ class OverlayService : Service() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         windowManager = wm
         val size = (56 * resources.displayMetrics.density).toInt()
-        val view = TextView(this).apply {
-            text = "A"
-            setTextColor(Color.WHITE)
-            textSize = 22f
-            gravity = Gravity.CENTER
+        val view = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_stat_fonebrew)
+            setColorFilter(Color.WHITE)
+            contentDescription = "Fonebrew"
+            (size / 4).let { setPadding(it, it, it, it) }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0xFF8E7BFF.toInt())
@@ -108,6 +107,7 @@ class OverlayService : Service() {
         }
         wm.addView(view, params)
         bubble = view
+        on = true
     }
 
     private fun ensureChannel() {
@@ -122,12 +122,17 @@ class OverlayService : Service() {
     override fun onDestroy() {
         bubble?.let { runCatching { windowManager?.removeView(it) } }
         bubble = null
+        on = false
         super.onDestroy()
     }
 
     companion object {
         private const val CHANNEL_ID = "fonebrew.overlay"
         private const val NOTIF_ID = 1002
+
+        /** Whether the bubble is on the screen now. */
+        @Volatile var on = false
+            private set
 
         fun start(context: Context) {
             val i = Intent(context, OverlayService::class.java)

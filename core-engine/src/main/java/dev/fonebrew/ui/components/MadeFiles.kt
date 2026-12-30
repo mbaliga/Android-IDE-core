@@ -111,7 +111,7 @@ internal object MadeFiles {
 }
 
 /** Copies it where the phone keeps pictures or videos. Needs no permission: the app only adds its own file. */
-private suspend fun toGallery(context: Context, file: File, type: String): String = withContext(Dispatchers.IO) {
+suspend fun toGallery(context: Context, file: File, type: String): String = withContext(Dispatchers.IO) {
     val into = context.contentResolver
     val video = type.startsWith("video/")
     val row = ContentValues().apply {

@@ -1,5 +1,6 @@
 package dev.fonebrew.ui
 
+import dev.fonebrew.ui.chatharness.CLOUD_SPEC
 import dev.fonebrew.ui.chatharness.ChatHarness
 import dev.fonebrew.ui.chatharness.ECHO_A
 import dev.fonebrew.ui.chatharness.ECHO_B
@@ -7,7 +8,9 @@ import dev.fonebrew.ui.chatharness.MainDispatcherRule
 import dev.fonebrew.ui.chatharness.observe
 import dev.fonebrew.ui.chatharness.settle
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -31,6 +34,17 @@ class ChatViewModelFirstModelTest {
         vm.switchModel(ECHO_B.id); settle()
 
         assertFalse(vm.uiState.value.sendWaitsForModel)
+    }
+
+    @Test fun `with only a cloud model there is, it is offered and not taken`() = runTest(main.dispatcher) {
+        val h = ChatHarness(specs = listOf(ECHO_A, CLOUD_SPEC))
+        val vm = h.newViewModel(); observe(vm); settle()
+        assertEquals(CLOUD_SPEC.id, vm.uiState.value.cloudOffer?.modelId)
+        assertFalse(vm.uiState.value.activeModelId == CLOUD_SPEC.id)
+
+        vm.switchModel(vm.uiState.value.cloudOffer!!.modelId); settle()
+        assertEquals(CLOUD_SPEC.id, vm.uiState.value.activeModelId)
+        assertNull(vm.uiState.value.cloudOffer)
     }
 
     @Test fun `a downloaded model replaces the stand-in by itself`() = runTest(main.dispatcher) {

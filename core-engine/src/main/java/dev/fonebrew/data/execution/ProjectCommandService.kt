@@ -1,5 +1,6 @@
 package dev.fonebrew.data.execution
 
+import dev.fonebrew.contracts.execution.CancelMode
 import dev.fonebrew.contracts.execution.ExecutionEvent
 import dev.fonebrew.contracts.execution.ExecutionReceipt
 import dev.fonebrew.data.project.ProjectRegistry
@@ -15,9 +16,12 @@ import dev.fonebrew.domain.loop.CommandHome
 import dev.fonebrew.domain.loop.LoopCommand
 import dev.fonebrew.domain.loop.LoopCommands
 import dev.fonebrew.domain.project.ProjectWorkspace
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -82,9 +86,15 @@ class ProjectCommandService(
             is ProjectLaunch.Started -> {
                 onStarted()
                 var receipt: ExecutionReceipt? = null
-                val done = withTimeoutOrNull(waitSeconds.coerceIn(1, 1800) * 1000L) {
-                    r.started.events().takeWhile { ev -> if (ev is ExecutionEvent.ReceiptReady) receipt = ev.receipt; ev !is ExecutionEvent.ReceiptReady }.collect { }
-                    true
+                val done = try {
+                    withTimeoutOrNull(waitSeconds.coerceIn(1, 1800) * 1000L) {
+                        r.started.events().takeWhile { ev -> if (ev is ExecutionEvent.ReceiptReady) receipt = ev.receipt; ev !is ExecutionEvent.ReceiptReady }.collect { }
+                        true
+                    }
+                } catch (e: CancellationException) {
+                    // Whoever wanted it was stopped, so nobody waits for it any more.
+                    withContext(NonCancellable) { withTimeoutOrNull(10_000L) { runCatching { r.started.provider.cancel(r.started.handle, CancelMode.COOPERATIVE) } } }
+                    throw e
                 }
                 val rc = receipt
                 // Files a Termux run changed come back after it ends; whoever reads next must see them.

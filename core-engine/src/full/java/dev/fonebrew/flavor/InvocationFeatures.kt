@@ -27,4 +27,5 @@ object InvocationFeatures {
 
     fun startBubble(context: Context) = OverlayService.start(context)
     fun stopBubble(context: Context) = OverlayService.stop(context)
+    fun bubbleOn(): Boolean = OverlayService.on
 }

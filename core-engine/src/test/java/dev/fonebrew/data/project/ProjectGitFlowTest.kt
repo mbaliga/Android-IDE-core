@@ -241,6 +241,21 @@ class ProjectGitFlowTest {
         assertEquals(pinned, rev(sub, "HEAD"))
     }
 
+    @Test fun aProjectInsideThatCannotBeReachedDoesNotTakeTheRestAway() = runBlocking<Unit> {
+        val bare = fx.createBare("parent.git"); val p = GitTestSupport.tempDir("parentseed")
+        GitTestSupport.git(p, "init", "-q", "-b", "main")
+        GitTestSupport.write(File(p, "own.txt"), "mine\n")
+        GitTestSupport.write(File(p, ".gitmodules"), "[submodule \"libs/gone\"]\n\tpath = libs/gone\n\turl = ${fx.url("nowhere.git")}\n")
+        GitTestSupport.git(p, "add", "-A")
+        GitTestSupport.git(p, "update-index", "--add", "--cacheinfo", "160000,${"1".repeat(40)},libs/gone")
+        GitTestSupport.git(p, "commit", "-q", "-m", "with a part nobody can reach")
+        GitTestSupport.git(p, "push", "-q", bare.absolutePath, "main")
+        val dir = File(work, "p")
+        val said = git.clone(fx.url("parent.git"), dir.path).toList()
+        assertTrue(said.toString(), said.any { it is ProjectEvent.PartMissing } && said.last() == ProjectEvent.Done)
+        assertEquals("mine\n", File(dir, "own.txt").readText())
+    }
+
     @Test fun relativeSubmoduleUrlsResolveAgainstTheParent() {
         assertEquals("https://h.test/o/sub", ProjectGit.resolveSubmoduleUrl("../sub.git".removeSuffix(".git"), "https://h.test/o/parent.git"))
         assertEquals("https://h.test/o/x/y", ProjectGit.resolveSubmoduleUrl("./x/y", "https://h.test/o"))

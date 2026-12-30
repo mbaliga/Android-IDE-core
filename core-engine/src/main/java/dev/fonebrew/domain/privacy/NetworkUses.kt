@@ -32,7 +32,7 @@ object NetworkUses {
     val ALL: List<NetworkUse> = listOf(
         NetworkUse(
             "cloud-model", "A cloud model answers",
-            "You send a message, or start a loop or the agent, with a cloud model picked. A loop you gave a time and a spending limit starts by itself.",
+            "You send a message, or start a loop or the agent, with a cloud model picked. Rewording what you wrote, shortening or summing up a chat, and an answer from Search go to it too, when it is the one picked for that. A loop you gave a time and a spending limit starts by itself.",
             "The provider you added, at its address in Settings, Models.",
             "Your message, the earlier messages and files the answer needs, and your key for that provider.",
             Reach.INTERNET,

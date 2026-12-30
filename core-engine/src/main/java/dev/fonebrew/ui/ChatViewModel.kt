@@ -207,6 +207,8 @@ data class ChatUiState(
     val noModelActive: Boolean = false,
     /** The active "model" is the debug build's echo stand-in, which only repeats the message back. */
     val standInActive: Boolean = false,
+    /** With no model on this phone: one in the cloud that could answer, the last one picked first. It is only ever offered, because the cloud is a choice each time. */
+    val cloudOffer: CloudVoice? = null,
     /** …and the user picked it by name, so sending to it is what they asked for. */
     val standInChosen: Boolean = false,
     /** Why the active model can't run (cloud needs a key, GGUF needs native build). */
@@ -460,7 +462,8 @@ class ChatViewModel(
     // so the app reopens where the user left it instead of an empty chat.
     private val activeLeafId = MutableStateFlow(session.activeLeafId.value)
     private val activeModelId = MutableStateFlow(
-        DefaultModelPolicy.resolveActive(registry.allSpecs(), session.activeModelId.value)?.id,
+        if (choosing(session.activeModelId.value)) session.activeModelId.value
+        else DefaultModelPolicy.resolveActive(registry.allSpecs(), session.activeModelId.value)?.id,
     )
     /**
      * Where the turn in flight runs, for the home-screen widgets' provenance mark (binding rule 2), when
@@ -589,6 +592,7 @@ class ChatViewModel(
      * picked it by name (then only a download that has just [landed] replaces it).
      */
     private fun adoptRealModel(landed: Boolean) {
+        if (choosing()) return
         val current = activeModelId.value?.let { registry.byId(it) }
         val replaceable = current == null ||
             (current.runtime == Runtime.ECHO_DEV && (landed || session.activeModelId.value != current.id))
@@ -834,6 +838,9 @@ class ChatViewModel(
     private val catalogNames: Map<String, String> by lazy {
         ModelCatalogMapper.chatModels(catalogStore.catalog(), false).associate { "local:${it.fileName}" to it.name }
     }
+
+    private fun cloudOffer(): CloudVoice? = registry.allSpecs().filter { !it.isOnDevice && engines.isRunnable(it) }
+        .let { all -> all.firstOrNull { it.id == session.activeModelId.value } ?: all.firstOrNull() }?.let { CloudVoice(it.id, SeveralModels.name(it)) }
 
     private fun readableName(spec: ModelSpec): String = catalogNames[spec.id] ?: spec.displayName
 
@@ -1122,6 +1129,7 @@ class ChatViewModel(
                 engineAvailable = choosing(modelId) || spec != null && engines.isRunnable(spec),
                 noModelActive = spec == null && !choosing(modelId),
                 standInActive = spec?.runtime == Runtime.ECHO_DEV,
+                cloudOffer = if (choosing(modelId) || spec != null && spec.runtime != Runtime.ECHO_DEV) null else cloudOffer(),
                 standInChosen = spec?.runtime == Runtime.ECHO_DEV && session.activeModelId.value == spec.id,
                 unavailableReason = spec?.let { if (it.providerId == null && onFree(modelId)) dev.fonebrew.domain.cost.FreeAllowance.NOBODY else engines.unavailableReason(it) },
                 error = t.error,
@@ -1819,7 +1827,7 @@ class ChatViewModel(
                 error = why.takeIf { kept == null },
                 genPhase = GenPhase.IDLE,
             )
-            if (kept != null) recomputeStatusAsync()
+            recomputeStatusAsync() // also with nothing said: it may have been too long, and then there is a way on
         } finally {
             // Not when the whole chat is being taken down with the app, or it couldn't be written down: then it is what gets picked up.
             if (viewModelScope.isActive && !lost) pickUp?.unfinished = null

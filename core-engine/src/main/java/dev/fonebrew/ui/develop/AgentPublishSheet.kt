@@ -51,6 +51,7 @@ fun AgentPublishSheet(
     onDone: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val app = (androidx.compose.ui.platform.LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container
     val model = remember(host, objective) { PublishPlanner.sheet(host, objective, java.util.UUID.randomUUID().toString().take(6)) }
     var choice by remember { mutableStateOf<PublishChoice?>(null) }
     var branchName by remember { mutableStateOf(model.suggestedBranch) }
@@ -89,7 +90,8 @@ fun AgentPublishSheet(
                     onClick = {
                         val p = (plan as PublishPlanner.PlanResult.Ready).plan
                         busy = true; error = null
-                        scope.launch {
+                        // Not this page's own: a branch without its commit is what leaving in the middle would make.
+                        app.workScope.launch {
                             runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId).fold(
                                 { outcome = it; onSent() }, { error = "It was not published. ${it.message}" },
                             )

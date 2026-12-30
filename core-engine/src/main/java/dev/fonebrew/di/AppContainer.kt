@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
  * Single instance held by [dev.fonebrew.FonebrewApp].
  */
 class AppContainer(context: Context) {
+    private val app: Context = context.applicationContext
 
     // POLICY (data-loss-fix lane — the #1 blocking bug across two prior audits):
     // fallbackToDestructiveMigration() silently WIPES the user's entire append-only message
@@ -236,8 +237,19 @@ class AppContainer(context: Context) {
     val projectRunner: dev.fonebrew.domain.execution.ProjectRunner by lazy {
         dev.fonebrew.domain.execution.ProjectRunner(
             launcher = { req, c -> runSessionDriver.launch(req, c) }, preflight = { req -> runSessionDriver.preflight(req) }, mirror = workspaceMirror,
+            away = awayRuns, hold = ::keepAlive,
         )
     }
+    private val awayRuns by lazy { dev.fonebrew.data.execution.FileAwayRuns(java.io.File(context.applicationContext.filesDir, "runs/away")) }
+
+    /** Files of Termux runs that were still there when the app was closed. With none, this reaches nobody. */
+    fun bringRunsBack() { workScope.launch {
+        if (awayRuns.all().isNotEmpty()) projectRunner.takeUp(
+            projectOf = { id -> projectRegistry.find(id)?.let { dev.fonebrew.domain.execution.ProjectRef(it.name, projectRegistry.directoryOf(it).absolutePath, projectWorkspace(it)) } },
+            endedAs = { id -> runJournal.get(id)?.finalState?.let { s -> runCatching { dev.fonebrew.contracts.execution.ExecutionExitState.valueOf(s) }.getOrNull() } },
+            reconnect = { token -> termuxExecutionProvider.reconnect(dev.fonebrew.contracts.execution.ReconnectTokenHandle(token))?.let { dev.fonebrew.domain.execution.Launch.Started(it, termuxExecutionProvider) } },
+        )
+    } }
 
     // Placeholder until the Phase 2 local embedder lands (§5b). Cold-start
     // logging is live regardless (§5c).
@@ -502,13 +514,17 @@ class AppContainer(context: Context) {
             dev.fonebrew.data.project.ProjectPlaceStore(java.io.File(context.applicationContext.filesDir, "projects/place.json")),
             filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id); projectSuggestions.forget(p) },
             agentOn = { id -> projectAgentWork.worksOn(id) },
-            hold = { on -> if (on) dev.fonebrew.service.GenerationService.start(context, "project") else dev.fonebrew.service.GenerationService.stop(context, "project") },
+            hold = { on -> keepAlive("project", on) },
         )
     }
     /** What a person may do by hand to a project's files. Its trash is beside the working trees, where no search or commit sees it. */
     private fun projectFiles(p: dev.fonebrew.data.project.ProjectRecord) = dev.fonebrew.domain.project.ProjectFiles(
         p.id, p.name, projectRegistry.directoryOf(p), dev.fonebrew.domain.workspace.files.Trash(projectRegistry.trashOf(p)), draftJournal(p),
     )
+    /** Android may close an app that is out of sight at any moment, except while [who] is holding this. */
+    fun keepAlive(who: String, on: Boolean) = if (on) dev.fonebrew.service.GenerationService.start(app, who) else dev.fonebrew.service.GenerationService.stop(app, who)
+    /** "Use my own key" was pressed, so Settings opens where a key goes in. */
+    val ownKeyWanted = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** What to ask the agent about a project, by its id, until that project's agent page has taken it up. */
     val forTheAgent = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
     /** How the checks under Develop, Audit went, for as long as the app runs. */
@@ -524,7 +540,7 @@ class AppContainer(context: Context) {
     }
     val buildsRepo: BuildsRepo = BuildsRepo(gitTransport, gitHostStore)
     /** Push/pull loop .bpmn files to the user's Git host (P6 made real). */
-    val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo by lazy { dev.fonebrew.data.LoopSyncRepo(gitMirrors, gitHostStore, loopStore) { loopCommandYes.forget(it) } }
+    val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo by lazy { dev.fonebrew.data.LoopSyncRepo(gitMirrors, gitHostStore, loopStore, context.applicationContext.getSharedPreferences("fonebrew.loopsync", Context.MODE_PRIVATE)) { loopCommandYes.forget(it) } }
     /** PARKED (2026-09-15): re-verified still unread — the Project-room Kanban board over a Git
      *  host's issues (domain/pm/IssueBoard.kt) is built + JVM-tested but has no UI reader yet,
      *  awaiting the board surface docs/design/project-management.md names. Lazy so it costs
@@ -638,6 +654,9 @@ class AppContainer(context: Context) {
     val sdModelStore: SdModelStore = SdModelStore(context)
     val sdModelDownloader: ModelDownloader =
         ModelDownloader(sdModelStore.dir) { sdModelStore.refresh() }
+
+    /** Downloads that were under way when the app closed are there again, paused, with what had come of them. */
+    fun bringDownloadsBack() = downloadCenter.comeBack(mapOf("chat" to modelDownloader, "pictures" to sdModelDownloader, "search" to embeddingModelDownloader))
 
     // Echo stand-ins exist only in debug builds; release has no fake engine, and
     // "no model yet" is an explicit UI state rather than an echo default.

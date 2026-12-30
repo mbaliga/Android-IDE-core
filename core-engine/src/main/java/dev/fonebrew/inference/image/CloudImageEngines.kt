@@ -1,5 +1,6 @@
 package dev.fonebrew.inference.image
 
+import dev.fonebrew.domain.cloud.words
 import android.util.Base64
 import dev.fonebrew.data.ImageStore
 import dev.fonebrew.domain.image.ImageEngine
@@ -53,7 +54,7 @@ class OpenAiImageEngine(
         reaching { imageClient.newCall(req).execute() }.use { resp ->
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) error(refused(provider, resp.code, text))
-            val b64 = JSONObject(text).getJSONArray("data").getJSONObject(0).optString("b64_json")
+            val b64 = JSONObject(text).getJSONArray("data").getJSONObject(0).words("b64_json")
             require(b64.isNotEmpty()) { "${provider.displayName} sent no picture back. Try other words." }
             store.save(Base64.decode(b64, Base64.DEFAULT))
         }
@@ -116,7 +117,7 @@ class GeminiImageEngine(
             val text = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) error(refused(provider, resp.code, text))
             val b64 = JSONObject(text).getJSONArray("predictions").getJSONObject(0)
-                .optString("bytesBase64Encoded")
+                .words("bytesBase64Encoded")
             require(b64.isNotEmpty()) { "${provider.displayName} sent no picture back. Try other words." }
             store.save(Base64.decode(b64, Base64.DEFAULT))
         }

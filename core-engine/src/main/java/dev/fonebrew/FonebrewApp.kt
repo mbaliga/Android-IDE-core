@@ -35,6 +35,8 @@ open class FonebrewApp : Application() {
             container.gitCopiesByItself.schedule()
             // A video a provider was making when the app closed. With none waiting, this reaches nobody.
             container.videoJobs.carryOn()
+            container.bringDownloadsBack()
+            container.bringRunsBack()
             container.startOrganiser(this)
             container.moneySettings.putLimitsRight()
             container.loopsByThemselves.resume()

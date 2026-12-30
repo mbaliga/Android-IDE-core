@@ -8,7 +8,7 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### A cloud model answers
 
-- When: You send a message, or start a loop or the agent, with a cloud model picked. A loop you gave a time and a spending limit starts by itself.
+- When: You send a message, or start a loop or the agent, with a cloud model picked. Rewording what you wrote, shortening or summing up a chat, and an answer from Search go to it too, when it is the one picked for that. A loop you gave a time and a spending limit starts by itself.
 - To: The provider you added, at its address in Settings, Models.
 - What: Your message, the earlier messages and files the answer needs, and your key for that provider.
 

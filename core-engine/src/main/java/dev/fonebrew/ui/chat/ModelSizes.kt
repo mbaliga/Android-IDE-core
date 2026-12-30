@@ -84,6 +84,11 @@ fun ModelSizes(
     onResume: (String) -> Unit,
     onCancel: (String) -> Unit,
     onUseKey: () -> Unit,
+    /** Where a model file of one's own is added. */
+    onAddFile: () -> Unit = onUseKey,
+    /** A cloud model there is a key for already, by name. */
+    cloud: String? = null,
+    onUseCloud: () -> Unit = {},
     modifier: Modifier = Modifier,
     title: String = "Pick a size to start",
 ) {
@@ -111,7 +116,10 @@ fun ModelSizes(
                 "None of the listed models fits its ${gb(device.totalRamBytes)}. You can add a smaller model file, or use a cloud model with your own key.",
                 style = MaterialTheme.typography.bodyMedium, color = c.textMid,
             )
-            HylePill("Add a model", onUseKey)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (cloud != null) HylePill("Use $cloud, in the cloud", onUseCloud, height = 52.dp) else HylePill("Use my own key", onUseKey, height = 52.dp)
+                HylePill("Add a model file", onAddFile, tone = HylePillTone.TEXT, height = 52.dp)
+            }
             return@Column
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -127,7 +135,8 @@ fun ModelSizes(
         if (state == null) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 HylePill("Download", { onDownload(choice.model) }, enabled = choice.downloadable, accent = Radium, height = 52.dp)
-                HylePill("Use my own key", onUseKey, tone = HylePillTone.TEXT, height = 52.dp)
+                if (cloud != null) HylePill("Use $cloud, in the cloud", onUseCloud, secondary = true, height = 52.dp)
+                else HylePill("Use my own key", onUseKey, tone = HylePillTone.TEXT, height = 52.dp)
             }
         } else {
             DownloadProgress(choice.model, state, onPause, onResume, onCancel)

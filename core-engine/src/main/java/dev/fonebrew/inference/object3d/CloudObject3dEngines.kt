@@ -1,5 +1,6 @@
 package dev.fonebrew.inference.object3d
 
+import dev.fonebrew.domain.cloud.words
 import dev.fonebrew.domain.net.Trouble
 import dev.fonebrew.domain.net.reaching
 import dev.fonebrew.domain.object3d.CloudObject3dContracts
@@ -96,7 +97,7 @@ internal object MeshyResponses : CloudObject3dResponses {
         createResponse.optNonBlank("result") ?: createResponse.optNonBlank("id") ?: createResponse.optNonBlank("task_id")
 
     override fun status(pollResponse: JSONObject): PollStatus =
-        when (pollResponse.optString("status").uppercase()) {
+        when (pollResponse.words("status").uppercase()) {
             "SUCCEEDED", "SUCCESS", "COMPLETE", "COMPLETED" -> PollStatus.DONE
             "FAILED", "ERROR", "EXPIRED", "CANCELED", "CANCELLED" -> PollStatus.FAILED
             else -> PollStatus.PENDING
@@ -124,7 +125,7 @@ internal object TripoResponses : CloudObject3dResponses {
 
     override fun status(pollResponse: JSONObject): PollStatus {
         val data = pollResponse.optJSONObject("data") ?: pollResponse
-        return when (data.optString("status").lowercase()) {
+        return when (data.words("status").lowercase()) {
             "success", "succeeded", "completed" -> PollStatus.DONE
             "failed", "error", "cancelled", "canceled", "banned" -> PollStatus.FAILED
             else -> PollStatus.PENDING
@@ -143,7 +144,7 @@ internal object TripoResponses : CloudObject3dResponses {
     }
 }
 
-private fun JSONObject.optNonBlank(key: String): String? = optString(key, "").ifBlank { null }
+private fun JSONObject.optNonBlank(key: String): String? = words(key).ifBlank { null }
 
 /** Shared create/poll/download lifecycle (§5). Provider-specific only in [responses] and the
  *  request builders it calls into via [CloudObject3dContracts]. */

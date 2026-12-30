@@ -61,14 +61,14 @@ object ModelList {
             if (kind == ProviderKind.GEMINI) {
                 val can = m.optJSONArray("supportedGenerationMethods")
                 val chats = can == null || (0 until can.length()).any { can.optString(it) == "generateContent" }
-                val id = m.optString("name").removePrefix("models/")
+                val id = m.words("name").removePrefix("models/")
                 if (id.isBlank() || !chats) continue
-                out += OfferedModel(id, m.optString("displayName").ifBlank { id }, m.optInt("inputTokenLimit").takeIf { it > 0 })
+                out += OfferedModel(id, m.words("displayName").ifBlank { id }, m.optInt("inputTokenLimit").takeIf { it > 0 })
             } else {
-                val id = m.optString("id")
+                val id = m.words("id")
                 if (id.isBlank()) continue
                 val window = listOf("max_input_tokens", "context_length", "context_window", "max_context_length").map { m.optInt(it) }.firstOrNull { it > 0 }
-                out += OfferedModel(id, m.optString("display_name").ifBlank { m.optString("name") }.ifBlank { id }, window)
+                out += OfferedModel(id, m.words("display_name").ifBlank { m.words("name") }.ifBlank { id }, window)
             }
         }
         return out.distinctBy { it.id }.sortedBy { it.name.lowercase() }

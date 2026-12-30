@@ -152,14 +152,20 @@ internal fun developTabs(wide: Boolean): List<Pair<Int, String>> = buildList {
 internal fun BuildsFacet() {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val hosts by container.gitHostStore.hosts.collectAsState()
-    val host = hosts.firstOrNull()
+    var hostId by remember { mutableStateOf<String?>(null) }
+    val host = hosts.firstOrNull { it.id == hostId } ?: hosts.firstOrNull()
     if (host == null) {
         Hint("No Git host connected. Add one in Settings, Dev, to see your builds.")
         return
     }
     val scope = rememberCoroutineScope()
     var builds by remember(host.id) { mutableStateOf<List<dev.fonebrew.domain.builds.Build>?>(null) }
-    LaunchedEffect(host.id) { builds = runCatching { container.buildsRepo.listBuilds(host) }.getOrNull() }
+    var why by remember(host.id) { mutableStateOf<String?>(null) }
+    var tries by remember(host.id) { mutableStateOf(0) }
+    LaunchedEffect(host.id, tries) { builds = null; container.buildsRepo.look(host).let { (all, trouble) -> builds = all; why = trouble } }
+    if (hosts.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        hosts.forEach { h -> WireButton(h.displayName, selected = h.id == host.id, onClick = { hostId = h.id }) }
+    }
 
     Text("${host.owner}/${host.repo}", style = MaterialTheme.typography.titleSmall)
     Text(
@@ -171,13 +177,17 @@ internal fun BuildsFacet() {
 
     when (val list = builds) {
         null -> Hint("Asking your Git host")
-        else -> if (list.isEmpty()) {
+        else -> if (why != null) {
+            Hint(why.orEmpty())
+            WireButton("Try again", onClick = { tries++ })
+        } else if (list.isEmpty()) {
             Hint("None yet. A release, or a branch called apk-dist with an APK in it, shows up here.")
         } else {
             for (build in list.take(8)) {
                 var checks by remember(build.id) { mutableStateOf<dev.fonebrew.domain.builds.ChecksSummary?>(null) }
                 LaunchedEffect(build.id) { checks = runCatching { container.buildsRepo.checks(host, build) }.getOrNull() }
                 var prog by remember(build.id) { mutableStateOf<Float?>(null) }
+                var failed by remember(build.id) { mutableStateOf<String?>(null) }
                 WireBox {
                     Text(build.name, style = MaterialTheme.typography.bodyMedium)
                     Text(
@@ -199,16 +209,17 @@ internal fun BuildsFacet() {
                         !dev.fonebrew.flavor.InvocationFeatures.INSTALLS_BUILDS -> {}
                         url == null -> Hint("There is no file to install")
                         p == null -> WireButton("Install") {
-                            prog = 0f
+                            prog = 0f; failed = null
                             scope.launch {
                                 container.apkInstaller.downloadAndInstall(url, build.name, container.buildsRepo.headersFor(host, url), build.id) { pr ->
-                                    prog = if (pr.error != null) -1f else if (pr.done) null else pr.fraction
+                                    failed = pr.error
+                                    prog = if (pr.error != null || pr.done) null else pr.fraction
                                 }
                             }
                         }
-                        p < 0f -> Text("It could not be installed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                         else -> Text("${(p * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
                     }
+                    failed?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
             }
         }

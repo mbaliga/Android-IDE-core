@@ -688,4 +688,14 @@ builds of a private repository are fetched with its token, which goes to that ho
 doesn't stand in the way of its commit. With them: a lock left by an app that was closed is taken away, keys with a passphrase work
 for SSH, a clone goes on in the background, half a saved file is removed, and deleting a model is asked about.
 
+A ninth reading found nothing critical and five serious faults, fixed: a cloud service that streams `"content":null` no longer puts
+the word null in an answer (`JsonWords`); somebody whose only model is in the cloud is offered it by name at every start, and "Use my
+own key" opens the place where a key goes in; a text too long for the model is called that, with a way on that works; a Termux run is
+remembered with what was copied for it, so its files come back also after Android closed the app (`AwayRuns`, `ProjectRunner.takeUp`);
+and switching or closing a terminal where something runs asks first. With them: loops changed on two phones both stay
+(`LoopSync.move`), one project inside another that can't be reached doesn't undo a clone, a list of builds says why it is empty,
+Stop also stops the command the agent is waiting for, a pull without a name set doesn't start, putting an agent's changes away is
+asked about, publishing goes on when its page is left, downloads that were under way show again after a restart, and the floating
+bubble carries Fonebrew's own mark.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

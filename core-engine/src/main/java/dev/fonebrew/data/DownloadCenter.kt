@@ -58,6 +58,30 @@ class DownloadCenter(private val context: Context, private val metered: () -> Bo
     /** Downloads the person said yes to on a connection that counts. It holds until the file is here or given up. */
     private val saidYes = HashSet<String>()
 
+    /** What to go on with after the app was closed. Without it gigabytes of half a file lie there, and nothing shows them. */
+    private val kept by lazy { context.getSharedPreferences("fonebrew.downloads", Context.MODE_PRIVATE) }
+    private var byName: Map<String, ModelDownloader> = emptyMap()
+
+    @Synchronized
+    fun comeBack(downloaders: Map<String, ModelDownloader>) {
+        byName = downloaders
+        for ((id, raw) in kept.all) {
+            val o = runCatching { org.json.JSONObject(raw as String) }.getOrNull()
+            val into = o?.optString("into")?.let(downloaders::get)
+            val had = if (o == null || into == null) 0L else into.partFile(o.optString("file")).length()
+            if (o == null || into == null || had == 0L) { kept.edit().remove(id).apply(); continue }
+            val size = o.optLong("size")
+            _active.update { it + (id to State(Request(id, o.optString("url"), o.optString("file"), into, size.takeIf { s -> s > 0 }), ModelDownloader.Progress(had, size), paused = true)) }
+        }
+    }
+
+    private fun keep(r: Request) {
+        val into = byName.entries.firstOrNull { it.value === r.downloader }?.key ?: return
+        if (r.picked == null) kept.edit().putString(r.id, org.json.JSONObject().put("url", r.url).put("file", r.fileName).put("size", r.sizeBytes ?: 0L).put("into", into).toString()).apply()
+    }
+
+    private fun forget(id: String) { if (byName.isNotEmpty()) kept.edit().remove(id).apply() }
+
     private val _ask = MutableStateFlow<Ask?>(null)
     val ask: StateFlow<Ask?> = _ask.asStateFlow()
 
@@ -87,6 +111,7 @@ class DownloadCenter(private val context: Context, private val metered: () -> Bo
         val resumeFrom = if (request.picked != null) 0 else downloader.partFile(fileName).length()
         if (request.picked == null && BigDownload.asks(metered(), id in saidYes, request.sizeBytes, resumeFrom)) { _ask.value = Ask(request, resumeFrom); return }
         _active.update { it + (id to State(request, ModelDownloader.Progress(resumeFrom, 0))) }
+        keep(request)
         DownloadService.start(context)
         val before = stopping.remove(id)
         jobs[id] = scope.launch {
@@ -96,6 +121,7 @@ class DownloadCenter(private val context: Context, private val metered: () -> Bo
             }
             if (_active.value[id]?.progress?.done == true) {
                 _active.update { it - id }
+                forget(id)
                 synchronized(this@DownloadCenter) { saidYes -= id }
             }
             onJobFinished(id)
@@ -135,6 +161,7 @@ class DownloadCenter(private val context: Context, private val metered: () -> Bo
     fun cancel(id: String) {
         val job = jobs.remove(id)?.also { it.cancel() } ?: stopping[id]
         saidYes -= id
+        forget(id)
         _active.value[id]?.request?.let { r ->
             r.downloader.hangUp(r.fileName)
             stopping[id] = scope.launch { job?.join(); r.downloader.discardPart(r.fileName) }

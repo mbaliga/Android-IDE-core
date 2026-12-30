@@ -262,10 +262,12 @@ fun RunPanel() {
                         if (handle == null) { error = "That run can no longer be found."; return@launch }
                         output = ""; outcome = null; error = null; gate = null
                         status = handle.state.name.lowercase().replace('_', ' ') + (handle.stateReason?.let { ". $it" } ?: "")
-                        if (handle.state != ExecutionState.TARGET_STATE_UNKNOWN || e.targetId == RunTarget.Termux.targetId) follow(Launch.Started(handle, provider), null, null)
+                        if (handle.state != ExecutionState.TARGET_STATE_UNKNOWN || e.targetId == RunTarget.Termux.targetId) follow(Launch.Started(handle, provider), null, container.projectRunner.filesOf(e.handleId))
                     }
                 })
             }
+            val files by remember(e.handleId, busy) { container.projectRunner.filesOf(e.handleId) ?: kotlinx.coroutines.flow.MutableStateFlow(WriteBackState.NotApplicable) }.collectAsState()
+            if (!busy) files.said()?.let { Hint(it) }
         }
     }
 }

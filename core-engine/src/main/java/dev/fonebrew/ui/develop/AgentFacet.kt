@@ -71,7 +71,7 @@ fun AgentFacet() {
         Hint("To have the agent work on this phone, open a project under Projects. For a repository that isn't on it, connect a Git host in Settings, Dev.")
         if (now.waiting) {
             Hint("The agent's last changes still wait here, but the Git host they were for isn't connected any more.")
-            WireButton("Put them away", onClick = work::clear)
+            PutAway(work::clear)
         }
         return
     }
@@ -160,10 +160,10 @@ fun AgentFacet() {
         // The changes go back to where they were read, and nowhere else.
         if (now.waiting && from != null && from != resolvedHost?.id) {
             Hint(hosts.firstOrNull { it.id == from }?.let { "These changes are for ${dev.fonebrew.domain.git.AgentTarget.label(it)}. Choose it above to go on with them." } ?: "The Git host these changes were for isn't connected any more.")
-            WireButton("Put them away", onClick = work::clear)
+            PutAway(work::clear)
         } else if (approved == null && now.waiting) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WireButton("Look at the changes", onClick = { reviewing = true })
-            WireButton("Put them away", onClick = work::clear)
+            PutAway(work::clear)
         }
         dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.ofChanges(p.rawModelOutput, p.changeSet, p.log?.engine?.name ?: badge?.name) })
     }

@@ -115,6 +115,11 @@ fun TerminalFacet() {
     val pendingTrust by term.pendingTrust.collectAsState()
     val input by term.input.collectAsState()
     val history by term.history.collectAsState()
+    val ending by term.ending.collectAsState()
+    if (ending != null) AskSheet(
+        "End what is running here?", "This session stops, and so does whatever it is still doing.",
+        "End it", { term.answerEnding(true) }, { term.answerEnding(false) }, safeFirst = true,
+    )
 
     // Auto-connect on entering the terminal, and again whenever the target changes — no "Open
     // shell" gate button. The holder no-ops when a session is already live (the common case now

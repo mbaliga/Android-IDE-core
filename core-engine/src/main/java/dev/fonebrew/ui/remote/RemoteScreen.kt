@@ -78,6 +78,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
     var output by remember { mutableStateOf("") }
     var command by remember { mutableStateOf("uname -a") }
     var error by remember { mutableStateOf<String?>(null) }
+    var ended by remember { mutableStateOf<String?>(null) }
 
     // Trust prompt: connect suspends here until the user accepts/rejects a non-vetted key.
     var forgetting by remember { mutableStateOf<String?>(null) }
@@ -120,9 +121,11 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
         val d = driver ?: return
         scope.launch {
             runCatching {
-                d.exec(ExecRequest(command.trim())) { chunk ->
-                    output += String(chunk.bytes)
-                }
+                output = ""; ended = null
+                val code = d.exec(ExecRequest(command.trim())) { chunk ->
+                    output = (output + String(chunk.bytes)).takeLast(60_000)
+                }.exitCode
+                ended = if (code == 0) "It worked" else if (code < 0) "It ended without saying how" else "It didn't work. It ended with code $code"
             }.onFailure { error = dev.fonebrew.domain.net.Trouble.of(it, "That didn't work. Check the address, the name and the password or key.") }
             phase = d.state
         }
@@ -187,6 +190,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
             }
         }
 
+        ended?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (output.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             // The remote's raw voice — verbatim, monospace, a watched object.

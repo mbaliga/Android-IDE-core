@@ -20,6 +20,7 @@ import dev.fonebrew.domain.drift.CourseWatch
 import dev.fonebrew.domain.drift.DriftSign
 import dev.fonebrew.domain.drift.OnTaskJudge
 import dev.fonebrew.domain.drift.RunWatcher
+import dev.fonebrew.domain.execution.CommandOutcome
 import dev.fonebrew.domain.execution.CommandPort
 import dev.fonebrew.domain.gitcore.Identity
 import dev.fonebrew.domain.model.ModelSpec
@@ -157,6 +158,8 @@ class ProjectAgentWork(
         if (c !== changes) return
         val s = _state.value
         val ask = s.ask ?: return
+        // It never got to work: there is nothing to look at and nothing to go on with.
+        if (!s.busy && s.outcome == null) { runCatching { lastRun?.clear() }; return }
         runCatching {
             lastRun?.write(
                 LastRun(
@@ -260,7 +263,7 @@ class ProjectAgentWork(
         ) { view ->
             val drafts = journalOf(ask.project)
             ProjectWork(
-                ask.project.id, path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, commands(), identity, ask.orders,
+                ask.project.id, path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, commandsUntil(token), identity, ask.orders,
                 notMine = ProjectWork.dirtyFiles(before) - own, unsaved = { drafts.get(it) != null }, done = changes,
                 traces = dev.fonebrew.domain.project.CommandTraces(git, path, files), branch = branch,
             ).also { work = it }.registry()
@@ -281,6 +284,13 @@ class ProjectAgentWork(
                 false
             },
         )
+    }
+
+    /** Stop means now, also in the middle of a command that would go on for half an hour. */
+    private fun commandsUntil(token: CancelToken) = CommandPort { source, command, target, project, waitSeconds ->
+        var out: CommandOutcome? = null
+        token.untilStopped { out = commands().run(source, command, target, project, waitSeconds) }
+        out ?: CommandOutcome(CommandOutcome.Kind.CANCELLED, "stopped by the person")
     }
 
     private suspend fun wait(q: Question, jobId: String): Boolean {

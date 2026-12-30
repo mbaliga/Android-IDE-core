@@ -45,6 +45,10 @@ class ProjectRunnerTest {
     private val grants = InMemoryGrantStore(); private val principals = InMemoryPrincipalStore()
     private val persisted = CopyOnWriteArrayList<ExecutionReceipt>()
     private val scopes = ArrayList<CoroutineScope>()
+    private val away by lazy { dev.fonebrew.data.execution.FileAwayRuns(File(root, "away")) }
+    private val held = CopyOnWriteArrayList<Pair<String, Boolean>>()
+    private lateinit var journal: MemoryRunJournal
+    private fun termuxIn(scope: CoroutineScope) = TermuxExecutionProvider(TermuxJobRunner(transport, File(root, "jobs").path, home = File(root, "home").path), { TermuxExecutionProvider.Readiness.Ready }, journal, scope, pollMs = 50, maxPollMs = 200, startGraceMs = 5000)
 
     @Before fun setUp() {
         assumeTrue(File("/bin/sh").canExecute())
@@ -55,15 +59,15 @@ class ProjectRunnerTest {
         val engine = AuthorityEngine(grants, principals, "t")
         transport = ShTermuxTransport(root)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }
-        val journal = MemoryRunJournal()
-        val termux = TermuxExecutionProvider(TermuxJobRunner(transport, File(root, "jobs").path, home = File(root, "home").path), { TermuxExecutionProvider.Readiness.Ready }, journal, scope, pollMs = 50, maxPollMs = 200, startGraceMs = 5000)
+        journal = MemoryRunJournal()
+        val termux = termuxIn(scope)
         val local = LocalProcessExecutionProvider(shell = "/bin/sh", allowedRoots = listOf(projectDir))
         val launcher = GuardedLauncher(
             LaunchAuthority { id, t, _ -> engine.evaluate(id, "user.local", t.capabilityId, ResourceScope(ResourceKind.EXECUTION_TARGET, t.targetId), RunGrants.PURPOSE) },
             ProviderResolver { when (it) { RunTarget.Local -> local; RunTarget.Termux -> termux; else -> null } as ExecutionProvider? }, ReceiptSink { persisted += it }, scope,
         )
         val mirror = WorkspaceMirror(transport, home = File(root, "home").path)
-        runner = ProjectRunner({ r, c -> launcher.launch(r, c) }, { launcher.preflight(it) }, mirror, scope, leaseEveryMs = 100)
+        runner = ProjectRunner({ r, c -> launcher.launch(r, c) }, { launcher.preflight(it) }, mirror, scope, leaseEveryMs = 100, away = away, hold = { id, on -> held += id to on })
     }
     @After fun tearDown() { scopes.forEach { it.cancel() }; if (::root.isInitialized) root.deleteRecursively() }
 
@@ -89,6 +93,42 @@ class ProjectRunnerTest {
         assertEquals(listOf("built.txt"), s.report.created); assertEquals("hello", File(projectDir, "built.txt").readText())
         assertFalse("the scratch copy is removed after a clean write-back", File(root, "home/.fonebrew/work").listFiles().orEmpty().isNotEmpty())
         assertEquals(1, persisted.size)
+    }
+
+    /** The app is closed: nothing it was doing goes on. A new one has the files on this phone and Termux, and no more. */
+    private fun startAgain(): ProjectRunner {
+        scopes.forEach { it.cancel() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }
+        val termux = termuxIn(scope)
+        return ProjectRunner({ _, _ -> error("nothing is started again") }, { error("nor asked for") }, WorkspaceMirror(transport, home = File(root, "home").path), scope, away = away).also { r ->
+            runBlocking {
+                r.takeUp({ if (it == "p") project() else null }, { id -> journal.get(id)?.finalState?.let(ExecutionExitState::valueOf) }) { t ->
+                    termux.reconnect(dev.fonebrew.contracts.execution.ReconnectTokenHandle(t))?.let { Launch.Started(it, termux) }
+                }
+            }
+        }
+    }
+
+    @Test fun `files of a run that ended while the app was closed still come back`() = runBlocking<Unit> {
+        ws.write("a.txt", "v1".toByteArray()); ws.write("mine.txt", "v1".toByteArray()); allow(RunTarget.Termux)
+        val l = runner.run(project(), LaunchSource.RUN_PANEL, RunTarget.Termux, "sleep 1; echo v2 > a.txt; echo v2 > mine.txt; echo new > built.txt") as ProjectLaunch.Started
+        val id = l.started.handle.handleId
+        assertEquals(1, away.all().size)
+        val again = startAgain()
+        ws.write("mine.txt", "newer".toByteArray())
+        val state = withTimeout(30_000) { again.filesOf(id)!!.first { it != WriteBackState.Pending } }
+        assertEquals("Changed: a.txt. New: built.txt. Not brought back, because they were changed here while it ran: mine.txt.", state.said())
+        assertEquals("newer", File(projectDir, "mine.txt").readText())
+        withTimeout(5_000) { while (away.all().isNotEmpty()) kotlinx.coroutines.delay(20) }
+    }
+
+    @Test fun `the app is held open while a run goes on and let go when its files are back`() = runBlocking<Unit> {
+        ws.write("a.txt", "A".toByteArray()); allow(RunTarget.Termux)
+        val l = runner.run(project(), LaunchSource.RUN_PANEL, RunTarget.Termux, "true") as ProjectLaunch.Started
+        finish(l); settled(l)
+        val id = l.started.handle.handleId
+        withTimeout(5_000) { while (held.lastOrNull() != id to false) kotlinx.coroutines.delay(20) }
+        assertEquals(id to true, held.first()); assertTrue(away.all().isEmpty())
     }
 
     @Test fun `a refused run copies nothing at all`() = runBlocking<Unit> {

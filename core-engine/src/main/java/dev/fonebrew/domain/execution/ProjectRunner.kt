@@ -2,6 +2,7 @@ package dev.fonebrew.domain.execution
 
 import dev.fonebrew.contracts.execution.ExecutionEvent
 import dev.fonebrew.contracts.execution.ExecutionExitState
+import dev.fonebrew.contracts.execution.ExecutionState
 import dev.fonebrew.domain.project.ProjectWorkspace
 import dev.fonebrew.domain.runtime.termux.WorkspaceMirror
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +77,7 @@ sealed interface ProjectLaunch {
  *    changes, what it deleted included, come back conflict-aware ([WorkspaceMirror.writeBack]); the scratch is discarded unless there
  *    were conflicts or the run's outcome is unknown (a possibly-still-running command keeps its files). A
  *    lease is refreshed while the run is alive so cleanup can never delete a live run's directory.
+ * Android may close the app while a run goes on. The run is then in [away], and [takeUp] brings its files back.
  * SSH and CI targets do not use project files from this phone.
  */
 class ProjectRunner(
@@ -86,7 +88,37 @@ class ProjectRunner(
     private val leaseEveryMs: Long = 60_000,
     /** A command here deletes for good as well, and a person allowed this one, so what it deleted goes here too. */
     private val writeBackPolicy: WorkspaceMirror.WriteBackPolicy = WorkspaceMirror.WriteBackPolicy(applyDeletes = true),
+    private val away: AwayRuns = AwayRuns.None,
+    /** Keeps the app from being closed while the named run goes on and its files travel. */
+    private val hold: (handleId: String, on: Boolean) -> Unit = { _, _ -> },
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
+    private val files = java.util.concurrent.ConcurrentHashMap<String, MutableStateFlow<WriteBackState>>()
+
+    /** What becomes of the files of a Termux run started, or taken up again, since the app opened. */
+    fun filesOf(handleId: String): StateFlow<WriteBackState>? = files[handleId]?.asStateFlow()
+
+    /**
+     * Goes on with the runs whose files were still away when the app was closed. [endedAs] is how a run ended, null
+     * while that isn't known; [reconnect] finds one that may still be going.
+     */
+    suspend fun takeUp(projectOf: (projectId: String) -> ProjectRef?, endedAs: (handleId: String) -> ExecutionExitState?, reconnect: suspend (token: String) -> Launch.Started?) {
+        val m = mirror ?: return
+        for (run in away.all()) {
+            val project = projectOf(run.projectId)
+            // Termux has let go of its copy after a day.
+            if (project == null || now() - run.startedAtMs > ABANDONED_MINUTES * 60_000L) { away.remove(run.handleId); continue }
+            val state = MutableStateFlow<WriteBackState>(WriteBackState.Pending)
+            if (files.putIfAbsent(run.handleId, state) != null) continue // it is being looked after already
+            val ended = endedAs(run.handleId)
+            if (ended != null) scope.launch { settle(project, m, run.mirrored, run.handleId, ended, state) }
+            else {
+                val l = reconnect(run.token)
+                if (l == null) settle(project, m, run.mirrored, run.handleId, null, state) else scope.launch { supervise(project, m, run.mirrored, l, state) }
+            }
+        }
+    }
+
     suspend fun run(project: ProjectRef, source: LaunchSource, target: RunTarget, command: String, args: List<String> = emptyList(), env: Map<String, String> = emptyMap(), wallClockSeconds: Long? = null, confirmation: Confirmation? = null): ProjectLaunch {
         val base = LaunchRequest(source, target, command, args, null, env, wallClockSeconds, projectLabel = project.label)
         return when (target) {
@@ -113,7 +145,11 @@ class ProjectRunner(
         val withEnv = base.copy(workDir = mirrored.scratchDir, env = base.env + ("FONEBREW_ENV" to m.envDir(project.workspace.projectId)))
         return when (val l = launcher(withEnv, confirmation)) {
             is Launch.Started -> {
-                scope.launch { supervise(project, m, mirrored, l, state) }
+                val id = l.handle.handleId
+                files[id] = state
+                l.handle.reconnectToken?.let { t -> runCatching { away.put(AwayRun(id, t.token, project.workspace.projectId, base.command, now(), mirrored)) } }
+                hold(id, true)
+                scope.launch { try { supervise(project, m, mirrored, l, state) } finally { hold(id, false) } }
                 ProjectLaunch.Started(l, state.asStateFlow()) { output ->
                     val packageJson = if ("package.json" in mirrored.files) try { project.workspace.read("package.json", 1L shl 20).bytes.decodeToString() } catch (_: dev.fonebrew.domain.project.WorkspaceException) { null } else null
                     MissingTool.find(base.command, output, onPhone = false, packageJson, hasNodeModules = "node_modules" in mirrored.brought)
@@ -127,8 +163,19 @@ class ProjectRunner(
     private suspend fun supervise(project: ProjectRef, m: WorkspaceMirror, mirrored: WorkspaceMirror.Mirrored, l: Launch.Started, state: MutableStateFlow<WriteBackState>) {
         val lease: Job = scope.launch { while (true) { delay(leaseEveryMs); runCatching { m.touchLease(mirrored.runId) } } }
         var receipt: dev.fonebrew.contracts.execution.ExecutionReceipt? = null
-        try { l.events().collect { if (it is ExecutionEvent.ReceiptReady) receipt = it.receipt } } finally { lease.cancel() }
-        val exit = receipt?.exitState
+        try {
+            l.events().collect {
+                if (it is ExecutionEvent.ReceiptReady) receipt = it.receipt
+                // Termux doesn't answer. That can last for ever, and nothing travels meanwhile.
+                if (it is ExecutionEvent.StateChanged && it.newState == ExecutionState.TARGET_STATE_UNKNOWN) hold(l.handle.handleId, false)
+            }
+        } finally { lease.cancel() }
+        settle(project, m, mirrored, l.handle.handleId, receipt?.exitState, state)
+    }
+
+    /** The run has ended: its files come back, or it is said why they don't. */
+    private suspend fun settle(project: ProjectRef, m: WorkspaceMirror, mirrored: WorkspaceMirror.Mirrored, handleId: String, exit: ExecutionExitState?, state: MutableStateFlow<WriteBackState>) {
+        var over = true
         // The command has ended, so what it installed can wait for the next run. While that isn't known it stays where it is.
         if (exit != null && exit != ExecutionExitState.TARGET_STATE_UNKNOWN) runCatching { m.keepInstalled(mirrored.runId) }
         when (exit) {
@@ -137,7 +184,10 @@ class ProjectRunner(
                     val report = m.writeBack(project.workspace, mirrored, writeBackPolicy)
                     if (report.conflicts.isEmpty()) m.discard(mirrored.runId)
                     WriteBackState.Done(report)
-                } catch (e: WorkspaceMirror.MirrorException) { WriteBackState.Failed(e.message ?: "The results couldn't be copied back.") }
+                } catch (e: WorkspaceMirror.MirrorException) {
+                    over = false // Termux keeps its copy for a day, and the next start of the app tries again
+                    WriteBackState.Failed((e.message ?: "The results couldn't be copied back.").trimEnd('.') + ". Fonebrew tries again the next time it starts")
+                }
             }
             ExecutionExitState.TARGET_STATE_UNKNOWN, null -> state.value = WriteBackState.Skipped("how it ended isn't known, so Termux keeps its copy of the files")
             else -> {
@@ -146,6 +196,7 @@ class ProjectRunner(
                 runCatching { m.discard(mirrored.runId) }
             }
         }
+        if (over) away.remove(handleId)
     }
 
     private fun fromLaunch(l: Launch, wb: WriteBackState, missing: (String) -> MissingTool?): ProjectLaunch = when (l) {

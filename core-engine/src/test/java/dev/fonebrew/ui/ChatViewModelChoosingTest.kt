@@ -112,6 +112,13 @@ class ChatViewModelChoosingTest {
         assertTrue(h.nodes().isEmpty())
     }
 
+    @Test fun `letting the phone choose is still picked the next time the app opens`() = runTest(main.dispatcher) {
+        open("2")
+        val again = h.newViewModel(); observe(again); settle()
+        assertTrue(again.uiState.value.choosing)
+        assertNull(again.uiState.value.cloudOffer)
+    }
+
     @Test fun `a password said earlier stays here with everything after it`() = runTest(main.dispatcher) {
         h.chooser.setAskFirst(false)
         val vm = open("2")

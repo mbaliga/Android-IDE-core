@@ -173,7 +173,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         env->DeleteLocalRef(jmsg);
     };
 
-    if (h == nullptr) { fail("no model loaded"); return; }
+    if (h == nullptr) { fail("No model is loaded. Pick one and try again."); return; }
     h->stop.store(false);
 
     const llama_vocab* vocab = llama_model_get_vocab(h->model);
@@ -246,7 +246,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         const char* g = env->GetStringUTFChars(grammarText, nullptr);
         grammar = llama_sampler_init_grammar(vocab, g, "root");
         env->ReleaseStringUTFChars(grammarText, g);
-        if (grammar == nullptr) { llama_sampler_free(smpl); fail("the grammar for this answer could not be read"); return; }
+        if (grammar == nullptr) { llama_sampler_free(smpl); fail("The shape asked for this answer couldn't be read."); return; }
     }
     auto freeSamplers = [&]() {
         llama_sampler_free(smpl);
@@ -310,7 +310,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
     if (tokens.size() >= llama_n_ctx(h->ctx)) {
         freeSamplers();
         llama_memory_clear(llama_get_memory(h->ctx), true);
-        fail("this is longer than the model can hold");
+        fail("This is longer than the model can read at once.");
         return;
     }
 
@@ -335,7 +335,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         if (!read) {
             freeSamplers();
             llama_memory_clear(llama_get_memory(h->ctx), true);
-            fail("decode failed on prompt (context may be too small)");
+            fail("The model couldn't read this. Try again, or pick another one.");
             return;
         }
     }
@@ -366,7 +366,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         float* logits = llama_get_logits_ith(h->ctx, -1);
         if (logits == nullptr) {
             freeSamplers();
-            fail("logits not available after decode");
+            fail("The model stopped in the middle. Try again.");
             return;
         }
 
@@ -429,7 +429,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
             }
             freeSamplers();
             llama_memory_clear(llama_get_memory(h->ctx), true);
-            fail("decode failed during generation");
+            fail("The model stopped in the middle. Try again.");
             return;
         }
     }

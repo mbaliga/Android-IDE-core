@@ -46,6 +46,11 @@ class KnownProviderTest {
         assertEquals(1000, ModelList.read(ProviderKind.ANTHROPIC, """{"data":[{"id":"a","display_name":"A","max_input_tokens":1000}]}""").single().contextWindow)
     }
 
+    @Test fun `only OpenAI's own address is asked its own way`() {
+        assertEquals(AskingStyle.OPENAI, AskingStyle.of("https://api.openai.com/v1"))
+        assertEquals(AskingStyle.USUAL, AskingStyle.of("https://api.openai.com.example.org/v1"))
+    }
+
     @Test fun `something that is not a list says so`() {
         assertThrows(IllegalStateException::class.java) { ModelList.read(ProviderKind.ANTHROPIC, """{"error":{}}""") }
     }

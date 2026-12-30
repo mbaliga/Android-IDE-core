@@ -33,4 +33,5 @@ object InvocationFeatures {
 
     fun startBubble(@Suppress("UNUSED_PARAMETER") context: Context) = Unit
     fun stopBubble(@Suppress("UNUSED_PARAMETER") context: Context) = Unit
+    fun bubbleOn(): Boolean = false
 }

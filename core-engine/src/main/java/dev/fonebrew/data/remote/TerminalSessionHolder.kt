@@ -31,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -226,8 +227,16 @@ class TerminalSessionHolder(
 
     private fun closeShell() { dropCurrent() }
 
+    private val _ending = MutableStateFlow<(() -> Unit)?>(null)
+    /** Set while something runs in the shell that switching or closing would end: the screen asks, and [answerEnding] goes on or doesn't. */
+    val ending: StateFlow<(() -> Unit)?> = _ending.asStateFlow()
+
+    fun answerEnding(yes: Boolean) { val then = _ending.value; _ending.value = null; if (yes) then?.invoke() }
+
+    private fun unlessBusy(then: () -> Unit) { if (current?.let { manager.needsYes(it.id) } == true) _ending.value = then else then() }
+
     /** The Close button's action: close, and say so - see [closedByUser]. */
-    fun userCloseShell() {
+    fun userCloseShell() = unlessBusy {
         closeShell()
         _closedByUser.value = true
     }
@@ -320,7 +329,7 @@ class TerminalSessionHolder(
         }
     }
 
-    fun switchTo(newMode: String, alias: String? = null) {
+    fun switchTo(newMode: String, alias: String? = null) = unlessBusy {
         closeShell()
         pty.reset()
         _mode.value = newMode

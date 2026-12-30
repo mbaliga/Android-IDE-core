@@ -1,5 +1,6 @@
 package dev.fonebrew.inference.cloud
 
+import dev.fonebrew.domain.cloud.words
 import dev.fonebrew.domain.cloud.AskingStyle
 import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.domain.tree.forModel
@@ -52,13 +53,13 @@ class OpenAiCompatEngine(provider: CloudProvider, apiKey: String) :
         val obj = JSONObject(data)
         val choices = obj.optJSONArray("choices") ?: return null
         if (choices.length() == 0) return null
-        return choices.getJSONObject(0).optJSONObject("delta")?.optString("content").orEmptyToNull()
+        return choices.getJSONObject(0).optJSONObject("delta")?.words("content").orEmptyToNull()
     }
 
     // A mid-stream failure arrives as a data chunk `{"error":{"message":...,"type":...}}`.
     override fun streamErrorOf(type: String?, data: String): String? {
         val err = JSONObject(data).optJSONObject("error") ?: return null
-        return "${err.optString("type", "error")}: ${err.optString("message")}"
+        return "${err.words("type", "error")}: ${err.words("message")}"
     }
 
     override fun cutOf(type: String?, data: String): String? = openAiCutOf(data, provider.displayName)
@@ -73,7 +74,7 @@ class OpenAiCompatEngine(provider: CloudProvider, apiKey: String) :
 }
 
 /** Why an answer ended before it was done, from the piece that ends it; null for one that was done. */
-internal fun openAiCutOf(data: String, who: String): String? = when (JSONObject(data).optJSONArray("choices")?.optJSONObject(0)?.optString("finish_reason")) {
+internal fun openAiCutOf(data: String, who: String): String? = when (JSONObject(data).optJSONArray("choices")?.optJSONObject(0)?.words("finish_reason")) {
     "length" -> CutShort.LONGEST
     "content_filter" -> CutShort.blocked(who)
     else -> null

@@ -181,6 +181,9 @@ private fun ColumnScope.ModelsSettings(
 ) {
     var modality by rememberSaveable { mutableStateOf(ModelModality.TEXT) }
     var scope by rememberSaveable { mutableStateOf(ProviderScope.LOCAL) }
+    val wanted = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.ownKeyWanted
+    val keyWanted by wanted.collectAsState()
+    LaunchedEffect(keyWanted) { if (keyWanted) { modality = ModelModality.TEXT; scope = ProviderScope.CLOUD; wanted.value = false } }
     SettingsSection("Models") {
         SettingsChoice(null, ModelModality.entries.map { it to it.label }, modality) { modality = it }
         SettingsChoice(
@@ -343,7 +346,7 @@ private fun GeneralSettings(
             "make Fonebrew the digital assistant app in Android's own settings, under Apps, Default apps.",
     ) {
         if (InvocationFeatures.BUBBLE_AVAILABLE) {
-            var bubbleOn by rememberSaveable { mutableStateOf(false) }
+            var bubbleOn by remember { mutableStateOf(InvocationFeatures.bubbleOn()) }
             SettingsSwitch(
                 "Floating bubble",
                 bubbleOn,
@@ -363,7 +366,7 @@ private fun GeneralSettings(
                         bubbleOn = true
                     }
                 },
-                info = "Tap it to open Fonebrew. Hold it to read the text on the screen behind it.",
+                info = "Tap it to open Fonebrew. Hold it to read the text on the screen behind it. Android asks you to allow it first. Then come back and turn it on.",
             )
         }
         // Widgets are glanced at by anyone holding the phone: your own words stay off them until

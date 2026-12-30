@@ -18,6 +18,22 @@ object LoopSync {
     /** Loops live together under one directory so they read as a folder of `.bpmn` files. */
     const val LOOPS_DIR = "loops"
 
+    /** What is to be done with a loop that is here and there. */
+    enum class Move { NOTHING, SEND, TAKE, BOTH }
+
+    /**
+     * [here] and [there] are fingerprints of the two, [last] what they were when they last agreed. Without a [last]
+     * nobody can say which is newer, so sending writes ours, as Git keeps what was there, and fetching leaves ours be.
+     */
+    fun move(here: String, there: String, last: Pair<String, String>?): Move = when {
+        here == there -> Move.NOTHING
+        last == null -> Move.SEND
+        here == last.first && there == last.second -> Move.NOTHING
+        there == last.second -> Move.SEND
+        here == last.first -> Move.TAKE
+        else -> Move.BOTH
+    }
+
     /** The conventional path for a loop's BPMN file. */
     fun pathFor(loopId: String): String = "$LOOPS_DIR/$loopId.bpmn"
 
