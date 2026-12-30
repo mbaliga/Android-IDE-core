@@ -108,8 +108,8 @@ class AgentPublisherTest {
             AgentPublisher(t).publish(host(), token, plan(PublishChoice.BranchAndPr("fonebrew/agent/x-1")), "m", engine, null)
             fail("expected failure")
         } catch (e: IllegalStateException) {
-            assertTrue(e.message!!.contains("was created"))
-            assertTrue(e.message!!.contains("left in place"))
+            assertTrue(e.message!!, e.message!!.contains("was made"))
+            assertTrue(e.message!!, e.message!!.contains("the branch is there with nothing new on it"))
             assertFalse(e.message!!.contains(token))
         }
         assertTrue(t.seen.none { it.url.endsWith("/pulls") })
@@ -120,7 +120,7 @@ class AgentPublisherTest {
         val out = AgentPublisher(t).publish(host(), token, plan(PublishChoice.BranchAndPr("fonebrew/agent/x-1")), "m", engine, null)
         assertNull(out.pullRequest)
         assertEquals(listOf("commit1"), out.commitIds)
-        assertTrue(out.pullRequestProblem!!.contains("exist, but the pull request was not opened"))
+        assertTrue(out.pullRequestProblem!!.contains("are there, but the pull request wasn't opened"))
         assertFalse(out.pullRequestProblem!!.contains(token))
     }
 
@@ -130,7 +130,7 @@ class AgentPublisherTest {
             AgentPublisher(t).publish(host(), token, plan(PublishChoice.BranchAndPr("fonebrew/agent/x-1")), "m", engine, null)
             fail("expected failure")
         } catch (e: IllegalStateException) {
-            assertTrue(e.message!!.contains("could not create branch"))
+            assertTrue(e.message!!, e.message!!.contains("couldn't be made"))
         }
         assertTrue(t.seen.none { it.url.endsWith("/git/trees") || it.url.endsWith("/pulls") })
     }

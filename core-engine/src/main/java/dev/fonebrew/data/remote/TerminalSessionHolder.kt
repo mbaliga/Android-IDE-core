@@ -251,7 +251,7 @@ class TerminalSessionHolder(
             throw e
         } catch (e: Exception) {
             launchFailed = true
-            _connectError.value = e.message ?: fallback
+            _connectError.value = dev.fonebrew.domain.net.Trouble.of(e, fallback)
             throw e
         }
     }
@@ -270,7 +270,7 @@ class TerminalSessionHolder(
     }
 
     private fun openPhone() =
-        start("This phone", PhoneShellLauncher(files) { platform.processEnvironment() }, "couldn't open a shell")
+        start("This phone", PhoneShellLauncher(files) { platform.processEnvironment() }, "The terminal couldn't be opened. Try again.")
 
     private fun openFlipper() {
         val launcher = flipperLauncher
@@ -278,16 +278,16 @@ class TerminalSessionHolder(
             _connectError.value = "No USB host is available for the Flipper console."
             return
         }
-        start("Flipper", launcher, "couldn't open the Flipper console - is it plugged in, unlocked and permitted?")
+        start("Flipper", launcher, "The Flipper couldn't be opened. Check that it is plugged in and unlocked, and that you allowed it.")
     }
 
     private fun openRemote(alias: String) {
         val host = hostStore.hosts.value.firstOrNull { it.alias == alias }
         if (host == null) {
-            _connectError.value = "no saved host named \"$alias\""
+            _connectError.value = "There is no saved machine called $alias."
             return
         }
-        start(alias, remoteLauncher(host), "couldn't connect - is it trusted yet in Settings, Dev?")
+        start(alias, remoteLauncher(host), "It didn't connect. Connect to it once in Settings, Dev, to say that you trust it.")
     }
 
     private fun remoteLauncher(host: RemoteHost) = SessionLauncher { size, io ->

@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -52,14 +51,14 @@ fun BenchmarkEntry(models: List<LocalModel>, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     HylePanel(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Column {
-            Text("Benchmark", style = MaterialTheme.typography.titleMedium)
+            Text("Speed test", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Measure how fast a downloaded model runs on this phone. Nothing runs until you tap Start.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            HylePill("Open benchmark", onClick = { open = true }, secondary = true)
+            HylePill("Open the speed test", onClick = { open = true }, secondary = true)
         }
     }
     if (open) {
@@ -80,7 +79,7 @@ fun BenchmarkScreen(models: List<LocalModel>, onClose: () -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("On-device benchmark", style = MaterialTheme.typography.titleLarge)
+            Text("Speed test", style = MaterialTheme.typography.titleLarge)
             HylePill("Close", onClose, tone = HylePillTone.TEXT)
         }
         Spacer(Modifier.height(8.dp))
@@ -129,14 +128,13 @@ private fun SetupPanel(
 ) {
     Text("What Start will do", style = MaterialTheme.typography.titleSmall)
     listOf(
-        "Load the model you pick below into memory (it must already be on this phone).",
-        "Run ${plan.generationCount} generations (${plan.prompts.size} prompts x ${plan.repeats} repeats, up to " +
-            "${plan.decodeTokens} tokens each), context ${plan.contextSize}.",
-        "Take roughly several minutes. That is a rough guess, not a measurement: larger models take longer, " +
-            "and the real time is recorded in the result.",
-        "Warm the phone. It stops by itself if the phone reports thermal status SEVERE or worse.",
+        "Open the model you pick below. It has to be on this phone already.",
+        "Ask it ${plan.prompts.size} questions ${plan.repeats} times each, ${plan.generationCount} answers in all, each up to ${plan.decodeTokens} tokens long. " +
+            "A token is a word or a piece of one.",
+        "Take some minutes. Larger models take longer.",
+        "Warm the phone. It stops by itself if the phone gets too hot.",
         "Keep running with the screen off. You can Stop at any time.",
-        "Never download anything, never use the network, never use a cloud model.",
+        "Stay on this phone. It downloads nothing and asks no cloud model.",
     ).forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp)) }
 
     Spacer(Modifier.height(12.dp))
@@ -149,16 +147,16 @@ private fun SetupPanel(
     val willUnload = spec != null && controller.wouldUnloadResidentModel(spec)
     if (willUnload) {
         Text(
-            "A model is currently loaded for chat. Starting unloads it first; any chat using it will have to reload.",
+            "A chat has a model open. It is closed first, and opens again when you go on with that chat.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
     refusal?.let {
-        Text("Not started: $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+        Text("It didn't start. $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
     }
     Spacer(Modifier.height(8.dp))
     HylePill(
-        if (willUnload) "Unload chat model and start" else "Start benchmark",
+        if (willUnload) "Close the chat's model and start" else "Start",
         onClick = { spec?.let { controller.start(it, plan, unloadResidentModel = willUnload) } },
         enabled = spec != null,
     )
@@ -168,14 +166,14 @@ private fun SetupPanel(
 private fun RunningPanel(s: BenchmarkUiState.Running, controller: BenchmarkController) {
     val p = s.progress
     val line = when (p.phase) {
-        BenchmarkProgress.Phase.LOADING -> "◐ Loading the model"
-        BenchmarkProgress.Phase.GENERATING -> "◐ Generating: ${p.promptLabel ?: ""} (${p.completedGenerations + 1} of ${p.totalGenerations})"
-        BenchmarkProgress.Phase.UNLOADING -> "◐ Unloading the model"
-        BenchmarkProgress.Phase.DONE -> "✓ Finishing"
+        BenchmarkProgress.Phase.LOADING -> "Opening the model"
+        BenchmarkProgress.Phase.GENERATING -> "Answering: ${p.promptLabel ?: ""}, ${p.completedGenerations + 1} of ${p.totalGenerations}"
+        BenchmarkProgress.Phase.UNLOADING -> "Closing the model"
+        BenchmarkProgress.Phase.DONE -> "Finishing"
     }
     Text(line, style = MaterialTheme.typography.bodyMedium)
     Text(
-        "Thermal status: ${BenchmarkTextExport.level(p.thermal)}",
+        "Heat: ${heat(p.thermal)}",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -184,10 +182,17 @@ private fun RunningPanel(s: BenchmarkUiState.Running, controller: BenchmarkContr
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
     )
     if (s.stopRequested) {
-        Text("■ Stopping after the current token...", style = MaterialTheme.typography.bodySmall)
+        Text("Stopping", style = MaterialTheme.typography.bodySmall)
     } else {
         HylePill("Stop", onClick = { controller.stop() }, secondary = true)
     }
+}
+
+private fun heat(l: dev.fonebrew.domain.benchmark.ThermalLevel?): String = when {
+    l == null -> "unknown"
+    l.ordinal == 0 -> "normal"
+    l.ordinal <= 2 -> "warm"
+    else -> "hot"
 }
 
 @Composable
@@ -197,28 +202,23 @@ private fun ResultCard(r: BenchmarkResult) {
             Text("${r.outcome.glyph} ${r.outcome.label}", style = MaterialTheme.typography.titleSmall)
             r.outcomeDetail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Text(
-                "load ${BenchmarkTextExport.ms(r.loadMillis)} | thermal ${BenchmarkTextExport.level(r.thermalBefore)} -> " +
-                    "${BenchmarkTextExport.level(r.thermalAfter)} | battery ${BenchmarkTextExport.pct(r.batteryPercentBefore)} -> " +
-                    BenchmarkTextExport.pct(r.batteryPercentAfter),
+                "Opened in ${BenchmarkTextExport.ms(r.loadMillis)}. Heat went from ${heat(r.thermalBefore)} to ${heat(r.thermalAfter)}, " +
+                    "battery from ${BenchmarkTextExport.pct(r.batteryPercentBefore)} to ${BenchmarkTextExport.pct(r.batteryPercentAfter)}.",
                 style = MaterialTheme.typography.labelSmall,
             )
             Text(
-                "PSS MB: ${BenchmarkTextExport.mb(r.pssKbBeforeLoad)} / ${BenchmarkTextExport.mb(r.pssKbAfterLoad)} / " +
-                    "${BenchmarkTextExport.mb(r.pssKbAfterGeneration)} (before load / after load / after generation)",
+                "Memory in MB: ${BenchmarkTextExport.mb(r.pssKbBeforeLoad)} before, ${BenchmarkTextExport.mb(r.pssKbAfterLoad)} with the model open, " +
+                    "${BenchmarkTextExport.mb(r.pssKbAfterGeneration)} at the end.",
                 style = MaterialTheme.typography.labelSmall,
             )
             Spacer(Modifier.height(6.dp))
-            Text("prompt | tokens | TTFT ms | prefill t/s | decode t/s | decode drift", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
             r.summaries().forEach { s ->
                 Text(
-                    "${s.promptId} | ${s.promptTokens ?: "unknown"} | ${BenchmarkTextExport.num(s.ttftMillis.median)} | " +
-                        "${BenchmarkTextExport.num(s.prefillTokensPerSec.median)} | ${BenchmarkTextExport.num(s.decodeTokensPerSec.median)} | " +
-                        (s.decodeTokensPerSec.driftPercent?.let { BenchmarkTextExport.num(it) + "%" } ?: "unknown"),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
+                    "${s.promptId}: the first word came after ${BenchmarkTextExport.ms(s.ttftMillis.median)}, then ${BenchmarkTextExport.num(s.decodeTokensPerSec.median)} tokens a second.",
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Text("Medians; copy as text for the full spread. Unknown means not measured.", style = MaterialTheme.typography.labelSmall)
+            Text("The middle value of each. Copy the results as text for all of them.", style = MaterialTheme.typography.labelSmall)
         }
     }
 }

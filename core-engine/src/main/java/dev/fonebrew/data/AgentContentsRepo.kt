@@ -5,6 +5,7 @@ import dev.fonebrew.domain.agent.RepoEntry
 import dev.fonebrew.domain.agent.RepoOutcome
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
+import dev.fonebrew.domain.net.Trouble
 import org.json.JSONArray
 
 /**
@@ -22,8 +23,8 @@ class AgentContentsRepo(
         val r = transport.execute(GitContentsApi.listDir(host, path, token))
         when {
             r.code == 404 -> RepoOutcome.Missing
-            r.code !in 200..299 -> RepoOutcome.Failed("HTTP ${r.code}")
-            !r.body.trimStart().startsWith("[") -> RepoOutcome.Failed("not a directory")
+            r.code !in 200..299 -> RepoOutcome.Failed(Trouble.answered(host.displayName, r.code))
+            !r.body.trimStart().startsWith("[") -> RepoOutcome.Failed("That isn't a folder.")
             else -> {
                 val arr = JSONArray(r.body)
                 RepoOutcome.Ok((0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { o ->
@@ -38,21 +39,21 @@ class AgentContentsRepo(
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
-        RepoOutcome.Failed(e.message?.take(120) ?: e::class.java.simpleName)
+        RepoOutcome.Failed(Trouble.of(e, "It couldn't be read."))
     }
 
     override suspend fun read(path: String): RepoOutcome<String> = try {
         val r = transport.execute(GitContentsApi.getFile(host, path, token))
         when {
             r.code == 404 -> RepoOutcome.Missing
-            r.code !in 200..299 -> RepoOutcome.Failed("HTTP ${r.code}")
+            r.code !in 200..299 -> RepoOutcome.Failed(Trouble.answered(host.displayName, r.code))
             else -> decodeContentsBody(r.body)?.let { RepoOutcome.Ok(it) }
-                ?: RepoOutcome.Failed("not a readable file (directory, symlink or too large for the contents API)")
+                ?: RepoOutcome.Failed("That isn't a file that can be read. It may be a folder, a link, or too large.")
         }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
-        RepoOutcome.Failed(e.message?.take(120) ?: e::class.java.simpleName)
+        RepoOutcome.Failed(Trouble.of(e, "It couldn't be read."))
     }
 }
 
@@ -71,7 +72,7 @@ class AgentMirrorRepo(private val mirror: dev.fonebrew.domain.git.RepoMirror) : 
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
-        RepoOutcome.Failed(e.message?.take(120) ?: e::class.java.simpleName)
+        RepoOutcome.Failed(Trouble.of(e, "It couldn't be read."))
     }
 
     override suspend fun list(path: String): RepoOutcome<List<RepoEntry>> =

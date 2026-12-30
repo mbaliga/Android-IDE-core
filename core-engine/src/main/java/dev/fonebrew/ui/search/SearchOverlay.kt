@@ -130,7 +130,7 @@ fun SearchOverlay(
                 val graph = onLoadThreadGraph()
                 val recall = GraphAdjacentRecall.expand(GraphAdjacentRecallPresenter.seedsFor(row), graph, cap = GraphAdjacentRecallPresenter.DEFAULT_CAP)
                 Related(row.title, GraphAdjacentRecallPresenter.present(recall, graph))
-            }.getOrElse { Related(row.title, problem = it.message ?: "Couldn't look.") }
+            }.getOrElse { Related(row.title, problem = dev.fonebrew.domain.net.Trouble.of(it, "That couldn't be looked up.")) }
         }
     }
     // Esc closes, Ctrl+S saves, Ctrl+Enter opens the first result. Plain Enter and Tab stay the field's.

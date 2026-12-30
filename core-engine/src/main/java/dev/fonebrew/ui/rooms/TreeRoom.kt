@@ -151,7 +151,7 @@ fun TreeRoom(
             note = dev.fonebrew.data.kept {
                 val n = context.contentResolver.openOutputStream(to, "wt")!!.use { dev.fonebrew.domain.sync.TreeZip.write(container.nodePages, it) { done -> note = "Saving, $done messages so far" } }
                 "Saved $n messages."
-            }.getOrElse { "That didn't save. " + it.message.orEmpty() }
+            }.getOrElse { "That didn't save. " + dev.fonebrew.domain.net.Trouble.of(it, "Choose another place and try again.") }
         }
     }
     if (more) {

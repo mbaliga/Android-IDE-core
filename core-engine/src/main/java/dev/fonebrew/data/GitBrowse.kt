@@ -2,6 +2,7 @@ package dev.fonebrew.data
 
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
+import dev.fonebrew.domain.net.Trouble
 import org.json.JSONArray
 
 /**
@@ -25,7 +26,7 @@ class GitBrowse(private val transport: GitTransport, private val mirrors: GitMir
                 .sortedWith(compareByDescending<Entry> { it.isDir }.thenBy { it.name.lowercase() })
         }
         val r = transport.execute(GitContentsApi.listDir(host, path, token))
-        if (r.code !in 200..299) error("HTTP ${r.code}")
+        if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
         val arr = JSONArray(r.body)
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
@@ -39,8 +40,8 @@ class GitBrowse(private val transport: GitTransport, private val mirrors: GitMir
             return@kept mirror(host, token).also { it.ready() }.read(path)?.toString(Charsets.UTF_8) ?: error("There is no file called $path.")
         }
         val r = transport.execute(GitContentsApi.getFile(host, path, token))
-        if (r.code !in 200..299) error("HTTP ${r.code}")
-        decodeContentsBody(r.body) ?: error("could not decode ${path.substringAfterLast('/')}")
+        if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
+        decodeContentsBody(r.body) ?: error("${path.substringAfterLast('/')} can't be read as text.")
     }
 
     private fun mirror(host: GitHost, token: String) = (mirrors ?: error("Git isn't set up here.")).of(host, token)

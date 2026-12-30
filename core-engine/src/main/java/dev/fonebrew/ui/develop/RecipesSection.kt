@@ -72,7 +72,7 @@ fun RecipesSection(termuxReady: Boolean, onRunStep: (command: String) -> Unit, o
                         container.projectGit.initWithCommit(dir.absolutePath, "Example project: ${r.title}", Identity("Fonebrew example", "example@fonebrew.invalid"))
                         container.projectRegistry.commit(rec)
                         onMessage("${rec.name} is made. Pick it above, then run a step.")
-                    }.onFailure { onMessage("The example could not be made. ${it.message}") }
+                    }.onFailure { onMessage("The example couldn't be made. " + dev.fonebrew.domain.net.Trouble.of(it, "The phone may be full.")) }
                 }
             })
             r.steps.forEach { s ->

@@ -98,7 +98,7 @@ class BenchmarkController(
         }
         val engine = engineFor(spec)
         if (engine == null) {
-            _state.value = BenchmarkUiState.Idle(unavailableReason(spec) ?: "No on-device engine can run this model.")
+            _state.value = BenchmarkUiState.Idle(unavailableReason(spec) ?: "This phone can't run that model.")
             return
         }
         stopFlag.set(false)

@@ -243,7 +243,7 @@ private fun ColumnScope.PlanFromDocument(
                 planning = Planning.Idle
                 throw e
             } catch (e: Exception) {
-                Planning.Failed(e.message ?: "The model stopped before it finished.")
+                Planning.Failed(dev.fonebrew.domain.net.Trouble.of(e, "The model stopped before it finished."))
             }
             container.backgroundJobs.finish(jobId, failed = planning is Planning.Failed)
         }

@@ -317,7 +317,7 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
         scope.launch {
             repo.exec(host, identityFor(host), store.knownHosts.value, recipe, { outputBuf.append(it); output = outputBuf.toString() }).fold(
                 { code -> summary = parse?.invoke(outputBuf.toString(), code) ?: if (code == 0) "Done" else "It ended with code $code" },
-                { summary = "That failed. ${it.message}. If you have never connected to this machine, do it once in Settings, Dev." },
+                { summary = "That didn't work. " + dev.fonebrew.domain.net.Trouble.of(it, "The machine didn't do it.") + " If you have never connected to this machine, do it once in Settings, Dev." },
             )
             running = false
         }
@@ -329,7 +329,7 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
             fqbn = dev.fonebrew.domain.device.Fqbn(fqbn.trim()),
             port = dev.fonebrew.domain.device.SerialPort(port.trim()),
         )
-    }.getOrElse { summary = "The board or the port isn't written right. ${it.message}"; null }
+    }.getOrElse { summary = "The board or the port isn't written right. " + dev.fonebrew.domain.net.Trouble.of(it, "Look at the example in the box."); null }
 
     if (hasHosts) {
         Text("Host", style = MaterialTheme.typography.labelMedium)
@@ -495,10 +495,10 @@ private fun UsbFlashPanel() {
                 if (!flasher.requestPermission(board)) { progress = "Android didn't let the app use the cable."; return@launch }
                 val uri = hexUri
                 val hex = if (uri != null) {
-                    flasher.readHex(uri).getOrElse { progress = "That file can't be read. ${it.message}"; return@launch }
+                    flasher.readHex(uri).getOrElse { progress = "That file can't be read. " + dev.fonebrew.domain.net.Trouble.of(it, "It should be a .hex file for this board."); return@launch }
                 } else {
                     runCatching { java.io.File(hexPath.trim()).readText() }.getOrElse {
-                        progress = "${hexPath.trim()} can't be read. ${it.message}. Choose the file instead."
+                        progress = "${hexPath.trim()} can't be read. Choose the file instead."
                         return@launch
                     }
                 }
@@ -511,7 +511,7 @@ private fun UsbFlashPanel() {
                     // A wrong-board refusal is recoverable and gets its own confirm affordance; every
                     // other failure is just a message. Nothing was written in either case.
                     if (e is dev.fonebrew.data.device.UsbFlasher.BoardMismatch) mismatch = e
-                    progress = if (e is dev.fonebrew.data.device.UsbFlasher.BoardMismatch) e.message else "That failed. ${e.message}"
+                    progress = if (e is dev.fonebrew.data.device.UsbFlasher.BoardMismatch) e.message else "That didn't work. " + dev.fonebrew.domain.net.Trouble.of(e, "Unplug the board, plug it in again and try once more.")
                 }
             } finally {
                 busy = false

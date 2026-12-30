@@ -86,7 +86,7 @@ class LlamaEmbedder private constructor(
             val dim = native.dim(h)
             if (dim <= 0) {
                 native.unload(h)
-                return@withContext EmbedderOpen.Failed("model reported no embedding dimension")
+                return@withContext EmbedderOpen.Failed("It isn't a model for finding by meaning.")
             }
             val profile = PrefixProfile.forFileName(file.name)
             EmbedderOpen.Opened(

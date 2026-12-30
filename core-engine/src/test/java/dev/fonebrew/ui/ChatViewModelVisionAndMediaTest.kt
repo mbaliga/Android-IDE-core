@@ -154,7 +154,7 @@ class ChatViewModelVisionAndMediaTest {
         vm.send("a triangle"); settle()
 
         assertEquals(listOf(Role.USER), h.nodes().map { it.role })
-        assertTrue(vm.uiState.value.error!!.startsWith("on-device 3D generation failed"))
+        assertTrue(vm.uiState.value.error!!, vm.uiState.value.error!!.startsWith("The model's answer wasn't a shape that can be drawn."))
         assertTrue("stays in 3D mode so the user can retry", vm.uiState.value.object3dMode)
         assertEquals(GenPhase.IDLE, vm.uiState.value.genPhase)
         assertEquals(1 to 1, h.service.starts to h.service.stops)

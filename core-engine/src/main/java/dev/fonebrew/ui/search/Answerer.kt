@@ -60,7 +60,7 @@ class Answerer(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            send(AskState.Failed(e.message ?: "The model stopped before it finished."))
+            send(AskState.Failed(dev.fonebrew.domain.net.Trouble.of(e, "The model stopped before it finished.")))
         }
     }
 

@@ -240,7 +240,7 @@ private fun ObjectViewerWebView(content: ObjectViewerContent, modifier: Modifier
 
         when {
             webglAvailable == false ->
-                FailureCard("WebGL unavailable on this device.${loadDetail?.let { " ($it)" } ?: ""}")
+                FailureCard("This phone can't draw 3D objects. Updating Android System WebView may help.${loadDetail?.let { " ($it)" } ?: ""}")
             loadError != null ->
                 FailureCard("Couldn't load the object viewer: $loadError")
             !pageLoaded ->

@@ -28,16 +28,16 @@ class SemanticSettingsPresenterTest {
 
     @Test fun `no model and load error are different, both carry a glyph and a label`() {
         val none = ui(SemanticIndexState.NoModel)
-        assertEquals("No embedding model chosen", none.statusLabel)
+        assertEquals("No model chosen for this yet", none.statusLabel)
         val bad = ui(SemanticIndexState.NoModel, status = SemanticStatus(SemanticIndexState.NoModel, loadError = "bad file"))
-        assertEquals("Model could not be loaded", bad.statusLabel)
+        assertEquals("The model couldn't be opened", bad.statusLabel)
         assertTrue(bad.errorLine!!.contains("bad file"))
         assertTrue(none.glyph != bad.glyph)
     }
 
     @Test fun `building shows counts, a fraction and Pause`() {
         val u = ui(SemanticIndexState.Building(30, 120, false), status = SemanticStatus(SemanticIndexState.Building(30, 120, false), embedderId = "x"))
-        assertEquals("Building 30 of 120", u.statusLabel)
+        assertEquals("Reading 30 of 120", u.statusLabel)
         assertEquals(0.25f, u.progress!!, 1e-6f)
         assertTrue(u.canPause); assertFalse(u.canResume)
     }
@@ -69,7 +69,7 @@ class SemanticSettingsPresenterTest {
 
     @Test fun `storage and privacy lines are always honest`() {
         val u = ui(SemanticIndexState.Ready, status = SemanticStatus(SemanticIndexState.Ready, storeBytes = 3L * 1024 * 1024))
-        assertEquals("Index storage: 3.0 MiB", u.storageLine)
+        assertEquals("Takes up 3.0 MiB", u.storageLine)
         assertTrue(u.privacyLine.contains("on this phone only"))
         assertTrue(u.privacyLine.contains("never uploaded"))
     }

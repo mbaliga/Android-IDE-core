@@ -606,7 +606,7 @@ class AppContainer(context: Context) {
             isRetryable = { e ->
                 val m = e.message ?: ""
                 // Auth / config problems are permanent — don't hammer; park for the user.
-                !(m.contains("401") || m.contains("403") || m.contains("connect a Git host") || m.contains("no token"))
+                !(m.contains("401") || m.contains("403") || m.contains("connect a Git host", ignoreCase = true) || m.contains("needs a token"))
             },
         )
     }

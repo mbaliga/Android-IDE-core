@@ -34,7 +34,7 @@ class SdImageEngine(
         loadFailure?.let { throw it }
         if (handle == 0L) {
             handle = nativeSdLoad(modelPath, threads)
-            check(handle != 0L) { "failed to load SD model: $modelPath" }
+            check(handle != 0L) { "That image model couldn't be opened. Its file may be damaged, or the phone is short of memory. Get it again, or use a smaller one." }
         }
         val out = store.newPath("png")
         val ok = nativeSdTxt2Img(

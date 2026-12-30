@@ -6,6 +6,8 @@ import dev.fonebrew.domain.image.ImageEngine
 import dev.fonebrew.domain.image.ImageParams
 import dev.fonebrew.domain.image.ImageProvider
 import dev.fonebrew.domain.image.ImageProviderKind
+import dev.fonebrew.domain.net.Trouble
+import dev.fonebrew.domain.net.reaching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,6 +25,9 @@ private val imageClient: OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(30, TimeUnit.SECONDS)
     .readTimeout(180, TimeUnit.SECONDS) // image generation can be slow
     .build()
+
+private fun refused(p: ImageProvider, code: Int, body: String?): String =
+    if (code in 200..299) "${p.displayName} sent no picture back." + Trouble.reasonIn(body)?.let { " It said: $it" }.orEmpty() else Trouble.answered(p.displayName, code, Trouble.reasonIn(body))
 
 /** OpenAI Images API (gpt-image-1) — returns base64 PNG. */
 class OpenAiImageEngine(
@@ -45,11 +50,11 @@ class OpenAiImageEngine(
             .url(provider.baseUrl.trimEnd('/') + "/images/generations")
             .header("Authorization", "Bearer $apiKey")
             .post(body).build()
-        imageClient.newCall(req).execute().use { resp ->
+        reaching { imageClient.newCall(req).execute() }.use { resp ->
             val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("OpenAI ${resp.code}: ${text.take(300)}")
+            if (!resp.isSuccessful) error(refused(provider, resp.code, text))
             val b64 = JSONObject(text).getJSONArray("data").getJSONObject(0).optString("b64_json")
-            require(b64.isNotEmpty()) { "no image in response" }
+            require(b64.isNotEmpty()) { "${provider.displayName} sent no picture back. Try other words." }
             store.save(Base64.decode(b64, Base64.DEFAULT))
         }
     }
@@ -78,10 +83,10 @@ class StabilityImageEngine(
             .header("Authorization", "Bearer $apiKey")
             .header("Accept", "image/*")
             .post(form).build()
-        imageClient.newCall(req).execute().use { resp ->
+        reaching { imageClient.newCall(req).execute() }.use { resp ->
             val ct = resp.header("Content-Type").orEmpty()
             if (!resp.isSuccessful || ct.startsWith("application/json")) {
-                error("Stability ${resp.code}: ${resp.body?.string()?.take(300)}")
+                error(refused(provider, resp.code, resp.body?.string()))
             }
             store.save(resp.body!!.bytes())
         }
@@ -107,12 +112,12 @@ class GeminiImageEngine(
             .url(provider.baseUrl.trimEnd('/') + "/v1beta/models/${provider.model}:predict")
             .header("x-goog-api-key", apiKey)
             .post(body).build()
-        imageClient.newCall(req).execute().use { resp ->
+        reaching { imageClient.newCall(req).execute() }.use { resp ->
             val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("Imagen ${resp.code}: ${text.take(300)}")
+            if (!resp.isSuccessful) error(refused(provider, resp.code, text))
             val b64 = JSONObject(text).getJSONArray("predictions").getJSONObject(0)
                 .optString("bytesBase64Encoded")
-            require(b64.isNotEmpty()) { "no image in response" }
+            require(b64.isNotEmpty()) { "${provider.displayName} sent no picture back. Try other words." }
             store.save(Base64.decode(b64, Base64.DEFAULT))
         }
     }

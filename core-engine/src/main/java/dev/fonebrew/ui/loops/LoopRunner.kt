@@ -211,7 +211,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
             null
         } catch (e: Throwable) {
             record.failed(e.message)
-            work.error = e.message ?: "It stopped with an error."
+            work.error = dev.fonebrew.domain.net.Trouble.of(e, "It stopped because of a mistake inside Fonebrew. Try again.")
             keepWhatRan(ask, "error: ${e.message}", runnable, fallback)
             container.backgroundJobs.finish(jobId, failed = true)
             null

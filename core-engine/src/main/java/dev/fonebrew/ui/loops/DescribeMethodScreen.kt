@@ -200,7 +200,7 @@ private suspend fun makeFrom(container: AppContainer, source: MethodSource, with
         done = true
         throw e
     } catch (e: Exception) {
-        return no(e.message ?: "The model stopped before it finished.")
+        return no(dev.fonebrew.domain.net.Trouble.of(e, "The model stopped before it finished."))
     } finally {
         container.backgroundJobs.finish(jobId, failed = !done)
     }

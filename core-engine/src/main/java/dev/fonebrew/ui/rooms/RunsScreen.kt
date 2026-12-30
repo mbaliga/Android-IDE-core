@@ -94,7 +94,7 @@ internal fun RunsScreen(onBack: () -> Unit, openAt: String? = null, onOpenChat: 
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    problem = e.message ?: "That file couldn't be read."
+                    problem = dev.fonebrew.domain.net.Trouble.of(e, "That file couldn't be read.")
                 } finally {
                     reading = false
                 }
@@ -174,7 +174,7 @@ private fun RunPage(id: String, note: String?, onBack: () -> Unit, onOpenChat: (
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                e.message ?: "It couldn't be saved."
+                dev.fonebrew.domain.net.Trouble.of(e, "It couldn't be saved. Choose another place.")
             }
         }
     }

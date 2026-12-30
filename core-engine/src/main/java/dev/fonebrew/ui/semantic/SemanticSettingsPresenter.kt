@@ -13,8 +13,8 @@ import dev.fonebrew.domain.search.semantic.SemanticIndexState
 object SemanticSettingsPresenter {
 
     const val PRIVACY_LINE =
-        "Embedding runs on this phone only. Your text and the vectors made from it are stored in this " +
-            "app's private storage and are never uploaded."
+        "The reading is done on this phone only. What it notes down about your chats stays in the app's own " +
+            "storage on this phone only, and is never uploaded."
 
     enum class DownloadState { NOT_DOWNLOADED, DOWNLOADING, INSTALLED }
 
@@ -69,17 +69,17 @@ object SemanticSettingsPresenter {
         val (glyph, label, progress) = when (idx) {
             SemanticIndexState.NotEnabled -> Triple("○", "Off", null)
             SemanticIndexState.NoModel ->
-                if (status.loadError != null) Triple("△", "Model could not be loaded", null)
-                else Triple("◌", "No embedding model chosen", null)
+                if (status.loadError != null) Triple("△", "The model couldn't be opened", null)
+                else Triple("◌", "No model chosen for this yet", null)
             is SemanticIndexState.Building -> when {
                 idx.total <= 0 || (idx.done == 0 && idx.total == 1 && status.embedderId == null) ->
                     Triple("◐", "Loading the model…", null)
                 idx.paused -> Triple("◐", "Paused at ${idx.done} of ${idx.total}", idx.done.toFloat() / idx.total)
-                else -> Triple("◐", "Building ${idx.done} of ${idx.total}", idx.done.toFloat() / idx.total)
+                else -> Triple("◐", "Reading ${idx.done} of ${idx.total}", idx.done.toFloat() / idx.total)
             }
             SemanticIndexState.Ready -> Triple("✓", "Ready", null)
             is SemanticIndexState.Stale ->
-                Triple("△", "${idx.count} item${if (idx.count == 1) "" else "s"} made by a different model; rebuild to refresh", null)
+                Triple("△", "${idx.count} item${if (idx.count == 1) "" else "s"} read by another model. Read them again to use this one", null)
         }
         val hasModel = idx != SemanticIndexState.NotEnabled && idx != SemanticIndexState.NoModel
         val building = idx is SemanticIndexState.Building
@@ -93,15 +93,15 @@ object SemanticSettingsPresenter {
             canResume = enabled && hasModel && paused,
             canRebuild = enabled && hasModel,
             canClear = enabled && hasModel || status.storeBytes > 0,
-            storageLine = "Index storage: ${formatBytes(status.storeBytes)}",
+            storageLine = "Takes up ${formatBytes(status.storeBytes)}",
             privacyLine = PRIVACY_LINE,
-            errorLine = status.loadError?.let { "Could not load the model: $it" } ?: status.indexError?.let { "Indexing stopped: $it" },
+            errorLine = status.loadError?.let { "The model couldn't be opened. $it" } ?: status.indexError?.let { "The reading stopped. " + dev.fonebrew.domain.net.Trouble.words(it, "Start it again.") },
             models = installed.map {
                 ModelRow(
                     name = it.name,
                     sizeText = formatBytes(it.sizeBytes),
                     licenseText = knownLicenseByFile[it.name]?.let { l -> "License: $l" }
-                        ?: "License unknown – check the model's own page",
+                        ?: "License unknown. Look at the model's own page",
                     selected = it.name == selectedModel,
                 )
             },
@@ -122,7 +122,7 @@ object SemanticSettingsPresenter {
                     progress = dl,
                 )
             },
-            noModelHint = if (installed.isEmpty()) "No embedding model on this phone yet. Choose a .gguf file or download the one below." else null,
+            noModelHint = if (installed.isEmpty()) "No model for this on the phone yet. Get the one below, or choose a file you have." else null,
         )
     }
 

@@ -28,6 +28,6 @@ internal object SdNativeLoader {
 
     /** Image-specific wording; the llama message talks about "this chat". */
     fun unsupportedMessage(features: List<String>): String =
-        "on-device image engine needs CPU features this phone lacks (${features.joinToString(", ")}); " +
-            "use a cloud image provider instead (cloud is a watched object)"
+        "This phone's processor is missing something image models need (${features.joinToString(", ")}). " +
+            "Use an image service in the cloud."
 }

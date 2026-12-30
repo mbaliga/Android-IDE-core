@@ -41,22 +41,22 @@ fun SemanticSettingsSection() {
         )
     }
 
-    Text("${ui.glyph}  ${ui.statusLabel}", style = MaterialTheme.typography.bodyMedium)
+    Text(ui.statusLabel, style = MaterialTheme.typography.bodyMedium)
     ui.progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
-    ui.errorLine?.let { Text("△  $it", style = MaterialTheme.typography.bodySmall) }
+    ui.errorLine?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     message?.let {
-        Text("$it  (tap to dismiss)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.clickable { vm.consumeMessage() })
+        Text("$it Tap to close this.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.clickable { vm.consumeMessage() })
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (ui.canPause) HylePill("Pause", onClick = vm::pause)
         if (ui.canResume) HylePill("Resume", onClick = vm::resume)
-        if (ui.canRebuild) HylePill("Rebuild", onClick = vm::rebuild)
-        if (ui.canClear) HylePill("Clear", onClick = vm::clear)
+        if (ui.canRebuild) HylePill("Read again", onClick = vm::rebuild)
+        if (ui.canClear) HylePill("Forget it all", onClick = vm::clear)
     }
     Text(ui.storageLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(ui.privacyLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-    Text("Embedding model", style = MaterialTheme.typography.titleSmall)
+    Text("The model that reads", style = MaterialTheme.typography.titleSmall)
     ui.noModelHint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     ui.models.forEach { m ->
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -67,7 +67,7 @@ fun SemanticSettingsSection() {
             Text("${m.sizeText}  ·  ${m.licenseText}", style = MaterialTheme.typography.labelSmall)
         }
     }
-    HylePill("Choose a .gguf file", onClick = { picker.launch(arrayOf("*/*")) })
+    HylePill("Choose a file", onClick = { picker.launch(arrayOf("*/*")) })
 
     ui.catalog.forEach { e ->
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

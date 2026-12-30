@@ -63,7 +63,7 @@ internal fun SuggestPanel(c: ProjectController, project: ProjectRecord, ws: Proj
                         subject = AgentRepoRunner.Subject(project.name),
                     ).fold(
                         { p -> proposal = p; val n = p.changeSet.effective.size; status = if (n == 0) "It suggests no changes." else "It suggests $n change${if (n == 1) "" else "s"}." },
-                        { status = "It stopped: ${it.message}" },
+                        { status = "It stopped. " + dev.fonebrew.domain.net.Trouble.of(it, "Try again.") },
                     )
                 } finally { cancel = null }
             }

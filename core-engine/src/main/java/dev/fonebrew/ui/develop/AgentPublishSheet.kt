@@ -109,7 +109,7 @@ fun AgentPublishSheet(
                 busy = true; ciNote = null
                 scope.launch {
                     runner.checkCi(host, sha).fold(
-                        { ci = it }, { ciNote = "could not read CI: ${it.message}" },
+                        { ci = it }, { ciNote = "Its checks couldn't be read. ${it.message}" },
                     )
                     busy = false
                 }

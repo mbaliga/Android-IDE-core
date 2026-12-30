@@ -4,6 +4,7 @@ import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
 import dev.fonebrew.domain.git.GitRequest
+import dev.fonebrew.domain.net.Trouble
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -45,7 +46,7 @@ internal object BuildArtifactActions {
         val artifact = matches.singleOrNull() ?: throw ArtifactVerificationException("Artifact is missing or ambiguous")
         val owner = artifact.optJSONObject("workflow_run")?.optLong("id")
         if (owner != null && owner != request.runId) throw ArtifactVerificationException("Artifact belongs to a different run")
-        if (artifact.optBoolean("expired", true)) throw ArtifactDownloadException(410, "Artifact has expired")
+        if (artifact.optBoolean("expired", true)) throw ArtifactDownloadException(410, "That build isn't there any more. GitHub keeps them for a while only. Run it again.")
         val size = artifact.optLong("size_in_bytes")
         if (size !in 1..MAX_ARTIFACT_ARCHIVE) throw ArtifactVerificationException("Invalid artifact archive size")
         val digest = artifact.optString("digest").takeUnless { it.isBlank() || it == "null" }?.let {
@@ -59,10 +60,10 @@ internal object BuildArtifactActions {
     fun checkStatus(code: Int) {
         if (code == 200) return
         val reason = when (code) {
-            401, 403 -> "Artifact credentials are missing, expired or denied"
-            404, 410 -> "Artifact is missing or expired"
-            429 -> "Artifact service is rate limited"
-            else -> "Artifact service returned HTTP $code"
+            401, 403 -> "GitHub doesn't let this token fetch builds ($code). Check the token in Settings, Dev."
+            404, 410 -> "That build isn't there any more ($code). GitHub keeps them for a while only. Run it again."
+            429 -> "GitHub says that is too much for now ($code). Wait a little and try again."
+            else -> dev.fonebrew.domain.net.Trouble.answered("GitHub", code)
         }
         throw ArtifactDownloadException(code, reason)
     }

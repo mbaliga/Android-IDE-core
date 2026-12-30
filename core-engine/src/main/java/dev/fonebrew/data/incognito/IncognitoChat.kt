@@ -87,7 +87,7 @@ class IncognitoChat(
                 stopped(said, mine)
                 return@launch
             } catch (t: Throwable) {
-                problem = t.message ?: "It couldn't answer."
+                problem = dev.fonebrew.domain.net.Trouble.of(t, "It couldn't answer. Try again.")
             } finally {
                 keepAlive(false)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { count(spec, engine) } }

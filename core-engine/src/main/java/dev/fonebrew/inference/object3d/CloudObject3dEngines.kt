@@ -1,5 +1,7 @@
 package dev.fonebrew.inference.object3d
 
+import dev.fonebrew.domain.net.Trouble
+import dev.fonebrew.domain.net.reaching
 import dev.fonebrew.domain.object3d.CloudObject3dContracts
 import dev.fonebrew.domain.object3d.DownloadUrlValidation
 import dev.fonebrew.domain.object3d.Object3dCloudProvider
@@ -153,31 +155,31 @@ private class GenericCloudObject3dEngine(
     private fun runLifecycle(createRequest: Object3dHttpRequest, mode: Object3dJobMode): ByteArray {
         val createBody = execute(createRequest)
         val providerJobId = responses.providerJobId(createBody)
-            ?: error("${provider.label}: create response carried no job id")
+            ?: error("${provider.label} didn't start it. Try again.")
 
         repeat(MAX_POLLS) {
             val pollBody = execute(CloudObject3dContracts.pollJob(provider, apiKey, providerJobId, mode))
             when (responses.status(pollBody)) {
                 PollStatus.DONE -> {
                     val url = responses.downloadUrl(pollBody)
-                        ?: error("${provider.label}: job reported done with no download URL")
+                        ?: error("${provider.label} says it is done, but sent no object. Try again.")
                     return download(url)
                 }
-                PollStatus.FAILED -> error("${provider.label} job failed: ${responses.error(pollBody) ?: "no error detail"}")
+                PollStatus.FAILED -> error("${provider.label} couldn't make it." + responses.error(pollBody)?.let { " It said: ${it.trimEnd('.')}." }.orEmpty())
                 PollStatus.PENDING -> Thread.sleep(POLL_INTERVAL_MS)
             }
         }
-        error("${provider.label}: job did not complete after $MAX_POLLS polls")
+        error("${provider.label} was still not done after a long wait. Look at your account there, or try again.")
     }
 
     private fun download(url: String): ByteArray {
         when (val validation = CloudObject3dContracts.validateDownloadUrl(provider, url)) {
-            is DownloadUrlValidation.Refused -> error("${provider.label}: refusing download — ${validation.reason}")
+            is DownloadUrlValidation.Refused -> error("${provider.label} pointed somewhere Fonebrew doesn't download from, so nothing was fetched.")
             is DownloadUrlValidation.Allowed -> Unit
         }
-        object3dClient.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
-            if (!resp.isSuccessful) error("${provider.label}: download HTTP ${resp.code}")
-            return resp.body?.bytes() ?: error("${provider.label}: empty download body")
+        reaching { object3dClient.newCall(Request.Builder().url(url).get().build()).execute() }.use { resp ->
+            if (!resp.isSuccessful) error("The object couldn't be fetched. " + Trouble.answered(provider.label, resp.code))
+            return resp.body?.bytes() ?: error("${provider.label} sent an empty file. Try again.")
         }
     }
 
@@ -186,11 +188,11 @@ private class GenericCloudObject3dEngine(
         req.headers.forEach { (k, v) -> builder.header(k, v) }
         val body = req.body
         builder.method(req.method, if (body != null) body.toRequestBody(httpJson) else null)
-        object3dClient.newCall(builder.build()).execute().use { resp ->
+        reaching { object3dClient.newCall(builder.build()).execute() }.use { resp ->
             val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("${provider.label} ${resp.code}: ${text.take(300)}")
+            if (!resp.isSuccessful) error(Trouble.answered(provider.label, resp.code, Trouble.reasonIn(text)))
             return runCatching { JSONObject(text) }.getOrElse {
-                error("${provider.label}: non-JSON response — ${text.take(200)}")
+                error("${provider.label} gave an answer Fonebrew can't use. Try again.")
             }
         }
     }

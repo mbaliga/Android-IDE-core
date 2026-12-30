@@ -103,7 +103,7 @@ class HttpRequestToolTest {
 
     @Test fun `a non-2xx response is a failure, not data`() = runTest {
         val (_, tool) = tool({ HttpHopResponse(404, null, "nope".toByteArray(), false) })
-        assertEquals(ToolOutcome.Failed("HTTP 404"), tool.invoke(args("https://example.com/a")))
+        assertEquals(ToolOutcome.Failed("example.com has nothing there (404). Check the name and the address."), tool.invoke(args("https://example.com/a")))
     }
 
     @Test fun `a truncated response is marked truncated`() = runTest {

@@ -127,7 +127,7 @@ fun RunPanel() {
                     is ExecutionEvent.HeartbeatReceived -> {}
                 }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = "The app lost sight of the run. ${e.message}" }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = "Fonebrew lost sight of the run, so it may still be going. " + dev.fonebrew.domain.net.Trouble.of(e, "Look at the machine it runs on.") }
         wbJob?.cancel()
         busy = false; live = null
     }
