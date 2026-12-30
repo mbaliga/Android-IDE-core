@@ -110,9 +110,9 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### Commands that run on this phone
 
-- When: You, the agent or a loop runs one. The agent asks you first, except for one thing: if you let it work without asking, it runs the test command you gave it in Termux by itself.
+- When: You, the agent or a loop runs one. The agent asks you first, except for one thing: if you let it work without asking, it runs the test command you gave it by itself.
 - To: Whatever that command itself connects to.
-- What: Whatever that command itself sends. One that runs inside Fonebrew can read what Fonebrew keeps, so there the agent asks before each test run on changed code.
+- What: Whatever that command itself sends. One that runs inside Fonebrew can read what Fonebrew keeps, so there the agent always asks before it tests code that has changed.
 
 ### Copies kept in a folder
 

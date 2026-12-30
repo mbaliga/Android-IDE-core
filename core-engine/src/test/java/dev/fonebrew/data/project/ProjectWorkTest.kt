@@ -27,6 +27,7 @@ import dev.fonebrew.domain.gitcore.JvmFileSystem
 import dev.fonebrew.domain.gitcore.client.GitClient
 import dev.fonebrew.domain.project.Draft
 import dev.fonebrew.domain.project.DraftJournal
+import dev.fonebrew.domain.project.CommandTraces
 import dev.fonebrew.domain.project.PracticeProject
 import dev.fonebrew.domain.project.ProjectAgentRepo
 import dev.fonebrew.domain.project.ProjectEditApplier
@@ -97,7 +98,7 @@ class ProjectWorkTest {
     ): SessionOutcome = runBlocking {
         val files = PrivateProjectWorkspace("p", dir)
         val view = AgentWorkspace(ProjectAgentRepo(files), budgets)
-        work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, shell, { me }, orders, notMine, { drafts.get(it) != null }, done)
+        work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, shell, { me }, orders, notMine, { drafts.get(it) != null }, done, CommandTraces(git, dir.path, files), git.status(dir.path).branch)
         var i = 0
         val turns = object : AgentTurnSource {
             override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply { told = messages.map { it.text }; asked = limits; onAsk(limits); return TurnReply(replies[minOf(i++, replies.size - 1)], usage) }
@@ -351,6 +352,70 @@ class ProjectWorkTest {
         val asked = ArrayList<String>()
         go(tool("run_command", body = "echo hi"), tool("run_tests"), tool("run_tests"), tool("finish", "summary" to "x"), orders = here, gate = { asked += it.tool; true }, budgets = AgentBudgets(maxSteps = 4))
         assertEquals(listOf("run_command", "run_tests"), asked)
+    }
+
+    @Test fun `what a command changed is in the review too, and can be put back`() {
+        val files = PrivateProjectWorkspace("p", dir)
+        File(dir, "mine.txt").writeText("mine\n")
+        File(dir, "pic.bin").writeBytes(ByteArray(64) { (it * 7).toByte() })
+        val was = File(dir, "price.sh").readText()
+        val c = RunChanges()
+        go(
+            tool("run_command", body = "sed -i 's/price/cost/g' price.sh; mkdir -p made/here; echo new > made/here/x.txt; echo more >> mine.txt; rm README.md; printf '\\001\\000\\002' > pic.bin; printf 'made\\nignored\\n' > .gitignore; mkdir ignored; echo x > ignored/y"),
+            tool("finish", "summary" to "x"), gate = { true }, budgets = AgentBudgets(maxSteps = 2), done = c,
+        )
+        val seen = c.all().effective.associate { it.path to (it.oldText to it.newText) }
+        assertEquals(setOf(".gitignore", "README.md", "mine.txt", "price.sh"), seen.keys)
+        assertEquals("mine\n" to "mine\nmore\n", seen["mine.txt"])
+        assertEquals(was, seen.getValue("price.sh").first)
+        assertEquals(setOf("pic.bin"), c.unseen)
+        assertTrue(told.last(), told.last().contains("price.sh"))
+        assertTrue(work.undo().all { it is ProjectEditApplier.Result.Applied })
+        assertEquals(was, File(dir, "price.sh").readText())
+        assertEquals("mine\n", File(dir, "mine.txt").readText())
+        assertTrue(File(dir, "README.md").exists())
+        assertTrue(files.revisionOf(".gitignore") == null)
+    }
+
+    @Test fun `what the project ignores is neither listed nor committed`() = runBlocking {
+        File(dir, ".gitignore").writeText("node_modules/\n*.log\n!keep.log\n")
+        File(dir, "node_modules/a").mkdirs(); File(dir, "node_modules/a/index.js").writeText("x"); File(dir, "b.log").writeText("x"); File(dir, "keep.log").writeText("x")
+        assertEquals(listOf(".gitignore", "keep.log"), git.status(dir.path).files.map { it.path }.sorted())
+        assertEquals(git.status(dir.path).files.map { it.path }.sorted(), GitTestSupport.git(dir, "status", "--porcelain").lines().filter { it.isNotBlank() }.map { it.drop(3) }.sorted())
+        git.stage(dir.path, listOf("."))
+        assertEquals(listOf(".gitignore", "keep.log"), git.status(dir.path).files.filter { it.staged != null }.map { it.path }.sorted())
+    }
+
+    @Test fun `what the tests write is shown, and says nothing against them`() {
+        val c = RunChanges()
+        val asked = ArrayList<String>()
+        go(tool("write_file", "path" to "code.txt", body = "1"), tool("run_tests"), tool("run_tests"), tool("finish", "summary" to "x"),
+            orders = here.copy(testCommand = "date +%N > sample.txt"), gate = { asked += it.tool; true }, budgets = AgentBudgets(maxSteps = 4), done = c)
+        assertEquals(listOf("code.txt", "sample.txt"), c.all().effective.map { it.path }.sorted())
+        assertEquals(true, c.lastTestPassed)
+        assertEquals(setOf("code.txt"), c.uncommitted)
+        assertEquals(listOf("run_tests"), asked)
+    }
+
+    @Test fun `it never commits to a branch it wasn't started on`() {
+        val head = runBlocking { git.status(dir.path).head }
+        val out = go(
+            tool("write_file", "path" to "price.sh", body = "echo 150"), tool("run_command", body = "true"), tool("commit", body = "On the wrong branch"), tool("finish", "summary" to "x"),
+            orders = WorkOrders(true, null, "termux", false, true), budgets = AgentBudgets(maxSteps = 4),
+            gate = { runBlocking { git.createBranch(dir.path, "other") }; true },
+        )
+        assertTrue(out.steps.toString(), out.steps[2].calls.single().summary.contains("other now"))
+        assertEquals(head, runBlocking { git.status(dir.path).head })
+    }
+
+    @Test fun `the question about a file has its whole name and what goes and comes`() {
+        val long = "app/src/main/java/com/example/some/very/long/package/name/that/goes/on/MainActivity.java"
+        File(dir, long).apply { parentFile.mkdirs() }.writeText("class A {}\n")
+        val asked = ArrayList<ConsentRequest>()
+        go(tool("delete_file", "path" to long), tool("write_file", "path" to long, body = "class B {}"), tool("finish", "summary" to "x"), orders = WorkOrders(testCommand = null), gate = { asked += it; false }, budgets = AgentBudgets(maxSteps = 3))
+        assertTrue(asked.all { long in it.argsSummary })
+        assertTrue(asked[0].asking!!.what!!.contains(long) && asked[0].asking!!.what!!.contains("- class A {}"))
+        assertTrue(asked[1].asking!!.what!!.contains("- class A {}\n+ class B {}"))
     }
 
     @Test fun `a run cut off by Android can be looked at, put back and gone on with`() {

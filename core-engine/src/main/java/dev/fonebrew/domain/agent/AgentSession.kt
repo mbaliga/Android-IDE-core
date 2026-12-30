@@ -335,11 +335,13 @@ class AgentSession(
     }
 
     private companion object {
+        /** A name cut short is a different name. */
+        val WHOLE = setOf("path", "dir", "file", "url", "branch")
         const val TRIED = "Your last answer did the same as before, so it isn't repeated here. What the app said to it:"
     }
 
     private fun Wrote.act() = when { before == null -> FileAct.CREATED; after == null -> FileAct.DELETED; else -> FileAct.MODIFIED }
 
     private fun summarizeArgs(c: RawCall): String =
-        c.args.entries.joinToString(", ") { "${it.key}=${it.value.take(60)}" } + if (c.body != null) ", body ${bytes(c.body)} bytes" else ""
+        c.args.entries.joinToString(", ") { "${it.key}=${if (it.key in WHOLE) it.value.take(400) else if (it.value.length > 60) it.value.take(59) + "\u2026" else it.value}" } + if (c.body != null) ", body ${bytes(c.body)} bytes" else ""
 }

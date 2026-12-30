@@ -144,9 +144,9 @@ object NetworkUses {
         ),
         NetworkUse(
             "commands", "Commands that run on this phone",
-            "You, the agent or a loop runs one. The agent asks you first, except for one thing: if you let it work without asking, it runs the test command you gave it in Termux by itself.",
+            "You, the agent or a loop runs one. The agent asks you first, except for one thing: if you let it work without asking, it runs the test command you gave it by itself.",
             "Whatever that command itself connects to.",
-            "Whatever that command itself sends. One that runs inside Fonebrew can read what Fonebrew keeps, so there the agent asks before each test run on changed code.",
+            "Whatever that command itself sends. One that runs inside Fonebrew can read what Fonebrew keeps, so there the agent always asks before it tests code that has changed.",
             Reach.OTHERS,
         ),
         NetworkUse(

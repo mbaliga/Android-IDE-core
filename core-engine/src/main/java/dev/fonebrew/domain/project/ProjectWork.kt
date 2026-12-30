@@ -70,6 +70,10 @@ class ProjectWork(
     private val unsaved: (path: String) -> Boolean = { false },
     /** What the run has done so far: nothing, or what a run that was cut off had done when this one goes on with it. */
     private val done: RunChanges = RunChanges(),
+    /** Finds what a command changed; null only where there are no real files. */
+    private val traces: CommandTraces? = null,
+    /** The branch the run was started on. It commits there and nowhere else. */
+    private val branch: String? = null,
 ) {
     private val asFound get() = done.asFound
     private val now get() = done.now
@@ -135,11 +139,11 @@ class ProjectWork(
 
     fun registry(): ToolRegistry = BuiltinTools.readingRegistry(view, ::halfDone)
         .register(write()).register(replace()).register(delete()).register(test()).register(command()).register(commit())
-        .also { ProjectGitTools.registerSharing(it, git, projectPath, identity) { broughtIn++; view.readAgain() } }
+        .also { ProjectGitTools.registerSharing(it, git, projectPath, identity) { broughtIn++; done.broughtIn(); view.readAgain() } }
 
     private fun write() = ToolSpec(
         WRITE, SideEffect.WRITE_LOCAL, "write one file, new or existing, with every line it should have",
-        listOf(ParamSpec("path")), takesBody = true, kind = ActKind.EDIT, sample = "path: hello.sh\n---\nname=\$1\necho \"hello \$name\"",
+        listOf(ParamSpec("path")), takesBody = true, kind = ActKind.EDIT, asking = { a -> inFull(a.text("path")) { old -> unfenced(a.text("path"), a.body.orEmpty(), old) } }, sample = "path: hello.sh\n---\nname=\$1\necho \"hello \$name\"",
     ) { a ->
         at(a.text("path")) { p ->
             val f = view.fetch(p)
@@ -156,7 +160,7 @@ class ProjectWork(
     private fun replace() = ToolSpec(
         REPLACE, SideEffect.WRITE_LOCAL,
         "swap one exact piece of a file: the body is the old text, a line with only $SPLIT, then the new text; the old text must be there exactly once",
-        listOf(ParamSpec("path")), takesBody = true, kind = ActKind.EDIT, bodySplit = SPLIT,
+        listOf(ParamSpec("path")), takesBody = true, kind = ActKind.EDIT, bodySplit = SPLIT, asking = { a -> Asking("${a.text("path")}\n\n${a.body.orEmpty().trim('\n')}") },
         sample = "path: hello.sh\n---\necho \"hello \$name\"\n$SPLIT\necho \"good morning \$name\"",
     ) { a ->
         at(a.text("path")) { p ->
@@ -217,7 +221,7 @@ class ProjectWork(
         return if (lines.size == body.trim('\n').split('\n').size) body else lines.joinToString("\n")
     }
 
-    private fun delete() = ToolSpec(DELETE, SideEffect.WRITE_LOCAL, "delete one file", listOf(ParamSpec("path")), kind = ActKind.EDIT, sample = "path: notes.txt") { a ->
+    private fun delete() = ToolSpec(DELETE, SideEffect.WRITE_LOCAL, "delete one file", listOf(ParamSpec("path")), kind = ActKind.EDIT, sample = "path: notes.txt", asking = { a -> inFull(a.text("path")) { null } }) { a ->
         at(a.text("path")) { p ->
             when (val f = view.fetch(p)) {
                 is Fetch.Missing -> ToolResult.error("no such file: $p")
@@ -225,6 +229,15 @@ class ProjectWork(
                 is Fetch.Text -> put(p, f.text, null)
             }
         }
+    }
+
+    /** The whole name of the file, and each line that would go or come. */
+    private suspend fun inFull(path: String, new: (old: String?) -> String?): Asking {
+        val p = (AgentPaths.confine(path, false) as? AgentPaths.Result.Ok)?.path ?: return Asking(path)
+        val old = (view.fetch(p) as? Fetch.Text)?.text
+        return Asking("$p\n\n" + dev.fonebrew.domain.diff.LineDiff.diff(old.orEmpty(), new(old).orEmpty()).joinToString("\n\n") { h ->
+            h.lines.joinToString("\n") { l -> (when (l) { is dev.fonebrew.domain.diff.LineDiff.Line.Add -> "+ "; is dev.fonebrew.domain.diff.LineDiff.Line.Remove -> "- "; else -> "  " }) + l.text }
+        })
     }
 
     private fun put(path: String, old: String?, new: String?): ToolResult {
@@ -279,8 +292,9 @@ class ProjectWork(
         asking = { Asking(orders.testCommand?.let { "$it\n\n${place()}" }, listOfNotNull(whyAgain(), REACH.takeIf { onPhone }).joinToString(" ").ifEmpty { null }) },
     ) { _ ->
         val cmd = orders.testCommand ?: return@ToolSpec ToolResult.error("no test command is set for this run; use $COMMAND, or finish and say how the tests are run")
+        val o = run(cmd, orders.testTarget, orders.waitSeconds, mine = false)
+        // What the tests write about themselves came with the yes they were run on.
         saidYesTo = coveredByYes()
-        val o = run(cmd, orders.testTarget, orders.waitSeconds)
         if (o.kind == CommandOutcome.Kind.SUCCEEDED || o.kind == CommandOutcome.Kind.FAILED) done.tested(o.ok)
         if (o.kind == CommandOutcome.Kind.FAILED) { lastFailure = o.text; if (now.isNotEmpty()) failedWith += now.hashCode() }
         when (o.kind) {
@@ -331,13 +345,21 @@ class ProjectWork(
         if (cmd.isEmpty()) return@ToolSpec ToolResult.error("$COMMAND: empty command")
         if (cmd.length > 4096) return@ToolSpec ToolResult.error("$COMMAND: command too long")
         broughtIn++
-        val o = run(cmd, orders.testTarget, (a.int("wait") ?: 120).coerceIn(1, 600))
-        ToolResult(o.ok, (if (o.ok) "ran" else o.kind.name.lowercase().replace('_', ' ')) + ": ${cmd.take(60)}", o.text)
+        val was = now.toMap()
+        val o = run(cmd, orders.testTarget, (a.int("wait") ?: 120).coerceIn(1, 600), mine = true)
+        val wrote = now.filter { (p, text) -> was[p] != text || p !in was }.keys
+        val also = if (wrote.isEmpty()) "" else "\nIt changed ${wrote.take(20).joinToString()}${if (wrote.size > 20) " and ${wrote.size - 20} more" else ""}."
+        ToolResult(o.ok, (if (o.ok) "ran" else o.kind.name.lowercase().replace('_', ' ')) + ": ${cmd.take(60)}", o.text + also)
     }
 
     /** A command can change any file, so what was read before is read again. */
-    private suspend fun run(cmd: String, target: String, wait: Int): CommandOutcome =
-        commands.run(LaunchSource.AGENT, cmd, target, projectId, wait).also { view.readAgain() }
+    private suspend fun run(cmd: String, target: String, wait: Int, mine: Boolean): CommandOutcome {
+        val before = traces?.before()
+        try { return commands.run(LaunchSource.AGENT, cmd, target, projectId, wait) } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { traces?.since(before)?.let { done.left(it, mine) } }
+            view.readAgain()
+        }
+    }
 
     private fun commit() = ToolSpec(
         COMMIT, SideEffect.WRITE_LOCAL, "commit the files you changed in this run, with the message in the body", takesBody = true, kind = ActKind.COMMIT, sample = "---\nSay what the change does",
@@ -354,7 +376,9 @@ class ProjectWork(
             _lastTestPassed == false -> ToolResult.error("$COMMIT: the last test run failed; fix that first")
             orders.testCommand != null && _lastTestPassed == null -> ToolResult.error("$COMMIT: the files changed since the tests last passed; run $TEST first")
             else -> try {
-                val others = git.status(projectPath).files.filter { it.staged != null && it.path !in uncommitted }.map { it.path }
+                val stands = git.status(projectPath)
+                if (branch != null && stands.branch != branch) return@ToolSpec ToolResult.error("$COMMIT: the project is on ${stands.branch ?: "no branch"} now, and this work belongs on $branch; nothing was committed", next = "Finish now and say so.")
+                val others = stands.files.filter { it.staged != null && it.path !in uncommitted }.map { it.path }
                 if (others.isNotEmpty()) return@ToolSpec ToolResult.error("$COMMIT: the user has put other files up for a commit (${others.take(3).joinToString()}); leave the commit to them")
                 git.stage(projectPath, uncommitted.toList())
                 val id = git.commit(projectPath, msg, who)

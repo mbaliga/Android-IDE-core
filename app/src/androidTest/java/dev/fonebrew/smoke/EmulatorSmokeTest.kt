@@ -168,7 +168,7 @@ class EmulatorSmokeTest {
         container.loopStore.save(loop)
 
         copies.save { file.outputStream() }
-        assertEquals("Saved a copy of everything.", settle("Saving"))
+        settle("Saving").let { assertTrue(it, it.startsWith("Saved your chats") && it.contains("your keys")) }
         container.loopStore.delete(loop.id)
         copies.bringBack { file.inputStream() }
         assertEquals("Brought back 1 loop.", settle("Bringing back"))

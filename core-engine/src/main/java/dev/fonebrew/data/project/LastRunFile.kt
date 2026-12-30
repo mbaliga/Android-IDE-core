@@ -54,6 +54,7 @@ class LastRunFile(private val file: File) {
                 r.changes.asFound.forEach { (p, was) -> a.put(JSONObject().put("path", p).put("was", was).put("now", r.changes.now[p])) }
             })
             .put("uncommitted", JSONArray(r.changes.uncommitted.toList())).put("commits", JSONArray(r.changes.commits)).put("passed", r.changes.lastTestPassed)
+            .put("pulled", r.changes.pulled).put("unseen", JSONArray(r.changes.unseen.toList()))
             .also { o -> r.ended?.let { e -> o.put("ended", JSONObject().put("words", e.words).put("stop", e.stop).put("summary", e.summary).put("record", e.recordId)) } }
             .toString()
 
@@ -68,7 +69,7 @@ class LastRunFile(private val file: File) {
                 RunChanges(
                     files.associate { it.getString("path") to it.text("was") }, files.associate { it.getString("path") to it.text("now") },
                     o.getJSONArray("uncommitted").strings(), o.getJSONArray("commits").strings(),
-                    if (o.has("passed") && !o.isNull("passed")) o.getBoolean("passed") else null, saved,
+                    if (o.has("passed") && !o.isNull("passed")) o.getBoolean("passed") else null, o.optJSONArray("unseen")?.strings().orEmpty(), o.optBoolean("pulled"), saved,
                 ),
                 o.optJSONObject("ended")?.let { LastRun.Ended(it.getString("words"), it.text("stop"), it.text("summary"), it.text("record")) },
             )

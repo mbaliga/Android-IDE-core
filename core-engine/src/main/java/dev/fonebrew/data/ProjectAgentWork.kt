@@ -99,7 +99,14 @@ class ProjectAgentWork(
         val undone: Boolean = false,
         /** The app was closed in the middle of it. */
         val cutOff: Boolean = false,
-    )
+        /** Changed by a command, with nothing to show or put back. */
+        val unseen: List<String> = emptyList(),
+        val pulled: Boolean = false,
+        /** The person has chosen what stays, so nothing is lost by putting the run away. */
+        val settled: Boolean = false,
+    ) {
+        val waits: Boolean get() = !settled && !undone && !changes.isEmpty
+    }
 
     data class State(
         val ask: Ask? = null,
@@ -137,7 +144,7 @@ class ProjectAgentWork(
                 ask = ask, status = words, branch = r.branch,
                 outcome = Outcome(
                     changes.all(), changes.commits, changes.lastTestPassed, r.ended?.stop?.let { s -> StopReason.entries.firstOrNull { it.name == s } },
-                    words, r.ended?.summary, r.ended?.recordId, cutOff = r.ended == null,
+                    words, r.ended?.summary, r.ended?.recordId, cutOff = r.ended == null, unseen = changes.unseen.toList(), pulled = changes.pulled,
                 ),
             )
         }
@@ -176,7 +183,7 @@ class ProjectAgentWork(
                 _state.update { it.copy(status = "Stopped") }
                 throw e
             } catch (e: Throwable) {
-                _state.update { it.copy(status = "It stopped: ${e.message ?: e.javaClass.simpleName}") }
+                _state.update { it.copy(status = "It stopped. " + dev.fonebrew.domain.net.Trouble.of(e, "Try again.")) }
             } finally {
                 _state.update { s -> s.copy(busy = false, question = null, outcome = s.outcome ?: leftOver(s.status.orEmpty())) }
                 save(changes)
@@ -191,7 +198,7 @@ class ProjectAgentWork(
     /** A run that broke off has nothing to say for itself, but what it changed is still there to look at. */
     private fun leftOver(words: String): Outcome? =
         if (changes.asFound.isEmpty() && changes.commits.isEmpty()) null
-        else Outcome(changes.all(), changes.commits, changes.lastTestPassed, null, words, null, null)
+        else Outcome(changes.all(), changes.commits, changes.lastTestPassed, null, words, null, null, unseen = changes.unseen.toList(), pulled = changes.pulled)
 
     private suspend fun go(asked: Ask, token: CancelToken, jobId: String, stood: String?): Boolean {
         var choice: dev.fonebrew.domain.record.RunEvent.Choice? = null
@@ -206,9 +213,9 @@ class ProjectAgentWork(
         _state.update { it.copy(ask = ask) }
         val path = pathOf(ask.project)
         val before = git.status(path)
-        check(before.operation == null) { "a merge is unfinished in this project. Finish or cancel it first" }
-        check(before.files.none { it.staged != null }) { "you have changes ready to commit. Commit them or take them back first, so they don't end up in the agent's commit" }
-        if (ask.goesOn) check(stood == null || before.branch == stood) { "that work is on $stood. Switch to it under Git first" }
+        check(before.operation == null) { "A merge is unfinished in this project. Finish or cancel it first." }
+        check(before.files.none { it.staged != null }) { "You have changes ready to commit. Commit them or take them back first, so they don't end up in the agent's commit." }
+        if (ask.goesOn) check(stood == null || before.branch == stood) { "That work is on $stood. Switch to it under Branches first." }
         val branch = if (ask.ownBranch && !ask.goesOn) ProjectWork.branchName(ask.objective, git.branches(path).local).also { git.createBranch(path, it) } else before.branch
         _state.update { it.copy(branch = branch) }
         save(changes)
@@ -243,6 +250,7 @@ class ProjectAgentWork(
             ProjectWork(
                 ask.project.id, path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, commands(), identity, ask.orders,
                 notMine = ProjectWork.dirtyFiles(before) - own, unsaved = { drafts.get(it) != null }, done = changes,
+                traces = dev.fonebrew.domain.project.CommandTraces(git, path, files), branch = branch,
             ).also { work = it }.registry()
         }
         val w = work
@@ -251,12 +259,12 @@ class ProjectAgentWork(
                 val out = p.log?.outcome
                 val words = out?.let { StepLogPresenter.stop(it) } ?: "Done"
                 _state.update {
-                    it.copy(status = words, outcome = Outcome(w?.changes() ?: ChangeSet(emptyList()), w?.commits.orEmpty(), w?.lastTestPassed, out?.stop, words, out?.summary, p.recordId))
+                    it.copy(status = words, outcome = Outcome(w?.changes() ?: ChangeSet(emptyList()), w?.commits.orEmpty(), w?.lastTestPassed, out?.stop, words, out?.summary, p.recordId, unseen = changes.unseen.toList(), pulled = changes.pulled))
                 }
                 out?.stop == StopReason.FINISHED
             },
             { e ->
-                val words = "It stopped: ${e.message ?: e.javaClass.simpleName}"
+                val words = "It stopped. " + dev.fonebrew.domain.net.Trouble.of(e, "Try again.")
                 _state.update { it.copy(status = words, outcome = leftOver(words)) }
                 false
             },
@@ -277,6 +285,9 @@ class ProjectAgentWork(
 
     fun answer(yes: Boolean) { answer?.complete(yes) }
 
+    /** Whether a run is going on this project, whose branch and files are then not to be moved under it. */
+    fun worksOn(projectId: String): Boolean = _state.value.let { it.busy && it.ask?.project?.id == projectId }
+
     /** Lets the step in hand finish, then stops. What it changed so far stays, and can be put back. */
     fun stop() {
         cancel?.cancel()
@@ -292,7 +303,7 @@ class ProjectAgentWork(
         _state.update { s ->
             s.copy(
                 status = if (left.isEmpty()) (if (done.isEmpty()) "Everything it changed stays." else "Put back ${done.size} file${if (done.size == 1) "" else "s"}.") else left.firstNotNullOfOrNull { it as? ProjectEditApplier.Result.Failed }?.let { "${it.path} was left alone: ${it.reason}." } ?: "Some files changed since, so they were left alone.",
-                outcome = s.outcome?.copy(changes = changes.all(), undone = changes.all().isEmpty),
+                outcome = s.outcome?.copy(changes = changes.all(), undone = changes.all().isEmpty, settled = left.isEmpty()),
             )
         }
         return done

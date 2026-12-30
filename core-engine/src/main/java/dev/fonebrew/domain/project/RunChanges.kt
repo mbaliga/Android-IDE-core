@@ -14,12 +14,19 @@ class RunChanges(
     uncommitted: Collection<String> = emptyList(),
     commits: List<String> = emptyList(),
     lastTestPassed: Boolean? = null,
+    unseen: Collection<String> = emptyList(),
+    pulled: Boolean = false,
     private val saved: (RunChanges) -> Unit = {},
 ) {
     private val _asFound = LinkedHashMap(asFound)
     private val _now = LinkedHashMap(now)
     private val _uncommitted = LinkedHashSet(uncommitted)
     private val _commits = ArrayList(commits)
+
+    private val _unseen = LinkedHashSet(unseen)
+
+    /** Files a command changed that can't be shown or put back: pictures, and the like. */
+    val unseen: Set<String> get() = _unseen
 
     /** Null stands for a file that wasn't there. */
     val asFound: Map<String, String?> get() = _asFound
@@ -37,10 +44,33 @@ class RunChanges(
         saved(this)
     }
 
+    /**
+     * The same for what a command left behind. [mine] says that the run answers for it, as it does for its own
+     * writes; what the tests write about themselves says nothing against the tests.
+     */
+    fun left(found: CommandTraces.Found, mine: Boolean) {
+        if (found.changes.isEmpty() && found.unseen.isEmpty()) return
+        for (c in found.changes) {
+            if (c.path !in _asFound) _asFound[c.path] = c.old
+            _now[c.path] = c.new
+            if (mine) _uncommitted += c.path
+        }
+        _unseen += found.unseen
+        if (mine) lastTestPassed = null
+        saved(this)
+    }
+
+    /** Whether files came in from the Git host as well. They are other people's commits, not changes to go through here. */
+    var pulled: Boolean = pulled
+        private set
+
+    fun broughtIn() { pulled = true; saved(this) }
+
     fun tested(passed: Boolean) { lastTestPassed = passed; saved(this) }
 
     fun committed(id: String) { _commits += id; _uncommitted.clear(); saved(this) }
 
+    /** A file that came to be empty, or was, shows as one that isn't there: there is no line of it to show. */
     fun all(): ChangeSet = ChangeSet(_asFound.map { (p, old) -> FileChange(p, old.orEmpty(), _now[p].orEmpty()) })
 
     /**

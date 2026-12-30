@@ -130,9 +130,10 @@ private fun ProjectList(c: ProjectController) {
             projects.forEach { p -> WireButton(p.name, enabled = busy == null, onClick = { confirmDelete = p }) }
         }
         confirmDelete?.let { d ->
+            val only by androidx.compose.runtime.produceState("", d.id) { value = c.onlyHere(d) }
             AskSheet(
                 "Delete ${d.name} from this phone?",
-                "Everything in it goes, its trash and unsaved words too. " + if (d.remoteUrl == null) "It was never pushed, so this is the only copy." else "What you pushed is still at your Git host.",
+                "Everything in it goes, its trash and unsaved words too. $only",
                 "Delete it", { c.delete(d); confirmDelete = null; deleting = false }, { confirmDelete = null },
                 other = "Save it to a file first" to { toFile(d); confirmDelete = null },
             )

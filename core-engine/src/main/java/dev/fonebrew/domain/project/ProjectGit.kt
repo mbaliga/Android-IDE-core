@@ -29,7 +29,12 @@ import dev.fonebrew.domain.gitcore.client.TransferEvent
 import dev.fonebrew.domain.gitcore.commit
 import dev.fonebrew.domain.gitcore.currentBranch
 import dev.fonebrew.domain.gitcore.flattenTree
+import dev.fonebrew.domain.gitcore.IgnoreRules
+import dev.fonebrew.domain.workspace.ignore.IgnoreMatcher
+import dev.fonebrew.domain.workspace.ignore.RootIgnore
 import dev.fonebrew.domain.gitcore.headCommitId
+import dev.fonebrew.domain.gitcore.headTreeId
+import dev.fonebrew.domain.gitcore.pathEntry
 import dev.fonebrew.domain.gitcore.log
 import dev.fonebrew.domain.gitcore.merge.AbortResult
 import dev.fonebrew.domain.gitcore.merge.ConflictFile
@@ -77,7 +82,19 @@ class ProjectGit(
     private val clock: () -> Long = { System.currentTimeMillis() / 1000 },
     private val tzMinutes: () -> Int = { java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000 },
 ) {
-    private fun open(path: String): Repository = Repository.open(fs, path, clock = clock, tzMinutes = tzMinutes())
+    /** What the project's own .gitignore files leave out, so that what a build or an install puts there is neither listed nor committed. */
+    private fun ignored(path: String): IgnoreRules {
+        fun text(rel: String): String? = "$path/$rel".let { f ->
+            val s = fs.stat(f)
+            // A link could lead to a file outside the project.
+            if (s?.kind != FileKind.FILE || s.size > RootIgnore.MAX_IGNORE_BYTES) null
+            else runCatching { fs.readBytes(f, RootIgnore.MAX_IGNORE_BYTES).toString(Charsets.UTF_8) }.getOrNull()
+        }
+        val rules = IgnoreMatcher({ dir -> text(if (dir.isEmpty()) ".gitignore" else "$dir/.gitignore") }, userExcludes = text(".git/info/exclude")?.split('\n').orEmpty())
+        return IgnoreRules { p, isDir -> rules.isIgnored(p, isDir) }
+    }
+
+    private fun open(path: String): Repository = Repository.open(fs, path, ignore = ignored(path), clock = clock, tzMinutes = tzMinutes())
 
     private suspend fun <T> repo(path: String, body: (Repository) -> T): T = withContext(io) { open(path).use(body) }
 
@@ -105,7 +122,7 @@ class ProjectGit(
 
     /** Turns an existing directory into a repository with one initial commit of everything in it (used for fixture/starter projects). */
     suspend fun initWithCommit(path: String, message: String, identity: Identity, branch: String = "main"): String = withContext(io) {
-        Repository.init(fs, path, initialBranch = branch, clock = clock, tzMinutes = tzMinutes()).use { r ->
+        Repository.init(fs, path, initialBranch = branch, ignore = ignored(path), clock = clock, tzMinutes = tzMinutes()).use { r ->
             r.add(listOf("."))
             r.commit(CommitOptions(message = message, author = identity, committer = identity)).hex
         }
@@ -166,6 +183,11 @@ class ProjectGit(
     // ------------------------------------------------------------------ branches
 
     /** The checked-out branch's history, newest first; empty when nothing has been committed yet. */
+    /** [file] as the last commit has it, or null when it isn't in there. */
+    suspend fun atHead(path: String, file: String): ByteArray? = repo(path) { r ->
+        r.headTreeId()?.let { r.pathEntry(it, file) }?.let { e -> (r.db.read(e.id) as? dev.fonebrew.domain.gitcore.Blob)?.data }
+    }
+
     suspend fun log(path: String, limit: Int = 100): List<CommitLine> = repo(path) { r ->
         if (r.refs.resolve("HEAD") == null) return@repo emptyList()
         r.log("HEAD", LogOptions(limit = limit)).map(::lineOf)

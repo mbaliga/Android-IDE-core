@@ -27,6 +27,6 @@ fun saidOfCopy(projects: List<String>): String {
         in 2..4 -> "Your projects ${projects.dropLast(1).joinToString(", ")} and ${projects.last()} aren't in it."
         else -> "Your ${projects.size} projects aren't in it."
     }
-    return "Saved $HOLDS. Not in it: ${listed(LeftOut.entries - LeftOut.PROJECTS)}." +
+    return "Saved your chats, loops, to-dos, notes, documents, pictures and settings. Not in it: ${listed(LeftOut.entries - LeftOut.PROJECTS)}." +
         (left?.let { " $it Save a project to a file from its own page, under Develop." } ?: "")
 }

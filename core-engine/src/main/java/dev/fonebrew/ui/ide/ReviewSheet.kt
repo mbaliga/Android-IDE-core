@@ -55,6 +55,8 @@ fun ReviewSheet(
     title: String,
     commitLabel: String = "Commit",
     busy: Boolean = false,
+    /** What the button says with everything turned off, where leaving it all out is a choice of its own. */
+    noneLabel: String? = null,
     onCommit: (ChangeSet) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -110,9 +112,9 @@ fun ReviewSheet(
             HylePill("Take me back", onClick = onCancel, tone = HylePillTone.TEXT)
             Spacer(Modifier.weight(1f))
             HylePill(
-                if (busy) "Working" else commitLabel,
+                if (busy) "Working" else if (!anyApproved && noneLabel != null) noneLabel else commitLabel,
                 onClick = { onCommit(approvedChangeSet()) },
-                enabled = anyApproved && !busy && files.isNotEmpty(),
+                enabled = (anyApproved || noneLabel != null) && !busy && files.isNotEmpty(),
             )
         }
     }

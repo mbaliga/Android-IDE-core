@@ -638,4 +638,11 @@ Checked on the JVM and the CI emulator with a stand-in model; a real phone, a re
 - **Setting up Termux** is led step by step (`domain/runtime/termux/TermuxSetup.kt`). Before this nothing asked for the permission.
 - **The two store texts are one text**, held together by `StoreTextTest`.
 
+A second strict reading found twelve more, all fixed: images say when they go to a provider and one is picked; the Agent tab
+keeps to a spending limit; suggestions are kept on disk; what a project had installed in Termux stays for the next run; a server
+at home works over http, and only there; chats aren't sent to a repository others can read without asking; a copy holds
+everything a person made (`CopyHoldsEverythingTest`); everything the agent changed can be put back at once, what commands
+changed is in the review (`CommandTraces`), and it commits only on its own branch; a chat no longer cuts the agent off or
+answers for it with another model (`LoadedModelSlot.withModel`). Projects now keep to their `.gitignore`.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.
