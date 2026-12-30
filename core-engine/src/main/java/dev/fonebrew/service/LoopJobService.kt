@@ -25,9 +25,13 @@ class LoopJobService : JobService() {
         return true
     }
 
-    /** Android wants the phone back. The run goes on if it may show that it is working, and ends with the app if not. */
+    /**
+     * Android wants the phone back. The run goes on if it may show that it is working, and ends with the app if not.
+     * The next turn is set here, because nothing after this is sure to happen.
+     */
     override fun onStopJob(params: JobParameters): Boolean {
         watching?.cancel()
+        (application as? FonebrewApp)?.containerOrNull?.loopsByThemselves?.cutShort()
         return false
     }
 }
