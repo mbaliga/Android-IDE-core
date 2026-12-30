@@ -94,6 +94,11 @@ class CloudObject3dContractsTest {
         assertEquals("https://openapi.tripo3d.ai/v3/tasks/tp_456", CloudObject3dContracts.pollJob(Object3dCloudProvider.TRIPO, "sk-test-key", "tp_456").url)
     }
 
+    @Test fun `a job from before is looked for where Meshy kept it then`() {
+        assertEquals("https://api.meshy.ai/openapi/v2/text-to-3d/msy_1", CloudObject3dContracts.olderPoll(Object3dCloudProvider.MESHY, "sk", "msy_1")!!.url)
+        assertEquals(null, CloudObject3dContracts.olderPoll(Object3dCloudProvider.TRIPO, "sk", "t_1"))
+    }
+
     @Test fun `no request builder ever puts the api key in the URL`() {
         val apiKey = "sk-secret-do-not-leak"
         val urls = listOf(

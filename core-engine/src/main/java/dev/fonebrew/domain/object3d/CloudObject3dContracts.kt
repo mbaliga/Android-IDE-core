@@ -82,6 +82,7 @@ object CloudObject3dContracts {
     fun imageTo3dCreate(provider: Object3dCloudProvider, apiKey: String, imageUrlOrDataUri: String): Object3dHttpRequest {
         require(apiKey.isNotBlank()) { "CloudObject3dContracts.imageTo3dCreate: apiKey must be non-blank." }
         require(imageUrlOrDataUri.isNotBlank()) { "CloudObject3dContracts.imageTo3dCreate: imageUrlOrDataUri must be non-blank." }
+        require(provider != Object3dCloudProvider.TRIPO || !imageUrlOrDataUri.startsWith("data:")) { "Tripo takes a picture by its address, not the picture itself." }
         return when (provider) {
             Object3dCloudProvider.MESHY -> post("${apiBase(provider)}/openapi/v2/image-to-3d", apiKey, plainMeshy().put("image_url", imageUrlOrDataUri))
             Object3dCloudProvider.TRIPO -> post("${apiBase(provider)}/generation/image-to-model", apiKey, plainTripo().put("input", imageUrlOrDataUri))
@@ -105,6 +106,11 @@ object CloudObject3dContracts {
         }
         return Object3dHttpRequest("GET", apiBase(provider) + tasks + providerJobId, authHeaders(apiKey), body = null)
     }
+
+    /** Where a job that was started in Meshy's older way may still be, until March 2027, or null. */
+    fun olderPoll(provider: Object3dCloudProvider, apiKey: String, providerJobId: String): Object3dHttpRequest? =
+        if (provider != Object3dCloudProvider.MESHY) null
+        else Object3dHttpRequest("GET", "${apiBase(provider)}/openapi/v2/text-to-3d/$providerJobId", authHeaders(apiKey), body = null)
 
     /** Why these words can't be sent, or null. Asked before anything is, because a refusal there says it less plainly. */
     fun tooLong(provider: Object3dCloudProvider, prompt: String): String? =

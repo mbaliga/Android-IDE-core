@@ -248,7 +248,7 @@ Legend: ✅ built & CI-green · 🟡 partial · 🔌 headless engine, UI/runtime
 
 ### 6.8 Image generation
 - ✅ On-device SD — `sdengine/`, `inference/image/SdImageEngine` (DreamShaper8/SD1.5/SDXL-Turbo). 📱 runtime owner-verified.
-- ✅ Cloud image — `inference/image/CloudImageEngines` (gpt-image-1, Stability SD3, Imagen) — watched.
+- ✅ Cloud image — `inference/image/CloudImageEngines` (OpenAI, Google Gemini, Stable Diffusion by Comfy) — watched.
 - ✅ Image turns live in the tree; browsing = filter in Chats.
 
 ### 6.9 §7 invocation layer (full flavor)

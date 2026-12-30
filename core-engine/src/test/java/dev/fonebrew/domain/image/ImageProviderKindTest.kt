@@ -22,6 +22,13 @@ class ImageProviderKindTest {
         for (p in listOf(kept(ImageProviderKind.OPENAI_IMAGE, "gpt-image-2.6-sunburst"), kept(ImageProviderKind.GEMINI_IMAGE, "gemini-3-pro-image"), kept(ImageProviderKind.STABILITY, "sd3.5-large"))) assertEquals(p, p.brought())
     }
 
+    @Test fun `what an own address calls its models is left alone`() {
+        val own = kept(ImageProviderKind.OPENAI_IMAGE, "gpt-image-1", url = "https://pictures.home.example/v1")
+        assertEquals(own, own.brought())
+        val google = kept(ImageProviderKind.GEMINI_IMAGE, "imagen-4.0-generate-001", url = "https://gateway.example")
+        assertEquals(google, google.brought())
+    }
+
     @Test fun `a key for Stability is never sent on to Comfy`() {
         val old = kept(ImageProviderKind.STABILITY, "sd3.5-large", "Stability AI (SD3)", "https://api.stability.ai")
         assertEquals("the address stays its own", "https://api.stability.ai", old.brought().baseUrl)

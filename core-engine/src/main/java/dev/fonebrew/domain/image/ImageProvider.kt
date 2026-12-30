@@ -24,13 +24,15 @@ enum class ImageProviderKind(
 }
 
 private val OLD_NAMES = setOf("OpenAI (gpt-image-1)", "Google Imagen")
-private val CLOSED_AT_OPENAI = setOf("dall-e-2", "dall-e-3", "gpt-image-1")
+private val CLOSED_AT_OPENAI = setOf("dall-e-2", "dall-e-3", "gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-1.5-2025-12-16", "chatgpt-image-latest")
 
 /**
  * The same provider with a model it still answers to. OpenAI and Google have shut the ones Fonebrew first came
  * with, so one that was added then can't make a picture any more. The key and the company stay the same.
+ * An address of the person's own is left alone: what it calls its models is its own affair.
  */
 fun ImageProvider.brought(): ImageProvider {
+    if (baseUrl.trimEnd('/') != kind.defaultBaseUrl) return this
     val shut = when (kind) {
         ImageProviderKind.OPENAI_IMAGE -> model in CLOSED_AT_OPENAI
         ImageProviderKind.GEMINI_IMAGE -> model.startsWith("imagen-")

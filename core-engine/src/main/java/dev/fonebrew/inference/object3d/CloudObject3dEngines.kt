@@ -180,7 +180,7 @@ private class GenericCloudObject3dEngine(
         var missed = 0
         repeat(MAX_POLLS) {
             val pollBody = try {
-                execute(CloudObject3dContracts.pollJob(provider, apiKey, jobId)).also { missed = 0 }
+                look(jobId).also { missed = 0 }
             } catch (e: Exception) {
                 if (!passing(e)) throw e
                 if (++missed > MISSES) throw StillBeingMade("${provider.label} can't be reached. It goes on making your object. Fonebrew looks again when you come back to this chat screen, and that costs nothing.")
@@ -201,6 +201,13 @@ private class GenericCloudObject3dEngine(
             }
         }
         throw StillBeingMade("${provider.label} is still making it. Fonebrew looks again when you come back to this chat screen, and that costs nothing.")
+    }
+
+    private fun look(jobId: String): JSONObject = try {
+        execute(CloudObject3dContracts.pollJob(provider, apiKey, jobId))
+    } catch (e: Answered) {
+        val older = if (e.code == 404) CloudObject3dContracts.olderPoll(provider, apiKey, jobId) else null
+        execute(older ?: throw e)
     }
 
     /** Whether asking again later may go better. */

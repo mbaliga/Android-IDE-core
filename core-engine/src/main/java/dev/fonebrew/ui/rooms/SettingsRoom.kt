@@ -743,7 +743,7 @@ private fun Object3dOnDeviceSettings() {
 @Composable
 private fun Object3dCloudSettings(viewModel: SettingsViewModel) {
     val object3dProviders by viewModel.object3dProviders.collectAsState()
-    SettingsSection("Your providers", info = "3D objects are made on this phone unless you choose one of these. They are asked for the shape alone, without colours, which costs least. Keys are encrypted on this phone and sent only to the provider you use.") {
+    SettingsSection("Your providers", info = "3D objects are made on this phone unless you choose one of these. They are asked for the shape alone, without colours, which costs less. Keys are encrypted on this phone and sent only to the provider you use.") {
         for (p in object3dProviders) ProviderLine(p.displayName, p.kind.label, viewModel.hasObject3dKey(p.id), null) { viewModel.removeObject3d(p.id) }
         Object3dProviderForm(onSave = viewModel::saveObject3d)
     }
