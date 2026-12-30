@@ -12,6 +12,7 @@ import dev.fonebrew.data.entity.GhostBranchEntity
 import dev.fonebrew.data.entity.MessageBookmarkEntity
 import dev.fonebrew.data.entity.VerdictEntity
 import dev.fonebrew.data.entity.VersionEntity
+import dev.fonebrew.domain.backup.CopyMore
 import dev.fonebrew.domain.curation.BookmarkKind
 import dev.fonebrew.domain.curation.CompactionDirective
 import dev.fonebrew.domain.curation.Fidelity
@@ -188,10 +189,22 @@ class CurationStore(
 
     // ---- Form state ----------------------------------------------------------------------------
 
+    val forms: Flow<List<FormState>> = formStateDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+
     suspend fun formStateFor(msgId: String): FormState? = formStateDao.getByMessage(msgId)?.toDomain()
 
     suspend fun saveFormState(msgId: String, schemaJson: String, answersJson: String) {
         formStateDao.upsert(FormStateEntity(msgId = msgId, schemaJson = schemaJson, answersJson = answersJson))
+    }
+
+    /** Adds what a copy brought. Only what isn't here yet may be in [m]. */
+    suspend fun bringIn(m: CopyMore) {
+        verdictDao.insertAll(m.ratings.map { it.toEntity() })
+        bookmarkMutex.withLock { bookmarkDao.insertAll(m.marks.map { it.toEntity() }) }
+        versionDao.insertAll(m.versions.map { it.toEntity() })
+        directiveDao.insertAll(m.keep.map { CompactionDirectiveEntity(it.msgId, it.mustInclude, it.fidelity) })
+        ghostDao.insertAll(m.leftBranches.map { it.toEntity() })
+        formStateDao.insertAll(m.forms.map { FormStateEntity(it.msgId, it.schemaJson, it.answersJson) })
     }
 }
 

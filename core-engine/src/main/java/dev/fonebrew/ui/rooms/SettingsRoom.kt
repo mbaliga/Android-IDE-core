@@ -360,11 +360,7 @@ private fun GeneralSettings(
         )
     }
 
-    SettingsSection(
-        "Your data",
-        info = "A copy is one zip file with your chats, loops, to-dos, notes, documents and pictures. Your keys, downloaded models and code " +
-            "projects aren't in it. Save a project to a file from its own page, under Develop. The file isn't locked, so keep it somewhere only you can open. Bringing one back only adds what is missing here.",
-    ) {
+    SettingsSection("Your data", info = dev.fonebrew.domain.backup.COPY_IS) {
         val copies = container.copyOfEverything
         val busy by copies.busy.collectAsState()
         val note by copies.note.collectAsState()
@@ -970,7 +966,7 @@ private fun GitHostActionsSheet(
                 HylePill("Take me back", onDismiss, tone = HylePillTone.TEXT)
             }
         } else {
-            dev.fonebrew.ui.chat.SheetRow("Save my chats and loops there", HyleGlyph.UP, "Only what isn't there yet", onClick = onBackUp)
+            dev.fonebrew.ui.chat.SheetRow("Save my chats and loops there", HyleGlyph.UP, "Only what isn't there yet. Names, tags and ratings stay here", onClick = onBackUp)
             dev.fonebrew.ui.chat.SheetRow("Save there by itself", HyleGlyph.LOOP, GIT_TIMES.first { it.first == byItself }.second, onClick = { timing = true })
             dev.fonebrew.ui.chat.SheetRow("Bring chats and loops from there", HyleGlyph.DOWN, "Changes nothing you have here", onClick = onPull)
             dev.fonebrew.ui.chat.SheetRow("Look through its files", HyleGlyph.SEARCH, onClick = onBrowse)

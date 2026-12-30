@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import dev.fonebrew.data.entity.MessageBookmarkEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -22,4 +23,8 @@ interface MessageBookmarkDao {
 
     @Query("SELECT * FROM message_bookmarks")
     fun observeAll(): Flow<List<MessageBookmarkEntity>>
+
+    /** All of them or none, in one transaction. */
+    @Transaction
+    suspend fun insertAll(rows: List<MessageBookmarkEntity>) = rows.forEach { insert(it) }
 }

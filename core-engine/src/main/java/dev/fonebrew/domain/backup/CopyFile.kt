@@ -16,6 +16,7 @@ import java.util.zip.ZipOutputStream
  *
  *   fonebrew/manifest.json, fonebrew/nodes/<id>.json    the chats
  *   fonebrew/profile.json                               loops, to-dos, notes, names, looks
+ *   fonebrew/more.json                                  tags, ratings, marks, prices, spending, settings
  *   fonebrew/files/<folder>/<name>                      pictures, attachments, 3D objects, documents
  *
  * Reading one is reading a stranger's file: a name that could lead anywhere else is left out, and an
@@ -23,6 +24,8 @@ import java.util.zip.ZipOutputStream
  */
 object CopyFile {
     const val PROFILE = "fonebrew/profile.json"
+    /** Newer than the rest, so an older copy doesn't have it. */
+    const val MORE = "fonebrew/more.json"
     private const val FILES = "fonebrew/files/"
     private const val MAX_TEXT = 64L * 1024 * 1024
     private const val MAX_FILE = 512L * 1024 * 1024

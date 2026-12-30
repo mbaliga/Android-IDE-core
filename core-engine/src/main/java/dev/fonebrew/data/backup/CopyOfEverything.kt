@@ -2,7 +2,9 @@ package dev.fonebrew.data.backup
 
 import dev.fonebrew.di.AppContainer
 import dev.fonebrew.domain.MessageNode
+import dev.fonebrew.domain.backup.Brought
 import dev.fonebrew.domain.backup.CopyFile
+import dev.fonebrew.domain.backup.CopyMore
 import dev.fonebrew.domain.sync.TreeArchive
 import dev.fonebrew.domain.sync.TreeBackup
 import kotlinx.coroutines.Dispatchers
@@ -22,14 +24,17 @@ import java.util.zip.ZipException
  * or document that is already on this phone stays as it is here.
  *
  * Left out on purpose: keys and tokens (they never leave the Keystore), downloaded models (they can be
- * downloaded again) and code projects, which are saved one by one from Develop
- * ([dev.fonebrew.domain.project.ProjectZip]). What was left out is said each time.
+ * downloaded again), code projects, which are saved one by one from Develop
+ * ([dev.fonebrew.domain.project.ProjectZip]), and the rest of [dev.fonebrew.domain.backup.LeftOut]. What was
+ * left out is said each time. CopyHoldsEverythingTest names every place the app keeps something, so a new
+ * one can't be forgotten here.
  */
 class CopyOfEverything(private val container: AppContainer, private val filesDir: File) {
     private val _note = MutableStateFlow<String?>(null)
     /** How the last one went, in a sentence, or that one is under way. */
     val note: StateFlow<String?> = _note
     private val _busy = MutableStateFlow(false)
+    private val more = CopyMoreStores(container)
     val busy: StateFlow<Boolean> = _busy
 
     fun save(open: () -> OutputStream?) = go("Saving a copy", "That copy couldn't be saved.") {
@@ -86,6 +91,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
             loops = container.loopStore.loops.value, tasks = container.taskStore.tasks.first(),
             council = container.councilStore.participants.value, documents = documents,
         )
+        val rest = more.read()
         val nodes = container.repository.tree().allNodes()
         val files = FLAT.asSequence().flatMap { folder ->
             File(filesDir, folder).listFiles { f -> f.isFile && !(folder == "videos" && f.extension != "mp4") }.orEmpty().asSequence().map { CopyFile.Place(folder, listOf(it.name)) to it }
@@ -94,7 +100,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         }
         CopyFile.write(
             out,
-            sequenceOf(CopyFile.PROFILE to profile.toJson(System.currentTimeMillis())) +
+            sequenceOf(CopyFile.PROFILE to profile.toJson(System.currentTimeMillis()), CopyFile.MORE to rest.toJson()) +
                 sequenceOf(TreeArchive.MANIFEST_PATH to TreeArchive.write(emptyList()).getValue(TreeArchive.MANIFEST_PATH)) +
                 nodes.asSequence().map { TreeArchive.write(listOf(it)).entries.last().toPair() },
             files,
@@ -107,6 +113,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         if (first >= 0) start.unread(first)
         val texts = LinkedHashMap<String, String>()
         var profile: CopyProfile? = null
+        var rest: CopyMore? = null
         if (first == '{'.code) {
             // The single JSON file this app exported before copies were zips.
             val json = start.use { it.readBytes() }.toString(Charsets.UTF_8)
@@ -117,7 +124,14 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
             }
             profile = CopyProfile.fromJson(json)
         } else {
-            CopyFile.read(start, FOLDERS, { name, text -> if (name == CopyFile.PROFILE) profile = CopyProfile.fromJson(text) else texts[name] = text }) { place, bytes -> put(place, bytes) }
+            CopyFile.read(start, FOLDERS, { name, text ->
+                when (name) {
+                    CopyFile.PROFILE -> profile = CopyProfile.fromJson(text)
+                    // The chats matter more than what is around them, so a damaged one of these costs only itself.
+                    CopyFile.MORE -> rest = runCatching { CopyMore.fromJson(text) }.getOrNull()
+                    else -> texts[name] = text
+                }
+            }) { place, bytes -> put(place, bytes) }
         }
         val p = profile ?: if (texts.keys.any { it == TreeArchive.MANIFEST_PATH }) CopyProfile() else error("That file isn't a Fonebrew copy.")
 
@@ -146,9 +160,13 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
             p.looks["mode"]?.let { s.setThemeColors(p.looks["colors"]?.takeIf { c -> dev.fonebrew.domain.extension.ThemeColors.decode(c) != null }.orEmpty()) }
             if (p.council.isNotEmpty()) container.councilStore.setAll(p.council)
         }
+        val here = more.read()
+        val new = rest?.missingFrom(here, had + plan.toInsert.map { it.id }, container.loopStore.loops.value.map { it.id }.toSet(), fresh = had.isEmpty(), now = System.currentTimeMillis())
+        if (new != null) more.add(new)
         container.runRecords.refresh()
         container.installedThemes.refresh()
-        return Brought(newRoots.size, plan.toInsert.size, loops, tasks, notes, documents, plan.orphans.size)
+        return Brought(newRoots.size, plan.toInsert.size, loops, tasks, notes, documents, plan.orphans.size, aroundChats = new?.aroundChats ?: 0, schedules = new?.schedules?.size ?: 0, besides = new?.addsTo(here) ?: false,
+            otherMoney = rest?.takeIf { !it.sameMoney(here) }?.let { it.prices.currency to here.prices.currency })
     }
 
     /** Written beside and swapped in; a file already here is left as it is. */
@@ -171,24 +189,6 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         val FLAT = listOf("images", "attachments", "objects3d", "runs", "videos", "themes")
         val FOLDERS = (FLAT + DOCUMENTS).toSet()
     }
-}
-
-/** What came back, for a sentence at the end. */
-data class Brought(val chats: Int, val messages: Int, val loops: Int, val tasks: Int, val notes: Int, val documents: Int, val lost: Int) {
-    override fun toString(): String {
-        val parts = listOf(
-            count(chats, "chat"), if (chats == 0) count(messages, "message") else null, count(loops, "loop"),
-            count(tasks, "to-do"), count(notes, "note"), count(documents, "document"),
-        ).filterNotNull()
-        val main = when {
-            parts.isEmpty() && messages == 0 -> "Everything in that copy is already here."
-            parts.size == 1 -> "Brought back ${parts[0]}."
-            else -> "Brought back ${parts.dropLast(1).joinToString(", ")} and ${parts.last()}."
-        }
-        return if (lost == 0) main else "$main ${count(lost, "message")} had no chat to belong to and stayed out."
-    }
-
-    private fun count(n: Int, word: String): String? = if (n == 0) null else if (n == 1) "1 $word" else "$n ${word}s"
 }
 
 /** A picture's path includes this app's own folder, which is different on another phone or in another build. */

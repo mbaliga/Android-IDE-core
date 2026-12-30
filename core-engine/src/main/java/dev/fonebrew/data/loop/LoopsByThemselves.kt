@@ -31,7 +31,7 @@ import java.time.ZoneId
  * is up to Android. A run stays on this phone unless a spending limit was set for it, and a step that
  * reaches anything else waits for a yes.
  *
- * The list isn't part of a copy of everything: two phones would both run it.
+ * In a copy of everything the list comes back switched off, or two phones would both run it.
  */
 class LoopsByThemselves(context: Context, private val loops: LoopStore, private val jobs: BackgroundJobs, private val runner: () -> LoopRunner) {
     private val app = context.applicationContext
@@ -47,6 +47,9 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
     fun set(t: LoopTiming, since: Long = System.currentTimeMillis()) { put(t.copy(handled = since)); schedule() }
 
     fun switch(loopId: String, on: Boolean) { of(loopId)?.let { set(it.copy(on = on)) } }
+
+    /** Adds what a copy brought, all of it switched off. Only loops that have no time here yet may be in [list]. */
+    fun bringIn(list: List<LoopTiming>) { if (list.isNotEmpty()) write(_kept.value + list.map { it.copy(on = false, startedAt = 0) }) }
 
     fun remove(loopId: String) { write(_kept.value.filterNot { it.loopId == loopId }); schedule() }
 
