@@ -52,7 +52,9 @@ import dev.fonebrew.ui.develop.ModelPick
 import dev.fonebrew.ui.develop.SpendLimitField
 import dev.fonebrew.ui.develop.WholePage
 import dev.fonebrew.ui.develop.WireButton
+import dev.fonebrew.domain.runtime.termux.TermuxStep
 import dev.fonebrew.ui.rooms.SettingsChoice
+import dev.fonebrew.ui.rooms.SettingsLink
 import dev.fonebrew.ui.rooms.SettingsNote
 import dev.fonebrew.ui.rooms.SettingsSwitch
 import kotlinx.coroutines.launch
@@ -90,7 +92,9 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     val askToNotify = dev.fonebrew.ui.notice.rememberAskToNotify()
     val practice = project.name == PracticeProject.NAME
     val root = remember(project.id) { runCatching { ws.list("") }.getOrDefault(emptyList()).map { it.name } }
-    val termux = remember { container.termuxTransport.isInstalled() }
+    val termuxState = dev.fonebrew.ui.develop.rememberTermux()
+    val termux = termuxState.value.installed
+    var settingUp by rememberSaveable { mutableStateOf(false) }
 
     var objective by rememberSaveable(project.id) { mutableStateOf(if (practice) PracticeProject.OBJECTIVE else "") }
     var modelId by rememberSaveable(project.id) { mutableStateOf(AgentModelDefault.defaultModelId(runnable, ::bytesOf)) }
@@ -128,10 +132,16 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
 
     HyleField(test, { test = it }, label = "How are the tests run?", placeholder = "pytest", modifier = Modifier.fillMaxWidth())
     if (termux) SettingsChoice(null, listOf("phone" to "On this phone", "termux" to "In Termux"), target, { target = it })
-    else if (test.isNotBlank() && !test.trim().startsWith("sh ")) SettingsNote("This phone alone has a basic shell. Python, Node and compilers need Termux.")
+    val basic = test.isBlank() || test.trim().startsWith("sh ")
+    if (target == "termux") { if (termuxState.value.step != TermuxStep.READY) SettingsLink("Finish setting up Termux", { settingUp = true }, "Needed first") }
+    else {
+        if (!basic) SettingsLink("Set up Termux", { settingUp = true }, "For Python, Node and compilers")
+        if (test.isNotBlank()) SettingsNote("Tests here run inside Fonebrew. They can read your chats and use the network, so you're asked before each run on changed code.")
+    }
+    if (settingUp) dev.fonebrew.ui.develop.TermuxSetupSheet(termuxState, test, { target = "termux" }) { settingUp = false }
     SettingsSwitch(
         "Work without asking each time", choices.withoutAsking, { container.agentChoices.set(choices.copy(withoutAsking = it)) },
-        info = "It may change files, run the test command above and commit. The tests run the code it has just written. It asks again when it has changed how the tests are run, before any other command, and before it pulls or pushes.",
+        info = "It may change files and commit. In Termux it may also run the test command above, which runs the code it has just written. It still asks when it has changed how the tests are run, before any other command, and before it pulls or pushes. On this phone alone it also asks before each test run on changed code.",
     )
     SettingsSwitch(
         "Keep to its own branch", choices.ownBranch, { container.agentChoices.set(choices.copy(ownBranch = it)) },

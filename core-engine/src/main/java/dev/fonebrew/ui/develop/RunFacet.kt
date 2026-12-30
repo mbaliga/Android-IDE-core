@@ -70,7 +70,9 @@ fun RunPanel() {
     val sshHosts by container.remoteHostStore.hosts.collectAsState()
     val gitHosts by container.gitHostStore.hosts.collectAsState()
     val projects by container.projectRegistry.projects.collectAsState()
-    val termuxInstalled = remember { container.termuxTransport.isInstalled() }
+    val termux = rememberTermux()
+    val termuxInstalled = termux.value.installed
+    var settingUp by remember { mutableStateOf(false) }
     val targets = remember(sshHosts, gitHosts, termuxInstalled) {
         RunTargetCatalog.list(localAvailable = true, termuxAvailable = termuxInstalled, sshHosts = sshHosts, ciHosts = gitHosts)
     }
@@ -174,7 +176,9 @@ fun RunPanel() {
             targets.forEach { t -> WireButton(t.label, selected = t.targetId == selectedTargetId, enabled = !busy, onClick = { selectedTargetId = t.targetId }) }
         }
         target?.let { ProvenanceBadge(it.provenance) }
-        if (!termuxInstalled && target is RunTarget.Local) Hint("This phone has a basic shell. Install Termux for compilers and interpreters.")
+        if (termux.value.step != dev.fonebrew.domain.runtime.termux.TermuxStep.READY && (target is RunTarget.Termux || !termuxInstalled && target is RunTarget.Local))
+            SettingsLink(if (termuxInstalled) "Finish setting up Termux" else "Set up Termux", { settingUp = true }, "For Python, Node and compilers")
+        if (settingUp) TermuxSetupSheet(termux, command) { settingUp = false }
         if (target is RunTarget.Termux) Hint("Each run works on a copy. New and changed files come back when it succeeds, never over one you edited meanwhile.")
         if (usesProject) {
             if (projects.isEmpty()) Hint("Clone a project under Projects first.")
