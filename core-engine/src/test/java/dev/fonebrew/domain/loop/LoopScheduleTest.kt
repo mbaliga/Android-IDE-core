@@ -85,4 +85,11 @@ class LoopScheduleTest {
         assertTrue(right.outcome!!, "cut off" in right.outcome!!)
         assertTrue(LoopSchedule.leftOver(listOf(running), mine = running.loopId, zone = zone).isEmpty())
     }
+
+    @Test fun `why a run by itself stopped is said, and what is missing by name`() {
+        fun said(why: String) = LoopSchedule.outcome(GraphRunResult(emptyList(), why, reachedEnd = false)).first
+        assertTrue(said("missing params: city").contains("city"))
+        assertEquals("Stopped: a step failed. The page took too long.", said("tool error: web_read: The page took too long."))
+        assertTrue(said("budget:steps").contains("limit"))
+    }
 }

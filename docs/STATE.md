@@ -732,4 +732,12 @@ page is left (`PanelRun`). Also: a clash over a submodule's version can be settl
 follow; Stop in the middle of a switch shows the branch that is open; a copy of a shortened chat is short as well (`CopiedRun`); the
 3D service is named and can be picked; and a failed download says that Delete takes what arrived.
 
+A fourteenth reading found nothing critical and two serious faults, fixed: on a full phone the search index waits for the next change
+and no longer closes the app, and connecting a Git host, or opening its builds, without a connection or with a mistyped address says
+so and no longer closes it either. Also: a search for several words finds each of them in the chat it opens; "Try again" on a command
+asks first and stays in its chat; a video that isn't started leaves nothing behind; a run that can't be heard any more can be let go;
+a loop that ran by itself says why it stopped; a loop that couldn't be kept keeps its draft; and flashing a board goes on when its
+page is left. Left as they are: a loop's spending is entered when the run ends, so one that Android cuts off is missing from the
+totals, and a scheduled loop that reads a page asks for its yes each time.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

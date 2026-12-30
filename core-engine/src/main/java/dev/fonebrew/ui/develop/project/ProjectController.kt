@@ -422,7 +422,7 @@ class ProjectController(
     fun resolveRegions(file: String, choices: Map<Int, ResolveChoice>) = act("Resolving $file") { git.resolveRegions(it, file, choices) }
 
     fun continueMerge(message: String?) {
-        act("Finishing") { _message.value = "Joined and committed, ${git.continueOperation(it, message, identity).take(10)}. Push when you're ready." }
+        act("Finishing") { _message.value = "Joined and committed, ${git.continueOperation(it, message, identity).take(10)}. Push when you're ready."; alsoInner(it) }
     }
 
     fun abortMerge(discardLocalChanges: Boolean) {

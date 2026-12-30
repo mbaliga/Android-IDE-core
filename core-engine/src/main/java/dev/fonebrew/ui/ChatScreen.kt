@@ -286,7 +286,7 @@ fun ChatScreen(
     LaunchedEffect(findRequest) {
         val incoming = findRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         findQuery = incoming
-        findOptions = InChatFindPresenter.FindOptions()
+        findOptions = InChatFindPresenter.FindOptions(anyWord = true)
         findOpen = true
         onFindRequestConsumed()
     }

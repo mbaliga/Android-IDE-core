@@ -755,13 +755,15 @@ fun LoopRoom(
                 val xml = BpmnArchive.write(toBpmnGraph(id, name, withObjective, edges.toList()))
                 val now = System.currentTimeMillis()
                 val existing = store.get(id)
-                store.save(
+                val kept = store.save(
                     Loop(
                         id = id, name = name, bpmnXml = xml,
                         state = existing?.state ?: LoopState.UNUSED,
                         createdAt = existing?.createdAt ?: now, updatedAt = now, lastRunAt = existing?.lastRunAt,
                     ),
                 )
+                // The draft stays when the loop couldn't be kept.
+                if (!kept) { savedNote = "This phone is full, so it isn't saved yet. Make some room and save it again"; showSave = false; return@SaveLoopSheet }
                 drafts.letGo(loopId ?: draftToken)
                 if (work.owner == draftToken) work.owner = id // the run follows its draft into the name it was saved under
                 loopId = id; loopName = name; asSaved = draft(); base = printOf(xml); showSave = false

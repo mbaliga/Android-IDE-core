@@ -262,7 +262,8 @@ class TermuxExecutionProvider(
             run.spool.excerpt(4096), run.queuedAt, run.startedAt, finished, "termux-job", run.grantId, run.command,
         )
         run.state = c.state; run.reason = c.reason ?: run.reason; run.since = finished
-        journal.put(entryOf(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code ?: (c as? RunSupervision.Conclusion.Cancelled)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048)))
+        // On a full phone the note is lost, and nothing else.
+        runCatching { journal.put(entryOf(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code ?: (c as? RunSupervision.Conclusion.Cancelled)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048))) }
         // Publish the receipt LAST: an observer that sees it may reconnect through a fresh provider at once, and must
         // find the final state already durable in the journal (otherwise a finished run reads as 'restarted').
         run.receipt = receipt

@@ -303,7 +303,7 @@ class SearchViewModel(
 
     fun clearRecentSearches() {
         // Local-first app, sensitive data: this deletes the rows, it doesn't hide them.
-        viewModelScope.launch(Dispatchers.IO) { database.searchQueries.clearSearchHistory() }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { database.searchQueries.clearSearchHistory() } }
     }
 
     /**
@@ -324,7 +324,8 @@ class SearchViewModel(
         }
         lastRecordedQuery = text
         viewModelScope.launch(Dispatchers.IO) {
-            database.transaction {
+            // What was searched for is nothing to fail over.
+            runCatching { database.transaction {
                 // Dedupe by exact query text: one row per distinct query, newest write wins.
                 database.searchQueries.deleteSearchHistoryFor(text)
                 database.searchQueries.insertSearchHistory(
@@ -334,7 +335,7 @@ class SearchViewModel(
                     opened_conv_id = openedConvId,
                 )
                 database.searchQueries.trimSearchHistory(HISTORY_KEEP)
-            }
+            } }
         }
     }
 

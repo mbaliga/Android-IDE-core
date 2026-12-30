@@ -91,8 +91,8 @@ object LoopSchedule {
     fun ended(t: LoopTiming, now: Long, outcome: String, went: Boolean): LoopTiming =
         t.copy(startedAt = 0, lastAt = now, outcome = outcome, went = went, on = t.on && t.every != LoopEvery.ONCE)
 
-    fun missed(t: LoopTiming, due: Long, zone: ZoneId): LoopTiming =
-        t.copy(handled = due, outcome = "Missed ${say(due, zone)}: this phone was off or Fonebrew was asleep.", went = false, on = t.on && t.every != LoopEvery.ONCE)
+    fun missed(t: LoopTiming, due: Long, zone: ZoneId, busy: Boolean = false): LoopTiming =
+        t.copy(handled = due, outcome = "Missed ${say(due, zone)}: " + if (busy) "another loop was still running, or waited for you." else "this phone was off or Fonebrew was asleep.", went = false, on = t.on && t.every != LoopEvery.ONCE)
 
     /** After Android closed the app in the middle of a run there is nothing left of it but its beginning. */
     fun cutOff(t: LoopTiming, zone: ZoneId): LoopTiming =
@@ -106,6 +106,9 @@ object LoopSchedule {
         result.stoppedBecause.startsWith(GraphRunner.OFF_COURSE) -> "Stopped: ${result.stoppedBecause.removePrefix(GraphRunner.OFF_COURSE).trim()}." to false
         result.stoppedBecause.startsWith(GraphRunner.REFUSED) -> "Stopped: you said no to ${result.stoppedBecause.removePrefix(GraphRunner.REFUSED).trim()}." to false
         result.stoppedBecause == "cancelled" -> "It was stopped." to false
+        result.stoppedBecause.startsWith("missing params:") -> "Not run: it still needs ${result.stoppedBecause.removePrefix("missing params:").trim()}. Open its time and fill that in." to false
+        result.stoppedBecause.startsWith("tool error") -> ("Stopped: a step failed" + result.stoppedBecause.substringAfter(": ", "").substringAfter(": ").take(160).trimEnd('.').let { if (it.isEmpty()) "." else ". $it." }) to false
+        result.stoppedBecause.startsWith("budget:") || result.stoppedBecause.startsWith("hit step cap") -> "Stopped at a limit you set for it." to false
         else -> "Stopped before the end." to false
     }
 

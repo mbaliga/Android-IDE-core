@@ -183,6 +183,7 @@ fun RunPanel() {
                 if (busy) "Running" else "Run", { begin() }, glyph = if (busy) null else HyleGlyph.PLAY,
                 enabled = !busy && target != null && command.isNotBlank() && (!usesProject || project != null),
             )
+            if (busy && run.unsure) WireButton("Stop following", onClick = { run.letGo(); status = "Fonebrew doesn't follow it any more. It may still be going." })
             if (busy && live != null) WireButton("Stop", onClick = {
                 val l = live
                 run.scope.launch {

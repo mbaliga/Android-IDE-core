@@ -101,7 +101,7 @@ class GuardedLauncher(
         return try {
             val handle = provider.start(provider.prepare(request))
             // the launcher records the receipt itself: a caller that stops listening cannot lose it
-            scope.launch { provider.observe(handle).collect { if (it is ExecutionEvent.ReceiptReady) receipts.persist(it.receipt) } }
+            scope.launch { provider.observe(handle).collect { if (it is ExecutionEvent.ReceiptReady) runCatching { receipts.persist(it.receipt) } } }
             Launch.Started(handle, provider)
         } catch (e: IllegalStateException) {
             Launch.Unavailable(e.message ?: "the runtime is not ready")

@@ -325,7 +325,8 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
     fun runRecipe(recipe: dev.fonebrew.domain.remote.ExecRequest, parse: ((String, Int) -> String)?) {
         val host = hosts.firstOrNull { it.alias == selected } ?: return
         running = true; outputBuf.setLength(0); output = ""; summary = null
-        scope.launch {
+        // Not in this page's own scope: leaving it would stop the board halfway.
+        container.workScope.launch {
             repo.exec(host, identityFor(host), store.knownHosts.value, recipe, { outputBuf.append(it); output = outputBuf.toString() }).fold(
                 { code -> summary = parse?.invoke(outputBuf.toString(), code) ?: if (code == 0) "Done" else "It ended with code $code" },
                 { summary = "That didn't work. " + dev.fonebrew.domain.net.Trouble.of(it, "The machine didn't do it.") + " If you have never connected to this machine, do it once in Settings, Dev." },
@@ -501,7 +502,8 @@ private fun UsbFlashPanel() {
     fun runFlash(overrideBoardCheck: Boolean) {
         val board = boards.firstOrNull { it.device.deviceName == selected }?.device ?: return
         busy = true; progress = "Asking for the USB cable"; mismatch = null
-        scope.launch {
+        // Not in this page's own scope: leaving it would stop the board halfway.
+        (ctx.applicationContext as FonebrewApp).container.workScope.launch {
             try {
                 if (!flasher.requestPermission(board)) { progress = "Android didn't let the app use the cable."; return@launch }
                 val uri = hexUri

@@ -367,7 +367,7 @@ private fun ZeroState(state: SearchPresenter.UiState, onApply: (String) -> Unit,
 private fun NoResults(state: SearchPresenter.UiState, onDropFacets: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
-            if (state.hasFacets) "Nothing matches with these filters." else "No chat, loop or task has these words.",
+            if (state.hasFacets) "Nothing matches with these filters." else "No chat has these words. For a loop or a to-do, type loop: or task: before them.",
             style = MaterialTheme.typography.bodyLarge, color = LocalHyleColors.current.textMid,
         )
         if (state.hasFacets) HylePill("Search without filters", onDropFacets, secondary = true)

@@ -142,7 +142,7 @@ class ProjectRunner(
         }
         // 2. mirror; a run that was abandoned a day ago and more gives back its room, and what it had installed
         runCatching { m.collectGarbage(ABANDONED_MINUTES) }
-        val mirrored = try { m.upload(project.workspace) } catch (e: WorkspaceMirror.MirrorException) { return ProjectLaunch.Unavailable(e.message ?: "The project couldn't be copied to Termux.") }
+        val mirrored = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { m.upload(project.workspace) } } catch (e: WorkspaceMirror.MirrorException) { return ProjectLaunch.Unavailable(e.message ?: "The project couldn't be copied to Termux.") }
         // 3. launch (authority is evaluated again here; the preflight above is not a permit)
         val state = MutableStateFlow<WriteBackState>(WriteBackState.Pending)
         // a per-project directory that outlives the run, for toolchain state (virtualenv, cargo target, npm prefix)

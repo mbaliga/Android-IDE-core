@@ -1371,10 +1371,11 @@ class ChatViewModel(
                     parent, Role.USER, ask.prompt, System.currentTimeMillis(),
                     metadata = picture?.let { mapOf(Conversations.ATTACHMENTS_KEY to Attachments.encode(listOf(Attachments.Attachment(it.path, it.mime)))) }.orEmpty() + (Conversations.ASKS_KEY to Conversations.ASKS_VIDEO),
                 )
-                repository.insert(asked)
-                embeddingLogger.onMessageInserted(asked)
+                // First, so that one that isn't started leaves nothing behind in the chat.
                 val job = makes.start(provider, ask)
                 started = true
+                repository.insert(asked)
+                embeddingLogger.onMessageInserted(asked)
                 val made = Nodes.child(
                     asked, Role.ASSISTANT, "A ${ask.seconds} second video from ${provider.name}.", System.currentTimeMillis(), modelId = "cloud:video:${provider.kind.name.lowercase()}",
                     metadata = dev.fonebrew.data.video.VideoJobs.metadata(job, provider.kind, ask.seconds),
@@ -1421,8 +1422,11 @@ class ChatViewModel(
         )
 
     /** Open a conversation from the map: land on the tip of its newest branch. */
-    fun openConversation(rootId: String, at: String = rootId, words: String = "") {
-        if (transient.value.genPhase != GenPhase.IDLE) return
+    fun openConversation(rootId: String, at: String = rootId, words: String = ""): Boolean {
+        if (transient.value.genPhase != GenPhase.IDLE) {
+            transient.value = transient.value.copy(error = "An answer is being written here. Wait for it or stop it, and open the other chat then.")
+            return false
+        }
         // Honest "most used" signal for the Conversations room: count the open here, where the
         // user actually opens a chat (on-device only; nothing leaves the device).
         session.recordConversationOpen(rootId)
@@ -1432,9 +1436,10 @@ class ChatViewModel(
             val tree = repository.tree()
             val leaf = tree.descendToLeaf(at) ?: return@launch
             // The newest branch may not be the one that holds the words this was found by.
-            moveLeaf(if (words.isBlank()) Voices.leafFor(tree, leaf) else tree.leafSaying(rootId, leaf) { dev.fonebrew.ui.search.InChatFindPresenter.find(listOf("" to it.content), words, dev.fonebrew.ui.search.InChatFindPresenter.FindOptions()).hits.isNotEmpty() })
+            moveLeaf(if (words.isBlank()) Voices.leafFor(tree, leaf) else tree.leafSaying(rootId, leaf) { dev.fonebrew.ui.search.InChatFindPresenter.find(listOf("" to it.content), words, dev.fonebrew.ui.search.InChatFindPresenter.FindOptions(anyWord = true)).hits.isNotEmpty() })
             recomputeStatusAsync()
         }
+        return true
     }
 
     /** A question put differently: its words go back to the box, and the answer to them starts a branch beside the old one. */
@@ -1546,14 +1551,17 @@ class ChatViewModel(
     private val _commandAsked = MutableStateFlow<String?>(null)
     val commandAsked: StateFlow<String?> = _commandAsked.asStateFlow()
     private val commandsAllowed = HashSet<String>()
+    /** The question that [commandAsked] is asked again for. */
+    private var commandAgain: MessageNode? = null
 
     fun runCommand() {
         val text = _commandAsked.value ?: return
         _commandAsked.value = null
         dev.fonebrew.ui.components.shellEscapeCommand(text)?.let { commandsAllowed += it }
-        send(text)
+        val again = commandAgain; commandAgain = null
+        if (again != null) sendShellEscape(text, again) else send(text)
     }
-    fun dropCommand() { _commandAsked.value?.let { _commandAsked.value = null; _givenBack.value = it } }
+    fun dropCommand() { _commandAsked.value?.let { _commandAsked.value = null; if (commandAgain == null) _givenBack.value = it; commandAgain = null } }
 
     /**
      * `!`-sigil shell escape (Jupyter/IPython convention): runs the rest of [text] as a single
@@ -1564,17 +1572,15 @@ class ChatViewModel(
      * The first time a command is sent it waits in [commandAsked] for a yes, since it can do whatever the app
      * can and "!" is easily typed by accident. The yes is for exactly that command, until the app closes.
      */
-    private fun sendShellEscape(text: String) {
+    private fun sendShellEscape(text: String, again: MessageNode? = null) {
         val command = dev.fonebrew.ui.components.shellEscapeCommand(text) ?: return
-        if (command !in commandsAllowed) { _commandAsked.value = text; return }
+        if (command !in commandsAllowed) { commandAgain = again; _commandAsked.value = text; return }
         viewModelScope.launch {
             stopRequested = false
             transient.value = transient.value.copy(error = null, genPhase = GenPhase.GENERATING)
             try {
                 val parent = activeLeafId.value?.let { repository.node(it) }
-                val userNode = Nodes.child(parent, Role.USER, text, System.currentTimeMillis())
-                repository.insert(userNode)
-                embeddingLogger.onMessageInserted(userNode)
+                val userNode = again ?: Nodes.child(parent, Role.USER, text, System.currentTimeMillis()).also { repository.insert(it); embeddingLogger.onMessageInserted(it) }
                 moveLeaf(userNode.id)
                 var output: String? = null
                 collectCancellable { output = shellExec(command, appContext.filesDir) }
@@ -1626,7 +1632,7 @@ class ChatViewModel(
         }
         val now = transient.value
         when {
-            dev.fonebrew.ui.components.shellEscapeCommand(question.content) != null -> { moveLeaf(question.parentId); sendShellEscape(question.content) }
+            dev.fonebrew.ui.components.shellEscapeCommand(question.content) != null -> sendShellEscape(question.content, question)
             asks == Conversations.ASKS_IMAGE && now.imageMode && now.pictureMaker != null -> sendImage(question.content, question)
             asks == Conversations.ASKS_OBJECT && now.object3dMode -> sendObject3d(question.content, now.object3dScope, question)
             asks != null -> {
@@ -2680,8 +2686,13 @@ class ChatViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Verdict-drag / chevron action: sets or replaces the verdict on [msgId] (annotation only — never moves, files, or archives the message; see the curation data-model KDoc for the patent-design-around this is deliberately shaped around). */
+    /** A mark on a message, and the like: when it can't be kept that is said, and nothing else ends. */
+    private fun small(work: suspend () -> Unit) = viewModelScope.launch {
+        try { work() } catch (e: CancellationException) { throw e } catch (e: Exception) { transient.value = transient.value.copy(error = Trouble.of(e, "That couldn't be kept. Try again.")) }
+    }
+
     fun setVerdict(msgId: String, grade: Int) {
-        viewModelScope.launch {
+        small {
             curationStore.setVerdict(msgId, grade)
             aarsoEventLog.record(
                 dev.fonebrew.domain.mirror.AarsoEventKind.VERDICT,
@@ -2692,12 +2703,12 @@ class ChatViewModel(
     }
 
     fun clearVerdict(msgId: String) {
-        viewModelScope.launch { curationStore.clearVerdict(msgId) }
+        small { curationStore.clearVerdict(msgId) }
     }
 
     /** Double-tap: pin the whole message, or un-pin if it's already pinned. */
     fun toggleMessageBookmark(msgId: String, kind: dev.fonebrew.domain.curation.BookmarkKind = dev.fonebrew.domain.curation.BookmarkKind.REFERENCE) {
-        viewModelScope.launch {
+        small {
             val result = curationStore.toggleMessageBookmark(msgId, kind)
             if (result != null) {
                 aarsoEventLog.record(
@@ -2711,7 +2722,7 @@ class ChatViewModel(
 
     /** Double-tap on a code block: pin that block specifically. */
     fun toggleBlockBookmark(msgId: String, blockIndex: Int) {
-        viewModelScope.launch { curationStore.toggleBlockBookmark(msgId, blockIndex) }
+        small { curationStore.toggleBlockBookmark(msgId, blockIndex) }
     }
 
     /** Curation sheet: "Mark branch as Version." */

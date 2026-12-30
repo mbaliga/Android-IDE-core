@@ -75,4 +75,12 @@ class InChatFindPresenterTest {
     @Test fun `step with no hits stays at -1`() {
         assertEquals(-1, InChatFindPresenter.step(hitCount = 0, currentIndex = -1, forward = true))
     }
+
+    @Test fun `words found by a search over all chats are found one by one where they don't stand together`() {
+        val rows = listOf("a" to "A hotel, please", "b" to "Not in Paris")
+        val any = InChatFindPresenter.FindOptions(anyWord = true)
+        assertEquals(listOf("a", "b"), InChatFindPresenter.find(rows, "paris hotel", any).hits.map { it.nodeId })
+        assertEquals("together comes first", 1, InChatFindPresenter.find(rows + ("c" to "a Paris hotel"), "paris hotel", any).hits.size)
+        assertEquals(0, InChatFindPresenter.find(rows, "paris hotel", InChatFindPresenter.FindOptions()).hits.size)
+    }
 }

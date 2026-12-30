@@ -163,6 +163,9 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         }))
     }
 
+    /** Why the last run broke off, in words. */
+    val said: String? get() = work.error
+
     /** Why [ask] can't start now, or null. */
     fun refusal(ask: LoopAsk): String? {
         val models = modelsFor(ask)

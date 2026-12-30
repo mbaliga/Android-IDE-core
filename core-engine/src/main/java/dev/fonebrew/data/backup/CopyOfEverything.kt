@@ -73,6 +73,8 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
                 failed
             } catch (e: org.json.JSONException) {
                 failed
+            } catch (e: java.io.EOFException) {
+                failed // it was broken off when it was made or copied
             } catch (e: java.io.IOException) {
                 dev.fonebrew.domain.net.Trouble.of(e, failed)
             } catch (e: Exception) {

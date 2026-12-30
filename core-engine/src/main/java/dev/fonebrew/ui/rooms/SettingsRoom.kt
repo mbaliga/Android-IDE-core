@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
+import dev.fonebrew.domain.net.Trouble
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -979,10 +980,8 @@ private fun BuildsSection() {
         var builds by remember(host.id) { mutableStateOf<List<Build>?>(null) }
         var loadError by remember(host.id) { mutableStateOf<String?>(null) }
         LaunchedEffect(host.id) {
-            if (!store.hasToken(host.id)) { loadError = "no token"; return@LaunchedEffect }
-            builds = runCatching { container.buildsRepo.listBuilds(host) }
-                .onFailure { loadError = it.message }
-                .getOrDefault(emptyList())
+            if (!store.hasToken(host.id)) { loadError = "${host.displayName} needs a token. Add one in Settings, Dev."; return@LaunchedEffect }
+            container.buildsRepo.look(host).let { (found, why) -> builds = found; if (found.isEmpty()) loadError = why }
         }
 
         Text(
@@ -1246,14 +1245,20 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        val fixed = CiTrigger.fixedWorkflows(host.kind)
-        val wResp = if (fixed == null) transport.execute(CiTrigger.listWorkflows(host, token)) else null
-        if (fixed != null) workflows = fixed
-        else if (wResp != null && wResp.code in 200..299) workflows = CiTrigger.parseWorkflows(wResp.body)
-        selectedWorkflow = workflows.firstOrNull { it.state == "active" } ?: workflows.firstOrNull()
-        val rResp = transport.execute(CiTrigger.listRuns(host, token))
-        if (rResp.code in 200..299) runs = CiTrigger.parseRuns(rResp.body, host.kind)
-        status = if (workflows.isEmpty() && runs.isEmpty()) "There are no builds here yet." else ""
+        try {
+            val fixed = CiTrigger.fixedWorkflows(host.kind)
+            val wResp = if (fixed == null) transport.execute(CiTrigger.listWorkflows(host, token)) else null
+            if (fixed != null) workflows = fixed
+            else if (wResp != null && wResp.code in 200..299) workflows = CiTrigger.parseWorkflows(wResp.body)
+            selectedWorkflow = workflows.firstOrNull { it.state == "active" } ?: workflows.firstOrNull()
+            val rResp = transport.execute(CiTrigger.listRuns(host, token))
+            if (rResp.code in 200..299) runs = CiTrigger.parseRuns(rResp.body, host.kind)
+            status = when {
+                workflows.isNotEmpty() || runs.isNotEmpty() -> ""
+                rResp.code in 200..299 || rResp.code == 404 -> "There are no builds here yet."
+                else -> "✗ " + Trouble.answered(host.displayName, rResp.code, Trouble.reasonIn(rResp.body))
+            }
+        } catch (e: java.io.IOException) { status = "✗ " + Trouble.of(e, "${host.displayName} couldn't be reached. Try again.") }
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -1298,15 +1303,17 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
                                 triggering = true
                                 status = "triggering…"
                                 scope.launch {
-                                    val resp = transport.execute(CiTrigger.dispatch(host, wf.id, host.branch, token))
-                                    if (resp.code in 200..299) {
-                                        status = "✓ triggered on ${host.branch}"
-                                        val r2 = transport.execute(CiTrigger.listRuns(host, token))
-                                        if (r2.code in 200..299) runs = CiTrigger.parseRuns(r2.body, host.kind)
-                                    } else {
-                                        status = if (host.kind == GitHostKind.GITHUB || host.kind == GitHostKind.GITEA) "✗ ${host.kind.label} didn't start it (${resp.code}). The file that describes this build has to allow starting it by hand: it needs the line workflow_dispatch under on."
-                                        else "✗ ${host.kind.label} didn't start it (${resp.code}). Check that the repository has a pipeline and that your token may run it."
-                                    }
+                                    try {
+                                        val resp = transport.execute(CiTrigger.dispatch(host, wf.id, host.branch, token))
+                                        if (resp.code in 200..299) {
+                                            status = "✓ triggered on ${host.branch}"
+                                            val r2 = transport.execute(CiTrigger.listRuns(host, token))
+                                            if (r2.code in 200..299) runs = CiTrigger.parseRuns(r2.body, host.kind)
+                                        } else {
+                                            status = if (host.kind == GitHostKind.GITHUB || host.kind == GitHostKind.GITEA) "✗ ${host.kind.label} didn't start it (${resp.code}). The file that describes this build has to allow starting it by hand: it needs the line workflow_dispatch under on."
+                                            else "✗ ${host.kind.label} didn't start it (${resp.code}). Check that the repository has a pipeline and that your token may run it."
+                                        }
+                                    } catch (e: java.io.IOException) { status = "✗ " + Trouble.of(e, "${host.displayName} couldn't be reached. Try again.") }
                                     triggering = false
                                 }
                             },
@@ -1483,20 +1490,24 @@ private fun GitConnectForm(
                         connecting = true; connectErr = null
                         val url = baseUrl.trim()
                         scope.launch {
-                            val uResp = transport.execute(GitLookupApi.whoAmI(kind, url, token))
-                            if (uResp.code !in 200..299) {
-                                connectErr = if (uResp.code == 401 || uResp.code == 403) "${kind.label} didn't accept that token." else "${kind.label} didn't answer as expected (${uResp.code})."
-                                connecting = false; return@launch
-                            }
-                            val user = runCatching { GitLookupApi.parseUser(uResp.body, kind) }.getOrElse {
-                                connectErr = it.message; connecting = false; return@launch
-                            }
-                            val rResp = transport.execute(GitLookupApi.listRepos(kind, url, token))
-                            val repos = if (rResp.code in 200..299) {
-                                runCatching { GitLookupApi.parseRepos(rResp.body, kind) }.getOrDefault(emptyList())
-                            } else emptyList()
-                            resolvedUser = user; repoList = repos; authorEmail = user.email
-                            step = ConnectStep.REPO_PICK; connecting = false
+                            try {
+                                val uResp = transport.execute(GitLookupApi.whoAmI(kind, url, token))
+                                if (uResp.code !in 200..299) {
+                                    connectErr = if (uResp.code == 401 || uResp.code == 403) "${kind.label} didn't accept that token." else "${kind.label} didn't answer as expected (${uResp.code})."
+                                    return@launch
+                                }
+                                val user = runCatching { GitLookupApi.parseUser(uResp.body, kind) }.getOrElse {
+                                    connectErr = Trouble.of(it, "${kind.label} gave an answer Fonebrew can't use."); return@launch
+                                }
+                                val rResp = transport.execute(GitLookupApi.listRepos(kind, url, token))
+                                val repos = if (rResp.code in 200..299) {
+                                    runCatching { GitLookupApi.parseRepos(rResp.body, kind) }.getOrDefault(emptyList())
+                                } else emptyList()
+                                resolvedUser = user; repoList = repos; authorEmail = user.email
+                                step = ConnectStep.REPO_PICK
+                            } catch (e: java.io.IOException) { connectErr = Trouble.of(e, "${kind.label} couldn't be reached. Check the address and the connection.")
+                            } catch (e: IllegalArgumentException) { connectErr = "That address isn't written right. It starts with https:// and names your server."
+                            } finally { connecting = false }
                         }
                     },
                     enabled = !connecting && if (byAddress) address.isNotBlank() && authorEmail.isNotBlank() && (token.isNotBlank() || kind == GitHostKind.PLAIN)

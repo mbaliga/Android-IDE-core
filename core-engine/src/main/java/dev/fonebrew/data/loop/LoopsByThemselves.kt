@@ -96,14 +96,18 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
             while (true) {
                 val now = System.currentTimeMillis()
                 val (t, due) = _kept.value.filter { it.startedAt == 0L }.firstNotNullOfOrNull { t -> LoopSchedule.due(t, now, zone())?.let { t to it } } ?: break
-                if (LoopSchedule.tooLate(due, now)) { put(LoopSchedule.missed(t, due, zone())); continue }
-                if (runner().busy) { later = true; break }
+                if (LoopSchedule.tooLate(due, now)) { put(LoopSchedule.missed(t, due, zone(), busy = keptWaiting.remove(t.loopId))); continue }
+                if (runner().busy) { keptWaiting += t.loopId; later = true; break }
+                keptWaiting -= t.loopId
                 run(t, due)
             }
         } finally {
             schedule(if (later) System.currentTimeMillis() + LoopSchedule.AGAIN_MS else null)
         }
     }
+
+    /** Loops whose time came while another one was at work. */
+    private val keptWaiting = HashSet<String>()
 
     private suspend fun run(t: LoopTiming, due: Long) {
         val loop = loops.get(t.loopId)
@@ -125,7 +129,7 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
                 jobs.finish(jobs.start(loop.name, "loop"), failed = true)
             } else {
                 val end = CompletableDeferred<GraphRunResult?>()
-                if (runner().start(ask) { end.complete(it) }) how = LoopSchedule.outcome(end.await())
+                if (runner().start(ask) { end.complete(it) }) how = end.await().let { r -> runner().said?.takeIf { r == null }?.let { it to false } ?: LoopSchedule.outcome(r) }
             }
         } finally {
             mine = null

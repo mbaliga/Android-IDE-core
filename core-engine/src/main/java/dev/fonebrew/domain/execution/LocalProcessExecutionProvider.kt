@@ -176,7 +176,8 @@ class LocalProcessExecutionProvider(
             run.spool.excerpt(4096), run.queuedAt, run.startedAt, finished, "local-process", run.request.authorityGrant.grantId, run.command,
         )
         run.state = c.state; run.reason = c.reason; run.since = finished
-        journal?.put(entry(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048)))
+        // On a full phone the note is lost, and nothing else.
+        runCatching { journal?.put(entry(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048))) }
         // Publish the receipt LAST: an observer that sees it may reconnect through a fresh provider at once, and must
         // find the final state already durable in the journal (otherwise a finished run reads as 'restarted').
         run.receipt = receipt
@@ -198,14 +199,14 @@ class LocalProcessExecutionProvider(
         emitAll(run.events.transformWhile { emit(it); it !is ExecutionEvent.ReceiptReady })
     }
 
-    override suspend fun cancel(handle: ExecutionHandle, mode: CancelMode): CancelResult {
-        val run = runs[handle.handleId] ?: return CancelResult(false, "no such run", ExecutionState.TARGET_STATE_UNKNOWN)
-        if (run.receipt != null) return CancelResult(false, "the run had already finished (${run.state})", run.state)
+    override suspend fun cancel(handle: ExecutionHandle, mode: CancelMode): CancelResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val run = runs[handle.handleId] ?: return@withContext CancelResult(false, "no such run", ExecutionState.TARGET_STATE_UNKNOWN)
+        if (run.receipt != null) return@withContext CancelResult(false, "the run had already finished (${run.state})", run.state)
         run.cancelRequested = true
         if (mode == CancelMode.FORCEFUL) run.process.destroyForcibly() else run.process.destroy()
         var stopped = run.process.waitFor(2, TimeUnit.SECONDS)
         if (!stopped && mode == CancelMode.COOPERATIVE) { run.process.destroyForcibly(); stopped = run.process.waitFor(2, TimeUnit.SECONDS) }
-        return if (stopped) {
+        if (stopped) {
             // let the supervisor conclude so the receipt exists before we answer
             val end = System.currentTimeMillis() + 2_000
             while (run.receipt == null && System.currentTimeMillis() < end) Thread.sleep(10)

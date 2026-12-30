@@ -306,8 +306,8 @@ fun RegularShell() {
             SearchOverlay(
                 viewModel = searchViewModel,
                 onOpenConversation = { rootId, findText ->
-                    chatViewModel.openConversation(rootId, words = findText)
-                    pendingFind = findText.takeIf { it.isNotBlank() }
+                    // While an answer is being written its chat stays open, and so there is nothing to find in it.
+                    if (chatViewModel.openConversation(rootId, words = findText)) pendingFind = findText.takeIf { it.isNotBlank() }
                     searchOpen = false
                     showTree = false
                     showLoops = false
