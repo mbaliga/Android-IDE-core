@@ -21,7 +21,8 @@ import java.util.Base64
  *  - **Conflict-aware write-back**: a changed file is written back only if the local file is still
  *    byte-identical to what was mirrored (compare-and-set on the content digest); a file edited
  *    meanwhile is reported as a conflict and left alone. New files never overwrite; deletions are
- *    applied only if the policy says so AND the local file is unchanged.
+ *    applied only if the policy says so AND the local file is unchanged AND Termux has said of that very
+ *    file that it is gone AND everything new came back, so half a rename never loses a file.
  *  - **The executable bit travels both ways**, so a script like `gradlew` can be run in the copy.
  *  - **What a project installs is kept** ([KEPT_DIRS]): it is far too large to carry over, and a run that
  *    installs something is only worth it if the next run finds it. Each such folder lives in [envDir] and is
@@ -142,18 +143,51 @@ class WorkspaceMirror(
                 is WsWrite.Conflict -> conflicts += path
             }
         }
-        if (policy.applyDeletes) for ((path, base) in m.files) {
-            if (path in remote) continue
-            val cur = try { ws.revisionOf(path) } catch (_: WorkspaceException) { null } ?: continue
-            if (cur == base.sha256) try { ws.delete(path); deleted += path } catch (e: WorkspaceException) { skipped += Skip(path, "failed: ${e.kind.name.lowercase()}") } else conflicts += path
+        if (policy.applyDeletes) {
+            val gone = gone(m.scratchDir, m.files.keys.filter { it !in remote })
+            val allCame = skipped.isEmpty()
+            for (path in gone) {
+                val cur = try { ws.revisionOf(path) } catch (_: WorkspaceException) { null } ?: continue
+                when {
+                    !allCame -> skipped += Skip(path, NOT_DELETED)
+                    cur != m.files.getValue(path).sha256 -> conflicts += path
+                    else -> try { ws.delete(path); deleted += path } catch (e: WorkspaceException) { skipped += Skip(path, "failed: ${e.kind.name.lowercase()}") }
+                }
+            }
+            // A folder that was deleted as a whole goes here too, if nothing else is in it.
+            val folders = deleted.flatMap { p -> generateSequence(p.substringBeforeLast('/', "")) { it.substringBeforeLast('/', "") }.takeWhile { it.isNotEmpty() }.toList() }.distinct()
+            for (d in gone(m.scratchDir, folders).sortedByDescending { it.length }) try { ws.delete(d) } catch (_: WorkspaceException) { }
         }
         return WriteBackReport(updated, created, deleted, conflicts, skipped)
     }
 
+    /** What the command left behind differently from how it found it, only looked at. For a run whose files stay there. */
+    suspend fun changed(m: Mirrored): List<String> {
+        val remote = manifest(m.scratchDir)
+        return (remote.filter { (p, r) -> p.split('/').none { it in EXCLUDED_DIRS } && m.files[p] != r }.keys + (m.files.keys - remote.keys)).sorted()
+    }
+
+    /** Which of [paths] Termux says are really gone. Not being in a list is no proof: a link may stand there now. */
+    private suspend fun gone(scratch: String, paths: List<String>): List<String> {
+        val out = ArrayList<String>()
+        var from = 0
+        while (from < paths.size) {
+            var to = from; var size = 0
+            while (to < paths.size && (to == from || size + paths[to].length < limits.chunkBytes / 4)) { size += paths[to].length + 1; to++ }
+            val part = paths.subList(from, to)
+            val said = step(listOf("-c", GONE, "_", scratch), part.joinToString("\n", postfix = "\n"), "say which files were deleted").stdout.lineSequence().filter { it.startsWith("G ") }.map { it.drop(2) }.toSet()
+            out += part.filter { it in said }
+            from = to
+        }
+        return out
+    }
+
     private suspend fun manifest(scratch: String): Map<String, FileRecord> {
-        val r = step(listOf("-c", MANIFEST, "_", scratch), null, "list the files")
+        // Termux gives back no more than 100 KB at once, so a long list is fetched piece by piece like any file.
+        val (sha, bytes) = step(listOf("-c", MANIFEST, "_", scratch), null, "list the files", timeoutMs = 300_000).stdout.trim().split(' ').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1)?.toLongOrNull() ?: throw MirrorException("The list of files from Termux arrived damaged.")) }
+        val list = if (bytes == 0L) "" else download(scratch, LIST, FileRecord(sha, bytes)).decodeToString()
         val out = LinkedHashMap<String, FileRecord>()
-        for (line in r.stdout.lineSequence()) {
+        for (line in list.lineSequence()) {
             if (!line.startsWith("F ")) continue
             val p = line.split(' ', limit = 5)
             if (p.size != 5 || p[1].length != 64 || p[3] != "x" && p[3] != "-") continue
@@ -215,6 +249,9 @@ class WorkspaceMirror(
         /** Of those, the ones that hold what somebody installed for the project. */
         val KEPT_DIRS = listOf("node_modules", ".venv", "venv")
 
+        private const val LIST = ".fb-list"
+        const val NOT_DELETED = "not deleted here, because not everything new could be brought back"
+
         private fun s(t: String) = t.trimIndent().replace('§', '$')
         fun sha256(b: ByteArray): String = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 
@@ -234,9 +271,18 @@ class WorkspaceMirror(
             find . -type d \( @EXCLUDED@ \) -prune -o -type f ! -name '.lease' ! -name '.fb-*' -print | sort | head -n 20000 | while IFS= read -r f; do
               h="§(sha256sum < "§f" | cut -d' ' -f1)"; n="§(wc -c < "§f" | tr -d ' ')"; x=-; [ -x "§f" ] && x=x
               printf 'F %s %s %s %s\n' "§h" "§n" "§x" "§{f#./}"
-            done
+            done > @LIST@
+            printf '%s %s\n' "§(sha256sum < @LIST@ | cut -d' ' -f1)" "§(wc -c < @LIST@ | tr -d ' ')"
             """,
-        ).replace("@EXCLUDED@", names(EXCLUDED_DIRS))
+        ).replace("@EXCLUDED@", names(EXCLUDED_DIRS)).replace("@LIST@", LIST)
+
+        /** Names one per line on stdin; gives back those where nothing stands any more. */
+        val GONE = s(
+            """
+            cd "§1" && [ -f .lease ] || exit 4
+            while IFS= read -r f; do if [ ! -e "./§f" ] && [ ! -L "./§f" ]; then printf 'G %s\n' "§f"; fi; done
+            """,
+        )
 
         private fun names(dirs: Collection<String>) = dirs.joinToString(" -o ") { "-name '$it'" }
 

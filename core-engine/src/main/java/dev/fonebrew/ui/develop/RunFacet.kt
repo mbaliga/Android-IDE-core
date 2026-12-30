@@ -180,7 +180,7 @@ fun RunPanel() {
         if (termux.value.step != dev.fonebrew.domain.runtime.termux.TermuxStep.READY && (target is RunTarget.Termux || !termuxInstalled && target is RunTarget.Local))
             SettingsLink(if (termuxInstalled) "Finish setting up Termux" else "Set up Termux", { settingUp = true }, "For Python, Node and compilers")
         if (settingUp) TermuxSetupSheet(termux, command) { settingUp = false }
-        if (target is RunTarget.Termux) Hint("Each run works on a copy. New and changed files come back when it succeeds, never over one you edited meanwhile. Packages it installs, such as node_modules, stay in Termux for the next run.")
+        if (target is RunTarget.Termux) Hint("Each run works on a copy. What it made, changed or deleted comes back when it succeeds, never over a file you edited meanwhile. Packages it installs, such as node_modules, stay in Termux for the next run.")
         if (usesProject) {
             if (projects.isEmpty()) Hint("Clone a project under Projects first.")
             else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -236,17 +236,9 @@ fun RunPanel() {
         Spacer(Modifier.height(8.dp))
         OutcomeBox(o)
     }
-    writeBack?.let { wb ->
+    writeBack?.let { wb -> if (wb == WriteBackState.Pending) "Waiting for the run to end before its files come back." else wb.said() }?.let {
         Spacer(Modifier.height(6.dp))
-        Hint(when (wb) {
-            WriteBackState.NotApplicable -> ""
-            WriteBackState.Pending -> "Files: waiting for the run to finish before copying results back."
-            is WriteBackState.Skipped -> "Files: ${wb.why}."
-            is WriteBackState.Failed -> "Files: could not be copied back. ${wb.why.trimEnd('.')}."
-            is WriteBackState.Done -> "Files: ${wb.report.updated.size} updated, ${wb.report.created.size} new" +
-                (if (wb.report.conflicts.isNotEmpty()) ", ${wb.report.conflicts.size} not written, because you changed them meanwhile (${wb.report.conflicts.take(3).joinToString()})" else "") +
-                (if (wb.report.skipped.isNotEmpty()) ", ${wb.report.skipped.size} skipped" else "") + "."
-        }.ifBlank { "" })
+        Hint(it)
     }
     if (output.isNotBlank()) {
         Spacer(Modifier.height(8.dp))

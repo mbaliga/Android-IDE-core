@@ -22,10 +22,40 @@ sealed interface WriteBackState {
     /** No files travel for this target (this phone runs in the project directory itself). */
     object NotApplicable : WriteBackState
     object Pending : WriteBackState
-    /** The run did not end in a way that makes its files worth bringing back (failed, cancelled, unknown). */
-    data class Skipped(val why: String) : WriteBackState
+    /** The run did not end in a way that makes its files worth bringing back (failed, cancelled, unknown). [left] are the files it had changed; null when that isn't known. */
+    data class Skipped(val why: String, val left: List<String>? = null) : WriteBackState
     data class Done(val report: WorkspaceMirror.WriteBackReport) : WriteBackState
     data class Failed(val why: String) : WriteBackState
+
+    /** What became of the files, for whoever asked for the run: a person, the agent or a loop. Null when there is nothing to tell. */
+    fun said(): String? = when (this) {
+        NotApplicable -> null
+        Pending -> "The files it changed are still being copied back from Termux."
+        is Failed -> "What it changed was not brought back. ${why.trimEnd('.')}."
+        is Skipped -> when {
+            left == null -> "What it changed, if anything, was not brought back, because $why."
+            left.isEmpty() -> null
+            else -> "What it changed was not brought back, because $why: ${some(left)}."
+        }
+        is Done -> listOfNotNull(
+            listOfNotNull(some("Changed", report.updated), some("New", report.created), some("Deleted", report.deleted)).joinToString(" ").ifEmpty { null },
+            report.conflicts.takeIf { it.isNotEmpty() }?.let { "Not brought back, because they were changed here while it ran: ${some(it)}." },
+            report.skipped.takeIf { it.isNotEmpty() }?.let { all ->
+                all.groupBy { reason(it.reason) }.map { (why, files) -> "Not brought back, because $why: ${some(files.map { it.path })}." }.joinToString(" ")
+            },
+        ).joinToString(" ").ifEmpty { null }
+    }
+
+    private fun some(word: String, files: List<String>) = if (files.isEmpty()) null else "$word: ${some(files)}."
+    private fun some(files: List<String>) = files.take(MOST).joinToString(", ") + if (files.size > MOST) " and ${files.size - MOST} more" else ""
+    private fun reason(r: String) = when {
+        r == WorkspaceMirror.NOT_DELETED -> "deleting them here waits until everything new can come back"
+        "per-file limit" in r -> "each is too large"
+        "total size" in r -> "together they are too large"
+        else -> "they couldn't be copied (${r.removePrefix("failed: ").replace('_', ' ')})"
+    }
+
+    private companion object { const val MOST = 12 }
 }
 
 sealed interface ProjectLaunch {
@@ -43,7 +73,7 @@ sealed interface ProjectLaunch {
  *  - **This phone**: the command runs in the project's own directory (same app, same files) — no copy.
  *  - **Termux**: authority is checked FIRST (nothing is copied for a run that would be refused), then the
  *    project is mirrored into a fresh per-run scratch directory, the command runs there, and on success the
- *    changes come back conflict-aware ([WorkspaceMirror.writeBack]); the scratch is discarded unless there
+ *    changes, what it deleted included, come back conflict-aware ([WorkspaceMirror.writeBack]); the scratch is discarded unless there
  *    were conflicts or the run's outcome is unknown (a possibly-still-running command keeps its files). A
  *    lease is refreshed while the run is alive so cleanup can never delete a live run's directory.
  * SSH and CI targets do not use project files from this phone.
@@ -54,7 +84,8 @@ class ProjectRunner(
     private val mirror: WorkspaceMirror?,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val leaseEveryMs: Long = 60_000,
-    private val writeBackPolicy: WorkspaceMirror.WriteBackPolicy = WorkspaceMirror.WriteBackPolicy(),
+    /** A command here deletes for good as well, and a person allowed this one, so what it deleted goes here too. */
+    private val writeBackPolicy: WorkspaceMirror.WriteBackPolicy = WorkspaceMirror.WriteBackPolicy(applyDeletes = true),
 ) {
     suspend fun run(project: ProjectRef, source: LaunchSource, target: RunTarget, command: String, args: List<String> = emptyList(), env: Map<String, String> = emptyMap(), wallClockSeconds: Long? = null, confirmation: Confirmation? = null): ProjectLaunch {
         val base = LaunchRequest(source, target, command, args, null, env, wallClockSeconds, projectLabel = project.label)
@@ -108,8 +139,12 @@ class ProjectRunner(
                     WriteBackState.Done(report)
                 } catch (e: WorkspaceMirror.MirrorException) { WriteBackState.Failed(e.message ?: "The results couldn't be copied back.") }
             }
-            ExecutionExitState.TARGET_STATE_UNKNOWN, null -> state.value = WriteBackState.Skipped("the outcome is unknown; Termux's copy of the files was kept")
-            else -> { state.value = WriteBackState.Skipped("the command did not succeed, so its files were not copied back"); runCatching { m.discard(mirrored.runId) } }
+            ExecutionExitState.TARGET_STATE_UNKNOWN, null -> state.value = WriteBackState.Skipped("how it ended isn't known, so Termux keeps its copy of the files")
+            else -> {
+                val left = try { m.changed(mirrored) } catch (_: WorkspaceMirror.MirrorException) { null }
+                state.value = WriteBackState.Skipped(if (exit == ExecutionExitState.CANCELLED) "the command was stopped" else "the command did not succeed", left)
+                runCatching { m.discard(mirrored.runId) }
+            }
         }
     }
 

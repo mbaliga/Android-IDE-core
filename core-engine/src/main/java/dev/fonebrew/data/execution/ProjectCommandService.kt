@@ -89,13 +89,15 @@ class ProjectCommandService(
                 val rc = receipt
                 // Files a Termux run changed come back after it ends; whoever reads next must see them.
                 if (rc != null) withTimeoutOrNull(60_000L) { r.writeBack.first { it !is dev.fonebrew.domain.execution.WriteBackState.Pending } }
+                // Above what it printed, since a long log gets cut from below.
+                fun head() = "${rc!!.exitState.name.lowercase().replace('_', ' ')} on ${t.label}\n" + r.writeBack.value.said()?.let { "$it\n" }.orEmpty()
                 if (done == null || rc == null) CommandOutcome(CommandOutcome.Kind.STILL_RUNNING, "the command is still running after $waitSeconds seconds; it keeps running and its result is recorded when it ends. Do not start it again.")
                 else if (CommandPort.describe(rc.exitState) == CommandOutcome.Kind.FAILED) {
                     val said = rc.logs.excerpt.orEmpty()
                     // Nothing about the code was learned, so it doesn't count as a failure of the code.
                     r.missing(said)?.let { CommandOutcome(CommandOutcome.Kind.UNAVAILABLE, "${it.words}\nThis is not a fault in the code, so don't change the code for it.\n$said") }
-                        ?: CommandOutcome(CommandOutcome.Kind.FAILED, "${rc.exitState.name.lowercase().replace('_', ' ')} on ${t.label}\n" + said.ifEmpty { "(no output)" })
-                } else CommandOutcome(CommandPort.describe(rc.exitState), "${rc.exitState.name.lowercase().replace('_', ' ')} on ${t.label}\n" + (rc.logs.excerpt ?: "(no output)"))
+                        ?: CommandOutcome(CommandOutcome.Kind.FAILED, head() + said.ifEmpty { "(no output)" })
+                } else CommandOutcome(CommandPort.describe(rc.exitState), head() + (rc.logs.excerpt ?: "(no output)"))
             }
         }
     }
