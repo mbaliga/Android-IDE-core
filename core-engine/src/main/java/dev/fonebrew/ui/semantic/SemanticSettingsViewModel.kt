@@ -41,7 +41,8 @@ class SemanticSettingsViewModel(app: Application, private val container: dev.fon
         settings.enabled, settings.modelFile, settings.paused, models.models, service.status,
     ) { _, _, _, _, _ -> Unit }
         .combine(container.downloadCenter.active) { _, active ->
-            val downloads = active.filterKeys { it.startsWith(DL_PREFIX) }
+            active.filterKeys { it.startsWith(DL_PREFIX) }.values.firstNotNullOfOrNull { it.progress.error }?.let { message.value = it }
+            val downloads = active.filterKeys { it.startsWith(DL_PREFIX) }.filterValues { !it.failed }
                 .mapKeys { it.key.removePrefix(DL_PREFIX) }
                 .mapValues { it.value.progress.fraction }
             current(downloads)

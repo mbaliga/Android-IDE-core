@@ -58,8 +58,8 @@ class CiActionsExecutionProvider(
     private val host: GitHost,
     private val token: String,
     private val transport: GitTransport,
-    private val pollIntervalMillis: Long = 500,
-    private val correlationAttempts: Int = 5,
+    private val pollIntervalMillis: Long = 3_000,
+    private val correlationAttempts: Int = 40,
     private val idGenerator: () -> String = { "exec_" + IdGenerator.generate() },
     private val now: () -> Instant = Instant::now,
     private val journal: CiRunJournal = MemoryCiRunJournal(),
@@ -102,7 +102,7 @@ class CiActionsExecutionProvider(
         val source = if (pinnedSource == null || pinnedSource == head) head else resolveCommit(pinnedSource)
         require(pinnedSource == null || source == pinnedSource) { "The requested commit did not resolve" }
 
-        val run = CiRunRecord(
+        var run = CiRunRecord(
             hostId = host.id, repository = repository, requestId = request.id, targetId = request.targetId,
             handleId = idGenerator(), reconnectToken = "ci_" + newNonce(), workflowId = workflow,
             ref = ref, sourceSha = source, dispatchHeadSha = head, actorId = actor, nonce = newNonce(),
@@ -110,7 +110,18 @@ class CiActionsExecutionProvider(
         )
         withContext(Dispatchers.IO) { journal.save(run) }
 
-        val response = execute(CiTrigger.dispatchCorrelated(host, workflow.toString(), ref, token, run.nonce, source))
+        // The newest run there is now, should this workflow not take the mark that tells ours apart.
+        val newest = execute(CiTrigger.correlatedRuns(host, token, workflow.toString(), ref, head))
+            ?.takeIf { it.code == 200 }?.let { r -> CiTrigger.parseRuns(r.body, host.kind).maxOfOrNull { it.id } ?: 0L }
+        var response = execute(CiTrigger.dispatchCorrelated(host, workflow.toString(), ref, token, run.nonce, source))
+        // An ordinary workflow declares no inputs, and GitHub starts nothing when it is sent some. Then it is started plainly.
+        if (response?.code == 422 && "nexpected inputs" in response.body) {
+            require(source == head) { "That workflow can only run the newest commit of $ref." }
+            require(newest != null) { "Your Git host didn't say which runs there are already, so nothing was started. Try again." }
+            run = run.copy(after = newest)
+            withContext(Dispatchers.IO) { journal.save(run) }
+            response = execute(CiTrigger.dispatch(host, workflow.toString(), ref, token))
+        }
         if (response != null && response.code in 400..499 && response.code !in setOf(408, 429)) {
             error("The run wasn't started. " + dev.fonebrew.domain.net.Trouble.answered(host.displayName, response.code, dev.fonebrew.domain.net.Trouble.reasonIn(response.body)))
         }
@@ -179,7 +190,11 @@ class CiActionsExecutionProvider(
         }
         val response = execute(CiTrigger.correlatedRuns(host, token, run.workflowId.toString(), run.ref, run.dispatchHeadSha))
         if (response?.code != 200) return null
-        val match = CiTrigger.parseRuns(response.body, host.kind).filter(run::matches).singleOrNull() ?: return null
+        val found = CiTrigger.parseRuns(response.body, host.kind).filter(run::matches)
+        val match = (if (run.after == null) found.singleOrNull() else {
+            val others = withContext(Dispatchers.IO) { journal.records() }.filter { it.reconnectToken != run.reconnectToken }.mapNotNull { it.runId }
+            found.filter { it.id !in others }.minByOrNull { it.id }
+        }) ?: return null
         val stored = update(run.reconnectToken) { previous ->
             if (previous.runId == null) previous.copy(runId = match.id) else previous
         }

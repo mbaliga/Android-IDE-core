@@ -22,6 +22,17 @@ class PrivateFilesTest {
             assertFalse(t, PrivateFiles.byText(t))
     }
 
+    @Test fun aSettingWithoutQuotesCountsAndAWordThatBeginsLikeAKeyDoesNot() {
+        for ((p, t) in listOf(
+            "application.properties" to "a=1\nspring.datasource.password=Tr0ub4dor3xyz99\n", "docker-compose.yml" to "  environment:\n    POSTGRES_PASSWORD: Tr0ub4dor3xyz99\n",
+            "notes" to "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPL3KEY", "run.sh" to "export API_KEY=abc123def456ghi", "a.kt" to "val k = \"sk-proj-abcd1234efgh5678ijkl\"",
+        )) assertTrue(p, PrivateFiles.byText(t, p))
+        for ((p, t) in listOf(
+            "lib.rs" to "#[serde(skip_serializing_if = \"Option::is_none\")]", "a.css" to ".sk-loading-dots-animation1 {} .skeleton-loader-animation {}", "p.kt" to "fun skipWhitespaceAndComments() {}",
+            "ci.yml" to "run: ./gradlew --skip-integration-tests\n  token: \${{ secrets.TOKEN1234 }}", "k8s.yaml" to "secretName: my-app-secret-v2\n", "a.py" to "password = settings1.password2", "conf.toml" to "token_limit = 128000\ntoken = changeme",
+        )) assertFalse(p, PrivateFiles.byText(t, p))
+    }
+
     @Test fun aFileIsAskedAboutOnceAndANoIsKept() = runBlocking {
         val asked = ArrayList<String>()
         val repo = PrivateFiles.guard(FakeFiles(mapOf(".env" to "K=1", "a.kt" to "fun a()", "b.env" to "K=2", "mine.env" to "K=3")), setOf("mine.env")) { p, _ -> asked += p; p == "b.env" }

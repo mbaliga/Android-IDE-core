@@ -68,7 +68,11 @@ private class EditorState(val file: OpenFile, val session: DocumentSession) {
     fun type(v: TextFieldValue) {
         if (fixed) return
         field = v
-        if (v.text != session.text) { session.setText(v.text, System.currentTimeMillis()); note = null }
+        if (v.text != session.text) {
+            session.setText(v.text, System.currentTimeMillis()); note = null
+            // In a file with Windows line ends, Enter becomes one of those.
+            session.text.let { t -> if (t != v.text) field = TextFieldValue(t, TextRange((v.selection.end + t.length - v.text.length).coerceIn(0, t.length))) }
+        }
         dirty = session.isDirty
     }
 

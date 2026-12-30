@@ -53,6 +53,8 @@ class DownloadCenter(private val context: Context, private val metered: () -> Bo
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = HashMap<String, Job>()
+    /** Ones told to stop that may still be writing. The next one for the same file waits for them. */
+    private val stopping = HashMap<String, Job>()
     /** Downloads the person said yes to on a connection that counts. It holds until the file is here or given up. */
     private val saidYes = HashSet<String>()
 
@@ -86,7 +88,9 @@ class DownloadCenter(private val context: Context, private val metered: () -> Bo
         if (request.picked == null && BigDownload.asks(metered(), id in saidYes, request.sizeBytes, resumeFrom)) { _ask.value = Ask(request, resumeFrom); return }
         _active.update { it + (id to State(request, ModelDownloader.Progress(resumeFrom, 0))) }
         DownloadService.start(context)
+        val before = stopping.remove(id)
         jobs[id] = scope.launch {
+            before?.join()
             (request.picked?.let { downloader.copyIn(it, fileName) } ?: downloader.download(url, fileName)).collect { p ->
                 _active.update { it + (id to State(request, p)) }
             }
@@ -108,7 +112,8 @@ class DownloadCenter(private val context: Context, private val metered: () -> Bo
     @Synchronized
     fun pause(id: String) {
         val state = _active.value[id]?.takeIf { it.running } ?: return
-        jobs.remove(id)?.cancel()
+        jobs.remove(id)?.let { it.cancel(); stopping[id] = it }
+        state.request.downloader.hangUp(state.request.fileName)
         _active.update { it + (id to state.copy(paused = true)) }
         stopServiceIfIdle()
     }
@@ -128,9 +133,12 @@ class DownloadCenter(private val context: Context, private val metered: () -> Bo
     /** User cancel: stop the transfer and discard the partial file. */
     @Synchronized
     fun cancel(id: String) {
-        jobs.remove(id)?.cancel()
+        val job = jobs.remove(id)?.also { it.cancel() } ?: stopping[id]
         saidYes -= id
-        _active.value[id]?.request?.let { it.downloader.discardPart(it.fileName) }
+        _active.value[id]?.request?.let { r ->
+            r.downloader.hangUp(r.fileName)
+            stopping[id] = scope.launch { job?.join(); r.downloader.discardPart(r.fileName) }
+        }
         _active.update { it - id }
         stopServiceIfIdle()
     }

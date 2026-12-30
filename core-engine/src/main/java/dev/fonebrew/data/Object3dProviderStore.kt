@@ -58,6 +58,27 @@ class Object3dProviderStore(context: Context) {
 
     fun hasApiKey(id: String): Boolean = prefs.contains("key_$id")
 
+    /** One the service is still making: where it was asked for, and since when. The words stay in the chat. */
+    data class Making(val providerId: String, val jobId: String, val nodeId: String, val startedAt: Long)
+
+    @Synchronized
+    fun making(): List<Making> = runCatching {
+        val a = JSONArray(prefs.getString("making", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Making(it.getString("provider"), it.getString("job"), it.getString("node"), it.getLong("since")) }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    fun keepMaking(m: Making) = write(making().filter { it.jobId != m.jobId } + m)
+
+    @Synchronized
+    fun doneMaking(m: Making) = write(making().filter { it.jobId != m.jobId })
+
+    private fun write(all: List<Making>) {
+        val a = JSONArray()
+        all.forEach { a.put(JSONObject().put("provider", it.providerId).put("job", it.jobId).put("node", it.nodeId).put("since", it.startedAt)) }
+        prefs.edit().putString("making", a.toString()).apply()
+    }
+
     fun newId(): String = UUID.randomUUID().toString()
 
     private fun persist(list: List<Object3dProviderConfig>) {

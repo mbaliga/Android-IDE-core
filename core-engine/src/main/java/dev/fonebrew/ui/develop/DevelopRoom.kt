@@ -163,7 +163,7 @@ internal fun BuildsFacet() {
 
     Text("${host.owner}/${host.repo}", style = MaterialTheme.typography.titleSmall)
     Text(
-        "What your Git host has built, ready to install on this phone.",
+        if (dev.fonebrew.flavor.InvocationFeatures.INSTALLS_BUILDS) "What your Git host has built, ready to install on this phone." else "What your Git host has built. This version of Fonebrew can't install them. Open them on your Git host.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -196,6 +196,7 @@ internal fun BuildsFacet() {
                     val url = container.buildsRepo.findApkUrl(build)
                     val p = prog
                     when {
+                        !dev.fonebrew.flavor.InvocationFeatures.INSTALLS_BUILDS -> {}
                         url == null -> Hint("There is no file to install")
                         p == null -> WireButton("Install") {
                             prog = 0f

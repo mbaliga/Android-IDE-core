@@ -49,6 +49,11 @@ class ModelDownloader(
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
+    private val calls = java.util.concurrent.ConcurrentHashMap<String, okhttp3.Call>()
+
+    /** Ends the connection for [fileName], so a transfer that waits for its next bytes stops at once. */
+    fun hangUp(fileName: String) { calls[fileName]?.cancel() }
+
     fun partFile(fileName: String): File = File(targetDir, "$fileName.part")
 
     /** Explicit user cancel is the one moment the partial file is discarded. */
@@ -94,7 +99,7 @@ class ModelDownloader(
         }
 
         try {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).also { calls[fileName] = it }.execute().use { response ->
                 val etag = response.header("ETag")
                 val dated = response.header("Last-Modified")
                 if (DownloadResume.changed(response.code, from, etag, dated)) return false
@@ -129,6 +134,8 @@ class ModelDownloader(
                 val total = body.contentLength().let { if (it >= 0) it + resumedFrom else it }
                 val type = response.header("Content-Type")
                 DownloadResume.problem(1, 1, type)?.let { emit(Progress(partBytes, 0, error = it)); return@use }
+                if (total > 0) noRoom(total - resumedFrom)?.let { emit(Progress(partBytes, total, error = it)); return@use }
+                val whole = DownloadResume.fingerprint(generateSequence(response) { it.priorResponse }.map { it.header("X-Linked-ETag") }.toList())
                 // Before the first byte, or a file broken off here would be gone on with later as if it were still the same.
                 if (!append) originFile(fileName).writeText(DownloadResume.Origin(url, DownloadResume.Origin.mark(etag, dated)).encode())
                 body.byteStream().use { input ->
@@ -136,6 +143,7 @@ class ModelDownloader(
                         val buf = ByteArray(1 shl 16)
                         var lastEmit = downloaded
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val n = input.read(buf)
                             if (n < 0) break
                             output.write(buf, 0, n)
@@ -151,6 +159,9 @@ class ModelDownloader(
                 val problem = DownloadResume.problem(downloaded, total, type)
                 if (problem != null) {
                     emit(Progress(downloaded, total, error = problem))
+                } else if (part.length() != downloaded || (whole != null && sha256(part) != whole)) {
+                    discardPart(fileName)
+                    emit(Progress(0, total, error = "The file didn't arrive the way it was sent, so it was thrown away. Try again."))
                 } else if (part.renameTo(target)) {
                     originFile(fileName).delete()
                     onSaved()
@@ -162,11 +173,21 @@ class ModelDownloader(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             // Never let a network/IO failure crash the app — surface it. The .part
             // stays on disk so a retry resumes instead of starting over.
             emit(Progress(partBytes, 0, error = Trouble.of(e, "The download stopped. Try again and it goes on from there.")))
         }
         return true
+    }
+
+    private suspend fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1 shl 20)
+            while (true) { currentCoroutineContext().ensureActive(); val n = input.read(buf); if (n < 0) break; digest.update(buf, 0, n) }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     /** Why [size] more bytes don't fit here, or null. */

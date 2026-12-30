@@ -193,6 +193,7 @@ fun RunPanel() {
                 WireButton("ci.yml", selected = command == RunCommandPresets.DEFAULT_CI_WORKFLOW, enabled = !busy, onClick = { command = RunCommandPresets.DEFAULT_CI_WORKFLOW })
                 WireButton("Build Fonebrew", selected = command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW, enabled = !busy, onClick = { command = dev.fonebrew.domain.builds.SelfBuild.WORKFLOW })
             }
+            if (command != dev.fonebrew.domain.builds.SelfBuild.WORKFLOW) Hint("Any workflow that may be started by hand, on: workflow_dispatch in its file.")
             if (command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW) Hint("Builds, tests and signs this app at the latest commit of ${(target as RunTarget.Ci).host.branch}. It never publishes. Find it under Builds when it finishes.")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

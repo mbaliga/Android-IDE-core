@@ -96,6 +96,16 @@ class ModelDownloaderTest {
         assertArrayEquals(file, model.readBytes()); assertEquals(1, ranges.size)
     }
 
+    @Test fun aFileThatIsNotWhatTheHostSaysItIsIsThrownAway() {
+        val right = java.security.MessageDigest.getInstance("SHA-256").digest(file).joinToString("") { "%02x".format(it) }
+        answer = { x, _ -> send(x, 200, file.copyOf().also { it[4_000] = 99 }, "X-Linked-ETag" to "\"$right\"") }
+        val end = get()
+        assertFalse(end.done); assertTrue(end.error!!, "thrown away" in end.error!!)
+        assertFalse(model.exists()); assertFalse(File(dir, "m.gguf.part").exists()); assertEquals(0, saved)
+        answer = { x, _ -> send(x, 200, file, "X-Linked-ETag" to "\"$right\"") }
+        assertTrue(get().done); assertArrayEquals(file, model.readBytes())
+    }
+
     @Test fun aWebPageIsNotAModel() {
         answer = { x, _ -> send(x, 200, "<html>Sign in</html>".toByteArray(), "Content-Type" to "text/html; charset=utf-8") }
         val end = get()

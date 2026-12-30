@@ -55,17 +55,23 @@ fun ConflictPanel(c: ProjectController, st: ProjectStatus, snapshot: ConflictSna
         HylePanel(Modifier.fillMaxWidth()) {
             Text("${f.file.path}, ${f.file.resolution.label}", style = MaterialTheme.typography.labelMedium)
             if (f.file.resolution == FileResolution.RESOLVED) return@HylePanel
+            when (f.file.code) {
+                "UD" -> Hint("You changed this file, and theirs deletes it.")
+                "DU" -> Hint("You deleted this file, and theirs changes it.")
+                "AA" -> Hint("Both of you added a file with this name.")
+            }
+            if (!f.file.textual && f.file.code !in setOf("UD", "DU")) Hint("This isn't text, so it is one or the other as a whole.")
             val chosen = remember(f.file.path, f.regions.size) { mutableStateMapOf<Int, ResolveChoice>() }
             f.regions.forEach { r ->
                 Spacer(Modifier.height(6.dp))
                 Text("Place ${r.index + 1}", style = MaterialTheme.typography.labelSmall)
                 Hint("Mine:")
-                Text(r.oursText.ifEmpty { "(nothing)" }.take(1200), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                Text(shown(r.oursText), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                 Hint("Theirs:")
-                Text(r.theirsText.ifEmpty { "(nothing)" }.take(1200), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                Text(shown(r.theirsText), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                 r.baseText?.let { b ->
                     Hint("Before either:")
-                    Text(b.ifEmpty { "(nothing)" }.take(1200), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                    Text(shown(b), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(ResolveChoice.OURS to "Keep mine", ResolveChoice.THEIRS to "Take theirs", ResolveChoice.BOTH to "Both").forEach { (ch, label) ->
@@ -78,8 +84,8 @@ fun ConflictPanel(c: ProjectController, st: ProjectStatus, snapshot: ConflictSna
                 if (f.file.textual && f.regions.isNotEmpty()) {
                     WireButton("Use these", enabled = busy == null && chosen.size == f.regions.size, onClick = { c.resolveRegions(f.file.path, chosen.toMap()) })
                 }
-                WireButton("All mine", enabled = busy == null, onClick = { c.resolveFile(f.file.path, ResolveChoice.OURS) })
-                WireButton("All theirs", enabled = busy == null, onClick = { c.resolveFile(f.file.path, ResolveChoice.THEIRS) })
+                WireButton(if (f.file.code == "DU") "Delete it" else if (f.file.code == "UD") "Keep mine" else "All mine", enabled = busy == null, onClick = { c.resolveFile(f.file.path, ResolveChoice.OURS) })
+                WireButton(if (f.file.code == "UD") "Delete it" else if (f.file.code == "DU") "Take theirs" else "All theirs", enabled = busy == null, onClick = { c.resolveFile(f.file.path, ResolveChoice.THEIRS) })
             }
             if (f.file.textual && f.regions.isNotEmpty() && chosen.size < f.regions.size) Hint("${chosen.size} of ${f.regions.size} places chosen.")
         }
@@ -94,8 +100,16 @@ fun ConflictPanel(c: ProjectController, st: ProjectStatus, snapshot: ConflictSna
     }
     if (unresolved > 0 && op.ready) Hint("You can finish once every file is settled.")
     if (confirmAbort) AskSheet(
-        "Go back to before the pull?", "Your files become what they were. If you changed any since, it stops and says which.",
+        "Go back to before you joined them?", "Your files become what they were. If you changed any since, it stops and says which.",
         "Go back", { c.abortMerge(false); confirmAbort = false }, { confirmAbort = false },
         other = "Go back and drop what I changed since" to { c.abortMerge(true); confirmAbort = false },
     )
 }
+
+/** One side of a place, cut where it gets long, and it says so. */
+private fun shown(text: String): String = when {
+    text.isEmpty() -> "(nothing)"
+    text.length <= SHOWN -> text
+    else -> text.take(SHOWN) + "\n(${text.length - SHOWN} more characters)"
+}
+private const val SHOWN = 4_000

@@ -226,7 +226,7 @@ private fun buildHandoff(rows: List<TreeOutline.Row>): String = buildString {
             if (r.node.metadata.containsKey(Conversations.IMAGE_KEY)) "(image)" else "…"
         }
         appendLine("## $who")
-        appendLine(body.take(1500))
+        appendLine(if (body.length <= 1500) body else body.take(1500) + "\n(cut here, ${body.length - 1500} more characters)")
         appendLine()
     }
 }

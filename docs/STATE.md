@@ -657,4 +657,10 @@ restart; a shared picture is attached; photos are turned upright before anything
 and hangs up; search knows the names chats were given and opens the branch that holds the words. Left for the owner: whether a
 chat can be deleted. Archived chats now say what archiving doesn't do.
 
+A fifth reading found six, fixed: the check for keys knows the shapes services give out and settings without quotes, and says so when
+nobody can be asked (`KeyShapes`, `PrivateFiles`); Stop ends a summary; a 3D object a service is still making is looked for again
+instead of being given up (`Object3dProviderStore.Making`); builds on a Git host start any workflow that may be started by hand,
+not only one that takes the app's mark; the terminal has the keys a phone lacks; a paused download is over before it goes on, and
+what arrives is checked against the host's fingerprint where there is one.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

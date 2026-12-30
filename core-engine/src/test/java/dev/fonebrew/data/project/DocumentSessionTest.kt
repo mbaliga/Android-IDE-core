@@ -139,4 +139,24 @@ class DocumentSessionTest {
         assertTrue(out is SaveOutcome.Unrepresentable)
         assertArrayEquals(byteArrayOf(0x63, 0xE9.toByte(), 0x0A), File(root, "l1.txt").readBytes())
     }
+
+    @Test fun `typing is taken back a stretch at a time, not letter by letter`() {
+        ws.write("a.txt", "one\n".toByteArray())
+        val s = open("a.txt").session; var at = 1_000L
+        for (t in listOf("one\nt", "one\ntw", "one\ntwo")) { s.setText(t, at); at += 100 }
+        s.setText("one\ntwo\n", at); at += 100
+        for (t in listOf("one\ntwo\n3", "one\ntwo\n34")) { s.setText(t, at); at += 100 }
+        for (t in listOf("one\ntwo\n3", "one\ntwo\n")) { s.setText(t, at); at += 100 }
+        s.undo(); assertEquals("one\ntwo\n34", s.text)
+        s.undo(); assertEquals("one\ntwo\n", s.text)
+        s.undo(); assertEquals("one\ntwo", s.text)
+        s.undo(); assertEquals("one\n", s.text)
+    }
+
+    @Test fun `Enter in a file with Windows line ends writes one of those`() {
+        ws.write("a.txt", "one\r\ntwo\r\n".toByteArray())
+        val s = open("a.txt").session
+        s.setText("one\n\r\ntwo\r\n", 1)
+        assertEquals("one\r\n\r\ntwo\r\n", s.text)
+    }
 }

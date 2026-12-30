@@ -269,9 +269,12 @@ class AgentRepoRunner(
         if (spec.isOnDevice) chatIsQuiet()
         engine.loadWhenFree(spec.modelPath ?: "(dev)", spec.contextWindow)
         val fitting = budgets.fitting(spec.contextWindow)
+        val keptHere = LinkedHashSet<String>()
         // What would leave this phone is asked about when it may hold a key; the files the person picked for the run are their own word.
-        val seen = if (spec.isOnDevice) repo else dev.fonebrew.domain.agent.PrivateFiles.guard(repo, picks.filter { !it.isDir }.mapTo(HashSet()) { it.path }) { path, why ->
-            gate.approve(dev.fonebrew.domain.agent.ConsentRequest(READ_PRIVATE, dev.fonebrew.domain.agent.SideEffect.NETWORK, "path=$path", null, dev.fonebrew.domain.agent.Asking(path, "$why ${spec.displayName.removePrefix("☁").trim()} runs in the cloud and would get all of it.")))
+        val seen = if (spec.isOnDevice) repo else dev.fonebrew.domain.agent.PrivateFiles.guard(repo, picks.filter { !it.isDir }.mapTo(HashSet()) { it.path }, if (gate === ConsentGate.DENY_ALL) NOBODY_TO_ASK else NOT_GIVEN) { path, why ->
+            // Nobody is there to ask while it suggests changes, so the file stays here and the person reads how to let it be read.
+            if (gate === ConsentGate.DENY_ALL) { keptHere += path; false }
+            else gate.approve(dev.fonebrew.domain.agent.ConsentRequest(READ_PRIVATE, dev.fonebrew.domain.agent.SideEffect.NETWORK, "path=$path", null, dev.fonebrew.domain.agent.Asking(path, "$why ${spec.displayName.removePrefix("☁").trim()} runs in the cloud and would get all of it.")))
         }
         val ws = AgentWorkspace(seen, fitting)
         val tools = toolsFor(ws)
@@ -298,7 +301,10 @@ class AgentRepoRunner(
             val outcome = AgentSession(tools, turns, fitting, policy, gate, cancel, writing, mode, course?.invoke(spec, engine), clock, oneCall = spec.isOnDevice)
                 .run(objective, seed.files, ws, opening())
             writing.finish(outcome, ws.fetchedFiles)
-            val log = AgentRunLog(EngineBadge(spec.displayName, cloud = !spec.isOnDevice), objective, seed.notes, outcome)
+            val log = AgentRunLog(
+                EngineBadge(spec.displayName, cloud = !spec.isOnDevice), objective,
+                seed.notes + keptHere.map { "Fonebrew kept $it on this phone, because it may hold a key or a password. To have it read, use a model on this phone${if (picks.isEmpty()) "" else ", or pick the file yourself before the run"}." }, outcome,
+            )
             Proposal(outcome.changeSet, outcome.filesRead, outcome.summary.orEmpty(), log, record.id)
         } catch (e: kotlinx.coroutines.CancellationException) {
             writing.stopped()
@@ -350,6 +356,8 @@ class AgentRepoRunner(
     companion object {
         /** Not a tool: the question before a file that may hold a key goes to a model in the cloud. */
         const val READ_PRIVATE = "read_private_file"
+        private const val NOT_GIVEN = "the user keeps this file on the phone, because it may hold a key or a password"
+        private const val NOBODY_TO_ASK = "Fonebrew kept this file on the phone, because it may hold a key or a password. Work without it and say so"
 
         private const val AGENT_SYSTEM =
             "You are a precise coding agent working on the user's own repository. You make the " +

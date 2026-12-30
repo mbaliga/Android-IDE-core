@@ -126,4 +126,10 @@ class DownloadResumeTest {
         assertFalse(DownloadResume.interpret(206, "bytes 0-9999/10000", 1_234).askAgain)
         assertFalse("asked for all of it and not again and again", DownloadResume.interpret(206, null, 0).askAgain)
     }
+
+    @Test fun `the fingerprint is taken from the header that has one, and nothing else is mistaken for it`() {
+        val sha = "a".repeat(64)
+        assertEquals(sha, DownloadResume.fingerprint(listOf(null, "\"$sha\"")))
+        assertEquals(null, DownloadResume.fingerprint(listOf("\"d41d8cd98f00b204e9800998ecf8427e\"", null)))
+    }
 }

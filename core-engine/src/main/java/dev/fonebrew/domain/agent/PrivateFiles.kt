@@ -22,18 +22,29 @@ object PrivateFiles {
         return name == ".env" || name.startsWith(".env.") || name.endsWith(".env") || name in NAMES || ENDS.any(name::endsWith) || (data && SPEAKING.containsMatchIn(name))
     }
 
-    private val KEYS = listOf(
-        Regex("-----BEGIN [A-Z ]*PRIVATE KEY"),
-        Regex("\\b(sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[abpr]|AKIA|AIza)[-_A-Za-z0-9]{16,}"),
-    )
-    private val WRITTEN_OUT = Regex("(?i)(password|passwd|api[ _-]?key|secret|token)[\"']?\\s*[:=]\\s*[\"']([^\"'\\s$<{]{12,})[\"']")
+    /** A name that ends in one of these holds the thing itself; `tokenLimit` and `secretName` don't. */
+    private const val NAMED = "(password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|auth[_-]?key)"
+    private val WRITTEN_OUT = Regex("(?i)$NAMED[\"']?\\s*[:=]\\s*[\"']([^\"'\\s$<{]{8,})[\"']")
+    private val SETTING = Regex("(?im)^\\s*(?:export\\s+|-\\s+)?[\\w.-]*$NAMED\\s*[:=]\\s*([^\\s\"'#$<>{}()]{8,})\\s*(?:#.*)?$")
+    /** Here the word after "password =" is a name in the program, not the password. */
+    private val PROGRAMS = setOf("kt", "kts", "java", "scala", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "vue", "svelte", "go", "rs", "c", "h", "cc", "cpp", "hpp", "cs", "swift", "m", "mm", "dart", "rb", "php", "lua", "r", "jl", "ex", "exs", "erl", "hs", "ml", "clj", "zig", "css", "scss", "less", "html", "md")
 
-    /** Code speaks of tokens and passwords all the time; only one that is written out in it counts. */
-    fun byText(text: String): Boolean = KEYS.any { it.containsMatchIn(text) } ||
-        WRITTEN_OUT.findAll(text).any { m -> m.groupValues[2].let { v -> v.any(Char::isDigit) && v.any(Char::isLetter) && SHOWN.none { it in v.lowercase() } } }
+    /** Code speaks of tokens and passwords all the time; only one that is written out counts. */
+    fun byText(text: String, path: String = ""): Boolean = KeyShapes.any(text) || writtenOut(WRITTEN_OUT, text) ||
+        (path.substringAfterLast('.', "").lowercase() !in PROGRAMS && writtenOut(SETTING, text))
+
+    private fun writtenOut(how: Regex, text: String) = how.findAll(text).any { m ->
+        val v = m.groupValues[2]
+        v.any(Char::isDigit) && v.any(Char::isLetter) && SHOWN.none { it in v.lowercase() } && "your" !in v.lowercase()
+    }
 
     /** [repo] as a model in the cloud may see it. [ask] is put once for a file; [chosen] are the ones the person picked for this run by hand. */
-    fun guard(repo: AgentRepo, chosen: Set<String>, ask: suspend (path: String, why: String) -> Boolean): AgentRepo = object : AgentRepo {
+    fun guard(
+        repo: AgentRepo, chosen: Set<String>,
+        /** What the model is told about a file it doesn't get. */
+        refusal: String = "the user keeps this file on the phone, because it may hold a key or a password",
+        ask: suspend (path: String, why: String) -> Boolean,
+    ): AgentRepo = object : AgentRepo {
         private val said = HashMap<String, Boolean>()
         override suspend fun list(path: String) = repo.list(path)
         override suspend fun read(path: String): RepoOutcome<String> {
@@ -41,10 +52,10 @@ object PrivateFiles {
             if (r !is RepoOutcome.Ok || path in chosen) return r
             val why = when {
                 byName(path) -> "Files with this name usually hold keys or passwords."
-                byText(r.value) -> "Something in it looks like a key or a password."
+                byText(r.value, path) -> "Something in it looks like a key or a password."
                 else -> return r
             }
-            return if (said.getOrPut(path) { ask(path, why) }) r else RepoOutcome.Failed("the user keeps this file on the phone, because it may hold a key or a password")
+            return if (said.getOrPut(path) { ask(path, why) }) r else RepoOutcome.Failed(refusal)
         }
     }
 }

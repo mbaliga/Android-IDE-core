@@ -57,6 +57,22 @@ class CiActionsExecutionProviderTest {
     }
 
     @Test
+    fun anOrdinaryWorkflowIsStartedWithoutInputsAndItsRunIsFound() = runTest {
+        val transport = ActionsFixture().apply { plain = true; visible = true }
+        val dir = temp.newFolder()
+        val provider = CiActionsExecutionProvider(host, "tok", transport, 1, 2, journal = FileCiRunJournal(dir))
+        val handles = listOf("one", "two").map { provider.start(provider.prepare(request(it))) }
+        val receipts = handles.map { h -> provider.observe(h).toList().filterIsInstance<ExecutionEvent.ReceiptReady>().single().receipt }
+        assertEquals("each its own run, and never the one from before", listOf(42L, 43L), FileCiRunJournal(dir).records().map { it.runId }.sortedBy { it })
+        assertEquals(List(2) { ExecutionExitState.SUCCEEDED_UNVERIFIED }, receipts.map { it.exitState })
+        assertEquals(2, transport.dispatches.size)
+
+        val older = runCatching { provider.start(provider.prepare(request("old").copy(workingRevision = OTHER))) }.exceptionOrNull()
+        assertTrue(older?.message.orEmpty(), older?.message.orEmpty().contains("newest commit"))
+        assertEquals("nothing more was started", 2, transport.dispatches.size)
+    }
+
+    @Test
     fun movingBranchWrongActorOrOutageNeverPublishesSuccess() = runTest {
         for (problem in listOf("branch", "actor", "outage", "rate", "missing")) {
             val fixture = ActionsFixture().apply {
@@ -131,6 +147,8 @@ class CiActionsExecutionProviderTest {
         val dispatches = mutableListOf<JSONObject>()
         val cancelled = mutableListOf<Long>()
         var visible = false
+        /** A workflow that declares no inputs, as most do. */
+        var plain = false
         var conclusion: String? = "success"
         var runsStatus = 200
         var overrides: Map<String, Any> = emptyMap()
@@ -146,8 +164,11 @@ class CiActionsExecutionProviderTest {
                 req.method == "POST" && req.url.endsWith("/dispatches") -> {
                     val body = JSONObject(req.body!!)
                     assertEquals("main", body.getString("ref"))
-                    dispatches.add(body.getJSONObject("inputs"))
-                    Resp(204, "")
+                    if (plain && body.has("inputs")) Resp(422, """{"message":"Unexpected inputs provided: [\\"fonebrew_nonce\\", \\"source_sha\\"]"}""")
+                    else {
+                        dispatches.add(body.optJSONObject("inputs") ?: JSONObject().put("fonebrew_nonce", "none").put("source_sha", HEAD))
+                        Resp(204, "")
+                    }
                 }
                 req.url.endsWith("/cancel") -> {
                     cancelled.add(req.url.substringBeforeLast('/').substringAfterLast('/').toLong())

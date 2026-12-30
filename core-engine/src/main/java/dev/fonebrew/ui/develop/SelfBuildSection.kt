@@ -44,6 +44,7 @@ internal fun SelfBuildSection(host: GitHost) {
     var runs by remember(host.id) { mutableStateOf(container.buildsRepo.journaledRuns(context.filesDir).filter { it.hostId == host.id }.take(5)) }
     var notes by remember(host.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var fetched by remember(host.id) { mutableStateOf<Map<String, List<Judged>>>(emptyMap()) }
+    var getting by remember(host.id) { mutableStateOf<Set<String>>(emptySet()) }
     var pendingExport by remember { mutableStateOf<StoredBuildArtifact?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val artifact = pendingExport; pendingExport = null
@@ -61,7 +62,7 @@ internal fun SelfBuildSection(host: GitHost) {
     Text("Fonebrew, built by your Git host", style = MaterialTheme.typography.titleSmall)
     Hint(
         "Start one in Develop, Audit: pick your Git host under Run a command, then Build Fonebrew. It builds, tests and signs this app there and never publishes it. " +
-            "Each file is checked before you can install or export it.",
+            (if (dev.fonebrew.flavor.InvocationFeatures.INSTALLS_BUILDS) "Each file is checked before you can install or export it." else "Each file is checked before you can export it."),
     )
     if (runs.isEmpty()) {
         Hint("None started from this phone yet.")
@@ -75,10 +76,12 @@ internal fun SelfBuildSection(host: GitHost) {
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             notes[run.reconnectToken]?.let { Hint(it) }
-            WireButton("Get the results and check them", enabled = run.runId != null) {
+            WireButton("Get the results and check them", enabled = run.reconnectToken !in getting) {
                 notes = notes + (run.reconnectToken to "Getting them")
                 scope.launch {
-                    val outcome = runCatching { fetchAndJudge(container, context.applicationContext, host, run) }
+                    getting = getting + run.reconnectToken
+                    val outcome = runCatching { fetchAndJudge(container, context.applicationContext, host, confirmed(container, context, host, run)) }
+                    getting = getting - run.reconnectToken
                     outcome.onSuccess { (files, pair) ->
                         fetched = fetched + (run.reconnectToken to files)
                         notes = notes + (run.reconnectToken to (pair ?: "${files.size} files, checked."))
@@ -90,7 +93,7 @@ internal fun SelfBuildSection(host: GitHost) {
                 Text(item.artifact.entry.name, style = MaterialTheme.typography.bodySmall)
                 Hint(item.decision?.message ?: "${item.artifact.entry.type.manifestName}, ${item.artifact.entry.size / 1024} KB, checked")
                 androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                    if (item.decision != null) {
+                    if (item.decision != null && dev.fonebrew.flavor.InvocationFeatures.INSTALLS_BUILDS) {
                         WireButton("Install", enabled = item.decision.mayLaunch && item.artifact.entry.apk?.role != AppRole.WATCH) {
                             scope.launch {
                                 val d = withContext(Dispatchers.IO) { container.apkInstaller.launchInstall(item.staged!!, item.artifact.entry.apk) }
@@ -107,6 +110,15 @@ internal fun SelfBuildSection(host: GitHost) {
             }
         }
     }
+}
+
+/** [run] with its number, looked for again when it wasn't there yet the last time. */
+private suspend fun confirmed(container: dev.fonebrew.di.AppContainer, context: android.content.Context, host: GitHost, run: CiRunRecord): CiRunRecord {
+    if (run.runId != null) return run
+    val files = context.applicationContext.filesDir
+    container.buildsRepo.ciExecutionProvider(host, files)?.reconnect(dev.fonebrew.contracts.execution.ReconnectTokenHandle(run.reconnectToken))
+    return withContext(Dispatchers.IO) { dev.fonebrew.domain.builds.FileCiRunJournal(File(files, "ci-runs")).find(run.reconnectToken) }
+        ?.takeIf { it.runId != null } ?: error("Your Git host doesn't show this run yet. Look at its page there, or try again in a moment.")
 }
 
 private class Judged(val artifact: StoredBuildArtifact, val staged: File?, val decision: InstallDecision?)

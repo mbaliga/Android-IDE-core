@@ -8,12 +8,17 @@ import dev.fonebrew.domain.object3d.Object3dCloudProvider
 import dev.fonebrew.domain.object3d.Object3dHttpRequest
 import dev.fonebrew.domain.object3d.Object3dJobMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 private val httpJson = "application/json; charset=utf-8".toMediaType()
@@ -27,6 +32,13 @@ private val object3dClient: OkHttpClient = OkHttpClient.Builder()
  *  coroutine forever (~10 minutes total at this interval/count). */
 private const val POLL_INTERVAL_MS = 4_000L
 private const val MAX_POLLS = 150
+/** A lost connection is waited out for about a minute and a half. */
+private const val MISSES = 20
+
+/** The service has the job, and it may be paid for: the object isn't lost, only not here yet. */
+class StillBeingMade(message: String) : IllegalStateException(message)
+
+private class Answered(val code: Int, message: String) : IllegalStateException(message)
 
 /**
  * docs/design/objects-3d.md §5's provider-generic seam: create (text-to-3D or image-to-3D) ->
@@ -50,7 +62,10 @@ interface CloudObject3dEngine {
     val provider: Object3dCloudProvider
 
     /** Text-to-3D: create -> poll -> download. Returns the downloaded GLB bytes. */
-    suspend fun textTo3d(prompt: String, artStyle: String? = null): ByteArray
+    suspend fun textTo3d(prompt: String, artStyle: String? = null, started: (jobId: String) -> Unit = {}): ByteArray
+
+    /** Goes on with one the service is making already. Costs nothing more. */
+    suspend fun carryOn(jobId: String): ByteArray
 
     /** Image-to-3D: same lifecycle, from a source image (URL or `data:` URI). */
     suspend fun imageTo3d(imageUrlOrDataUri: String): ByteArray
@@ -144,33 +159,58 @@ private class GenericCloudObject3dEngine(
     private val baseUrlOverride: String? = null,
 ) : CloudObject3dEngine {
 
-    override suspend fun textTo3d(prompt: String, artStyle: String?): ByteArray = withContext(Dispatchers.IO) {
-        runLifecycle(CloudObject3dContracts.textTo3dCreate(provider, apiKey, prompt, artStyle), Object3dJobMode.TEXT_TO_3D)
+    override suspend fun textTo3d(prompt: String, artStyle: String?, started: (jobId: String) -> Unit): ByteArray = withContext(Dispatchers.IO) {
+        runLifecycle(CloudObject3dContracts.textTo3dCreate(provider, apiKey, prompt, artStyle), Object3dJobMode.TEXT_TO_3D, started)
     }
 
     override suspend fun imageTo3d(imageUrlOrDataUri: String): ByteArray = withContext(Dispatchers.IO) {
-        runLifecycle(CloudObject3dContracts.imageTo3dCreate(provider, apiKey, imageUrlOrDataUri), Object3dJobMode.IMAGE_TO_3D)
+        runLifecycle(CloudObject3dContracts.imageTo3dCreate(provider, apiKey, imageUrlOrDataUri), Object3dJobMode.IMAGE_TO_3D) {}
     }
 
-    private fun runLifecycle(createRequest: Object3dHttpRequest, mode: Object3dJobMode): ByteArray {
-        val createBody = execute(createRequest)
+    override suspend fun carryOn(jobId: String): ByteArray = withContext(Dispatchers.IO) { wait(jobId, Object3dJobMode.TEXT_TO_3D) }
+
+    private suspend fun runLifecycle(createRequest: Object3dHttpRequest, mode: Object3dJobMode, started: (jobId: String) -> Unit): ByteArray {
+        val createBody = try {
+            execute(createRequest)
+        } catch (e: IOException) {
+            if (generateSequence<Throwable>(e) { it.cause }.any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException }) throw e
+            error("The connection dropped before ${provider.label} answered. It may still have charged you, so look there before you try again.")
+        }
         val providerJobId = responses.providerJobId(createBody)
             ?: error("${provider.label} didn't start it. Try again.")
+        started(providerJobId)
+        return wait(providerJobId, mode)
+    }
 
+    private suspend fun wait(jobId: String, mode: Object3dJobMode): ByteArray {
+        var missed = 0
         repeat(MAX_POLLS) {
-            val pollBody = execute(CloudObject3dContracts.pollJob(provider, apiKey, providerJobId, mode))
+            val pollBody = try {
+                execute(CloudObject3dContracts.pollJob(provider, apiKey, jobId, mode)).also { missed = 0 }
+            } catch (e: Exception) {
+                if (!passing(e)) throw e
+                if (++missed > MISSES) throw StillBeingMade("${provider.label} can't be reached. It goes on making your object. Fonebrew looks again when you come back to this chat screen, and that costs nothing.")
+                delay(POLL_INTERVAL_MS)
+                return@repeat
+            }
             when (responses.status(pollBody)) {
                 PollStatus.DONE -> {
                     val url = responses.downloadUrl(pollBody)
-                        ?: error("${provider.label} says it is done, but sent no object. Try again.")
-                    return download(url)
+                        ?: error("${provider.label} says it is done, but sent no object. Look at your account there.")
+                    return try { download(url) } catch (e: Exception) {
+                        if (passing(e)) throw StillBeingMade("Your object is made, but it couldn't be fetched. Fonebrew looks again when you come back to this chat screen, and that costs nothing.")
+                        throw e
+                    }
                 }
                 PollStatus.FAILED -> error("${provider.label} couldn't make it." + responses.error(pollBody)?.let { " It said: ${it.trimEnd('.')}." }.orEmpty())
-                PollStatus.PENDING -> Thread.sleep(POLL_INTERVAL_MS)
+                PollStatus.PENDING -> delay(POLL_INTERVAL_MS)
             }
         }
-        error("${provider.label} was still not done after a long wait. Look at your account there, or try again.")
+        throw StillBeingMade("${provider.label} is still making it. Fonebrew looks again when you come back to this chat screen, and that costs nothing.")
     }
+
+    /** Whether asking again later may go better. */
+    private fun passing(e: Exception): Boolean = e is IOException || (e is Answered && (e.code >= 500 || e.code == 429 || e.code == 408))
 
     private fun download(url: String): ByteArray {
         when (val validation = CloudObject3dContracts.validateDownloadUrl(provider, url)) {
@@ -178,7 +218,7 @@ private class GenericCloudObject3dEngine(
             is DownloadUrlValidation.Allowed -> Unit
         }
         reaching { object3dClient.newCall(Request.Builder().url(url).get().build()).execute() }.use { resp ->
-            if (!resp.isSuccessful) error("The object couldn't be fetched. " + Trouble.answered(provider.label, resp.code))
+            if (!resp.isSuccessful) throw Answered(resp.code, "The object couldn't be fetched. " + Trouble.answered(provider.label, resp.code))
             return resp.body?.bytes() ?: error("${provider.label} sent an empty file. Try again.")
         }
     }
@@ -190,7 +230,7 @@ private class GenericCloudObject3dEngine(
         builder.method(req.method, if (body != null) body.toRequestBody(httpJson) else null)
         reaching { object3dClient.newCall(builder.build()).execute() }.use { resp ->
             val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error(Trouble.answered(provider.label, resp.code, Trouble.reasonIn(text)))
+            if (!resp.isSuccessful) throw Answered(resp.code, Trouble.answered(provider.label, resp.code, Trouble.reasonIn(text)))
             return runCatching { JSONObject(text) }.getOrElse {
                 error("${provider.label} gave an answer Fonebrew can't use. Try again.")
             }

@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -366,6 +367,14 @@ fun ChatScreen(
 
     LaunchedEffect(composerRequest) {
         if (composerRequest) onComposerRequestConsumed()
+    }
+
+    // A 3D object a service was still making when the connection went.
+    val screenOwner = LocalLifecycleOwner.current
+    DisposableEffect(screenOwner) {
+        val seen = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) viewModel.carryOn3d() }
+        screenOwner.lifecycle.addObserver(seen)
+        onDispose { screenOwner.lifecycle.removeObserver(seen) }
     }
 
     // §7: text shared in / selected elsewhere arrives here — prefill the input, and land on

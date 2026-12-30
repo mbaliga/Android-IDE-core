@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.project
 
+import dev.fonebrew.domain.editor.edit.EditKind
 import dev.fonebrew.domain.editor.buffer.EncodeResult
 import dev.fonebrew.domain.editor.buffer.OpenResult
 import dev.fonebrew.domain.editor.buffer.RefusalReason
@@ -60,7 +61,16 @@ class DocumentSession private constructor(
         var s = 0
         while (s < max - p && old[old.length - 1 - s] == newText[newText.length - 1 - s]) s++
         if (s > 0 && old.length - s > p && Character.isLowSurrogate(old[old.length - s])) s--
-        return editor.replaceRange(p, old.length - s, newText.substring(p, newText.length - s), nowMs)
+        val gone = old.length - s - p
+        // A phone's keyboard writes a bare line feed, whatever the file uses.
+        val put = newText.substring(p, newText.length - s).let { if (it == "\n") editor.newline else it }
+        val kind = when {
+            put.contains('\n') || old.substring(p, p + gone).contains('\n') -> EditKind.REPLACE
+            gone == 0 -> EditKind.TYPING
+            put.isEmpty() && gone <= 2 -> EditKind.DELETE_BACKWARD
+            else -> EditKind.REPLACE
+        }
+        return editor.replaceRange(p, old.length - s, put, nowMs, kind)
     }
 
     /** Applies an approved agent change for this file; refuses (typed) if the buffer moved on since the agent read it. */

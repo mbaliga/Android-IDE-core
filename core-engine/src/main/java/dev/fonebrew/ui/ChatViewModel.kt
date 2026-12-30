@@ -961,7 +961,7 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 val leaf = activeLeafId.value
-                val summary = summarizeInView(leaf)
+                val summary = summarizeInView(leaf) ?: return@launch
                 val parent = leaf?.let { repository.node(it) }
                 val label = interactionModeLabel(mode)
                 val spec = activeModelId.value?.let { registry.byId(it) }
@@ -1015,9 +1015,12 @@ class ChatViewModel(
      * generalized to take an explicit anchor so [spawnFrom] (THREAD_TOPOLOGY_PLAN.md WP2) can reuse
      * the exact same prose pattern for an arbitrary spawn point rather than duplicating it.
      */
-    private suspend fun summarizeInView(leafId: String?): String {
+    /** Null when it was stopped: then nothing starts from it. */
+    private suspend fun summarizeInView(leafId: String?): String? {
         transient.value = transient.value.copy(error = null, summarizing = true, genPhase = GenPhase.GENERATING)
-        try { return summarizeActivePath(leafId) } finally { transient.value = transient.value.copy(summarizing = false, genPhase = GenPhase.IDLE) }
+        stopRequested = false
+        var done: String? = null
+        try { collectCancellable { done = summarizeActivePath(leafId) }; return done?.takeIf { !stopRequested } } finally { transient.value = transient.value.copy(summarizing = false, genPhase = GenPhase.IDLE) }
     }
 
     private suspend fun summarizeActivePath(leafId: String? = activeLeafId.value): String {
@@ -1032,7 +1035,6 @@ class ChatViewModel(
         val spec = activeModelId.value?.let { registry.byId(it) }
         val engine = spec?.let { engines.engineFor(it) }
         if (engine != null && spec != null && !limitReached(spec)) {
-            return runCatching {
                 engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
                 val now = System.currentTimeMillis()
                 val msgs = listOf(
@@ -1042,10 +1044,9 @@ class ChatViewModel(
                 val sb = StringBuilder()
                 engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
                 recordBill(spec, billOf(spec, engine, transcript, sb.toString()), rootIdFor(leaf), java.util.UUID.randomUUID().toString(), now)
-                sb.toString().trim().ifBlank { transcript.take(1200) }
-            }.getOrElse { transcript.take(1200) }
+                sb.toString().trim().takeIf { it.isNotEmpty() }?.let { return it }
         }
-        return transcript.take(1200)
+        return "There was no model to sum this up, so here is how the chat began:\n\n" + transcript.take(1200)
     }
 
     fun clearError() {
@@ -1379,8 +1380,14 @@ class ChatViewModel(
         if (transient.value.genPhase != GenPhase.IDLE) return
         viewModelScope.launch {
             val node = repository.node(nodeId) ?: return@launch
+            // Copies, because taking a photo off the box deletes it.
+            val photos = Attachments.decode(node.metadata[Conversations.ATTACHMENTS_KEY]).mapNotNull { a ->
+                withContext(Dispatchers.IO) { runCatching { attachmentStore.save(File(a.path).readBytes(), File(a.path).extension.ifEmpty { "jpg" }) }.getOrNull() }
+                    ?.let { PendingAttachment(java.util.UUID.randomUUID().toString(), it, a.mime) }
+            }
             moveLeaf(node.parentId)
             _givenBack.value = node.content
+            if (photos.isNotEmpty()) _pendingAttachments.value = _pendingAttachments.value + photos
             recomputeStatusAsync()
         }
     }
@@ -2107,22 +2114,9 @@ class ChatViewModel(
                 transient.value = transient.value.copy(genPhase = GenPhase.GENERATING)
                 val generated = when (scope) {
                     Object3dGenScope.ON_DEVICE -> generateObject3dOnDevice(prompt)
-                    Object3dGenScope.CLOUD -> generateObject3dCloud(prompt)
+                    Object3dGenScope.CLOUD -> generateObject3dCloud(prompt, userNode.id)
                 }
-                val objectNode = Nodes.child(
-                    parent = userNode,
-                    role = Role.ASSISTANT,
-                    content = "",
-                    now = System.currentTimeMillis(),
-                    modelId = generated.producerId,
-                    metadata = Object3dNodeMeta.metadata(
-                        relativePath = generated.relativePath,
-                        format = generated.format,
-                        source = generated.source,
-                        provider = generated.provider,
-                        prompt = prompt,
-                    ),
-                )
+                val objectNode = objectNode(userNode, generated, prompt)
                 repository.insert(objectNode)
                 moveLeaf(objectNode.id)
                 transient.value = transient.value.copy(genPhase = GenPhase.IDLE, object3dMode = false)
@@ -2167,16 +2161,63 @@ class ChatViewModel(
 
     /** §5: a configured, keyed cloud 3D provider — always the user's explicit per-use opt-in
      *  (the mini-chooser), never a silent fallback from the on-device path above. */
-    private suspend fun generateObject3dCloud(prompt: String): Object3dGeneration {
+    private suspend fun generateObject3dCloud(prompt: String, askedIn: String): Object3dGeneration {
         val config = object3dProviders.providers.value.firstOrNull { object3dProviders.hasApiKey(it.id) }
             ?: throw IllegalStateException("No 3D service is set up. Add one in Settings, Models.")
         val apiKey = object3dProviders.apiKey(config.id)
             ?: throw IllegalStateException("There is no key for ${config.displayName}. Add it in Settings, Models.")
         val engine = CloudObject3dEngineFactory.create(config.kind, apiKey, config.baseUrl)
-        val bytes = engine.textTo3d(prompt)
+        var job: dev.fonebrew.data.Object3dProviderStore.Making? = null
+        val bytes = try {
+            engine.textTo3d(prompt) { id -> job = dev.fonebrew.data.Object3dProviderStore.Making(config.id, id, askedIn, System.currentTimeMillis()).also(object3dProviders::keepMaking) }
+        } catch (t: Throwable) {
+            if (t !is dev.fonebrew.inference.object3d.StillBeingMade && t !is CancellationException) job?.let(object3dProviders::doneMaking)
+            throw t
+        }
+        return kept3d(bytes, config.kind).also { job?.let(object3dProviders::doneMaking) }
+    }
+
+    private suspend fun kept3d(bytes: ByteArray, kind: dev.fonebrew.domain.object3d.Object3dCloudProvider): Object3dGeneration {
         val format = Object3dFormatSniffer.sniff(bytes) ?: Object3dFormat.GLB
         val relativePath = object3dStore.save(bytes, format.extensions.first())
-        return Object3dGeneration(relativePath, format.name, Object3dSource.CLOUD_GENERATED, config.kind, "object3d:${config.kind.name.lowercase()}")
+        return Object3dGeneration(relativePath, format.name, Object3dSource.CLOUD_GENERATED, kind, "object3d:${kind.name.lowercase()}")
+    }
+
+    private fun objectNode(parent: MessageNode, made: Object3dGeneration, prompt: String) = Nodes.child(
+        parent = parent, role = Role.ASSISTANT, content = "", now = System.currentTimeMillis(), modelId = made.producerId,
+        metadata = Object3dNodeMeta.metadata(relativePath = made.relativePath, format = made.format, source = made.source, provider = made.provider, prompt = prompt),
+    )
+
+    private var looking3d: Job? = null
+
+    /** Looks how the 3D objects are doing that a service was still making when the connection or the app went. Asking again costs nothing. */
+    fun carryOn3d() {
+        if (looking3d?.isActive == true || transient.value.genPhase != GenPhase.IDLE || object3dProviders.making().isEmpty()) return
+        looking3d = viewModelScope.launch {
+            for (m in object3dProviders.making()) {
+                val config = object3dProviders.providers.value.firstOrNull { it.id == m.providerId }
+                val key = config?.let { object3dProviders.apiKey(it.id) }
+                val asked = repository.node(m.nodeId)
+                if (config == null || key == null || asked == null) { object3dProviders.doneMaking(m); continue }
+                try {
+                    val made = kept3d(CloudObject3dEngineFactory.create(config.kind, key, config.baseUrl).carryOn(m.jobId), config.kind)
+                    val node = objectNode(asked, made, asked.content)
+                    repository.insert(node)
+                    object3dProviders.doneMaking(m)
+                    if (activeLeafId.value == asked.id) moveLeaf(node.id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: dev.fonebrew.inference.object3d.StillBeingMade) {
+                    if (System.currentTimeMillis() - m.startedAt > DAY_MS) {
+                        object3dProviders.doneMaking(m)
+                        transient.value = transient.value.copy(error = "${config.displayName} still hadn't finished your 3D object after a day. Look at your account there.")
+                    }
+                } catch (t: Throwable) {
+                    object3dProviders.doneMaking(m)
+                    transient.value = transient.value.copy(error = Trouble.of(t, "The 3D object wasn't made."))
+                }
+            }
+        }
     }
 
     /**
@@ -2894,7 +2935,7 @@ class ChatViewModel(
             if (ancestors.isEmpty()) return@launch
             val now = System.currentTimeMillis()
             try {
-                val prose = summarizeInView(nodeId)
+                val prose = summarizeInView(nodeId) ?: return@launch
                 val spec = activeModelId.value?.let { registry.byId(it) }
                 val srcExcerpt = ancestors.lastOrNull { it.content.isNotBlank() }?.content.orEmpty()
                 val spawnBridge = dev.fonebrew.domain.bridge.SpawnBridges.build(
@@ -3250,6 +3291,7 @@ class ChatViewModel(
 
         private const val NO_ANSWER = "The model couldn't answer. Try again, or pick another one."
         private const val HALF_DONE = "The model stopped before it was done. Try again."
+        private const val DAY_MS = 24 * 60 * 60_000L
         private const val NOT_SENT = "Your message wasn't sent. Try again."
 
         private const val SUMMARY_SYSTEM =

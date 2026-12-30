@@ -8,6 +8,9 @@ import dev.fonebrew.domain.net.Trouble
  * here makes the resume behaviour JVM-testable.
  */
 object DownloadResume {
+    /** The fingerprint of the whole file, where the host gives one: a SHA-256 in the header Hugging Face sends with a model. */
+    fun fingerprint(headers: List<String?>): String? = headers.firstNotNullOfOrNull { h -> h?.removePrefix("W/")?.trim('"')?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } }
+
 
     /** What to ask the server for, given how much of the file we already have. */
     data class Plan(
