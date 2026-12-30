@@ -65,7 +65,6 @@ import dev.fonebrew.ui.chat.ComposerNotice
 import dev.fonebrew.ui.rooms.RoomHeader
 import dev.fonebrew.ui.rooms.SettingsNote
 import com.asystemofcells.hyle.theme.LocalHyleColors
-import dev.fonebrew.domain.loop.RunConfirmation
 import dev.fonebrew.domain.loop.ToolNodes
 import dev.fonebrew.data.loop.LoopEgressMemory
 import kotlinx.coroutines.delay
@@ -417,7 +416,7 @@ fun LoopRoom(
     WhenAppGoes(::keepNow)
 
     /** Starts the loop on screen. [dev.fonebrew.ui.loops.LoopRunner] does the running, so it goes on when this room closes. */
-    fun startRun(params: Map<String, String>, budget: LoopBudget?, confirmation: RunConfirmation) {
+    fun startRun(a: RunAnswers) {
         if (work.running) return
         askToNotify()
         forkedThisRun = false; runForkNote = null // §9: a fresh run gets its own fork-once gate
@@ -425,7 +424,7 @@ fun LoopRoom(
         container.loopRunner.start(
             LoopAsk(
                 owner = loopId ?: draftToken, loopId = loopId, name = loopName, objective = objective, graph = currentGraph(),
-                params = params, budget = budget, noSpendLimit = container.agentChoices.state.value.noSpendLimit, confirmation = confirmation,
+                params = a.params, budget = a.budget, noSpendLimit = container.agentChoices.state.value.noSpendLimit, confirmation = a.confirmation, commands = a.commands,
             ),
         )
     }
@@ -468,7 +467,7 @@ fun LoopRoom(
                 runningId = work.owner.takeIf { work.running },
                 onOpen = ::loadLoop,
                 onDuplicate = { store.duplicate(it.id) },
-                onDelete = { letGo(it.id); store.delete(it.id); container.loopsByThemselves.remove(it.id) },
+                onDelete = { letGo(it.id); store.delete(it.id); container.loopsByThemselves.remove(it.id); container.loopCommandYes.forget(it.id) },
                 onFromDocument = { makingFrom = MakingFrom(null) },
                 onBlank = { place(Placed.blank(density, runnable.firstOrNull()?.id)) },
                 onTemplate = { showTemplates = true },
@@ -480,7 +479,7 @@ fun LoopRoom(
                 timings = timings.filter { it.on }.associate { it.loopId to dev.fonebrew.domain.loop.LoopSchedule.line(it) },
                 onTry = { loadLoop(it); trying = emptyMap() },
                 onTiming = { timing = it },
-                onTimings = { showTimings = true },
+                onTimings = { showTimings = true }, commandYes = container.loopCommandYes,
             )
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -671,12 +670,12 @@ fun LoopRoom(
     // The last look before a run: what it needs, what it reaches, what it may spend.
     if (showRunSheet) {
         RunSheet(
-            name = loopName, graph = remember { currentGraph() }, objective = objective,
+            name = loopName, loopId = loopId, graph = remember { currentGraph() }, objective = objective,
             lastConfirmedHosts = egressMemory.lastConfirmed(loopId),
             imported = nodes.any { it.provenanceExt.containsKey("importedFrom") },
             onDismiss = { showRunSheet = false },
             onTry = { params -> showRunSheet = false; trying = params },
-            onRun = { a -> showRunSheet = false; startRun(a.params, a.budget, a.confirmation) },
+            onRun = { a -> showRunSheet = false; startRun(a) },
         )
     }
 

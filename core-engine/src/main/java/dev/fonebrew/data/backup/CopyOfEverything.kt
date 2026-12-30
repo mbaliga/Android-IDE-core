@@ -147,7 +147,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         for ((id, title) in p.titles) if (id in newRoots) s.setConversationTitle(id, title)
         for ((id, name) in p.projects) if (id in newRoots) s.setConversationProject(id, name)
 
-        val loops = p.loops.filter { container.loopStore.get(it.id) == null }.onEach(container.loopStore::save).size
+        val loops = p.loops.filter { container.loopStore.get(it.id) == null }.onEach { container.loopCommandYes.forget(it.id); container.loopStore.save(it) }.size
         val tasks = container.taskStore.addMissing(p.tasks)
         val notes = container.notesStore.addMissing(p.notes)
         container.incidentsStore.addMissing(p.incidents)

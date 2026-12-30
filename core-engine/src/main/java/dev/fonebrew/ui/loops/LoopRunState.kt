@@ -16,6 +16,8 @@ import kotlinx.coroutines.Job
 sealed interface LoopQuestion {
     /** It looks as if it has left its course: let it go on? */
     data class Course(val sign: DriftSign) : LoopQuestion
+    /** This phone chose a cloud model for steps that name none, and the person wants to be asked first. */
+    data class Cloud(val model: String, val steps: List<String>, val why: String) : LoopQuestion
     /** A step that reaches further than a model: may it? */
     data class Step(val use: ToolUse) : LoopQuestion
 }

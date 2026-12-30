@@ -63,8 +63,12 @@ internal fun ChooserPage(
         if (choices.on && who != null) {
             SettingsSection("On this phone") { everyone.filter { !it.cloud }.forEach { SeatRow(it, takesPart(it), { on -> onLet(it, on) }) { w -> onDescribe(it, w) } } }
             val cloud = everyone.filter { it.cloud }
-            if (cloud.isNotEmpty()) SettingsSection("In the cloud", info = "None takes part until you turn it on. When one is picked, the chat leaves this phone, marked as always.") {
-                SettingsSwitch("Ask me before one is used", choices.askFirst, onAskFirst)
+            if (cloud.isNotEmpty()) SettingsSection("In the cloud", info = "None takes part until you turn it on. When one is picked, what it has to answer leaves this phone, marked as always.") {
+                SettingsSwitch(
+                    "Ask me before one is used", choices.askFirst, onAskFirst,
+                    info = "In a chat, in a loop you start and in the agent's work on a project, Fonebrew stops and asks when a cloud model was picked. You can keep it on this phone instead. " +
+                        "A loop that runs by itself has nobody to ask, so it only uses a cloud model that you chose for a step yourself.",
+                )
                 cloud.forEach { SeatRow(it, takesPart(it), { on -> onLet(it, on) }) { w -> onDescribe(it, w) } }
             }
         }

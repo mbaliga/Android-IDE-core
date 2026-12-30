@@ -37,6 +37,9 @@ object RunGrants {
 
     val DEFAULT_TTL: Duration = Duration.ofHours(24)
 
+    /** For one command of a loop, whose own yes is kept elsewhere: the most that getting it started may take. */
+    val ONE_START: Duration = Duration.ofMinutes(30)
+
     fun defaultGrantFor(
         target: RunTarget,
         principalId: String,

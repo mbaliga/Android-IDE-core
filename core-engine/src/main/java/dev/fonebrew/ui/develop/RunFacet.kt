@@ -210,13 +210,10 @@ fun RunPanel() {
             })
         }
         if (usesProject && target != null) {
-            SettingsLink("Who else may run here", { allowing = !allowing }, if (allowing) "Hide" else "Agent, Loops")
+            SettingsLink("Who else may run here", { allowing = !allowing }, if (allowing) "Hide" else "The agent")
             if (allowing) {
-                Hint("Your own permission never covers them.")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WireButton("Allow the agent", onClick = { driver.grant(target, LaunchSource.AGENT); status = "The agent may now ask to run commands on ${target.label}. It still asks you before each one." })
-                    WireButton("Allow Loops", onClick = { driver.grant(target, LaunchSource.LOOP); status = "Loops that run a command may now do it on ${target.label}, once you confirm the run." })
-                }
+                Hint("Your own permission doesn't cover the agent. A loop asks about its own commands when you run it or give it a time.")
+                WireButton("Allow the agent", onClick = { driver.grant(target, LaunchSource.AGENT); status = "For a day, or until Fonebrew closes, the agent may ask to run commands on ${target.label}. It still asks you before each one." })
             }
         }
         RecipesSection(termuxReady = target is RunTarget.Termux, onRunStep = { command = it }, onMessage = { status = it })
