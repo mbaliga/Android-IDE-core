@@ -298,6 +298,7 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
     if (project.remoteUrl == null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         SendTo(c, enabled = busy == null)
         WireButton("Save to a file", enabled = busy == null, onClick = { toFile(project) })
+        if (behind.isNotEmpty()) WireButton("Get what is missing", enabled = busy == null, onClick = { c.getInner() })
     } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (behind.isNotEmpty()) WireButton("Get what is missing", enabled = busy == null, onClick = { c.getInner() })
         WireButton("Fetch", enabled = busy == null, onClick = { c.fetch() })

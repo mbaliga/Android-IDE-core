@@ -47,7 +47,6 @@ import dev.fonebrew.domain.execution.RunTargetCatalog
 import dev.fonebrew.ui.components.ProvenanceBadge
 import dev.fonebrew.ui.rooms.SettingsLink
 import dev.fonebrew.ui.rooms.SettingsSection
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /**
@@ -106,49 +105,29 @@ fun RunPanel() {
 
     var allowing by remember { mutableStateOf(false) }
     var gate by remember { mutableStateOf<Preflight?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var output by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf<String?>(null) }
-    var outcome by remember { mutableStateOf<RunOutcome?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var writeBack by remember { mutableStateOf<WriteBackState?>(null) }
-    var live by remember { mutableStateOf<Launch.Started?>(null) }
-    var leftOut by remember { mutableStateOf<String?>(null) }
+    val run = container.panelRun
+    var busy by run::busy
+    var status by run::status
+    var error by run::error
+    val output = run.output; val outcome = run.outcome; val writeBack = run.writeBack; val live = run.live; val leftOut = run.leftOut
 
     fun request(t: RunTarget) = LaunchRequest(LaunchSource.RUN_PANEL, t, command.trim(), projectLabel = project?.name, wallClockSeconds = 1800)
 
-    /** Collects a started run's events into the screen (also used to REATTACH to a run after leaving the app). */
-    suspend fun follow(l: Launch.Started, t: RunTarget?, wb: kotlinx.coroutines.flow.StateFlow<WriteBackState>?, missing: (String) -> MissingTool? = { null }) {
-        live = l; busy = true
-        val wbJob = wb?.let { scope.launch { it.collect { s -> writeBack = s } } }
-        try {
-            l.events().collect { event ->
-                when (event) {
-                    is ExecutionEvent.OutputChunk -> output = (output + event.text).takeLast(60_000)
-                    is ExecutionEvent.StateChanged -> { status = event.newState.name.lowercase().replace('_', ' ') + (event.reason?.let { ". $it" } ?: ""); }
-                    is ExecutionEvent.ReceiptReady -> outcome = RunOutcomes.from(event.receipt, t ?: RunTarget.Local, command, missing)
-                    is ExecutionEvent.HeartbeatReceived -> {}
-                }
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = "Fonebrew lost sight of the run, so it may still be going. " + dev.fonebrew.domain.net.Trouble.of(e, "Look at the machine it runs on.") }
-        wbJob?.cancel()
-        busy = false; live = null
-    }
-
     fun launch(t: RunTarget, confirmation: Confirmation?) {
-        busy = true; output = ""; outcome = null; error = null; gate = null; writeBack = null; status = null; leftOut = null
-        scope.launch {
-            val req = request(t)
+        busy = true; run.clear(); gate = null
+        val req = request(t)
+        run.title = "${req.command.take(60)}, on ${t.label}"
+        // Not in this page's own scope: leaving it would drop the run without a word.
+        run.scope.launch {
             val r: ProjectLaunch = if (usesProject && project != null) {
-                // Not this page's own: leaving it while the project is copied to Termux would drop the run without a word.
-                container.workScope.async { container.projectRunner.run(ProjectRef(project.name, container.projectRegistry.directoryOf(project).absolutePath, container.projectWorkspace(project)), LaunchSource.RUN_PANEL, t, req.command, wallClockSeconds = req.wallClockSeconds, confirmation = confirmation) }.await()
+                container.projectRunner.run(ProjectRef(project.name, container.projectRegistry.directoryOf(project).absolutePath, container.projectWorkspace(project)), LaunchSource.RUN_PANEL, t, req.command, wallClockSeconds = req.wallClockSeconds, confirmation = confirmation)
             } else when (val l = driver.launch(req, confirmation)) {
                 is Launch.Started -> ProjectLaunch.Started(l, kotlinx.coroutines.flow.MutableStateFlow(WriteBackState.NotApplicable))
                 is Launch.Refused -> ProjectLaunch.Refused(l.why)
                 is Launch.Unavailable -> ProjectLaunch.Unavailable(l.reason)
             }
             when (r) {
-                is ProjectLaunch.Started -> { leftOut = r.leftOut; follow(r.started, t, r.writeBack, r.missing) }
+                is ProjectLaunch.Started -> { run.leftOut = r.leftOut; run.follow(r.started, t, req.command, r.writeBack, r.missing) }
                 is ProjectLaunch.Refused -> { gate = r.why; busy = false }
                 is ProjectLaunch.Unavailable -> {
                     error = r.reason.trimEnd('.') + "." + (if (t is RunTarget.Ci && container.gitHostStore.token(t.host.id) == null) " Add a token for this host in Settings, Dev." else "")
@@ -162,7 +141,7 @@ fun RunPanel() {
         val t = target ?: return
         if (command.isBlank()) return
         busy = true; error = null
-        scope.launch {
+        run.scope.launch {
             when (val g = driver.preflight(request(t))) {
                 Preflight.Allowed -> launch(t, null)
                 else -> { gate = g; busy = false }
@@ -205,8 +184,8 @@ fun RunPanel() {
                 enabled = !busy && target != null && command.isNotBlank() && (!usesProject || project != null),
             )
             if (busy && live != null) WireButton("Stop", onClick = {
-                val l = live ?: return@WireButton
-                scope.launch {
+                val l = live
+                run.scope.launch {
                     val c = l.provider.cancel(l.handle, CancelMode.COOPERATIVE)
                     status = (c.knownStoppedDescription ?: "Asked it to stop") + " (" + c.resultingState.name.lowercase().replace('_', ' ') + ")"
                 }
@@ -221,6 +200,7 @@ fun RunPanel() {
         }
         RecipesSection(termuxReady = target is RunTarget.Termux, onRunStep = { command = it }, onMessage = { status = it })
     }
+    if (busy || output.isNotBlank() || outcome != null) run.title?.let { Hint(if (busy) "Running: $it" else it) }
     status?.let { Hint(it) }
 
     when (val g = gate) {
@@ -260,13 +240,13 @@ fun RunPanel() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(e.commandLabel.take(40) + ". " + (e.finalState?.lowercase()?.replace('_', ' ') ?: "May still be running"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 if (e.finalState == null && !busy) WireButton("Follow it", onClick = {
-                    scope.launch {
+                    run.scope.launch {
                         val provider = if (e.targetId == RunTarget.Termux.targetId) container.termuxExecutionProvider else container.localExecutionProvider
                         val handle = provider.reconnect(ReconnectTokenHandle(e.reconnectToken))
                         if (handle == null) { error = "That run can no longer be found."; return@launch }
-                        output = ""; outcome = null; error = null; gate = null
+                        run.clear(); gate = null; run.title = e.commandLabel.take(60)
                         status = handle.state.name.lowercase().replace('_', ' ') + (handle.stateReason?.let { ". $it" } ?: "")
-                        if (handle.state != ExecutionState.TARGET_STATE_UNKNOWN || e.targetId == RunTarget.Termux.targetId) follow(Launch.Started(handle, provider), null, container.projectRunner.filesOf(e.handleId))
+                        if (handle.state != ExecutionState.TARGET_STATE_UNKNOWN || e.targetId == RunTarget.Termux.targetId) run.follow(Launch.Started(handle, provider), null, e.commandLabel, container.projectRunner.filesOf(e.handleId))
                     }
                 })
             }

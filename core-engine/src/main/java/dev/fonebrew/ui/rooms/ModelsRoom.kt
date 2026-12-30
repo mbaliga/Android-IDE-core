@@ -599,7 +599,7 @@ private fun DownloadAction(
             )
             Row {
                 HylePill("Retry", onResume, tone = HylePillTone.TEXT)
-                HylePill("Dismiss", onCancel, tone = HylePillTone.TEXT)
+                HylePill(if ((progress?.downloadedBytes ?: 0) > 0) "Delete what arrived" else "Dismiss", onCancel, tone = HylePillTone.TEXT)
             }
         }
         state != null && state.running -> Column {

@@ -94,7 +94,8 @@ private fun Repository.switchTree(
                 slash = p.indexOf('/', slash + 1)
             }
             val st = wt.lstat(p)
-            if (st?.kind == FileKind.DIRECTORY && cur[p] == null && wt.hasForeignFiles(p, toRemove, fs)) conflicts.add(p)
+            // What a submodule left here when its branch was left is what this branch asks for.
+            if (st?.kind == FileKind.DIRECTORY && cur[p] == null && !(FileMode.isGitlink(toWrite.getValue(p).mode) && holdsProject(wt, p)) && wt.hasForeignFiles(p, toRemove, fs)) conflicts.add(p)
         }
         if (conflicts.isNotEmpty()) {
             val list = conflicts.toList().sorted()

@@ -85,6 +85,11 @@ class EngineCompactionAgentTest {
         assertEquals("the first half", EngineCompactionAgent(broken).compact(original("c"), MessageFate.GIST, resolution(Fidelity.F1)))
     }
 
+    @Test fun `a message without words isn't asked about`() = runTest {
+        val engine = RecordingEngine(reply = "x")
+        assertEquals("", EngineCompactionAgent(engine).compact(original(""), MessageFate.GIST, resolution(Fidelity.F1))); assertTrue(engine.calls.isEmpty())
+    }
+
     @Test fun `a message longer than the model can read goes in by its beginning and its end`() = runTest {
         val engine = RecordingEngine(reply = "x")
         EngineCompactionAgent(engine, window = 2_048).compact(original("START " + "word ".repeat(20_000) + "END"), MessageFate.GIST, resolution(Fidelity.F1))

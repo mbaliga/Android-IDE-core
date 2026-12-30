@@ -701,6 +701,7 @@ fun ChatScreen(
                         else ComposerNotice("This is longer than the model can read at once. Send less of it, or use one that reads more.", "Choose another model") { open.models = true }
                     state.beingMade && state.genPhase == GenPhase.IDLE ->
                         ComposerNotice("Your 3D object is still being made. Looking again costs nothing.", "Look now") { viewModel.carryOn3d(tell = true) }
+                    state.canRegenerate && state.answered && unanswered != state.steps.lastOrNull()?.node?.id -> ComposerNotice("This was answered already. What you write now starts another way on.", "Show the answer") { viewModel.showAnswer() }
                     state.canRegenerate && state.engineAvailable && !state.imageMode && !state.object3dMode ->
                         ComposerNotice(if (unanswered == state.steps.lastOrNull()?.node?.id) "The app was closed before this was answered." else "This has no answer yet.", "Ask again") { viewModel.answerNow() }
                     cutShort(state) != null && !state.imageMode && !state.object3dMode -> ComposerNotice(cutShort(state).orEmpty(), "Go on") { viewModel.goOn() }
@@ -1219,7 +1220,7 @@ private fun PagesOfTheChat(viewModel: ChatViewModel, state: ChatUiState, contain
 
     if (open.object3dChooser) {
         Object3dScopeChooserDialog(
-            onPick = { scope -> viewModel.enterObject3dMode(scope); open.object3dChooser = false },
+            onPick = { scope, service -> viewModel.enterObject3dMode(scope, service); open.object3dChooser = false },
             onDismiss = { open.object3dChooser = false },
         )
     }
@@ -1454,7 +1455,9 @@ private fun NewChatHint(line: ModelLine) {
  * never the sole carrier of "this would leave your device."
  */
 @Composable
-private fun Object3dScopeChooserDialog(onPick: (Object3dGenScope) -> Unit, onDismiss: () -> Unit) {
+private fun Object3dScopeChooserDialog(onPick: (Object3dGenScope, String?) -> Unit, onDismiss: () -> Unit) {
+    val store = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.object3dProviderStore
+    val services = store.providers.collectAsState().value.filter { store.hasApiKey(it.id) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1463,14 +1466,22 @@ private fun Object3dScopeChooserDialog(onPick: (Object3dGenScope) -> Unit, onDis
                     title = "On this phone",
                     subtitle = "Your chat model describes the shapes. Nothing leaves this phone.",
                     provenance = dev.fonebrew.domain.provenance.ProvenanceState.LOCAL,
-                    onClick = { onPick(Object3dGenScope.ON_DEVICE) },
+                    onClick = { onPick(Object3dGenScope.ON_DEVICE, null) },
                 )
-                Object3dScopeRow(
+                if (services.isEmpty()) Object3dScopeRow(
                     title = "In the cloud",
-                    subtitle = "Meshy or Tripo, whichever you set up in Settings. For this one only.",
+                    subtitle = "With Meshy or Tripo, once you set one up in Settings, Models.",
                     provenance = dev.fonebrew.domain.provenance.ProvenanceState.CLOUD,
-                    onClick = { onPick(Object3dGenScope.CLOUD) },
+                    onClick = { onPick(Object3dGenScope.CLOUD, null) },
                 )
+                services.forEach { s ->
+                    Object3dScopeRow(
+                        title = "With ${s.displayName}",
+                        subtitle = "In the cloud, on your account there. For this one only.",
+                        provenance = dev.fonebrew.domain.provenance.ProvenanceState.CLOUD,
+                        onClick = { onPick(Object3dGenScope.CLOUD, s.id) },
+                    )
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     HylePill("Cancel", onDismiss, tone = HylePillTone.TEXT)
                 }

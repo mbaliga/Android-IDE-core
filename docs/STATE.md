@@ -724,4 +724,12 @@ that sees; a 3D object or a picture that the phone has no room for is said to be
 reads a message that is too long by its beginning and end, and leaves one alone that no model shortened; a copy of a chat brings what
 several voices said; tidying up no longer pays twice for a chat and goes on past those it had nothing for.
 
+A thirteenth reading found nothing critical, one serious fault in the chats and three in the projects, fixed: a second try that comes
+to nothing (no network, a refused key, Stop) goes back to the first answer and no longer hides it; a terminal that is still
+connecting can be left for another without locking; a branch with a submodule can be left and opened again, or brought in, and a
+submodule's files can't be put in as the outer project's own; and what the Run panel started goes on, and stays to be seen, when its
+page is left (`PanelRun`). Also: a clash over a submodule's version can be settled; the agent hears which inner projects didn't
+follow; Stop in the middle of a switch shows the branch that is open; a copy of a shortened chat is short as well (`CopiedRun`); the
+3D service is named and can be picked; and a failed download says that Delete takes what arrived.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

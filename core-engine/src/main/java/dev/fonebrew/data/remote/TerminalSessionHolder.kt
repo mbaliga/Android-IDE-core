@@ -222,6 +222,9 @@ class TerminalSessionHolder(
         val s = current
         current = null
         _shell.value = null
+        // One that was still connecting is given up, and its question with it.
+        _connecting.value = false
+        trustGate?.complete(false)
         if (s != null) manager.close(s.id, confirmed = true)
     }
 
@@ -247,22 +250,27 @@ class TerminalSessionHolder(
 
     /** Records a launch failure for the screens, then lets the manager report it in the transcript. */
     private fun reporting(launcher: SessionLauncher, fallback: String) = SessionLauncher { size, io ->
+        val mine = turn
         try {
             launcher.launch(size, io)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            launchFailed = true
-            _connectError.value = dev.fonebrew.domain.net.Trouble.of(e, fallback)
+            // One given up for another has nothing to say any more.
+            if (mine == turn) { launchFailed = true; _connectError.value = dev.fonebrew.domain.net.Trouble.of(e, fallback) }
             throw e
         }
     }
+
+    /** Counts the shells that were started, so an older one can tell that it isn't meant. */
+    @Volatile private var turn = 0
 
     private fun start(title: String, launcher: SessionLauncher, fallback: String) {
         dropCurrent()
         _connecting.value = true
         _connectError.value = null
         launchFailed = false
+        turn++
         current = manager.create(
             defaultTitle = title,
             launcher = reporting(launcher, fallback),
@@ -298,7 +306,7 @@ class TerminalSessionHolder(
             val gate = CompletableDeferred<Boolean>()
             _pendingTrust.value = verdict; trustGate = gate
             val ok = gate.await()
-            _pendingTrust.value = null; trustGate = null
+            if (trustGate === gate) { _pendingTrust.value = null; trustGate = null }
             if (ok && verdict !is Trust.Vetted) {
                 val key = (verdict as? Trust.Unknown)?.presented ?: (verdict as Trust.Changed).presented
                 hostStore.pin(host.endpoint, key)

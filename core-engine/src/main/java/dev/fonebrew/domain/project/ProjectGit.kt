@@ -152,14 +152,16 @@ class ProjectGit(
             }
         }
         val op = operationOf(r)
+        // Whole projects that lie here and belong to no commit, as one does that another branch brought. Nothing to commit, but not nothing.
+        val strays = st.entries.filter { it.unstaged == Change.UNTRACKED && it.path.endsWith("/") }.map { it.path.removeSuffix("/") }.filter { isHere("$path/$it") }.toSet()
         ProjectStatus(
             branch = branch,
             head = head?.hex,
             upstream = upstream,
             ahead = ahead,
             behind = behind,
-            inner = innerOf(path),
-            files = st.entries.filter { it.unstaged != Change.IGNORED }
+            inner = innerOf(path) + strays.map { InnerProject(it, atItsVersion = true, edited = ownWork("$path/$it", at = false)) },
+            files = st.entries.filter { it.unstaged != Change.IGNORED && it.path.removeSuffix("/") !in strays }
                 .map { FileState(it.path, it.staged, it.unstaged) },
             operation = op,
         )
@@ -460,9 +462,10 @@ class ProjectGit(
         return try { pinnedSubmodules(path) } catch (_: GitException) { emptyList() }.map { sm ->
             val target = "$path/${sm.path}"
             val at = isAt(target, sm.commit)
-            InnerProject(sm.path, at, edited = isHere(target) && try { open(target).use { edited(it) || !at && committed(it) } } catch (_: GitException) { false })
+            InnerProject(sm.path, at, edited = ownWork(target, at))
         }
     }
+    private fun ownWork(target: String, at: Boolean) = isHere(target) && try { open(target).use { edited(it) || !at && committed(it) } } catch (_: GitException) { false }
 
     /** The submodules recorded in HEAD: a gitlink entry in the tree joined with its `.gitmodules` url. */
     fun pinnedSubmodules(path: String): List<PinnedSubmodule> = open(path).use { r ->

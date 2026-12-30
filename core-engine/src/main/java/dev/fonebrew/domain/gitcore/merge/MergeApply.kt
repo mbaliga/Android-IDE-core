@@ -67,7 +67,8 @@ internal fun Repository.applyMergePlan(
                 if (ast?.kind == FileKind.SYMLINK) offenders.add(anc)
                 slash = p.indexOf('/', slash + 1)
             }
-            if (st?.kind == FileKind.DIRECTORY && c == null && hasForeign(fs, wt, p, removed)) offenders.add(p)
+            val link = (clean[p] ?: (workContent[p] as? WorkContent.Version)?.entry)?.let { FileMode.isGitlink(it.mode) } == true
+            if (st?.kind == FileKind.DIRECTORY && c == null && !(link && holdsProject(wt, p)) && hasForeign(fs, wt, p, removed)) offenders.add(p)
         }
     }
     if (offenders.isNotEmpty()) {

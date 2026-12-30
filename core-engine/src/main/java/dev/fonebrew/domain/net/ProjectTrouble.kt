@@ -39,7 +39,7 @@ object ProjectTrouble {
         is GitFailure.Integrity -> "What the server sent was incomplete or damaged. Nothing in your project was changed. Try again."
         is GitFailure.Network -> Trouble.words(f.detail, "The connection failed. Check it and the address, then try again.")
         is GitFailure.RedirectRefused -> "The server sent Fonebrew on to an address that isn't safe, so it stopped there. Your sign-in wasn't sent."
-        is GitFailure.HostKeyRejected -> "${f.host} is new to this phone, or it isn't the server it was before. Check its fingerprint before you connect."
+        is GitFailure.HostKeyRejected -> "${f.host} is new to this phone, or it isn't the server it was before. Check its fingerprint first, under Git access, on the list of projects."
         is GitFailure.Unsupported -> UNSUPPORTED
         is GitFailure.Cancelled -> "Stopped."
         else -> f.explanation

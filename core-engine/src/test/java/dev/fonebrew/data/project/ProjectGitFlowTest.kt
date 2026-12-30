@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import dev.fonebrew.domain.project.InnerProject
 import dev.fonebrew.domain.project.OnlyHere
+import dev.fonebrew.domain.project.FileState
+import dev.fonebrew.domain.project.ResolveChoice
+import dev.fonebrew.domain.project.PullResult
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -264,6 +267,43 @@ class ProjectGitFlowTest {
         val own = rev(sub, "HEAD")
         assertEquals(setOf("libs/sub"), git.innerFollow(dir.path).keys)
         assertEquals(own, rev(sub, "HEAD")); assertTrue(git.status(dir.path).inner.single().edited)
+    }
+
+    @Test fun aBranchWithAProjectInsideCanBeLeftAndOpenedAgain() = runBlocking<Unit> {
+        val subSeed = seed(fx, "sub.git", commits = 2, tags = false)
+        val bare = fx.createBare("parent.git"); val p = GitTestSupport.tempDir("parentseed")
+        fun pin(at: String, says: String) { GitTestSupport.git(p, "update-index", "--add", "--cacheinfo", "160000,$at,lib"); GitTestSupport.git(p, "commit", "-q", "-m", says) }
+        GitTestSupport.git(p, "init", "-q", "-b", "main")
+        GitTestSupport.write(File(p, "README"), "parent\n"); GitTestSupport.git(p, "add", "-A"); GitTestSupport.git(p, "commit", "-q", "-m", "one")
+        GitTestSupport.git(p, "checkout", "-q", "-b", "feature")
+        GitTestSupport.write(File(p, ".gitmodules"), "[submodule \"lib\"]\n\tpath = lib\n\turl = ${fx.url("sub.git")}\n"); GitTestSupport.git(p, "add", "-A")
+        pin(rev(subSeed, "HEAD~1"), "with a library")
+        GitTestSupport.git(p, "push", "-q", bare.absolutePath, "main", "feature")
+        val dir = cloneTo("parent.git")
+        git.openRemote(dir.path, "origin/feature"); assertEquals(emptyMap<String, String>(), git.innerFollow(dir.path))
+        assertTrue(File(dir, "lib/f1.txt").exists())
+
+        git.checkout(dir.path, "main")
+        val left = git.status(dir.path)
+        assertEquals("nothing here waits to be committed", emptyList<FileState>(), left.files); assertEquals(listOf(InnerProject("lib", atItsVersion = true, edited = false)), left.inner)
+        git.stage(dir.path, listOf("lib")); assertEquals("its files never become this project's", "", GitTestSupport.git(dir, "ls-files", "lib").trim())
+        git.checkout(dir.path, "feature"); assertTrue(git.status(dir.path).inner.single().atItsVersion)
+        git.checkout(dir.path, "main")
+        assertTrue(git.bringIn(dir.path, "feature", null, me) !is PullResult.Conflicts)
+        assertTrue(git.status(dir.path).let { it.isClean && it.inner.single().atItsVersion })
+
+        // both sides move it: which one holds is a choice like any other
+        val tip = rev(subSeed, "HEAD"); val older = rev(subSeed, "HEAD~1")
+        GitTestSupport.git(subSeed, "checkout", "-q", "-b", "side", older); GitTestSupport.write(File(subSeed, "side.txt"), "s\n"); GitTestSupport.git(subSeed, "add", "-A"); GitTestSupport.git(subSeed, "commit", "-q", "-m", "side")
+        GitTestSupport.git(subSeed, "push", "-q", fx.bare("sub.git").absolutePath, "side")
+        val side = rev(subSeed, "side")
+        fun move(to: String) { GitTestSupport.git(dir, "update-index", "--cacheinfo", "160000,$to,lib"); GitTestSupport.git(dir, "commit", "-q", "-m", "moved") }
+        git.createBranch(dir.path, "other"); move(side); git.checkout(dir.path, "main"); move(tip)
+        assertTrue(git.bringIn(dir.path, "other", null, me) is PullResult.Conflicts)
+        git.resolveFile(dir.path, "lib", ResolveChoice.THEIRS)
+        git.continueOperation(dir.path, identity = me)
+        assertTrue(GitTestSupport.git(dir, "ls-tree", "HEAD", "lib").contains(side))
+        assertEquals(emptyMap<String, String>(), git.innerFollow(dir.path)); assertTrue(File(dir, "lib/side.txt").exists())
     }
 
     @Test fun aProjectInsideThatCannotBeReachedDoesNotTakeTheRestAway() = runBlocking<Unit> {

@@ -30,6 +30,7 @@ class EngineCompactionAgent(
 
     override suspend fun compact(original: MessageNode, fate: MessageFate, resolution: ResolvedFidelity): String {
         val instruction = instructionFor(fate)
+        if (original.content.isBlank()) return original.content // a picture or an object: there are no words to retell
         val now = System.currentTimeMillis()
         val sysId = "compact-sys-${original.id}"
         val messages = listOf(

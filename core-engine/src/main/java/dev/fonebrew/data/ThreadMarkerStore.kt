@@ -123,6 +123,15 @@ class ThreadMarkerStore(private val dao: ThreadMarkerDao) {
         return marker
     }
 
+    /** Gives the copy of a chat the shortenings that lie on the part that was copied. What was said stays in the one receipt. */
+    suspend fun copyCompactions(srcRootId: String, newRootId: String, ids: Map<String, String>) {
+        dao.insertAll(forRoot(srcRootId).filter { it.kind == ThreadMarkerKind.COMPACTION_RUN }.mapNotNull { m ->
+            val anchor = ids[m.anchorMsgId.orEmpty()] ?: return@mapNotNull null
+            val payload = dev.fonebrew.domain.curation.CopiedRun.payload(m.payloadJson, ids) ?: return@mapNotNull null
+            m.copy(id = UUID.randomUUID().toString(), rootId = newRootId, anchorMsgId = anchor, payloadJson = payload).toEntity()
+        })
+    }
+
     suspend fun markLineageSource(
         newRootId: String,
         srcRootId: String,

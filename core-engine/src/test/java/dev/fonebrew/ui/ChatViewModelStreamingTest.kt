@@ -116,6 +116,29 @@ class ChatViewModelStreamingTest {
         assertEquals(GenPhase.IDLE, vm.uiState.value.genPhase)
     }
 
+    @Test fun `a second try that comes to nothing leaves the first answer where it was`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.echoA.script = toks("the answer")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.send("hello"); settle()
+        val first = h.nodes().last()
+        assertEquals(Role.ASSISTANT, first.role)
+
+        h.echoA.script = toks("never"); h.echoA.pauseAfter = 0
+        vm.tryAgain(first.id); settle()
+        vm.stopGeneration(); settle()
+
+        assertEquals("the answer is still what the chat stands at", first.id, h.session.activeLeafId.value)
+        assertEquals(2, h.nodes().size)
+        assertFalse(vm.uiState.value.canRegenerate)
+
+        // From the question itself the answer is a tap away, and it isn't called unanswered.
+        vm.branchFrom(first.parentId!!); settle()
+        assertTrue(vm.uiState.value.answered)
+        vm.showAnswer(); settle()
+        assertEquals(first.id, h.session.activeLeafId.value)
+    }
+
     @Test fun `the app is usable after a Stop - the next send streams a fresh complete reply`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         h.echoA.script = toks("a", "b")

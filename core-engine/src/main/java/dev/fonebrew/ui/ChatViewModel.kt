@@ -252,6 +252,10 @@ data class ChatUiState(
     val activeSupportsSearch: Boolean = false,
     /** The documents this chat answers from: what the next message will carry. */
     val documents: List<DocRef> = emptyList(),
+    /** The question this chat stands at has an answer further on, as after a branch from it. */
+    val answered: Boolean = false,
+    /** The service that would make a 3D object in the cloud. */
+    val object3dMaker: String? = null,
     /** The active model answers off this phone, so passages it is given leave the phone. */
     val activeIsCloud: Boolean = false,
     /** Who would answer on a free allowance now; null while those are off. */
@@ -307,6 +311,8 @@ private data class Transient(
     val imageMode: Boolean = false,
     val pictureMaker: PictureMaker? = null,
     val object3dMode: Boolean = false,
+    /** Which of the 3D services was picked; the first one with a key when none was. */
+    val object3dService: String? = null,
     val object3dScope: Object3dGenScope = Object3dGenScope.ON_DEVICE,
     /** Live per-agent streaming during a council fan-out; null when not fanning. */
     val councilStreaming: List<CouncilCard>? = null,
@@ -910,7 +916,7 @@ class ChatViewModel(
 
     /** docs/design/objects-3d.md §1: enter 3D-object composer mode against the mini-chooser's
      *  [scope] pick. Exit the same way image mode does — [setComposerMode] to any other mode. */
-    fun enterObject3dMode(scope: Object3dGenScope) {
+    fun enterObject3dMode(scope: Object3dGenScope, service: String? = null) {
         if (transient.value.genPhase != GenPhase.IDLE) return
         transient.value = transient.value.copy(
             councilMode = false,
@@ -918,8 +924,11 @@ class ChatViewModel(
             imageMode = false,
             object3dMode = true,
             object3dScope = scope,
+            object3dService = service ?: transient.value.object3dService,
         )
     }
+
+    private fun object3dMaker(t: Transient) = object3dProviders.providers.value.filter { object3dProviders.hasApiKey(it.id) }.let { l -> l.firstOrNull { it.id == t.object3dService } ?: l.firstOrNull() }
 
     // ── Interaction-model immutability (IA §B4) ──────────────────────────────
     // Once a conversation has started, its interaction model (Single / Council·personas /
@@ -1139,6 +1148,8 @@ class ChatViewModel(
                 standInChosen = spec?.runtime == Runtime.ECHO_DEV && session.activeModelId.value == spec.id,
                 unavailableReason = spec?.let { if (it.providerId == null && onFree(modelId)) dev.fonebrew.domain.cost.FreeAllowance.NOBODY else engines.unavailableReason(it) },
                 error = t.error,
+                answered = steps.lastOrNull()?.node?.let { last -> last.role == Role.USER && tree.childrenOf(last.id).any { it.role == Role.ASSISTANT } } == true,
+                object3dMaker = object3dMaker(t)?.displayName,
                 beingMade = leaf != null && leaf in object3dProviders.waiting.value,
                 canRegenerate = steps.lastOrNull()?.node?.role == Role.USER && leaf !in object3dProviders.waiting.value &&
                     councilCards.isEmpty() && t.genPhase == GenPhase.IDLE,
@@ -1353,6 +1364,7 @@ class ChatViewModel(
         val picture = _pendingAttachments.value.firstOrNull()?.takeIf { ask.picture != null }
         viewModelScope.launch {
             if (limitReached()) { sayLimitReached(); _givenBack.value = ask.prompt; return@launch }
+            var started = false
             try {
                 val parent = activeLeafId.value?.let { repository.node(it) }
                 val asked = Nodes.child(
@@ -1362,6 +1374,7 @@ class ChatViewModel(
                 repository.insert(asked)
                 embeddingLogger.onMessageInserted(asked)
                 val job = makes.start(provider, ask)
+                started = true
                 val made = Nodes.child(
                     asked, Role.ASSISTANT, "A ${ask.seconds} second video from ${provider.name}.", System.currentTimeMillis(), modelId = "cloud:video:${provider.kind.name.lowercase()}",
                     metadata = dev.fonebrew.data.video.VideoJobs.metadata(job, provider.kind, ask.seconds),
@@ -1371,7 +1384,8 @@ class ChatViewModel(
                 // Only the one it starts from has gone with it.
                 if (picture != null) _pendingAttachments.value = _pendingAttachments.value - picture
             } catch (t: Throwable) {
-                transient.value = transient.value.copy(error = Trouble.of(t, "The video wasn't started. Try again."))
+                transient.value = transient.value.copy(error = Trouble.of(t, if (started) "The video is being made, but its place in this chat couldn't be kept." else "The video wasn't started. Try again."))
+                if (!started) _givenBack.value = ask.prompt
             }
         }
     }
@@ -1413,7 +1427,7 @@ class ChatViewModel(
         // user actually opens a chat (on-device only; nothing leaves the device).
         session.recordConversationOpen(rootId)
         carryDraft = false
-        transient.value = transient.value.copy(documents = null)
+        transient.value = transient.value.copy(documents = null, webSearchOn = false)
         viewModelScope.launch {
             val tree = repository.tree()
             val leaf = tree.descendToLeaf(at) ?: return@launch
@@ -1594,8 +1608,8 @@ class ChatViewModel(
     }
 
     private fun answerAlone(asked: MessageNode) {
-        if (!choosing()) { regenerate(null, null); return }
-        letPhoneChoose(asked.content, Attachments.decode(asked.metadata[Conversations.ATTACHMENTS_KEY]).isNotEmpty(), spoken = false, giveBack = null) { spec, v -> regenerate(spec, v) }
+        if (!choosing()) { regenerate(null, null, asked); return }
+        letPhoneChoose(asked.content, Attachments.decode(asked.metadata[Conversations.ATTACHMENTS_KEY]).isNotEmpty(), spoken = false, giveBack = null) { spec, v -> regenerate(spec, v, asked) }
     }
 
     /**
@@ -1629,20 +1643,21 @@ class ChatViewModel(
         return true
     }
 
-    private fun regenerate(chosen: ModelSpec?, verdict: dev.fonebrew.domain.choose.Verdict?) {
+    private fun regenerate(chosen: ModelSpec?, verdict: dev.fonebrew.domain.choose.Verdict?, userNode: MessageNode) {
         if (transient.value.genPhase != GenPhase.IDLE) return
         val spec = chosen ?: activeModelId.value?.let { registry.byId(it) } ?: run { sayNobodyHere(); return }
         val webSearchOn = transient.value.webSearchOn && spec.supportsSearch
         val engine = engines.engineFor(spec, webSearchEnabled = webSearchOn) ?: return
         viewModelScope.launch {
-            val leafId = activeLeafId.value ?: return@launch
-            val userNode = repository.node(leafId)?.takeIf { it.role == Role.USER } ?: return@launch
             if (!spec.supportsVision && userNode.metadata[Conversations.ATTACHMENTS_KEY] != null) {
                 transient.value = transient.value.copy(error = "${readableName(spec)} can't see pictures, and this question has one. Pick a model that can, and ask again.")
                 return@launch
             }
             transient.value = transient.value.copy(error = null)
+            val was = activeLeafId.value
+            if (was != userNode.id) moveLeaf(userNode.id)
             runTurn(spec, engine, userNode, webSearchEnabled = webSearchOn, verdict = verdict)
+            backToAnswer(userNode, was)
         }
     }
 
@@ -2123,7 +2138,8 @@ class ChatViewModel(
         viewModelScope.launch {
             transient.value = transient.value.copy(error = null)
             if (cloud != null && limitReached()) { sayLimitReached(); _givenBack.value = prompt; return@launch }
-            val parent = activeLeafId.value?.let { repository.node(it) }
+            val was = activeLeafId.value
+            val parent = was?.let { repository.node(it) }
             val userNode = again ?: Nodes.child(parent, Role.USER, prompt, System.currentTimeMillis(), metadata = mapOf(Conversations.ASKS_KEY to Conversations.ASKS_IMAGE))
             if (again == null) try {
                 repository.insert(userNode)
@@ -2172,6 +2188,7 @@ class ChatViewModel(
                     genPhase = GenPhase.IDLE,
                     error = Trouble.of(t, "The image wasn't made. Try again."),
                 )
+                if (again != null) backToAnswer(again, was)
             } finally {
                 turnRunOnDevice.value = null
                 stopGenerationService()
@@ -2198,7 +2215,8 @@ class ChatViewModel(
         viewModelScope.launch {
             transient.value = transient.value.copy(error = null)
             if (scope == Object3dGenScope.CLOUD && limitReached()) { sayLimitReached(); _givenBack.value = prompt; return@launch }
-            val parent = activeLeafId.value?.let { repository.node(it) }
+            val was = activeLeafId.value
+            val parent = was?.let { repository.node(it) }
             val userNode = again ?: Nodes.child(parent, Role.USER, prompt, System.currentTimeMillis(), metadata = mapOf(Conversations.ASKS_KEY to Conversations.ASKS_OBJECT))
             if (again == null) try {
                 repository.insert(userNode)
@@ -2229,6 +2247,7 @@ class ChatViewModel(
                     genPhase = GenPhase.IDLE,
                     error = Trouble.of(t, "The 3D object wasn't made. Try again."),
                 )
+                if (again != null) backToAnswer(again, was)
             } finally {
                 turnRunOnDevice.value = null
                 stopGenerationService()
@@ -2266,7 +2285,7 @@ class ChatViewModel(
     /** §5: a configured, keyed cloud 3D provider — always the user's explicit per-use opt-in
      *  (the mini-chooser), never a silent fallback from the on-device path above. */
     private suspend fun generateObject3dCloud(prompt: String, askedIn: String): Object3dGeneration {
-        val config = object3dProviders.providers.value.firstOrNull { object3dProviders.hasApiKey(it.id) }
+        val config = object3dMaker(transient.value)
             ?: throw IllegalStateException("No 3D service is set up. Add one in Settings, Models.")
         val apiKey = object3dProviders.apiKey(config.id)
             ?: throw IllegalStateException("There is no key for ${config.displayName}. Add it in Settings, Models.")
@@ -2502,6 +2521,19 @@ class ChatViewModel(
         transient.value = transient.value.copy(promptSuggestion = null)
     }
 
+    /**
+     * A second try that came to nothing leaves the chat at its question. Then it goes back to [was], where the first
+     * answer is, and the reason stands under it. An object that is still being made is waited for at the question.
+     */
+    private fun backToAnswer(question: MessageNode, was: String?) {
+        if (was == null || was == question.id || activeLeafId.value != question.id || question.id in object3dProviders.waiting.value) return
+        moveLeaf(was)
+        recomputeStatusAsync()
+    }
+
+    /** From a question that was answered already to its newest answer. */
+    fun showAnswer() { activeLeafId.value?.let { id -> viewModelScope.launch { repository.tree().descendToLeaf(id)?.let { moveLeaf(it) }; recomputeStatusAsync() } } }
+
     /** Ask again for the reply [assistantId] gave. The first answer stays, as an alternative beside it. */
     fun tryAgain(assistantId: String) {
         if (transient.value.genPhase != GenPhase.IDLE) return
@@ -2512,7 +2544,6 @@ class ChatViewModel(
             // One voice of several is asked again itself, as long as it is still among them.
             val voice = answer.metadata["agent"]?.takeIf { answer.metadata.containsKey(Voices.KEY) }
             if (voice != null && transient.value.councilMode && councilVoices().any { it.label == voice }) { sendCouncil(question.content, question, only = voice); return@launch }
-            moveLeaf(question.id)
             answerAlone(question)
         }
     }
@@ -2971,7 +3002,8 @@ class ChatViewModel(
             ?.takeIf { it.isNotBlank() }
             ?: return fullPath
         val receipt = loadReceipt(objectId) ?: return fullPath
-        return dev.fonebrew.domain.curation.CompactionBoundary.effectivePath(fullPath, boundaryAnchorId, receipt.entries)
+        val copied = dev.fonebrew.domain.curation.CopiedRun.idsIn(marker.payloadJson)
+        return dev.fonebrew.domain.curation.CompactionBoundary.effectivePath(fullPath, boundaryAnchorId, if (copied.isEmpty()) receipt.entries else receipt.entries.map { e -> e.copy(msgId = copied[e.msgId] ?: e.msgId) })
     }
 
     /** [path] with what several voices said along the way, which lies beside it and not on it. */
@@ -3041,12 +3073,15 @@ class ChatViewModel(
             val srcRootId = rootIdFor(nodeId) ?: return@launch
             val now = System.currentTimeMillis()
             val result = runCatching {
-                dev.fonebrew.domain.tree.TreeFork.copySubtree(repository.tree(), nodeId, srcRootId, now)
+                dev.fonebrew.domain.tree.TreeFork.copySubtree(repository.tree(), nodeId, srcRootId, now).also { r ->
+                    repository.insertAll(r.nodes)
+                    // Where the chat was shortened, its copy is as well.
+                    threadMarkerStore.copyCompactions(srcRootId, r.newRootId, r.idMap)
+                }
             }.getOrElse {
                 transient.value = transient.value.copy(error = Trouble.of(it, "The copy of this chat couldn't be made. Try again."))
                 return@launch
             }
-            result.nodes.forEach { repository.insert(it) }
             moveLeaf(result.idMap.getValue(nodeId))
             threadMarkerStore.markLineageSource(
                 newRootId = result.newRootId,

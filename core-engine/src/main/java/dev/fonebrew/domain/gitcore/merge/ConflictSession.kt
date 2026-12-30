@@ -226,6 +226,12 @@ class ConflictSession private constructor(private val repo: Repository) {
         } else {
             val flat = FlatEntry(canonMode(entry.mode), entry.id)
             val st = wt.lstat(path)
+            if (FileMode.isGitlink(flat.mode)) {
+                // Only which version of it this project asks for is settled here. Its own folder is brought to that afterwards.
+                val ix = repo.readIndex(); ix.remove(path); ix.put(IndexEntry(path, flat.id, flat.mode)); ix.write(repo.fs, repo.indexPath)
+                s.resolved = true; s.choices.clear()
+                return
+            }
             if (st?.kind == FileKind.DIRECTORY) throw SessionException(SessionErrorKind.VERSION_MISSING, "'${PathSafety.display(path)}' is a directory in the work tree", path)
             repo.writeEntry(wt, path, flat)
             stage(path, s)

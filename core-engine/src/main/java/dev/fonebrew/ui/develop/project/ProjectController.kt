@@ -448,7 +448,11 @@ class ProjectController(
         hold(true)
         job = scope.launch {
             try { body() }
-            catch (c: CancellationException) { _message.value = "Cancelled."; throw c }
+            catch (c: CancellationException) {
+                // It may have been stopped after the branch changed, and what is shown is acted on.
+                withContext(kotlinx.coroutines.NonCancellable) { _selected.value?.let { runCatching { refreshNow(it) } } }
+                _message.value = "Cancelled."; throw c
+            }
             catch (t: Throwable) { _message.value = describe(t); _selected.value?.let { runCatching { refreshNow(it) } } }
             finally { _busy.value = null; _progress.value = null; hold(false) }
         }

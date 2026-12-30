@@ -84,6 +84,8 @@ fun Repository.add(specs: List<String>, includeIgnored: Boolean = false): AddRes
             }
             st.kind == FileKind.DIRECTORY -> {
                 if (spec.isNotEmpty() && ix.get(spec) != null && FileMode.isGitlink(ix.get(spec)!!.mode)) continue
+                // A project of its own, named by hand: its files are never this one's.
+                if (spec.isNotEmpty() && trackedMatches.isEmpty() && holdsProject(wt, spec)) { skipped.add("$spec/"); continue }
                 walk(spec)
                 for (e in trackedMatches) {
                     if (FileMode.isGitlink(e.mode)) continue
@@ -252,6 +254,9 @@ internal fun Repository.statEntry(wt: WorkTreeFs, p: String, t: FlatEntry): Inde
 }
 
 /** Materialises one tree entry into the work tree safely. */
+/** Whether the folder [path] has a repository of its own in it. */
+internal fun Repository.holdsProject(wt: WorkTreeFs, path: String): Boolean = fs.stat("${wt.abs(path)}/.git") != null
+
 internal fun Repository.writeEntry(wt: WorkTreeFs, path: String, t: FlatEntry) {
     when {
         FileMode.isGitlink(t.mode) -> { PathSafety.check(path, limits); wt.ensureParents(path); fs.mkdirs(wt.abs(path)) }

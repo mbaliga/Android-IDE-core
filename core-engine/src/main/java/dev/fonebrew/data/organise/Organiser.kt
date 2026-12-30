@@ -170,8 +170,8 @@ class Organiser(
         var trouble: Throwable? = null
         val said = if (!needsReading) null else writer.write(Organise.question(chat, groups), maxTokens = 60, spec = spec, load = load) { trouble = it }
         val t = if (said == null) rules else Organise.read(said.text, chat, groups, rules, said.by)
-        // One in the cloud that had nothing to say about it has read it all the same, and was paid for it.
-        val read = said != null || !needsReading || spec != null && trouble == null
+        // One in the cloud that had nothing to say about it has read it all the same, and was paid for it. One that gave way to a chat hasn't.
+        val read = said != null || !needsReading || spec != null && trouble == null && !chatting
         if (!t.isEmpty) store.suggest(t) else if (read) settle(chat.rootId) else looked[chat.rootId] = chat.lastActiveAt
         return trouble
     }
