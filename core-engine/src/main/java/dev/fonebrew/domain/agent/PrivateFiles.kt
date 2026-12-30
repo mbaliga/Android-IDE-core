@@ -1,5 +1,7 @@
 package dev.fonebrew.domain.agent
 
+import dev.fonebrew.domain.drift.ActKind
+
 /**
  * Files that hold a key or a password. A model on this phone may read them like any other; one in the cloud
  * gets one only after the person has said so, for that file. A file can say what it is by its name, or by
@@ -36,6 +38,17 @@ object PrivateFiles {
     private fun writtenOut(how: Regex, text: String) = how.findAll(text).any { m ->
         val v = m.groupValues[2]
         v.any(Char::isDigit) && v.any(Char::isLetter) && SHOWN.none { it in v.lowercase() } && "your" !in v.lowercase()
+    }
+
+    /** What [tools] that run commands print, as a model in the cloud may see it. [ask] is put for each print that looks like it holds a key; a file's guard can't see one that comes out this way. */
+    fun guardPrinted(tools: ToolRegistry, refusal: String, ask: suspend (tool: String, printed: String) -> Boolean): ToolRegistry = ToolRegistry().also { out ->
+        tools.all.forEach { t ->
+            out.register(if (t.kind != ActKind.COMMAND && t.kind != ActKind.TEST) t else ToolSpec(t.name, t.effect, t.doc, t.params, t.takesBody, t.terminal, t.kind, t.sample, t.bodySplit, t.askAgain, t.asking) { a ->
+                val r = t.execute(a)
+                if (!byText(r.data) && !byText(r.summary) || ask(t.name, r.data)) r
+                else r.copy(summary = if (byText(r.summary)) "it ran" else r.summary, data = refusal)
+            })
+        }
     }
 
     /** [repo] as a model in the cloud may see it. [ask] is put once for a file; [chosen] are the ones the person picked for this run by hand. */

@@ -277,7 +277,11 @@ class AgentRepoRunner(
             else gate.approve(dev.fonebrew.domain.agent.ConsentRequest(READ_PRIVATE, dev.fonebrew.domain.agent.SideEffect.NETWORK, "path=$path", null, dev.fonebrew.domain.agent.Asking(path, "$why ${spec.displayName.removePrefix("☁").trim()} runs in the cloud and would get all of it.")))
         }
         val ws = AgentWorkspace(seen, fitting)
-        val tools = toolsFor(ws)
+        val tools = toolsFor(ws).let { all ->
+            if (spec.isOnDevice) all else dev.fonebrew.domain.agent.PrivateFiles.guardPrinted(all, PRINTED_KEPT) { tool, printed ->
+                gate !== ConsentGate.DENY_ALL && gate.approve(dev.fonebrew.domain.agent.ConsentRequest(SHOW_PRINTED, dev.fonebrew.domain.agent.SideEffect.NETWORK, "from=$tool", null, dev.fonebrew.domain.agent.Asking(printed, "Something in it looks like a key or a password. ${spec.displayName.removePrefix("☁").trim()} runs in the cloud and would get all of it.")))
+            }
+        }
         val record = writeDown.begin(
             RunStart(
                 id = idGen(), kind = RunKind.AGENT, title = "Agent" + (subject?.let { " on ${it.project}" } ?: ""), objective = Words.of(objective),
@@ -356,6 +360,8 @@ class AgentRepoRunner(
     companion object {
         /** Not a tool: the question before a file that may hold a key goes to a model in the cloud. */
         const val READ_PRIVATE = "read_private_file"
+        const val SHOW_PRINTED = "show_printed_words"
+        private const val PRINTED_KEPT = "the user keeps what this printed on the phone, because it may hold a key or a password; go on without it"
         private const val NOT_GIVEN = "the user keeps this file on the phone, because it may hold a key or a password"
         private const val NOBODY_TO_ASK = "Fonebrew kept this file on the phone, because it may hold a key or a password. Work without it and say so"
 

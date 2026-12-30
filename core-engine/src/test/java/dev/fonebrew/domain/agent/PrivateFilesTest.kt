@@ -45,4 +45,20 @@ class PrivateFilesTest {
         override suspend fun list(path: String) = RepoOutcome.Ok(files.keys.map { RepoEntry(it, it, false) })
         override suspend fun read(path: String) = files[path]?.let { RepoOutcome.Ok(it) } ?: RepoOutcome.Missing
     }
+
+    @Test fun aKeyThatACommandPrintsWaitsForAYes() = runBlocking<Unit> {
+        fun says(name: String, kind: dev.fonebrew.domain.drift.ActKind, words: String) = ToolSpec(name, SideEffect.WRITE_LOCAL, "", kind = kind) { ToolResult.ok("ran: $name", words) }
+        val key = "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+        val asked = ArrayList<String>(); var yes = false
+        val tools = PrivateFiles.guardPrinted(
+            ToolRegistry().register(says("run_command", dev.fonebrew.domain.drift.ActKind.COMMAND, key)).register(says("run_tests", dev.fonebrew.domain.drift.ActKind.TEST, "3 passed")).register(says("read_file", dev.fonebrew.domain.drift.ActKind.READ, key)), "kept",
+        ) { tool, _ -> asked += tool; yes }
+        val args = (tools.validate(RawCall(0, "run_command", emptyMap(), null)) as ToolRegistry.Validated.Ok).args
+        assertEquals("kept", tools.get("run_command")!!.execute(args).data)
+        assertEquals("3 passed", tools.get("run_tests")!!.execute(args).data)
+        assertEquals("a file has its own guard", key, tools.get("read_file")!!.execute(args).data)
+        yes = true
+        assertEquals(key, tools.get("run_command")!!.execute(args).data)
+        assertEquals(listOf("run_command", "run_command"), asked)
+    }
 }

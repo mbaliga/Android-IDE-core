@@ -663,4 +663,12 @@ instead of being given up (`Object3dProviderStore.Making`); builds on a Git host
 not only one that takes the app's mark; the terminal has the keys a phone lacks; a paused download is over before it goes on, and
 what arrives is checked against the host's fingerprint where there is one.
 
+A sixth reading found four, fixed: a summary that fails leaves an excerpt again, while a stopped one still starts nothing
+(`SummaryRoom` keeps it to what the model can read); an answer that ended at its length, at the edge of what the model holds or
+under a provider's own rules is kept and says so (`GeneratedToken.cut`, `CutShort`), and one with no words is an error; deleting
+a project names the new files nobody committed (`OnlyHere`); and what changed in a file can be read before it is committed or
+dropped (`ProjectGit.changeOf`). With them: a question put differently has its documents back, reading done for loops and search
+is in the usage record, suggested loops outlive a look elsewhere, a refused commit keeps its message, and what a command prints
+is looked through for keys before a cloud model sees it.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

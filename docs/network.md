@@ -20,7 +20,7 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### A cloud model makes a 3D object
 
-- When: You ask for an object with a cloud 3D provider picked.
+- When: You ask for an object with a cloud 3D provider picked. Fonebrew then asks how it is going until it is done, also after you reopen the app.
 - To: The 3D provider you added. The finished file is only taken from that provider's own address.
 - What: What you asked for, and your key for that provider.
 

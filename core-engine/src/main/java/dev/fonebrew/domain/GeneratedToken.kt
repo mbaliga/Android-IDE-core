@@ -18,4 +18,6 @@ data class GeneratedToken(
     val entropy: Float? = null,
     /** True when [entropy] was worked out from the likeliest few choices a cloud provider reported. */
     val estimated: Boolean = false,
+    /** On an empty piece at the very end: why the answer stops here although it wasn't finished. Null on every other. */
+    val cut: String? = null,
 )

@@ -1,5 +1,6 @@
 package dev.fonebrew.inference.cloud
 
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.SamplingParams
@@ -81,6 +82,8 @@ class GeminiEngine(
         return "${err.optString("status", "error")}: ${err.optString("message")}"
     }
 
+    override fun cutOf(type: String?, data: String): String? = geminiCutOf(data, provider.displayName)
+
     // Gemini sends usageMetadata per chunk with cumulative counts; the accumulator keeps the max.
     override fun usageOf(type: String?, data: String): dev.fonebrew.domain.cost.UsageReport? =
         dev.fonebrew.domain.cost.ProviderUsage.fromGemini(data)
@@ -94,6 +97,21 @@ class GeminiEngine(
 
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()
+    }
+}
+
+/** The reasons Google gives when its own rules ended an answer. */
+private val GEMINI_BLOCKED = setOf("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "LANGUAGE", "IMAGE_SAFETY")
+
+/** Why an answer from Google ended before it was done, or why the question got none; null for one that was done. */
+internal fun geminiCutOf(data: String, who: String): String? {
+    val o = JSONObject(data)
+    val refused = o.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+    if (refused.isNotEmpty()) return CutShort.blocked(who)
+    return when (o.optJSONArray("candidates")?.optJSONObject(0)?.optString("finishReason")) {
+        "MAX_TOKENS" -> CutShort.LONGEST
+        in GEMINI_BLOCKED -> CutShort.blocked(who)
+        else -> null
     }
 }
 

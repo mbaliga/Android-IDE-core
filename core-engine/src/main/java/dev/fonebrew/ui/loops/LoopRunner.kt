@@ -269,7 +269,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         val engines = HashMap<String, InferenceEngine>()
         fun engineOf(spec: ModelSpec) = engines.getOrPut(spec.id) { container.engineProvider.engineFor(spec)!! }
         val generators = HashMap<String, EngineGenerator>()
-        fun generatorOf(spec: ModelSpec) = generators.getOrPut(spec.id) { EngineGenerator(engineOf(spec), spec.modelPath, spec.contextWindow, whenFree = if (spec.isOnDevice) container::modelIsFree else null) }
+        fun generatorOf(spec: ModelSpec) = generators.getOrPut(spec.id) { EngineGenerator(engineOf(spec), spec.modelPath, spec.contextWindow, whenFree = if (spec.isOnDevice) container::modelIsFree else null, markCut = true) }
         // How long the run stood still because Android had stopped work out of sight. It isn't the run's own time.
         var stood = 0L
 

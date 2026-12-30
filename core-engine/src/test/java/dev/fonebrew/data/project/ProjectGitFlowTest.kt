@@ -167,6 +167,16 @@ class ProjectGitFlowTest {
             assertTrue(e.failure is dev.fonebrew.domain.gitcore.client.GitFailure.LocalChanges)
         }
         assertEquals("uncommitted local edit\n", File(dir, "f1.txt").readText())
+        // What would be dropped can be read first, and what is put up for a commit is told apart from what came after it.
+        val lost = (git.changeOf(dir.path, "f1.txt", staged = false) as SeenChange.Lines).change
+        assertEquals("uncommitted local edit\n", lost.newText); assertTrue(lost.oldText.isNotEmpty())
+        git.stage(dir.path, listOf("f1.txt"))
+        ws(dir).write("f1.txt", "and another\n".toByteArray())
+        assertEquals("uncommitted local edit\n", (git.changeOf(dir.path, "f1.txt", staged = true) as SeenChange.Lines).change.newText)
+        assertEquals("uncommitted local edit\n", (git.changeOf(dir.path, "f1.txt", staged = false) as SeenChange.Lines).change.oldText)
+        ws(dir).write("new.txt", "mine\n".toByteArray())
+        assertEquals("", (git.changeOf(dir.path, "new.txt", staged = false) as SeenChange.Lines).change.oldText)
+        File(dir, "new.txt").delete(); git.unstage(dir.path, listOf("f1.txt"))
         git.discard(dir.path, listOf("f1.txt"))
         assertTrue(git.pull(dir.path, identity = me) is PullResult.FastForwarded)
         assertEquals("server edit\n", File(dir, "f1.txt").readText())

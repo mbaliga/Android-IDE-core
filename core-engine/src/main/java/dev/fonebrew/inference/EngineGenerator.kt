@@ -7,6 +7,7 @@ import dev.fonebrew.domain.loop.StreamingGenerator
 import kotlinx.coroutines.flow.collect
 import java.util.UUID
 import dev.fonebrew.domain.text.Thinking
+import dev.fonebrew.domain.tree.CutShort
 
 /**
  * Adapts an [InferenceEngine] (on-device llama.cpp or a watched cloud provider) to
@@ -24,6 +25,10 @@ class EngineGenerator(
     private val contextWindow: Int? = null,
     /** For work that goes on out of sight: returns when the phone's one place for a model is free. Null for something a person waits for. */
     private val whenFree: (suspend () -> Unit)? = null,
+    /** Says at the end of the text that it isn't all of it, where that is so. For words a person or another step reads, not for a list that is taken apart. */
+    private val markCut: Boolean = false,
+    /** Told after each answer, however it ended: a cloud model's was paid for. */
+    private val counted: (suspend () -> Unit)? = null,
 ) : StreamingGenerator {
 
     override suspend fun stream(system: String, user: String, onDelta: suspend (String) -> Unit): String {
@@ -37,10 +42,12 @@ class EngineGenerator(
             add(node(Role.USER, user))
         }
         val sb = StringBuilder()
+        var cut: String? = null
         var again = if (whenFree == null) 0 else ASKED_AGAIN
         while (true) {
             try {
                 engine.generate(messages, SamplingParams()).collect {
+                    if (it.cut != null) { cut = it.cut; return@collect }
                     sb.append(it.text)
                     onDelta(it.text)
                 }
@@ -50,10 +57,16 @@ class EngineGenerator(
                 if (again-- <= 0) throw e
                 sb.clear(); onDelta("\n\n")
                 kotlinx.coroutines.delay(SETTLE_MS); whenFree?.invoke()
+            } finally {
+                counted?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { it() } } }
             }
         }
         // A step hands its answer to the next one, and a gateway reads how it starts.
-        return Thinking.answer(sb.toString()).trim()
+        val answer = Thinking.answer(sb.toString()).trim()
+        return cut?.let {
+            if (answer.isEmpty()) throw IllegalStateException(it)
+            if (markCut) CutShort.marked(answer, it) else answer
+        } ?: answer
     }
 
     private companion object { const val ASKED_AGAIN = 20; const val SETTLE_MS = 1_500L }

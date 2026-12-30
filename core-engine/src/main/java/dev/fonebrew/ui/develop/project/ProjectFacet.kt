@@ -2,6 +2,7 @@ package dev.fonebrew.ui.develop.project
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -288,7 +289,7 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
         listOfNotNull(
             st?.branch?.let { "On $it" } ?: st?.let { "Not on a branch" } ?: "Reading",
             st?.upstream?.let { if (st.ahead == 0 && st.behind == 0) "same as $it" else listOfNotNull("${st.ahead} to push".takeIf { st.ahead > 0 }, "${st.behind} to pull".takeIf { st.behind > 0 }).joinToString(", ") },
-            "changes not committed".takeIf { st != null && !st.isClean },
+            st?.let(dev.fonebrew.domain.project.OnlyHere::short),
         ).joinToString(", ") + ".",
     )
     val toFile = rememberSaveToFile(c)
@@ -338,12 +339,13 @@ private fun ChangesSection(c: ProjectController, st: ProjectStatus?) {
     val staged = st.files.filter { it.staged != null }
     val unstaged = st.files.filter { it.unstaged != null }
     var confirmDiscard by remember { mutableStateOf<FileState?>(null) }
-    if (staged.isEmpty() && unstaged.isEmpty()) Hint("Nothing has changed since the last commit.")
+    var looking by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    if (staged.isEmpty() && unstaged.isEmpty()) Hint("Nothing has changed since the last commit.") else Hint("Tap a file to see what changed in it.")
     if (staged.isNotEmpty()) {
         Text("Goes into the next commit", style = MaterialTheme.typography.labelMedium)
         staged.forEach { f ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(f.path + ", " + f.staged!!.name.lowercase().replace('_', ' '), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                ChangedFile(f.path + ", " + f.staged!!.name.lowercase().replace('_', ' '), Modifier.weight(1f)) { looking = f.path to true }
                 WireButton("Leave out", enabled = busy == null, onClick = { c.unstage(listOf(f.path)) })
             }
         }
@@ -354,23 +356,34 @@ private fun ChangesSection(c: ProjectController, st: ProjectStatus?) {
         WireButton("Put all in", enabled = busy == null, onClick = { c.stage(unstaged.map { it.path }) })
         unstaged.forEach { f ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(f.path + if (f.unstaged == Change.UNTRACKED) ", new" else ", ${f.unstaged!!.name.lowercase().replace('_', ' ')}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                ChangedFile(f.path + if (f.unstaged == Change.UNTRACKED) ", new" else ", ${f.unstaged!!.name.lowercase().replace('_', ' ')}", Modifier.weight(1f)) { looking = f.path to false }
                 WireButton("Put in", enabled = busy == null, onClick = { c.stage(listOf(f.path)) })
                 if (f.unstaged != Change.UNTRACKED) WireButton("Discard", enabled = busy == null, onClick = { confirmDiscard = f })
             }
         }
         confirmDiscard?.let { f ->
             AskSheet(
-                "Drop your changes to ${f.path.substringAfterLast('/')}?", "It goes back to how it was at the last commit. This can't be undone.",
+                "Drop your changes to ${f.path.substringAfterLast('/')}?", if (f.staged != null) "It goes back to what you have put in the next commit. This can't be undone." else "It goes back to how it was at the last commit. This can't be undone.",
                 "Drop them", { c.discard(listOf(f.path)); confirmDiscard = null }, { confirmDiscard = null },
+                other = "See what changed" to { looking = f.path to false },
             )
         }
         Spacer(Modifier.height(6.dp))
     }
     HyleField(message, { message = it }, label = "Commit message", singleLine = false, modifier = Modifier.fillMaxWidth())
     if (c.identity == null) Hint("Commits need your name. Set it under Git access, on the list of projects.")
-    HylePill(if (staged.size == 1) "Commit 1 file" else "Commit ${staged.size} files", enabled = busy == null && staged.isNotEmpty() && message.isNotBlank(), onClick = { c.commit(message); message = "" })
+    HylePill(if (staged.size == 1) "Commit 1 file" else "Commit ${staged.size} files", enabled = busy == null && staged.isNotEmpty() && message.isNotBlank(), onClick = { c.commit(message) { message = "" } })
+    looking?.let { (file, staged) ->
+        val seen by androidx.compose.runtime.produceState<dev.fonebrew.domain.project.SeenChange?>(null, file, staged) { value = c.changeOf(file, staged) }
+        dev.fonebrew.ui.develop.WholePage({ looking = null }) { dev.fonebrew.ui.ide.SeenChangePage(file, seen) { looking = null } }
+    }
 }
+
+/** A changed file by name, which opens its change. */
+@Composable
+private fun ChangedFile(words: String, modifier: Modifier, onLook: () -> Unit) = androidx.compose.foundation.layout.Box(
+    modifier.heightIn(min = 48.dp).clickable(onClickLabel = "See what changed", role = androidx.compose.ui.semantics.Role.Button, onClick = onLook), contentAlignment = Alignment.CenterStart,
+) { Text(words, style = MaterialTheme.typography.bodySmall) }
 
 @Composable
 private fun BranchRow(name: String, actions: @Composable () -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

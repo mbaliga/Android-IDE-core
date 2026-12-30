@@ -145,6 +145,7 @@ class WristTurnRunner(
         var engineFailure: Throwable? = null
         var linkFailure: Throwable? = null
         var cancelled: CancellationException? = null
+        var cut: String? = null
         val genStart = clock()
 
         keepAlive.hold(spec).use {
@@ -155,6 +156,7 @@ class WristTurnRunner(
                 }
                 fullPath = repository.path(userNode.id)
                 engine.generate(fullPath, SamplingParams(), loadPath, savePath).collect { token ->
+                    if (token.cut != null) { cut = token.cut; return@collect }
                     tokens += token
                     if (token.text.isNotEmpty()) {
                         try {
@@ -212,7 +214,7 @@ class WristTurnRunner(
                 now = clock(),
                 modelId = spec.id,
                 metadata = mapOf(WristConversation.VIA_KEY to WristConversation.VIA_WATCHBREW) +
-                    (if (stopped) mapOf("stopped" to "true") else emptyMap()) + costMeta + confidenceMeta,
+                    (if (stopped) mapOf("stopped" to "true") else cut?.let(dev.fonebrew.domain.tree.CutShort::brokeOff).orEmpty()) + costMeta + confidenceMeta,
                 idGen = { assistantId }, // so the KV snapshot is keyed to this node
             )
             val persisted = try {

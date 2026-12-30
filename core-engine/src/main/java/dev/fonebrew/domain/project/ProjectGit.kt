@@ -182,12 +182,31 @@ class ProjectGit(
 
     // ------------------------------------------------------------------ branches
 
-    /** The checked-out branch's history, newest first; empty when nothing has been committed yet. */
+    /**
+     * What has changed in [file]: from the last commit to what is put up for the next one ([staged]), or from
+     * that to the file as it is, which is what discarding would take away.
+     */
+    suspend fun changeOf(path: String, file: String, staged: Boolean): SeenChange = repo(path) { r ->
+        fun blob(id: dev.fonebrew.domain.gitcore.ObjectId?) = id?.let { (r.db.read(it) as? dev.fonebrew.domain.gitcore.Blob)?.data }
+        val put = r.readIndex().stage0()[file]
+        val was = if (staged) blob(r.headTreeId()?.let { r.pathEntry(it, file) }?.id) else blob(put?.id)
+        val now = if (staged) blob(put?.id) else java.io.File(path, file).let { f ->
+            when {
+                f.isDirectory -> return@repo SeenChange.NoLines("This is a folder with a project of its own in it.")
+                !f.isFile -> null
+                f.length() > MOST_SHOWN -> return@repo SeenChange.NoLines("It is too big to show line by line.")
+                else -> f.readBytes()
+            }
+        }
+        SeenChange.of(file, was, now)
+    }
+
     /** [file] as the last commit has it, or null when it isn't in there. */
     suspend fun atHead(path: String, file: String): ByteArray? = repo(path) { r ->
         r.headTreeId()?.let { r.pathEntry(it, file) }?.let { e -> (r.db.read(e.id) as? dev.fonebrew.domain.gitcore.Blob)?.data }
     }
 
+    /** The checked-out branch's history, newest first; empty when nothing has been committed yet. */
     suspend fun log(path: String, limit: Int = 100): List<CommitLine> = repo(path) { r ->
         if (r.refs.resolve("HEAD") == null) return@repo emptyList()
         r.log("HEAD", LogOptions(limit = limit)).map(::lineOf)
@@ -418,6 +437,8 @@ class ProjectGit(
     companion object {
         private const val ORIGIN = "origin"
         const val MAX_SUBMODULE_DEPTH = 4
+        /** Beyond this a change isn't read by eye on a phone, and comparing it would hold everything up. */
+        const val MOST_SHOWN = 1_000_000
 
         /**
          * `.gitmodules` URL → clone URL. Absolute http(s)/ssh URLs pass through; `./x` and `../x`
@@ -445,6 +466,30 @@ sealed interface ProjectEvent {
     data class Transfer(val event: TransferEvent) : ProjectEvent
     data class Submodule(val path: String, val note: String) : ProjectEvent
     object Done : ProjectEvent
+}
+
+/** A change to a file, to be read before it is committed or dropped. */
+sealed interface SeenChange {
+    data class Lines(val change: dev.fonebrew.domain.diff.FileChange) : SeenChange
+    /** [why] there are none to show, in a sentence. */
+    data class NoLines(val why: String) : SeenChange
+
+    companion object {
+        /** Null for a side on which the file isn't there. */
+        fun of(file: String, was: ByteArray?, now: ByteArray?): SeenChange {
+            val sides = listOfNotNull(was, now)
+            if (sides.any { it.size > ProjectGit.MOST_SHOWN }) return NoLines("It is too big to show line by line.")
+            // The same sign Git goes by: words have no zero in them.
+            if (sides.any { b -> (0 until minOf(b.size, 8_000)).any { b[it] == 0.toByte() } }) return NoLines("It isn't text, so there are no lines to show.")
+            val change = dev.fonebrew.domain.diff.FileChange(file, was?.decodeToString().orEmpty(), now?.decodeToString().orEmpty())
+            return when {
+                !change.isNoop -> Lines(change)
+                was == null && now != null -> NoLines("It is a new file with nothing in it.")
+                was != null && now == null -> NoLines("It was empty, and it is deleted.")
+                else -> NoLines("The words in it are the same. Only how the file is marked has changed.")
+            }
+        }
+    }
 }
 
 data class FileState(val path: String, val staged: Change?, val unstaged: Change?)

@@ -160,6 +160,9 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
     // multi-byte sequences AND every complete 4-byte character (all emoji).
     jmethodID onToken = env->GetMethodID(sinkClass, "onToken", "([BFF)V");
     jmethodID onDone = env->GetMethodID(sinkClass, "onDone", "()V");
+    // The desktop's sink has no such method: then the end is told without its reason.
+    jmethodID onCut = env->GetMethodID(sinkClass, "onCut", "(Z)V");
+    if (onCut == nullptr) env->ExceptionClear();
     jmethodID onError = env->GetMethodID(sinkClass, "onError", "(Ljava/lang/String;)V");
 
     auto fail = [&](const char* msg) {
@@ -341,9 +344,10 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
     };
 
     std::vector<llama_token_data> candidates;
+    enum { ENDED, LONGEST, FULL } how = LONGEST; // what the loop running out by itself means
     for (int produced = 0; produced < maxTokens; ++produced) {
-        if (h->stop.load()) break;
-        if (allTokens.size() >= llama_n_ctx(h->ctx)) break; // full: end here rather than fail
+        if (h->stop.load()) { how = ENDED; break; }
+        if (allTokens.size() >= llama_n_ctx(h->ctx)) { how = FULL; break; } // end here rather than fail
 
         float* logits = llama_get_logits_ith(h->ctx, -1);
         if (logits == nullptr) {
@@ -383,7 +387,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
             llama_sampler_accept(grammar, id);
         }
         llama_sampler_accept(smpl, id);
-        if (llama_vocab_is_eog(vocab, id)) break;
+        if (llama_vocab_is_eog(vocab, id)) { how = ENDED; break; }
 
         double p_id = std::exp(static_cast<double>(logits[id]) - maxl) / sum;
         float logprob = static_cast<float>(std::log(p_id > 0.0 ? p_id : 1e-12));
@@ -393,7 +397,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         if (boundary > 0) {
             bool delivered = emitChunk(pending.data(), boundary, logprob, static_cast<jfloat>(entropy));
             pending.erase(0, boundary);
-            if (!delivered) break; // collector gone — stop like a user cancel
+            if (!delivered) { how = ENDED; break; } // collector gone — stop like a user cancel
         }
 
         // Feed the sampled token back in.
@@ -434,6 +438,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         env->ReleaseStringUTFChars(sessionSavePath, savePath);
     }
 
+    if (how != ENDED && onCut != nullptr) env->CallVoidMethod(sink, onCut, static_cast<jboolean>(how == FULL));
     env->CallVoidMethod(sink, onDone);
 }
 

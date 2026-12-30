@@ -188,7 +188,7 @@ private suspend fun makeFrom(container: AppContainer, source: MethodSource, with
         }
         if (text.isBlank()) return no("There are no words in it to read.")
         val engine = container.engineProvider.engineFor(with) ?: return no("${with.displayName} can't run right now.")
-        val made = Distiller(EngineGenerator(engine, with.modelPath, with.contextWindow)).distill(
+        val made = Distiller(EngineGenerator(engine, with.modelPath, with.contextWindow, counted = { container.countCloud(with, engine, "reading") })).distill(
             source = text, sourceLabel = source.name, distilledBy = with.displayName,
             distilledOn = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()), id = UUID.randomUUID().toString(), now = System.currentTimeMillis(),
         )

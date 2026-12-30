@@ -53,7 +53,7 @@ object NetworkUses {
         ),
         NetworkUse(
             "cloud-3d", "A cloud model makes a 3D object",
-            "You ask for an object with a cloud 3D provider picked.",
+            "You ask for an object with a cloud 3D provider picked. Fonebrew then asks how it is going until it is done, also after you reopen the app.",
             "The 3D provider you added. The finished file is only taken from that provider's own address.",
             "What you asked for, and your key for that provider.",
             Reach.INTERNET,

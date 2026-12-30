@@ -73,7 +73,7 @@ class Answerer(
                 current = { spec(c.generationStatus.state.value.activeModelId ?: c.sessionStore.activeModelId.value) },
                 busy = { c.generationStatus.state.value.phase != GenerationStatus.Phase.IDLE },
                 find = c.askEverything::find,
-                generator = { s -> c.engineProvider.engineFor(s)?.let { EngineGenerator(it, s.modelPath, s.contextWindow) } },
+                generator = { s -> c.engineProvider.engineFor(s)?.let { e -> EngineGenerator(e, s.modelPath, s.contextWindow, markCut = true, counted = { c.countCloud(s, e, "search") }) } },
             )
         }
     }

@@ -118,6 +118,9 @@ abstract class CloudEngine(
      */
     protected open fun isPaused(type: String?, data: String): Boolean = false
 
+    /** Why this event says the answer ends here although the model wasn't done, or null. */
+    protected open fun cutOf(type: String?, data: String): String? = null
+
     /** The owner's monthly limit for this provider, and the count it is held against. Set by [CloudEngineFactory]. */
     var meter: UseMeter? = null
 
@@ -137,6 +140,8 @@ abstract class CloudEngine(
         lastSources = emptyList()
         wasPaused = false
         var source: EventSource? = null
+        var cut: String? = null
+        fun end() { cut?.let { trySend(GeneratedToken("", cut = it)) }; close() }
         lateinit var ask: () -> Unit
         val listener = object : EventSourceListener() {
             override fun onEvent(es: EventSource, id: String?, type: String?, data: String) {
@@ -164,8 +169,9 @@ abstract class CloudEngine(
                     close(IllegalStateException(ProviderSaid.midway(provider.displayName, redact(streamError))))
                     return
                 }
+                runCatching { cutOf(type, data) }.onFailure { logSseParseFailure("cutOf", type, it) }.getOrNull()?.let { cut = it }
                 if (isDone(type, data)) {
-                    close()
+                    end()
                     return
                 }
                 val text = runCatching { parseDelta(type, data) }
@@ -180,7 +186,7 @@ abstract class CloudEngine(
             }
 
             override fun onClosed(es: EventSource) {
-                close()
+                end()
             }
 
             override fun onFailure(es: EventSource, t: Throwable?, response: Response?) {

@@ -315,18 +315,15 @@ class ProjectController(
     }
 
     /** What would go with [p] and is nowhere else, in a sentence. */
-    suspend fun onlyHere(p: ProjectRecord): String {
-        val s = runCatching { git.status(path(p)) }.getOrNull()
-        return when {
-            p.remoteUrl == null -> "It was never pushed, so this is the only copy."
-            s == null -> "What you pushed is still at your Git host."
-            s.upstream == null -> "The branch ${s.branch.orEmpty()} was never pushed, so it is only here."
-            s.ahead > 0 || !s.isClean -> listOfNotNull(
-                if (s.ahead == 0) null else if (s.ahead == 1) "1 commit on ${s.branch} isn't pushed." else "${s.ahead} commits on ${s.branch} aren't pushed.",
-                "Some changes aren't committed.".takeIf { !s.isClean },
-            ).joinToString(" ") + " The rest is at your Git host."
-            else -> "What you pushed is still at your Git host. Other branches may be only here."
-        }
+    suspend fun onlyHere(p: ProjectRecord): String =
+        dev.fonebrew.domain.project.OnlyHere.say(p.remoteUrl == null, runCatching { git.status(path(p)) }.getOrNull())
+
+    /** What has changed in [file], put up for the next commit ([staged]) or not yet; a sentence when it can't be shown. */
+    suspend fun changeOf(file: String, staged: Boolean): dev.fonebrew.domain.project.SeenChange {
+        val p = _selected.value ?: return dev.fonebrew.domain.project.SeenChange.NoLines("The project is closed.")
+        return try { git.changeOf(path(p), file, staged) }
+        catch (c: CancellationException) { throw c }
+        catch (t: Throwable) { dev.fonebrew.domain.project.SeenChange.NoLines(describe(t)) }
     }
 
     fun delete(p: ProjectRecord) {
@@ -351,10 +348,11 @@ class ProjectController(
         act(label, body)
     }
 
-    fun commit(message: String) {
+    /** [done] once it is committed, and only then: a refused commit leaves the words where they were written. */
+    fun commit(message: String, done: () -> Unit = {}) {
         val who = identity
         if (who == null) { _message.value = "Set your name and email under Git access first. Each commit carries them."; return }
-        move("Committing") { _message.value = "Committed ${git.commit(it, message, who).take(10)}." }
+        move("Committing") { _message.value = "Committed ${git.commit(it, message, who).take(10)}."; done() }
     }
 
     // ------------------------------------------------------------------ branches / network

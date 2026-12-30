@@ -232,6 +232,7 @@ private fun AllowPanel(r: ConsentRequest, orders: WorkOrders?, onAnswer: (Boolea
         ProjectWork.COMMAND -> "May it run this command?"
         ProjectWork.COMMIT -> "May it commit?"
         dev.fonebrew.data.AgentRepoRunner.READ_PRIVATE -> "May this file go to the cloud?"
+        dev.fonebrew.data.AgentRepoRunner.SHOW_PRINTED -> "May what it printed go to the cloud?"
         ProjectAgentWork.CLOUD_MODEL -> "May a cloud model do this?"
         "git_push" -> "May it push to your Git host?"
         "git_pull" -> "May it pull from your Git host?"

@@ -125,4 +125,20 @@ class ChatViewModelInteractionModeTest {
         assertEquals(2, h.nodes().size)
         assertFalse(vm.uiState.value.councilEnabled)
     }
+
+    @Test fun `stopping the summary starts nothing, and an excerpt doesn't take its place`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel(); observe(vm); settle()
+        h.echoA.script = toks("hello back")
+        vm.send("hello there"); settle()
+        val before = h.nodes()
+        vm.requestComposerMode(ComposerMode.MODELS)
+        h.echoA.script = toks("a ", "summary"); h.echoA.pauseAfter = 1
+
+        vm.confirmInteractionChange(); settle()
+        vm.stopGeneration(); settle()
+
+        assertEquals(before, h.nodes())
+        assertEquals(ComposerMode.SINGLE, vm.uiState.value.composerMode)
+    }
 }

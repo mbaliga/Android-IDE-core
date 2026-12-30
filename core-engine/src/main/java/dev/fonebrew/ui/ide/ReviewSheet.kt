@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -42,6 +45,9 @@ import dev.fonebrew.domain.diff.Decision
 import dev.fonebrew.domain.diff.FileChange
 import dev.fonebrew.domain.diff.LineDiff
 import dev.fonebrew.domain.diff.ReviewSession
+import dev.fonebrew.domain.project.SeenChange
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The shared **diff-review** sheet (agentic-ide §2/§5), now **per-hunk** over the tested
@@ -131,7 +137,7 @@ private fun FileHunks(fc: FileChange, session: ReviewSession, approved: MutableL
         )
         if (session.hunks.isEmpty()) Text("There are no single lines to show for this change.", style = MaterialTheme.typography.bodySmall, color = c.textMid)
         session.hunks.forEachIndexed { j, hunk ->
-            val at = if (hunk.newCount > 1) "Lines ${hunk.newStart} to ${hunk.newStart + hunk.newCount - 1}" else "Line ${hunk.newStart.coerceAtLeast(1)}"
+            val at = placeOf(hunk)
             Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(at, style = MaterialTheme.typography.bodyMedium, color = c.textHigh, modifier = Modifier.weight(1f))
                 Text(if (approved[j]) "Keep" else "Leave out", style = MaterialTheme.typography.bodySmall, color = c.textMid)
@@ -142,6 +148,40 @@ private fun FileHunks(fc: FileChange, session: ReviewSession, approved: MutableL
         }
     }
 }
+
+/** One change to look at, with nothing to decide. [seen] is null while it is being read. */
+@Composable
+internal fun SeenChangePage(file: String, seen: SeenChange?, onClose: () -> Unit) {
+    val c = LocalHyleColors.current
+    // Comparing two long files takes a moment, and this is drawn on the thread that answers the finger.
+    val hunks by produceState<List<LineDiff.Hunk>?>(null, seen) { value = (seen as? SeenChange.Lines)?.let { s -> withContext(Dispatchers.Default) { LineDiff.diff(s.change.oldText, s.change.newText) } } }
+    Column(Modifier.fillMaxSize()) {
+        HyleTitle(file.substringAfterLast('/'))
+        if ('/' in file) Text(file, style = MaterialTheme.typography.bodySmall, color = c.textMid, modifier = Modifier.padding(horizontal = 24.dp))
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
+        ) {
+            val shown = hunks
+            val line = when {
+                seen is SeenChange.NoLines -> seen.why
+                shown == null -> "Reading"
+                shown.isEmpty() -> "There are no single lines to show for this change."
+                else -> null
+            }
+            if (line != null) item { Text(line, style = MaterialTheme.typography.bodyMedium, color = c.textMid) }
+            items(shown.orEmpty()) { h ->
+                Column {
+                    Text(placeOf(h), style = MaterialTheme.typography.bodyMedium, color = c.textHigh, modifier = Modifier.padding(bottom = 8.dp))
+                    HunkLines(h, kept = true)
+                }
+            }
+        }
+        HylePill("Take me back", onClick = onClose, tone = HylePillTone.TEXT, modifier = Modifier.padding(16.dp))
+    }
+}
+
+private fun placeOf(hunk: LineDiff.Hunk) = if (hunk.newCount > 1) "Lines ${hunk.newStart} to ${hunk.newStart + hunk.newCount - 1}" else "Line ${hunk.newStart.coerceAtLeast(1)}"
 
 private fun lines(n: Int) = if (n == 1) "1 line" else "$n lines"
 

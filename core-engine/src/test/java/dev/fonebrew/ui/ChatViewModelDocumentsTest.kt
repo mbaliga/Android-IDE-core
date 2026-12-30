@@ -83,4 +83,16 @@ class ChatViewModelDocumentsTest {
         assertEquals(listOf("Old notes"), DocMetadata.decodeRefs(reply.metadata[DocMetadata.MISSING_KEY]).map { it.title })
         assertEquals("What did it say?", h.echoA.prompts.last().last().content)
     }
+
+    @Test fun `a question put differently has its documents again`() = runTest(main.dispatcher) {
+        val h = harness(); val vm = h.newViewModel(); observe(vm); settle()
+        vm.addDocument(ref); settle()
+        vm.send("How often?"); settle()
+        val question = h.nodes().first()
+
+        vm.askDifferently(question.id); settle()
+
+        assertEquals("How often?", vm.givenBack.value)
+        assertEquals(listOf(ref), vm.uiState.value.documents)
+    }
 }

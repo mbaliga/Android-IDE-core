@@ -255,4 +255,27 @@ class ChatViewModelStreamingTest {
         assertEquals(3, h.tokenDao.counts.single { it.nodeId == reply.id }.count)
         assertEquals("echo:a", h.tokenDao.counts.single { it.nodeId == reply.id }.tokenizerId)
     }
+
+    @Test fun `an answer the provider cut at its length is kept and says so`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel(); observe(vm); settle()
+        h.echoA.script = toks("as far as", " it got") + dev.fonebrew.domain.GeneratedToken("", cut = dev.fonebrew.domain.tree.CutShort.LONGEST)
+        vm.send("tell me all"); settle()
+
+        val answer = h.nodes().last()
+        assertEquals("as far as it got", answer.content)
+        assertEquals("It broke off here. " + dev.fonebrew.domain.tree.CutShort.LONGEST, dev.fonebrew.domain.tree.CutShort.line(answer.metadata))
+    }
+
+    @Test fun `no words at all is no answer, and why is said`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel(); observe(vm); settle()
+        val why = dev.fonebrew.domain.tree.CutShort.blocked("Acme")
+        h.echoA.script = listOf(dev.fonebrew.domain.GeneratedToken("", cut = why))
+        vm.send("tell me"); settle()
+
+        assertEquals(1, h.nodes().size)
+        assertEquals(why, vm.uiState.value.error)
+        assertTrue("it can be asked again", vm.uiState.value.canRegenerate)
+    }
 }

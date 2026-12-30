@@ -83,7 +83,8 @@ class IncognitoChat(
             try {
                 engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
                 // No session paths: the engine may otherwise save its reading of the chat to a file.
-                engine.generate(asked(s.turns), SamplingParams()).collect { t -> said.append(t.text); change(mine) { it.copy(writing = said.toString()) } }
+                engine.generate(asked(s.turns), SamplingParams()).collect { t -> t.cut?.let { problem = it }; said.append(t.text); change(mine) { it.copy(writing = said.toString()) } }
+                if (said.isBlank() && problem == null) problem = "It gave no answer. Try again."
             } catch (_: CancellationException) {
                 stopped(said, mine, spec.displayName)
                 return@launch

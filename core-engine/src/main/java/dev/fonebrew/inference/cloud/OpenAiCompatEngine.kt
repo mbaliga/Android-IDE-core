@@ -1,5 +1,6 @@
 package dev.fonebrew.inference.cloud
 
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.cloud.CloudProvider
@@ -56,6 +57,8 @@ class OpenAiCompatEngine(provider: CloudProvider, apiKey: String) :
         return "${err.optString("type", "error")}: ${err.optString("message")}"
     }
 
+    override fun cutOf(type: String?, data: String): String? = openAiCutOf(data, provider.displayName)
+
     // OpenAI streams a single `usage` block near the end (requires stream_options.include_usage).
     override fun usageOf(type: String?, data: String): dev.fonebrew.domain.cost.UsageReport? =
         dev.fonebrew.domain.cost.ProviderUsage.fromOpenAi(data)
@@ -63,6 +66,13 @@ class OpenAiCompatEngine(provider: CloudProvider, apiKey: String) :
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()
     }
+}
+
+/** Why an answer ended before it was done, from the piece that ends it; null for one that was done. */
+internal fun openAiCutOf(data: String, who: String): String? = when (JSONObject(data).optJSONArray("choices")?.optJSONObject(0)?.optString("finish_reason")) {
+    "length" -> CutShort.LONGEST
+    "content_filter" -> CutShort.blocked(who)
+    else -> null
 }
 
 internal fun String?.orEmptyToNull(): String? = if (this.isNullOrEmpty()) null else this

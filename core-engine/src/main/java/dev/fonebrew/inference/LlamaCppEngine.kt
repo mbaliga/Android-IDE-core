@@ -1,6 +1,7 @@
 package dev.fonebrew.inference
 
 import dev.fonebrew.domain.GeneratedToken
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.stream.pieces
@@ -99,6 +100,10 @@ class LlamaCppEngine : InferenceEngine {
                     )
                 }
 
+                override fun onCut(full: Boolean) {
+                    trySend(GeneratedToken("", cut = if (full) CutShort.FULL else CutShort.LONGEST))
+                }
+
                 override fun onDone() {
                     close(if (slot.taken) ModelTakenException() else null)
                 }
@@ -134,6 +139,8 @@ class LlamaCppEngine : InferenceEngine {
      */
     interface TokenSink {
         fun onToken(utf8: ByteArray, logprob: Float, entropy: Float)
+        /** Just before [onDone], when it ended for want of room: in all the model can read ([full]), or in this one answer. */
+        fun onCut(full: Boolean)
         fun onDone()
         fun onError(message: String)
     }

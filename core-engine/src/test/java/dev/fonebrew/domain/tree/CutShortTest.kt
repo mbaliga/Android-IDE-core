@@ -21,4 +21,16 @@ class CutShortTest {
         assertNull(CutShort.line(emptyMap()))
         assertNull(CutShort.notice(emptyMap()))
     }
+
+    @Test fun `text that goes on to another step says it is only a part`() {
+        assertEquals("one two\n\n[Not finished: It reached the longest answer it may give.]", CutShort.marked("one two\n", CutShort.LONGEST))
+    }
+
+    @Test fun `a long chat keeps how it began and where it got to`() {
+        val chat = (1..5_000).joinToString("\n") { "User: line $it" }
+        val fit = SummaryRoom.fit(chat, 4_096)
+        org.junit.Assert.assertTrue(fit.length <= (4_096 - 1_024) * 3)
+        org.junit.Assert.assertTrue(fit.startsWith("User: line 1\n") && fit.endsWith("User: line 5000") && "[The middle is left out.]" in fit)
+        assertEquals("short", SummaryRoom.fit("short", 4_096))
+    }
 }

@@ -1,5 +1,6 @@
 package dev.fonebrew.inference.cloud
 
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.SamplingParams
@@ -84,6 +85,8 @@ class AnthropicEngine(
 
     override fun isPaused(type: String?, data: String): Boolean = anthropicIsPaused(type, data)
 
+    override fun cutOf(type: String?, data: String): String? = anthropicCutOf(type, data, provider.displayName)
+
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()
     }
@@ -142,6 +145,17 @@ internal fun anthropicIsPaused(type: String?, data: String): Boolean {
     if (type != "message_delta") return false
     val stopReason = JSONObject(data).optJSONObject("delta")?.optString("stop_reason")
     return stopReason == "pause_turn"
+}
+
+/** Why an answer from Anthropic ended before it was done, from the event that ends it; null for one that was done. */
+internal fun anthropicCutOf(type: String?, data: String, who: String): String? {
+    if (type != "message_delta") return null
+    return when (JSONObject(data).optJSONObject("delta")?.optString("stop_reason")) {
+        "max_tokens" -> CutShort.LONGEST
+        "model_context_window_exceeded" -> CutShort.FULL
+        "refusal" -> CutShort.blocked(who)
+        else -> null
+    }
 }
 
 /**

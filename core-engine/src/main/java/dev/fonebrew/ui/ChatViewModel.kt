@@ -59,6 +59,7 @@ import dev.fonebrew.domain.template.ChatTemplates
 import dev.fonebrew.domain.tree.Attachments
 import dev.fonebrew.domain.tree.Conversations
 import dev.fonebrew.domain.tree.CutShort
+import dev.fonebrew.domain.tree.SummaryRoom
 import dev.fonebrew.domain.tree.Nodes
 import dev.fonebrew.domain.tree.PathView
 import dev.fonebrew.domain.tree.Sources
@@ -1034,19 +1035,33 @@ class ChatViewModel(
         if (transcript.isBlank()) return "(no conversation yet)"
         val spec = activeModelId.value?.let { registry.byId(it) }
         val engine = spec?.let { engines.engineFor(it) }
+        var none = "There was no model to sum this up"
         if (engine != null && spec != null && !limitReached(spec)) {
+            val now = System.currentTimeMillis()
+            val sb = StringBuilder()
+            val asked = SummaryRoom.fit(transcript, spec.contextWindow)
+            var broke = false
+            try {
                 engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
-                val now = System.currentTimeMillis()
                 val msgs = listOf(
                     MessageNode("sum-sys", null, Role.SYSTEM, SUMMARY_SYSTEM, createdAt = now),
-                    MessageNode("sum-usr", "sum-sys", Role.USER, transcript, createdAt = now + 1),
+                    MessageNode("sum-usr", "sum-sys", Role.USER, asked, createdAt = now + 1),
                 )
-                val sb = StringBuilder()
                 engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
-                recordBill(spec, billOf(spec, engine, transcript, sb.toString()), rootIdFor(leaf), java.util.UUID.randomUUID().toString(), now)
                 sb.toString().trim().takeIf { it.isNotEmpty() }?.let { return it }
+            } catch (stopped: CancellationException) {
+                throw stopped // Then nothing starts from it, so it isn't filled in either.
+            } catch (_: Throwable) {
+                broke = true // The switch or the new chat still happens, with the beginning of this one in its place.
+            } finally {
+                // However it ended, a cloud model is paid for what it had said.
+                if (sb.isNotEmpty()) withContext(kotlinx.coroutines.NonCancellable) {
+                    recordBill(spec, billOf(spec, engine, asked, sb.toString()), rootIdFor(leaf), java.util.UUID.randomUUID().toString(), now, broke = broke)
+                }
+            }
+            none = "The model couldn't sum this up"
         }
-        return "There was no model to sum this up, so here is how the chat began:\n\n" + transcript.take(1200)
+        return "$none, so here is how the chat began:\n\n" + transcript.take(1200)
     }
 
     fun clearError() {
@@ -1386,6 +1401,8 @@ class ChatViewModel(
                     ?.let { PendingAttachment(java.util.UUID.randomUUID().toString(), it, a.mime) }
             }
             moveLeaf(node.parentId)
+            // The documents it was asked about came with it, so they are back beside the box too.
+            node.metadata[DocMetadata.DOCS_KEY]?.let { transient.value = transient.value.copy(documents = DocMetadata.decodeRefs(it)) }
             _givenBack.value = node.content
             if (photos.isNotEmpty()) _pendingAttachments.value = _pendingAttachments.value + photos
             recomputeStatusAsync()
@@ -1584,6 +1601,8 @@ class ChatViewModel(
         stopRequested = false
         _unanswered.value = null
         val tokens = mutableListOf<GeneratedToken>()
+        var cut: String? = null // why it ended early, where the model or its provider said so
+        var ended = false
         var sent = ""
         var reading = emptyMap<String, String>() // what it was given to read
         var lost = false
@@ -1624,6 +1643,7 @@ class ChatViewModel(
             var keptAt = genStart
             collectCancellable {
                 engine.generate(path, SamplingParams(), loadPath, savePath).collect { token ->
+                    if (token.cut != null) { cut = token.cut; return@collect }
                     tokens += token
                     System.currentTimeMillis().let { now -> if (now - keptAt >= KEEP_EVERY_MS) { keptAt = now; keepSoFar(tokens.joinToString("") { it.text }) } }
                     transient.value = transient.value.copy(
@@ -1639,6 +1659,9 @@ class ChatViewModel(
                 transient.value = transient.value.copy(stream = StreamState(), genPhase = GenPhase.IDLE)
                 return
             }
+            ended = true
+            // Nothing at all is no answer, and a bubble with nothing in it would look like one.
+            if (assistantText.isEmpty()) throw IllegalStateException(cut ?: NO_ANSWER)
             // Cost (G1): price a finished cloud turn from the provider-reported usage the
             // engine captured this turn (UsageAccumulator). On-device turns report no usage,
             // so they carry no cost line — the honest "no money changed hands" state.
@@ -1674,7 +1697,7 @@ class ChatViewModel(
                 content = assistantText,
                 now = System.currentTimeMillis(),
                 modelId = spec.id,
-                metadata = (if (stopRequested) mapOf("stopped" to "true") else emptyMap()) + costMeta + searchMeta + confidenceMeta + grounded.metadata +
+                metadata = (if (stopRequested) mapOf("stopped" to "true") else cut?.let(CutShort::brokeOff).orEmpty()) + costMeta + searchMeta + confidenceMeta + grounded.metadata +
                     verdict?.let { mapOf(Conversations.CHOSEN_KEY to it.line) }.orEmpty(),
                 idGen = { assistantId }, // so the KV snapshot is keyed to this node
             )
@@ -1728,7 +1751,7 @@ class ChatViewModel(
         } catch (t: Throwable) {
             // It broke off half way. What had come by then stays, and was paid for, so a limit has to know of it.
             val said = tokens.joinToString("") { it.text }.trim()
-            val bill = if (tokens.isNotEmpty() && !spec.isOnDevice) billOf(spec, engine, sent, said) else null
+            val bill = if ((ended || tokens.isNotEmpty()) && !spec.isOnDevice) billOf(spec, engine, sent, said) else null
             recordBill(spec, bill, rootIdFor(userNode.id), assistantId, genStart, broke = true)
             val why = freeRefusal(spec, t) ?: Trouble.of(t, if (said.isEmpty()) NO_ANSWER else HALF_DONE)
             val kept = if (said.isEmpty() || !viewModelScope.isActive) null else runCatching {
@@ -1917,6 +1940,7 @@ class ChatViewModel(
                     }
                     // One voice that can't answer never silences the ones after it.
                     var given = emptyMap<String, String>()
+                    var cut: String? = null
                     transient.value = transient.value.copy(answering = voice.spec.id)
                     try {
                         voice.engine.loadModel(voice.spec.modelPath ?: "(dev)", voice.spec.contextWindow)
@@ -1930,6 +1954,7 @@ class ChatViewModel(
                         sent = msgs.joinToString("\n") { it.content }
                         collectCancellable {
                             voice.engine.generate(msgs, SamplingParams()).collect { tok ->
+                                if (tok.cut != null) { cut = tok.cut; return@collect }
                                 sb.append(tok.text)
                                 cards[i] = cards[i].copy(text = sb.toString())
                                 transient.value = transient.value.copy(councilStreaming = cards.toList())
@@ -1937,13 +1962,14 @@ class ChatViewModel(
                         }
                         val bill = billOf(voice.spec, voice.engine, sent, sb.toString(), voice.free)
                         if (sb.isBlank() && stopRequested) break
+                        if (sb.isBlank()) throw IllegalStateException(cut ?: NO_ANSWER)
                         val node = Nodes.child(
                             parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(),
                             now = System.currentTimeMillis(), modelId = voice.spec.id,
                             metadata = buildMap {
                                 put("council", userNode.id)
                                 put("agent", voice.label)
-                                if (stopRequested) put("stopped", "true")
+                                if (stopRequested) put("stopped", "true") else cut?.let { putAll(CutShort.brokeOff(it)) }
                                 putAll(grounded.metadata)
                                 putAll(bill?.metadata.orEmpty())
                             },
@@ -2289,6 +2315,7 @@ class ChatViewModel(
             stopRequested = false
             val sb = StringBuilder()
             var asked = ""
+            var cut: String? = null
             val startedAt = System.currentTimeMillis()
             try {
                 transient.value = transient.value.copy(genPhase = GenPhase.LOADING)
@@ -2302,19 +2329,20 @@ class ChatViewModel(
                 asked = msgs.joinToString("\n") { it.content }
                 transient.value = transient.value.copy(genPhase = GenPhase.GENERATING)
                 collectCancellable {
-                    engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
+                    engine.generate(msgs, SamplingParams()).collect { sb.append(it.text); it.cut?.let { why -> cut = why } }
                 }
                 val bill = billOf(spec, engine, asked, sb.toString())
                 if (sb.isBlank() && stopRequested) {
                     transient.value = transient.value.copy(genPhase = GenPhase.IDLE)
                     return@launch
                 }
+                if (sb.isBlank()) throw IllegalStateException(cut ?: NO_ANSWER)
                 val node = Nodes.child(
                     parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(),
                     now = System.currentTimeMillis(), modelId = spec.id,
                     metadata = buildMap {
                         put("aggregator", "model")
-                        if (stopRequested) put("stopped", "true")
+                        if (stopRequested) put("stopped", "true") else cut?.let { putAll(CutShort.brokeOff(it)) }
                         putAll(bill?.metadata.orEmpty())
                     },
                 )
@@ -2380,6 +2408,7 @@ class ChatViewModel(
                 val sb = StringBuilder()
                 engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
                 recordBill(spec, billOf(spec, engine, msgs.joinToString("\n") { it.content }, sb.toString()), activeLeafId.value?.let { rootIdFor(it) }, java.util.UUID.randomUUID().toString(), now)
+                if (sb.isBlank()) throw IllegalStateException(NO_ANSWER)
                 transient.value = transient.value.copy(rewriting = false, promptSuggestion = sb.toString().trim())
             } catch (e: Throwable) {
                 transient.value = transient.value.copy(rewriting = false, error = Trouble.of(e, "The message couldn't be reworded. Try again."))

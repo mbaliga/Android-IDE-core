@@ -791,7 +791,7 @@ private fun GitConnect() {
         container.modelRegistry.allSpecs().firstOrNull { container.engineProvider.isRunnable(it) }
     }
     val generator: Generator? = remember {
-        generatorSpec?.let { s -> container.engineProvider.engineFor(s)?.let { engine -> EngineGenerator(engine, s.modelPath) } }
+        generatorSpec?.let { s -> container.engineProvider.engineFor(s)?.let { engine -> EngineGenerator(engine, s.modelPath, markCut = true) } }
     }
     val generatorWatched = codeLensWatched(generatorSpec)
     val gate = rememberChatSendGate()
