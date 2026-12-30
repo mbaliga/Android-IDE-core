@@ -85,7 +85,8 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
     // The connection made here ends with this page.
     val open by androidx.compose.runtime.rememberUpdatedState(driver)
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { open?.let { d -> container.syncScope.launch { runCatching { d.close() } } } } }
-    var pendingTrust by remember { mutableStateOf<Trust?>(null) }
+    /** The question, and the name of the machine it is about. */
+    var pendingTrust by remember { mutableStateOf<Pair<Trust, String>?>(null) }
     var trustGate by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
 
     // The one terminal lives in Develop: this screen only points it at a machine and goes there,
@@ -99,14 +100,18 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
         driver?.let { old -> container.syncScope.launch { runCatching { old.close() } } }
         val d = RemoteSessionDriver(container.newSshTransport(), store.knownHosts.value)
         driver = d
+        // A question about the one before has nobody to answer to any more.
+        trustGate?.complete(false); pendingTrust = null; trustGate = null
         scope.launch {
             var trusted = true
             runCatching {
                 d.open(host, identity) { verdict ->
+                    // Another machine was picked before this one answered, and its question may be up.
+                    if (driver !== d) return@open false
                     val gate = CompletableDeferred<Boolean>()
-                    pendingTrust = verdict; trustGate = gate
+                    pendingTrust = verdict to host.alias; trustGate = gate
                     val ok = gate.await()
-                    pendingTrust = null; trustGate = null
+                    if (trustGate === gate) { pendingTrust = null; trustGate = null }
                     if (ok && verdict !is Trust.Vetted) {
                         // Persist the pin the driver just accepted so it's vetted next time.
                         val key = (verdict as? Trust.Unknown)?.presented
@@ -210,9 +215,10 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
     }
 
     // Trust dialog — the user's call, with the real fingerprint shown (never auto-accepted).
-    pendingTrust?.let { verdict ->
+    pendingTrust?.let { (verdict, machine) ->
         TrustDialog(
             verdict = verdict,
+            machine = machine,
             onAccept = { trustGate?.complete(true) },
             onReject = { trustGate?.complete(false) },
         )

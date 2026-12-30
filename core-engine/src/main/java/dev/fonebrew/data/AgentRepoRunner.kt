@@ -336,9 +336,10 @@ class AgentRepoRunner(
             ?: error("Choose which Git host to publish to first.")
         check(resolved.id == plan.host.id) { "Another Git host was chosen since you reviewed this. Start publishing again." }
         val token = signIn(resolved)
-        fun note(there: ChangeSet, ids: List<String>, branch: String) = recordApplied(
-            recordId, there, AgentRunRecording.written(there) + ids.filter { it.isNotBlank() }.map { RunEvent.CommitMade(it, branch, Words.of(message)) },
-        )
+        // It is on the host by now, so a full phone loses this note and nothing else.
+        fun note(there: ChangeSet, ids: List<String>, branch: String) { runCatching {
+            recordApplied(recordId, there, AgentRunRecording.written(there) + ids.filter { it.isNotBlank() }.map { RunEvent.CommitMade(it, branch, Words.of(message)) })
+        } }
         try {
             publisher.publish(resolved, token, plan, message, engine, summary, madeBefore).also { note(plan.approved, it.commitIds, it.branch) }
         } catch (e: AgentPublisher.HalfSent) {
@@ -410,6 +411,8 @@ class AgentRepoRunner(
             val baseTree = JSONObject(exec(GitTreeApi.getCommit(host, headSha, token))).getJSONObject("tree").getString("sha")
             val modes = GitTreeApi.modes(baseTree, files.map { it.first }) { exec(GitTreeApi.getTree(host, it, token)) }
             val newTree = JSONObject(exec(GitTreeApi.createTree(host, baseTree, files, token, deletions, modes))).getString("sha")
+            // They read that way already: a commit would have nothing in it.
+            if (newTree == baseTree) return@runCatching emptyList()
             val newCommit = JSONObject(exec(GitTreeApi.createCommit(host, message, newTree, headSha, token))).getString("sha")
             exec(GitTreeApi.updateRef(host, newCommit, token))
             listOf(newCommit)
@@ -521,6 +524,9 @@ class AgentRepoRunner(
          * (mints nothing, inserts nothing) when [treeRepository] is null — the default, and
          * exactly the pre-lane-D behavior for a caller that hasn't wired one.
          *
+         * The commit is on the host by now, so a note that can't be written (a full phone) is lost and nothing else:
+         * a throw from here would read as "it was not published".
+         *
          * `internal` + companion-object (not an instance method) for the same testability reason
          * [squashedCommit]/[perFileCommit] moved: a test can call this directly with a fake
          * [MessageTreeRepository] (real fake DAOs, no Room/Android — the same idiom
@@ -535,10 +541,12 @@ class AgentRepoRunner(
             idGen: () -> String,
         ) {
             val repo = treeRepository ?: return
-            val repoRef = CommitAnchor.repoRef(host)
-            for (sha in ids) {
-                repo.insert(CommitAnchor.node(id = idGen(), sha = sha, repoRef = repoRef, createdAt = clock(), label = message))
-            }
+            try {
+                val repoRef = CommitAnchor.repoRef(host)
+                for (sha in ids) {
+                    repo.insert(CommitAnchor.node(id = idGen(), sha = sha, repoRef = repoRef, createdAt = clock(), label = message))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
         }
     }
 }

@@ -142,6 +142,40 @@ class AgentPublisherTest {
         assertTrue("it only looked", t.seen.all { it.method == "GET" })
     }
 
+    @Test fun `a phone with no room for the note loses the note, and the commit that is there is said to be there`() = runTest {
+        val full = noRoomForNotes()
+        val out = AgentPublisher(FakeTransport(::flow), full).publish(host(), token, plan(PublishChoice.Direct), "m", engine, null)
+        assertEquals(listOf("commit1"), out.commitIds)
+        // The same when it goes file by file, and when it breaks off between two of them.
+        val files = linkedMapOf("a.txt" to "a", "gone.txt" to "bye"); var bad: String? = "new.txt"
+        val p = AgentPublisher(oneByOne({ bad }, files), full)
+        val half = runCatching { p.publish(host(), token, planOf(three), "m", engine, null) }.exceptionOrNull() as AgentPublisher.HalfSent
+        assertEquals(listOf("c-a.txt"), half.commitIds); bad = null
+        assertEquals(listOf("c-new.txt", "c-gone.txt"), p.publish(host(), token, planOf(half.left), "m", engine, null).commitIds)
+    }
+
+    @Test fun `publishing again what is there already makes no commit and no branch, and says so`() = runTest {
+        onHost = mapOf("a.txt" to "b")
+        for (choice in listOf(PublishChoice.Direct, PublishChoice.BranchAndPr("fonebrew/agent/x-1"))) {
+            val t = FakeTransport(::flow)
+            val out = AgentPublisher(t).publish(host(), token, plan(choice), "m", engine, null)
+            assertTrue(out.allThere && out.branch == "work" && out.headSha == null)
+            assertTrue("it only looked", t.seen.all { it.method == "GET" })
+        }
+        // One is there, so only the other goes.
+        onHost = mapOf("a.txt" to "b", "gone.txt" to "bye")
+        val t = FakeTransport(::flow)
+        assertFalse(AgentPublisher(t).publish(host(), token, plan(PublishChoice.Direct), "m", engine, null).allThere)
+        assertEquals("gone.txt", JSONObject(t.seen.first { it.url.endsWith("/git/trees") }.body!!).getJSONArray("tree").let { it.getJSONObject(it.length() - 1).getString("path") })
+        assertEquals(1, JSONObject(t.seen.first { it.url.endsWith("/git/trees") }.body!!).getJSONArray("tree").length())
+    }
+
+    @Test fun `a tree that comes out the same gets no commit`() = runTest {
+        val t = FakeTransport { if (it.method == "POST" && it.url.endsWith("/git/trees")) ok(JSONObject().put("sha", "tree1")) else flow(it) }
+        assertEquals(emptyList<String>(), AgentPublisher(t).commitTo(host(), token, approved, "m"))
+        assertTrue(t.seen.none { it.url.endsWith("/git/commits") || it.method == "PATCH" })
+    }
+
     /** A host that takes one file at a time, has a problem with [bad], and keeps what it is sent. */
     private fun oneByOne(bad: () -> String?, files: MutableMap<String, String>) = FakeTransport { req ->
         val path = req.url.substringAfter("/contents/").substringBefore('?')
@@ -266,4 +300,10 @@ class AgentPublisherTest {
             assertTrue(e.message!!.contains("workflow_dispatch"))
         }
     }
+}
+
+/** The messages of a phone that is full: every write throws. */
+internal fun noRoomForNotes(): MessageTreeRepository {
+    fun <T> full(c: Class<T>): T = c.cast(java.lang.reflect.Proxy.newProxyInstance(c.classLoader, arrayOf<Class<*>>(c)) { _, _, _ -> throw IllegalStateException("database or disk is full") })
+    return MessageTreeRepository(full(dev.fonebrew.data.dao.MessageNodeDao::class.java), full(dev.fonebrew.data.dao.TokenCountDao::class.java), full(dev.fonebrew.data.dao.EmbeddingDao::class.java))
 }

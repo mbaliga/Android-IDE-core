@@ -184,4 +184,79 @@ class LocalProcessHardeningTest {
         assertTrue(d == "/system/bin/sh" || File(d).canExecute())
         assertNotNull(LocalProcessExecutionProvider().descriptor.capabilityManifest.limits["shell"])
     }
+
+    // ---- a script starts others, and those must not outlive it
+
+    private val dir = Files.createTempDirectory("lp-tree").toFile()
+    private val loops = listOf("inner", "back", "orphan")
+    private fun beats(name: String) = File(dir, name).let { if (it.isFile) it.length() else 0L }
+    /** Runs `sh script`, which has a loop of its own going, one in the background and one that has lost its parent. */
+    private fun busyScript(p: LocalProcessExecutionProvider, extra: String = "", wall: Long? = null, maxOut: Long? = null): ExecutionHandle {
+        fun loop(f: String) = "while :; do printf x >> $f; sleep 0.05; done"
+        File(dir, "inner.sh").writeText("$extra\n${loop("inner")}\n")
+        File(dir, "script.sh").writeText("echo started\n(${loop("back")}) &\n( (${loop("orphan")}) & )\nsh inner.sh && echo never\n")
+        loops.forEach { File(dir, it).delete() }
+        val h = go(p, req("true && sh script.sh", dir = dir, wall = wall, maxOut = maxOut))
+        val until = System.currentTimeMillis() + 10_000
+        while (loops.any { beats(it) < 2 } && System.currentTimeMillis() < until) Thread.sleep(20)
+        assertTrue("all three are at work", loops.all { beats(it) >= 2 })
+        return h
+    }
+    private fun nothingLeft() { val was = loops.map(::beats); Thread.sleep(400); assertEquals("nothing is left running", was, loops.map(::beats)) }
+
+    @Test fun `Stop ends what a script had started before it says so`() {
+        for (mode in CancelMode.entries) {
+            val p = LocalProcessExecutionProvider(shell = "/bin/sh"); val h = busyScript(p)
+            assertEquals(ExecutionState.CANCELLED, runBlocking { p.cancel(h, mode) }.resultingState)
+            nothingLeft()
+            val (events, r) = finish(p, h)
+            assertEquals(ExecutionExitState.CANCELLED, r.exitState)
+            assertTrue("its own number is no part of the output", events.filterIsInstance<ExecutionEvent.OutputChunk>().joinToString("") { it.text }.startsWith("started\n"))
+        }
+    }
+
+    @Test fun `one in there that won't be asked is ended all the same`() {
+        val p = LocalProcessExecutionProvider(shell = "/bin/sh"); val h = busyScript(p, extra = "trap '' TERM")
+        assertEquals(ExecutionState.CANCELLED, runBlocking { p.cancel(h, CancelMode.COOPERATIVE) }.resultingState)
+        nothingLeft()
+    }
+
+    @Test fun `the time limit ends what a script had started`() {
+        val p = LocalProcessExecutionProvider(shell = "/bin/sh"); val h = busyScript(p, wall = 2)
+        val (_, r) = finish(p, h, 20_000)
+        nothingLeft(); assertEquals(ExecutionExitState.FAILED_SAFE, r.exitState)
+    }
+
+    @Test fun `the output limit ends what a script had started`() {
+        val p = LocalProcessExecutionProvider(shell = "/bin/sh"); val h = busyScript(p, extra = "(sleep 0.5; yes a line) &", maxOut = 20_000)
+        val (events, r) = finish(p, h, 20_000)
+        nothingLeft(); assertEquals(ExecutionExitState.FAILED_SAFE, r.exitState)
+        assertTrue(events.filterIsInstance<ExecutionEvent.StateChanged>().last().reason!!.contains("output limit"))
+        assertTrue("what comes after the limit isn't kept", events.filterIsInstance<ExecutionEvent.OutputChunk>().sumOf { it.text.length } < 40_000)
+    }
+
+    @Test fun `what could not be ended is said, and never called stopped`() {
+        val p = LocalProcessExecutionProvider(shell = "/bin/sh", endAll = { all, gently -> all!!.end(gently = gently); false }); val h = go(p, req("echo hello; sleep 60"))
+        Thread.sleep(300)
+        assertEquals(ExecutionState.TARGET_STATE_UNKNOWN, runBlocking { p.cancel(h, CancelMode.COOPERATIVE) }.resultingState)
+        val (events, r) = finish(p, h)
+        assertEquals(ExecutionExitState.TARGET_STATE_UNKNOWN, r.exitState); assertEquals(TerminationCause.USER_CANCELLED, r.terminationCause)
+        assertTrue(r.logs.excerpt, r.logs.excerpt!!.startsWith("hello\n") && r.logs.excerpt!!.endsWith("\n[a part of it couldn't be ended and may still be running]"))
+        assertTrue(events.filterIsInstance<ExecutionEvent.StateChanged>().last().reason!!.endsWith("couldn't be ended and may still be running"))
+    }
+
+    @Test fun `a number that belongs to nobody of ours any more is left alone, and nothing seen is not nothing left`() {
+        val proc = Files.createTempDirectory("proc").toFile()
+        fun put(pid: Int, parent: Int, began: Int, state: String = "S", env: String = "") = File(proc, "$pid").let {
+            it.mkdirs(); File(it, "stat").writeText("$pid (a ) name) $state $parent " + "0 ".repeat(17) + "$began 0\n"); File(it, "environ").writeText(env)
+        }
+        put(1, 0, 1); put(10, 1, 5); put(11, 10, 6); put(12, 11, 7); put(13, 1, 8, env = "A=b\u0000RUN=x\u0000"); put(14, 10, 9, state = "Z"); put(20, 1, 5, env = "RUN=xy")
+        val t = ProcessTree(10, "/bin/sh", "RUN=x", proc)
+        assertEquals(setOf(10, 11, 12, 13), t.running().toSet())
+        put(10, 1, 99)                       // it ended, and somebody else has its number now
+        File(proc, "11").deleteRecursively() // 12 has lost its parent, and is still known
+        put(12, 1, 7)
+        assertEquals(setOf(12, 13), t.running().toSet())
+        assertFalse(ProcessTree(777, "/bin/sh", null, proc).end())
+    }
 }

@@ -38,6 +38,8 @@ class AgentPublisher(
         /** Set when the commit landed but the pull request could not be opened. */
         val pullRequestProblem: String?,
     ) {
+        /** Every file read as it should on [branch] before anything was sent, so nothing was. */
+        val allThere: Boolean get() = commitIds.isEmpty()
         /** The commit to check CI for: the last commit made. */
         val headSha: String? get() = commitIds.lastOrNull()?.takeIf { it.isNotBlank() }
     }
@@ -60,7 +62,7 @@ class AgentPublisher(
         }
     }
 
-    /** One squashed commit (per-file fallback) on [host]'s branch, then the tree anchors. */
+    /** One squashed commit (per-file fallback) on [host]'s branch, then the tree anchors. Empty when the files read that way already. */
     suspend fun commitTo(host: GitHost, token: String, changeSet: ChangeSet, message: String): List<String> {
         if (host.kind.usesGitForFiles) return commitByGit(host, token, changeSet, message, host.branch)
         suspend fun note(ids: List<String>) = AgentRepoRunner.recordCommitAnchors(treeRepository, host, ids, message, clock, idGen)
@@ -85,7 +87,7 @@ class AgentPublisher(
         mirror.ready()
         val files = changeSet.effective.associate { it.path to if (it.op == dev.fonebrew.domain.diff.ChangeOp.DELETE) null else it.newText.toByteArray() }
         require(files.isNotEmpty()) { "There is nothing to commit." }
-        val id = mirror.commit(files, message, onto) ?: error("The files on ${host.displayName} already read that way.")
+        val id = mirror.commit(files, message, onto) ?: return emptyList()
         return listOf(id).also { AgentRepoRunner.recordCommitAnchors(treeRepository, host.copy(branch = onto), it, message, clock, idGen) }
     }
 
@@ -95,18 +97,25 @@ class AgentPublisher(
      * the host; nothing is rolled back or deleted automatically.
      *
      * The changes may have waited a while for their yes, so each file is looked at once more first, and
-     * nothing at all is sent when one of them has changed.
+     * nothing at all is sent when one of them has changed. Those that read as they should already are left out, so
+     * publishing again after an answer got lost never makes a commit with nothing in it.
      *
      * [madeBefore] is the branch that an earlier try made before it broke off ([HalfSent]). This one goes on with it.
      */
     suspend fun publish(host: GitHost, token: String, plan: PublishPlan, message: String, engine: EngineBadge, summary: String?, madeBefore: String? = null): Outcome {
-        dev.fonebrew.domain.agent.StillAsRead.problem(agentRepoFor(transport, mirrors, host, token), plan.approved)?.let { error(it) }
+        suspend fun look(at: GitHost) = dev.fonebrew.domain.agent.StillAsRead.look(agentRepoFor(transport, mirrors, at, token), plan.approved)
+        val now = look(host)
+        now.problem?.let { error(it) }
+        // What an earlier try sent is on the branch that it made, and not where that began.
+        val goesOn = plan.choice is PublishChoice.BranchAndPr && plan.targetBranch == madeBefore
+        val left = if (goesOn) look(host.copy(branch = plan.targetBranch)).left else now.left
+        if (left.isEmpty && !goesOn) return Outcome(host.branch, emptyList(), null, null)
         return when (plan.choice) {
-            is PublishChoice.Direct -> Outcome(host.branch, commitTo(host, token, plan.approved, message), null, null)
+            is PublishChoice.Direct -> Outcome(host.branch, commitTo(host, token, left, message), null, null)
             is PublishChoice.BranchAndPr -> {
                 val name = plan.targetBranch
                 if (host.kind.usesGitForFiles) {
-                    val ids = commitByGit(host, token, plan.approved, message, name)
+                    val ids = commitByGit(host, token, left, message, name).ifEmpty { return Outcome(host.branch, emptyList(), null, null) }
                     val (pr, problem) = if (host.kind.mergeRequestName == null) null to null else openPullRequest(host, token, plan, name, message, engine, summary)
                     return Outcome(name, ids, pr, problem?.let { "The branch $name and its commit are there, but the ${host.kind.mergeRequestName} wasn't opened. $it" })
                 }
@@ -119,7 +128,7 @@ class AgentPublisher(
                     }
                 }
                 val ids = try {
-                    commitTo(host.copy(branch = name), token, plan.approved, message)
+                    if (left.isEmpty) emptyList() else commitTo(host.copy(branch = name), token, left, message)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: HalfSent) {
@@ -127,7 +136,7 @@ class AgentPublisher(
                 } catch (e: Exception) {
                     val why = Trouble.of(e, "Try again.")
                     val stands = if (name == madeBefore) "Nothing more was added to the branch $name." else "The branch $name was made on ${host.displayName}, but the commit didn't go through, so the branch is there with nothing new on it."
-                    throw HalfSent(name, ChangeSet(emptyList()), plan.approved, emptyList(), why, e, made = true, message = "$stands $why")
+                    throw HalfSent(name, ChangeSet(emptyList()), left, emptyList(), why, e, made = true, message = "$stands $why")
                 }
                 val (pr, problem) = openPullRequest(host, token, plan, name, message, engine, summary)
                 Outcome(name, ids, pr, problem?.let { "The branch $name and its commit are there, but the pull request wasn't opened. $it" })

@@ -92,4 +92,15 @@ class AgentPublisherGitTest {
         assertTrue(runCatching { publish(lab, PublishChoice.Direct) }.isFailure)
         assertEquals("theirs", git("show", "main:src/a.txt"))
     }
+
+    @Test fun `a note that can't be written doesn't undo a push, and publishing again leaves one commit`() = runBlocking {
+        seed()
+        val plan = (PublishPlanner.plan(PublishChoice.Direct, change, lab) as PublishPlanner.PlanResult.Ready).plan
+        suspend fun go() = AgentPublisher(api, noRoomForNotes(), mirrors = mirrors).publish(lab, "t", plan, "Agent: tidy", EngineBadge("Local", false), null)
+        val first = go()
+        assertEquals(git("rev-parse", "main"), first.headSha)
+        mirrors.of(lab, "t").refresh()
+        assertTrue(go().allThere)
+        assertEquals("the start and the one change", "2", git("rev-list", "--count", "main"))
+    }
 }

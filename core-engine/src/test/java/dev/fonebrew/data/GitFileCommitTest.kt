@@ -53,4 +53,13 @@ class GitFileCommitTest {
         runBlocking { GitFileCommit({ _, _ -> there }, { _, _, c, _ -> sent += c; listOf("abc") }).commit(host, "t", "a.txt", "old", "", "Empty") }
         assertEquals(dev.fonebrew.domain.diff.ChangeOp.MODIFY, sent.single().effective.single().op)
     }
+
+    @Test fun `one that the host has already gets no commit, and it says so`() {
+        val there = object : AgentRepo {
+            override suspend fun list(path: String): RepoOutcome<List<RepoEntry>> = RepoOutcome.Missing
+            override suspend fun read(path: String) = RepoOutcome.Ok("old")
+        }
+        val r = runBlocking { GitFileCommit({ _, _ -> there }, { _, _, _, _ -> emptyList() }).commit(host, "t", "src/a.txt", "old", "new", "m") }
+        assertEquals("a.txt reads that way on Work already, so nothing was committed.", r.exceptionOrNull()!!.message)
+    }
 }

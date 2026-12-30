@@ -51,6 +51,8 @@ class ConflictFile(
     val textual: Boolean,
     val oursLabel: String?,
     val theirsLabel: String?,
+    /** What happened to the file, and why it can only be taken whole when it can. Null when its places say it all. */
+    val about: String? = null,
 )
 
 data class Position(val path: String, val region: Int)
@@ -75,12 +77,17 @@ class ConflictSession private constructor(private val repo: Repository) {
         var markerSize = 7
         val choices = HashMap<Int, Choice>()
         var resolved = false
-        var binary = false
+        /** Why there are no places to choose between, in a sentence. */
+        var whole: String? = null
     }
 
     private val states = LinkedHashMap<String, FileState>()
 
     companion object {
+        private const val MOST_READ = 8L * 1024 * 1024
+        private const val NOT_TEXT = "This isn't text, so it is one or the other as a whole."
+        private const val TOO_BIG = "This file is too big to go through piece by piece, so it is one or the other as a whole."
+
         /** Opens a session over every conflicted path currently in the index. */
         fun open(repo: Repository): ConflictSession = ConflictSession(repo).also { it.refresh() }
     }
@@ -104,20 +111,60 @@ class ConflictSession private constructor(private val repo: Repository) {
     fun reload(path: String) { val s = state(path); s.choices.clear(); load(s) }
 
     private fun load(s: FileState) {
-        s.segments = null; s.parseError = null; s.binary = false
+        s.segments = null; s.parseError = null; s.whole = null
         val ours = s.stages[2]; val theirs = s.stages[3]
         if (ours == null || theirs == null) return                       // delete/modify and friends: whole-file only
         val wt = repo.workTreeFs()
         val st = wt.lstat(s.path)
-        if (st == null || st.kind != FileKind.FILE) return
-        if (st.size > 8L * 1024 * 1024) return
-        val bytes = repo.fs.readBytes(wt.abs(s.path), st.size + 1)
-        if (RawText.looksBinary(bytes)) { s.binary = true; return }
+        val both = listOf(ours, theirs)
+        s.whole = when {
+            both.any { FileMode.isGitlink(it.mode) } -> "This is a project inside this one, so it is one version or the other."
+            both.any { FileMode.isSymlink(it.mode) } -> "This is a link to another file on one side or both, so it is one or the other as a whole."
+            st == null || st.kind != FileKind.FILE -> "This file isn't in its folder any more, so it is one or the other as a whole."
+            st.size > MOST_READ -> TOO_BIG
+            else -> null
+        }
+        if (s.whole != null) return
+        val bytes = repo.fs.readBytes(wt.abs(s.path), st!!.size + 1)
+        if (RawText.looksBinary(bytes)) { s.whole = NOT_TEXT; return }
         try {
             val parsed = ConflictMarkers.parse(RawText.fromBytes(bytes), s.markerSize)
+            // Mine lies here with no marks in it when theirs couldn't be compared with it. That is not a file somebody has settled.
+            if (parsed.segments.none { it is Segment.Conflict } && ours.id != theirs.id && wt.hash(s.path, st, repo.algorithm) == ours.id) s.whole = unlike(theirs.id)
+            if (s.whole != null) return
             s.segments = parsed.segments
             s.oursLabel = parsed.oursLabel; s.theirsLabel = parsed.theirsLabel; s.baseLabel = parsed.baseLabel
-        } catch (e: MarkerParseError) { s.parseError = e }
+        } catch (e: MarkerParseError) {
+            s.parseError = e
+            s.whole = "The marks around the places that clash can't be read, so these can't be shown one by one. Put the marks right in the file, or take one side as a whole."
+        }
+    }
+
+    private fun unlike(id: ObjectId): String? {
+        if ((repo.db.peek(id)?.second ?: 0) > MOST_READ) return TOO_BIG
+        return if (repo.db.readRaw(id)?.let { RawText.looksBinary(it.data) } == true) NOT_TEXT else null
+    }
+
+    private fun aboutOf(s: FileState): String? {
+        if (s.resolved) return null
+        // Named anew and otherwise as it was: "changed" would not be true.
+        fun named(side: Int) = s.stages[1]?.let { it.id to it.mode } == s.stages[side]?.let { it.id to it.mode }
+        val what = when (code(s)) {
+            "UD" -> if (named(2)) "You gave this file another name, and theirs deletes it." else "You changed this file, and theirs deletes it."
+            "DU" -> if (named(3)) "You deleted this file, and theirs gives it another name." else "You deleted this file, and theirs changes it."
+            "AA" -> "Both of you added a file with this name."
+            "DD" -> "Each of you gave this file another name, so neither has it under this one."
+            "AU" -> if (namedTwice(s)) "This is your new name for a file that theirs named differently." else "Only you have a file with this name."
+            "UA" -> if (namedTwice(s)) "This is their new name for a file that you named differently." else "Only theirs has a file with this name."
+            else -> null
+        }
+        return listOfNotNull(what, s.whole).joinToString(" ").ifEmpty { null }
+    }
+
+    /** Only one side has a file with this name because each named it differently, and not because a folder of its old name made it move aside. */
+    private fun namedTwice(s: FileState): Boolean {
+        val was = s.path.substringBeforeLast('~', "")
+        return states.values.any { !it.resolved && code(it) == "DD" } && (was.isEmpty() || repo.workTreeFs().lstat(was)?.kind != FileKind.DIRECTORY)
     }
 
     private fun state(path: String) = states[path] ?: throw SessionException(SessionErrorKind.UNKNOWN_PATH, "'${PathSafety.display(path)}' is not a conflicted path", path)
@@ -145,7 +192,7 @@ class ConflictSession private constructor(private val repo: Repository) {
 
     val files: List<ConflictFile> get() = states.values.map { s ->
         val regs = regionsOf(s)
-        ConflictFile(s.path, code(s), resolutionOf(s), regs.size, regs.count { it.index in s.choices }, s.segments != null, s.oursLabel, s.theirsLabel)
+        ConflictFile(s.path, code(s), resolutionOf(s), regs.size, regs.count { it.index in s.choices }, s.segments != null, s.oursLabel, s.theirsLabel, aboutOf(s))
     }
 
     fun file(path: String): ConflictFile { state(path); return files.first { it.path == path } }
@@ -240,10 +287,10 @@ class ConflictSession private constructor(private val repo: Repository) {
         s.choices.clear()
     }
 
-    /** `git add` for one path, then proof that the index really holds a stage-0 entry now (an ignore rule can make add skip it). */
+    /** `git add` for one path, then proof that the index really holds a stage-0 entry now. */
     private fun stage(path: String, s: FileState) {
         repo.add(listOf(path))
-        if (repo.readIndex().get(path, 0) == null) throw SessionException(SessionErrorKind.VERSION_MISSING, "'${PathSafety.display(path)}' could not be staged (is it ignored?)", path)
+        if (repo.readIndex().get(path, 0) == null) throw SessionException(SessionErrorKind.VERSION_MISSING, "'${PathSafety.display(path)}' could not be staged", path)
         s.resolved = true
     }
 }

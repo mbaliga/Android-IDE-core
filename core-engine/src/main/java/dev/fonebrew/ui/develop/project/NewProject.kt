@@ -74,7 +74,7 @@ internal fun SendTo(c: ProjectController, enabled: Boolean) {
     if (asking) ChatSheet({ asking = false }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Where should this project go?", style = MaterialTheme.typography.headlineSmall, color = LocalHyleColors.current.textHigh)
-            SettingsNote("Make an empty repository on your Git host first. Everything committed here goes online to that address, and your sign-in comes from Git access.")
+            SettingsNote("Make an empty repository on your Git host first, with no README in it. Everything committed here goes online to that address, and your sign-in comes from Git access.")
             HyleField(address, { address = it }, label = "Repository address", placeholder = "https://github.com/you/project.git", modifier = Modifier.fillMaxWidth())
             HylePill("Push it there", { asking = false; c.sendTo(address) }, enabled = address.isNotBlank())
             HylePill("Take me back", { asking = false }, tone = HylePillTone.TEXT)

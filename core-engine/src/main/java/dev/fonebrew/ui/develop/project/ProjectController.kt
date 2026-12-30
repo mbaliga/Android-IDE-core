@@ -132,6 +132,7 @@ class ProjectController(
         _status.value = null; _branches.value = null; _conflicts.value = null
         _selected.value = p
         refresh()
+        scope.launch { if (runCatching { git.clearHalfMade(path(p)) }.getOrDefault(false)) refresh() }
     }
 
     fun close() {

@@ -21,6 +21,8 @@ import dev.fonebrew.domain.gitcore.client.CloneEvent
 import dev.fonebrew.domain.gitcore.client.CloneOptions
 import dev.fonebrew.domain.gitcore.client.FetchOptions
 import dev.fonebrew.domain.gitcore.client.GitClient
+import dev.fonebrew.domain.gitcore.client.GitClientException
+import dev.fonebrew.domain.gitcore.client.GitFailure
 import dev.fonebrew.domain.gitcore.client.PullOutcome
 import dev.fonebrew.domain.gitcore.client.PushOptions
 import dev.fonebrew.domain.gitcore.client.PushResult
@@ -61,6 +63,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -316,7 +320,11 @@ class ProjectGit(
             if (to != null) client.addRemote(path, ORIGIN, to)
         }
         val before = withContext(io) { client.remotes(path).firstOrNull { it.name == ORIGIN }?.url }
-        return try { withContext(io) { put(url) }; push(path, ORIGIN, onEvent = onEvent) } catch (e: Throwable) { withContext(NonCancellable + io) { runCatching { put(before) } }; throw e }
+        return try { withContext(io) { put(url) }; push(path, ORIGIN, onEvent = onEvent) } catch (e: Throwable) {
+            withContext(NonCancellable + io) { runCatching { put(before) } }
+            // "Get those first" is no help: they are another project's, and one that goes nowhere yet has nothing to get them with.
+            throw ((e as? GitClientException)?.failure as? GitFailure.NonFastForward)?.let { GitClientException(GitFailure.NotEmpty(it.ref), e) } ?: e
+        }
     }
 
     /** Pushes [branch] (default: the current one) to [remote], setting upstream tracking when it has none. */
@@ -426,7 +434,7 @@ class ProjectGit(
                     null
                 }
             } catch (e: GitException) { e.message.orEmpty()
-            } catch (e: dev.fonebrew.domain.gitcore.client.GitClientException) { e.failure.explanation
+            } catch (e: GitClientException) { e.failure.explanation
             } finally {
                 // Its empty folder is what Git has for one that isn't here. With none, it looks as if somebody deleted it.
                 withContext(kotlinx.coroutines.NonCancellable + io) { if (fs.stat(target) == null) fs.mkdirs(target) }
@@ -440,12 +448,41 @@ class ProjectGit(
         if (withContext(io) { fs.stat("$path/.gitmodules") } == null) return emptyMap()
         val left = LinkedHashMap<String, String>()
         try {
-            updateSubmodules(path, repo(path) { it.config.remoteUrl("origin") }).collect { ev ->
-                if (ev is ProjectEvent.PartMissing) left[ev.path.orEmpty()] = ev.why
-                if (ev is ProjectEvent.Transfer) onTransfer(ev.event)
+            bringing.withLock {
+                updateSubmodules(path, repo(path) { it.config.remoteUrl("origin") }).collect { ev ->
+                    if (ev is ProjectEvent.PartMissing) left[ev.path.orEmpty()] = ev.why
+                    if (ev is ProjectEvent.Transfer) onTransfer(ev.event)
+                }
             }
         } catch (e: GitException) { left[".gitmodules"] = e.message.orEmpty() }
         return left
+    }
+
+    /** Held while projects inside another are brought in: what is being cloned right now is nothing left over. */
+    private val bringing = Mutex()
+
+    /**
+     * Takes away what Android cut off when it closed the app in the middle of [innerFollow], and says whether there was any:
+     * folders of the name the Git client gives one while it clones, beside the place of a project this one asks for, and nothing else.
+     */
+    suspend fun clearHalfMade(path: String): Boolean {
+        if (!bringing.tryLock()) return false
+        return try { withContext(io) { halfMade(path).onEach(fs::deleteRecursively).isNotEmpty() } } finally { bringing.unlock() }
+    }
+
+    private fun halfMade(path: String, depth: Int = 0): List<String> {
+        if (depth > MAX_SUBMODULE_DEPTH || fs.stat("$path/.gitmodules") == null) return emptyList()
+        val index = open(path).use { it.readIndex() }
+        return try { pinnedSubmodules(path) } catch (_: GitException) { emptyList() }.flatMap { sm ->
+            val folders = sm.path.split('/').dropLast(1)
+            // Behind a link lies something that isn't this project's.
+            if (folders.indices.any { i -> fs.stat("$path/" + folders.take(i + 1).joinToString("/"))?.kind != FileKind.DIRECTORY }) return@flatMap emptyList()
+            val beside = (listOf(path) + folders).joinToString("/")
+            val begins = sm.path.substringAfterLast('/') + GitClient.HALF_MADE
+            fs.list(beside).filter { it.startsWith(begins) && NUMBER.matches(it.substring(begins.length)) }.map { "$beside/$it" }
+                .filter { half -> fs.stat(half)?.kind == FileKind.DIRECTORY && half.removePrefix("$path/").let { !index.contains(it) && index.pathsUnder(it).isEmpty() } } +
+                if (isHere("$path/${sm.path}")) halfMade("$path/${sm.path}", depth + 1) else emptyList()
+        }
     }
 
     private fun isHere(target: String) = fs.stat("$target/.git")?.kind == FileKind.DIRECTORY
@@ -502,6 +539,7 @@ class ProjectGit(
     companion object {
         private const val ORIGIN = "origin"
         const val MAX_SUBMODULE_DEPTH = 4
+        private val NUMBER = Regex("[0-9a-f]+")
         /** Beyond this a change isn't read by eye on a phone, and comparing it would hold everything up. */
         const val MOST_SHOWN = 1_000_000
 

@@ -117,8 +117,9 @@ fun AgentPublishSheet(
         error?.let { Hint(it) }
         outcome?.let { o ->
             Spacer(Modifier.height(6.dp))
-            Text("Published to ${o.branch}", style = MaterialTheme.typography.labelMedium)
-            Hint((if (o.commitIds.size == 1) "Commit " else "Commits ") + o.commitIds.joinToString(", ") { it.take(10) })
+            Text(if (o.allThere) "It is all on ${o.branch} already" else "Published to ${o.branch}", style = MaterialTheme.typography.labelMedium)
+            if (o.allThere) Hint("Every file reads that way there, so no commit was made.")
+            else Hint((if (o.commitIds.size == 1) "Commit " else "Commits ") + o.commitIds.joinToString(", ") { it.take(10) })
             o.pullRequest?.let { Hint("Pull request ${it.number}${if (it.draft) ", a draft" else ""}: ${it.htmlUrl}") }
             o.pullRequestProblem?.let { Hint(it) }
             Spacer(Modifier.height(6.dp))
