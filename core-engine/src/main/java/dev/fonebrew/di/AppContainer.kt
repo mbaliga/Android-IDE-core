@@ -441,7 +441,14 @@ class AppContainer(context: Context) {
     /** For work a person started that goes on after they leave the screen: sending and bringing back chats. */
     val syncScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     val nodePages: dev.fonebrew.domain.sync.NodePages by lazy { dev.fonebrew.data.RoomNodePages(database.nodeSyncDao(), repository) }
-    val gitBackup: dev.fonebrew.data.GitBackup by lazy { dev.fonebrew.data.GitBackup(nodePages, gitMirrors) }
+    val gitBackup: dev.fonebrew.data.GitBackup by lazy { dev.fonebrew.data.GitBackup(nodePages, gitMirrors, chatReaders) }
+    /** Who can read the repository that chats go to, looked at before each send. */
+    val chatReaders: dev.fonebrew.domain.backup.ChatRepoReaders by lazy {
+        val stranger = dev.fonebrew.domain.gitcore.client.GitClient(
+            dev.fonebrew.domain.gitcore.JvmFileSystem(), dev.fonebrew.data.gitcore.GitTransports(credentials = dev.fonebrew.domain.gitcore.transport.CredentialProvider.NONE),
+        )
+        dev.fonebrew.domain.backup.ChatRepoReaders({ r -> gitTransport.execute(r).let { it.code to it.body } }, gitHostStore::agreedReaders) { stranger.lsRemote(it) }
+    }
     val gitBrowse: dev.fonebrew.data.GitBrowse by lazy { dev.fonebrew.data.GitBrowse(gitTransport, gitMirrors) }
     /** HTTPS logins, SSH keys and the pending host-key decision for project Git (Keystore-encrypted). */
     val gitAccessStore: dev.fonebrew.data.project.GitAccessStore by lazy { dev.fonebrew.data.project.GitAccessStore(context) }
@@ -831,7 +838,7 @@ class AppContainer(context: Context) {
                 !gitHostStore.canSignIn(h) -> Result.failure(IllegalStateException("it needs a token"))
                 else -> {
                     val token = gitHostStore.token(id).orEmpty()
-                    gitBackup.backUp(h, token).mapCatching { loopSyncRepo.push(h to token).getOrThrow(); Unit }
+                    gitBackup.backUp(h, token, byItself = true).mapCatching { loopSyncRepo.push(h to token).getOrThrow(); Unit }
                 }
             }
         })

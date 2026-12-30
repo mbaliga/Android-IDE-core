@@ -830,6 +830,8 @@ private fun GitConnect() {
         generatorSpec?.let { s -> container.engineProvider.engineFor(s)?.let { engine -> EngineGenerator(engine, s.modelPath) } }
     }
     val generatorWatched = codeLensWatched(generatorSpec)
+    val gate = rememberChatSendGate()
+    gate.Sheet()
 
     for (h in hosts) {
         var status by remember(h.id) { mutableStateOf<String?>(null) }
@@ -852,7 +854,11 @@ private fun GitConnect() {
                 byItself = byItself.every.takeIf { byItself.folder == h.id },
                 onByItself = { every ->
                     showActions = false
-                    if (every != null && !store.canSignIn(h)) status = "Add a token first." else container.gitCopiesByItself.set(h.id, h.displayName, every)
+                    when {
+                        every == null -> container.gitCopiesByItself.set(h.id, h.displayName, null)
+                        !store.canSignIn(h) -> status = "Add a token first."
+                        else -> gate.before(h, { status = it }) { container.gitCopiesByItself.set(h.id, h.displayName, every) }
+                    }
                 },
                 onTest = {
                     showActions = false
@@ -872,7 +878,7 @@ private fun GitConnect() {
                     val token = store.token(h.id).orEmpty()
                     if (!store.canSignIn(h)) {
                         status = "Add a token first."
-                    } else {
+                    } else gate.before(h, { status = it }) {
                         status = "Saving your chats and loops there"
                         // Goes on when this screen closes. If the app does, the next time carries on from there.
                         container.syncScope.launch {
@@ -1566,7 +1572,7 @@ private fun GitConnectForm(
                             ) {
                                 Text(r.fullName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                                 Text(
-                                    r.defaultBranch + if (r.isPrivate) " · private" else "",
+                                    r.defaultBranch + if (r.isPrivate) " · private" else " · public",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

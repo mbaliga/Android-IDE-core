@@ -1,5 +1,6 @@
 package dev.fonebrew.data
 
+import dev.fonebrew.domain.backup.ChatRepoReaders
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.sync.NodePages
 import dev.fonebrew.domain.sync.TreeSync
@@ -16,9 +17,17 @@ import dev.fonebrew.domain.sync.TreeSync
 class GitBackup(
     private val pages: NodePages,
     private val mirrors: GitMirrors,
+    private val readers: ChatRepoReaders,
 ) {
-    suspend fun backUp(host: GitHost, token: String, onProgress: (done: Int) -> Unit = {}): Result<TreeSync.Sent> =
-        kept { TreeSync(mirrors.of(host, token), pages).send(onProgress) }
+    /**
+     * Sends nothing until it is known who can read the repository and the person has said yes to that, whoever calls:
+     * [byItself] is a send that nobody is there for.
+     */
+    suspend fun backUp(host: GitHost, token: String, byItself: Boolean = false, onProgress: (done: Int) -> Unit = {}): Result<TreeSync.Sent> =
+        kept {
+            readers.refusal(host, token, byItself)?.let { throw IllegalStateException(it) }
+            TreeSync(mirrors.of(host, token), pages).send(onProgress)
+        }
 
     suspend fun pull(host: GitHost, token: String, onProgress: (done: Int, of: Int) -> Unit = { _, _ -> }): Result<TreeSync.Received> =
         kept { TreeSync(mirrors.of(host, token), pages).receive(onProgress) }

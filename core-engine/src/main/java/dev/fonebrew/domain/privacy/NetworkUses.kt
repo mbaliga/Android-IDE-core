@@ -95,7 +95,7 @@ object NetworkUses {
         ),
         NetworkUse(
             "git", "Your Git host",
-            "You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. Backing up can also run by itself once a day or week, if you turn that on for the host. The agent asks you before it pulls or pushes.",
+            "You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. Backing up can also run by itself once a day or week, if you turn that on for the host. Before your chats go there, Fonebrew asks the host who can read the repository. The agent asks you before it pulls or pushes.",
             "The host you added.",
             "Your sign-in for that host, and the files and messages you push.",
             Reach.INTERNET,

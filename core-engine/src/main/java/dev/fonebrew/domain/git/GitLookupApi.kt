@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.git
 
+import dev.fonebrew.domain.backup.Readers
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -84,6 +85,32 @@ object GitLookupApi {
                 isPrivate     = r.optBoolean("private", false),
             )
         }
+    }
+
+    /**
+     * Who can read a repository, from the host's own answer to [GitContentsApi.repository]. Anything it doesn't
+     * plainly say is [Readers.UNKNOWN], never private.
+     */
+    fun parseReaders(json: String, kind: GitHostKind): Readers {
+        val o = try { JSONObject(json) } catch (_: org.json.JSONException) { return Readers.UNKNOWN }
+        return when (kind) {
+            GitHostKind.GITLAB, GitHostKind.GITHUB -> when (o.optString("visibility")) {
+                "public" -> Readers.EVERYONE
+                "internal" -> Readers.SIGNED_IN
+                "private" -> Readers.CHOSEN
+                else -> if (kind == GitHostKind.GITHUB) flag(o, "private") else Readers.UNKNOWN
+            }
+            // Gitea calls it internal when everyone with an account there can read it, and may say private as well.
+            GitHostKind.GITEA -> if (o.opt("internal") == true) Readers.SIGNED_IN else flag(o, "private")
+            GitHostKind.BITBUCKET -> flag(o, "is_private")
+            GitHostKind.PLAIN -> Readers.UNKNOWN
+        }
+    }
+
+    private fun flag(o: JSONObject, name: String): Readers = when (o.opt(name)) {
+        true -> Readers.CHOSEN
+        false -> Readers.EVERYONE
+        else -> Readers.UNKNOWN
     }
 
     private fun base(kind: GitHostKind, baseUrl: String): String = when (kind) {
