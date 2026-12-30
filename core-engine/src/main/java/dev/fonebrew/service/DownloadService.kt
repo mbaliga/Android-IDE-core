@@ -11,8 +11,10 @@ import android.os.Build
 import android.os.IBinder
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.core_engine.R
+import dev.fonebrew.domain.service.ForegroundHold
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -26,26 +28,33 @@ import kotlinx.coroutines.launch
 class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var watcher: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureChannel()
-        try {
+        val shown = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIF_ID, notification("Downloading model…", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             } else {
                 startForeground(NOTIF_ID, notification("Downloading model…", 0, 0))
             }
+            true
         } catch (t: Throwable) {
             // DownloadCenter keeps downloading in its own scope; never crash for
             // a notification/priority formality.
             android.util.Log.w("Fonebrew", "foreground promotion refused: $t")
-            stopSelf()
+            false
+        }
+        // Also when the download was over before Android got here, such as one the server refused at once.
+        if (hold.shown() || !shown) {
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         val center = (application as FonebrewApp).container.downloadCenter
-        scope.launch {
+        watcher?.cancel()
+        watcher = scope.launch {
             center.active.collect { active ->
                 val running = active.values.filter { it.running }
                 if (running.isNotEmpty()) {
@@ -101,18 +110,15 @@ class DownloadService : Service() {
         private const val CHANNEL_ID = "fonebrew.downloads"
         private const val NOTIF_ID = 1002
 
-        fun start(context: Context) {
-            try {
-                context.startForegroundService(Intent(context, DownloadService::class.java))
-            } catch (t: Throwable) {
-                // Background-start restriction: the download itself continues in
-                // DownloadCenter's scope; only the notification is lost.
-                android.util.Log.w("Fonebrew", "could not start download FGS: $t")
-            }
+        private val hold = ForegroundHold()
+
+        fun start(context: Context) = hold.start("downloads") {
+            // A background start can be refused: the download itself goes on in DownloadCenter's scope and
+            // only the notification is lost.
+            runCatching { context.startForegroundService(Intent(context, DownloadService::class.java)) != null }
+                .onFailure { android.util.Log.w("Fonebrew", "could not start download FGS: $it") }.getOrDefault(false)
         }
 
-        fun stop(context: Context) {
-            context.stopService(Intent(context, DownloadService::class.java))
-        }
+        fun stop(context: Context) = hold.stop("downloads") { context.stopService(Intent(context, DownloadService::class.java)) }
     }
 }
