@@ -22,11 +22,11 @@ the one that fits without waking the app. Breakpoints use Android's `70n - 30` d
 
 | Widget (picker label) | Template | Small (2x1) | Medium (2x2 / 4x2) | Large (2x3 / 4x3 and up) | Tap opens |
 |---|---|---|---|---|---|
-| **Next up** | `list` | the first task, its due word, "as of" | header + 3 rows | 5 rows + "N open · K overdue · M due within a day" | Tasks (Project room's To-do). Small: opens on that task, highlighted |
+| **Next up** | `list` | the first task, its due word, "as of" | header + 3 rows (2 at large text, two cells wide) | 5 rows + "N open · K overdue · M due within a day" | Tasks (Project room's To-do). Small: opens on that task, highlighted |
 | **Model** | `stat` | phase ("▶ Generating", "◌ Loading model", "● Ready", "○ No model yet") + as-of, after "☁ Cloud · watched" whenever a cloud model is involved | + the active model (or, for an image / 3D / Council turn, where that turn runs) with ⌂/☁ and On-device / Cloud · watched, since/last ended | + on-device model count, downloads running | the chat (Models if there is no model) |
 | **Model downloads** | `progress` | overall %, count, as-of | first download: name, state, %, bytes, bar | up to 3 downloads, "+N more" | Models (Settings room) |
 | **Agent review** | `card` | state in a few words + as-of, after "☁ Cloud · watched" when a cloud model is behind it | title + ⌂/☁ provenance, time, body | + `+12 −3 lines · read 3 files · ⌂/☁ proposed by…` (or the running model's provenance) and a "Review changes" button | Develop → Agent tab |
-| **Loop runs** | `list` | latest run: state, loop, step, as-of | 3 runs | 5 runs with recorded spend, run count | Loops |
+| **Loop runs** | `list` | latest run: loop, state, as-of, and the step where there is room | 3 runs | 5 runs with recorded spend, run count | Loops |
 | **Quick start** | `pads` | one pad: New chat (the whole widget is its target) | 4x1: three pads in a row (New chat, Tasks, Agent); 2x2: four as a grid (+ Loops) | 4x2: six pads (+ Models, Chats) | each pad its own place |
 
 Below a template's minimum the widget collapses to one tappable summary (small layouts), never
@@ -39,7 +39,10 @@ widget. `padBreakpoints_giveEveryPadA48dpTarget_andRoomForItsLabel` pins the ari
 
 `WidgetFits` (same file) says how each layout is set for the room it gets. Two cells wide, and anywhere at
 large text, the widget's name keeps its line and the time ("Wed 9:38 AM") goes under it, lines may wrap,
-and a large list shows four rows, downloads two. A strip too low for two lines at the reader's text size
+and a large list shows four rows, downloads two. A list two cells wide puts each row's state under its name,
+not beside it, as one word: what is overdue or due within a day, else blocked or doing, else the days left.
+The small layout keeps the state whole too: the time gives way to it, then comes back on a line of its own.
+Only names end in "…". A strip too low for two lines at the reader's text size
 shows the state alone (with the cloud mark, never left out). Each fit's height is what its layout needs at
 that text size, so a larger font falls back to a smaller layout. TalkBack always says "as of" and the time.
 
@@ -59,9 +62,10 @@ button, "+N more" or the counts (`WidgetResourcesTest` checks the structure). Th
   table count too); plus one inexact, non-waking `AlarmManager.set(RTC, …)` at the next instant a due
   word changes (`NextUp.boundaryAfter`, tested to be exactly that instant); time / zone / locale change.
 - **Privacy:** task titles are **off by default** (Settings > Global, "Show task titles on the home-screen
-  widget"): rows read "Task (title hidden here)" with `◌` plus the due word. A task made with "Convert → Task"
-  (`TaskSource.CHAT`) has a title cut from a chat turn, so it shows as "Task from a chat (title hidden here)"
-  with `◌` even when the switch is on. Notes are never read.
+  widget"): rows read "Hidden task" with `◌` plus the due word. A task made with "Convert → Task"
+  (`TaskSource.CHAT`) has a title cut from a chat turn, so it shows as "From a chat" with `◌` even when the
+  switch is on. Two cells wide both read "Hidden"; TalkBack says "Task (title hidden here)" or "Task from a
+  chat (title hidden here)". Notes are never read.
 - **Empty:** "No open tasks."
 
 ### Model (`stat`)
@@ -118,10 +122,11 @@ button, "+N more" or the counts (`WidgetResourcesTest` checks the structure). Th
 ### Loop runs (`list`)
 - **Shows:** up to five runs: running `▶`, complete `✓`, stopped `■`, failed `✗`, or the run log's own
   word with `◇`; the loop's name ("Unsaved loop" when none); the step name (a node name from the loop
-  editor, never a step's output); recorded spend in large (`~… (estimated)` when the ledger says so;
+  editor, never a step's output); recorded spend in large, from three cells wide (`est. …` when the ledger says so;
   no spend line when the ledger has none, never a made-up zero).
 - **Privacy:** loop and step names are **off by default** (own switch, Settings > Global): a row reads
-  "Loop run (name hidden here)" with its state glyph and word, and spend.
+  "Hidden loop" ("Hidden" two cells wide; TalkBack says "Loop run (name hidden here)") with its state glyph
+  and word, and spend.
 - **Data:** the same assembly the watch uses, `WristSnapshots.loopRuns` (run log in the message tree,
   the usage ledger, live `BackgroundJobs`). It reads the whole tree, so it runs only when a widget is
   placed and a loop job starts or finishes, or a loop is renamed or deleted (`LoopStore.loops`), since

@@ -28,8 +28,12 @@
     <string name="widget_spoken_open">%1$s. Opens %2$s.</string>
 
     <string name="widget_next_up_empty">No open tasks.</string>
-    <string name="widget_task_withheld">Task from a chat (title hidden here)</string>
-    <string name="widget_task_private">Task (title hidden here)</string>
+    <!-- In place of a title that is kept off the home screen; the _spoken ones are what TalkBack says. -->
+    <string name="widget_hidden">Hidden</string>
+    <string name="widget_task_withheld">From a chat</string>
+    <string name="widget_task_withheld_spoken">Task from a chat (title hidden here)</string>
+    <string name="widget_task_private">Hidden task</string>
+    <string name="widget_task_private_spoken">Task (title hidden here)</string>
     <string name="widget_task_untitled">Untitled task</string>
     <string name="widget_due_overdue">overdue</string>
     <string name="widget_due_soon">due soon</string>
@@ -115,11 +119,13 @@
 
     <string name="widget_loops_empty">No loop runs yet.</string>
     <string name="widget_loop_unsaved">Unsaved loop</string>
-    <string name="widget_loop_private">Loop run (name hidden here)</string>
+    <string name="widget_loop_private">Hidden loop</string>
+    <string name="widget_loop_private_spoken">Loop run (name hidden here)</string>
     <string name="widget_loop_running">running</string>
     <string name="widget_loop_complete">complete</string>
     <string name="widget_loop_stopped">stopped</string>
     <string name="widget_loop_failed">failed</string>
+    <string name="widget_loop_spend_est">est. %1$s</string>
     <string name="widget_loop_spend_estimated">~%1$s (estimated)</string>
     <string name="widget_loop_spend_minor">%1$s (minor units)</string>
     <plurals name="widget_loops_count">

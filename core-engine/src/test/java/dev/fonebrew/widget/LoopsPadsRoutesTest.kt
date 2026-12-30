@@ -128,11 +128,27 @@ class QuickStartAndSizesTest {
     @Test
     fun aSmallWidget_dropsTheTimeBeforeItCutsALine_andWrapsWhereItCan() {
         for (kind in WidgetKind.entries - WidgetKind.QUICK_START) {
-            assertEquals("$kind 2x1", 3, at(kind, 130f, 102f).lines)
+            assertEquals("$kind 2x1", 4, at(kind, 130f, 102f).lines)
+            assertEquals("$kind 2x1 at 1.5x", 3, at(kind, 130f, 102f, 1.5f).lines)
             assertEquals("$kind 4x1 keeps one line", 2, at(kind, 276f, 102f).lines)
             assertEquals("$kind landscape row", 2, at(kind, 269f, 51f).lines)
             assertEquals("$kind landscape row at 1.5x", 1, at(kind, 269f, 51f, 1.5f).lines)
             assertTrue("$kind: Android allows 16 sizes", WidgetFits.of(kind, 1.5f).size <= 16)
+        }
+    }
+
+    @Test
+    fun aListTwoCellsWide_putsTheStateUnderTheName_andShowsOnlyRowsThatFit() {
+        for (kind in listOf(WidgetKind.NEXT_UP, WidgetKind.LOOP_RUNS)) {
+            assertEquals("$kind 2x2", true to 3, at(kind, 130f, 220f).let { it.tight to it.rows })
+            assertEquals("$kind 2x2 at 1.5x", true to 2, at(kind, 130f, 220f, 1.5f).let { it.tight to it.rows })
+            for (scale in listOf(1f, 1.15f, 1.3f, 1.5f, 2f)) {
+                assertTrue("$kind: Android allows 16 sizes", WidgetFits.of(kind, scale).size <= 16)
+                // Three cells wide and up, a tall widget never falls back to the layout for two.
+                for (w in listOf(240f, 276f, 340f)) for (h in 230..700 step 10) {
+                    assertFalse("$kind $w x $h at $scale", at(kind, w, h.toFloat(), scale).tight)
+                }
+            }
         }
     }
 

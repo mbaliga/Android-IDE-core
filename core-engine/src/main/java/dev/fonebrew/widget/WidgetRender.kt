@@ -62,14 +62,14 @@ internal object WidgetRender {
         PadAction.CHATS -> "☰"
     }
 
-    private data class RowIds(@IdRes val row: Int, @IdRes val glyph: Int, @IdRes val title: Int, @IdRes val meta: Int)
+    private data class RowIds(@IdRes val row: Int, @IdRes val glyph: Int, @IdRes val title: Int, @IdRes val note: Int, @IdRes val meta: Int)
 
     private val ROWS = listOf(
-        RowIds(R.id.row1, R.id.row1_glyph, R.id.row1_title, R.id.row1_meta),
-        RowIds(R.id.row2, R.id.row2_glyph, R.id.row2_title, R.id.row2_meta),
-        RowIds(R.id.row3, R.id.row3_glyph, R.id.row3_title, R.id.row3_meta),
-        RowIds(R.id.row4, R.id.row4_glyph, R.id.row4_title, R.id.row4_meta),
-        RowIds(R.id.row5, R.id.row5_glyph, R.id.row5_title, R.id.row5_meta),
+        RowIds(R.id.row1, R.id.row1_glyph, R.id.row1_title, R.id.row1_note, R.id.row1_meta),
+        RowIds(R.id.row2, R.id.row2_glyph, R.id.row2_title, R.id.row2_note, R.id.row2_meta),
+        RowIds(R.id.row3, R.id.row3_glyph, R.id.row3_title, R.id.row3_note, R.id.row3_meta),
+        RowIds(R.id.row4, R.id.row4_glyph, R.id.row4_title, R.id.row4_note, R.id.row4_meta),
+        RowIds(R.id.row5, R.id.row5_glyph, R.id.row5_title, R.id.row5_note, R.id.row5_meta),
     )
 
     private data class DownloadIds(@IdRes val group: Int, @IdRes val name: Int, @IdRes val meta: Int, @IdRes val bar: Int)
@@ -82,9 +82,24 @@ internal object WidgetRender {
 
     private val PADS = listOf(R.id.pad1, R.id.pad2, R.id.pad3, R.id.pad4, R.id.pad5, R.id.pad6)
 
-    /** One list row as text: [emphasize] paints the glyph and meta in the accent (overdue only). */
-    private data class RowText(val glyph: String, val title: String, val meta: String, val emphasize: Boolean = false) {
-        val spoken: String get() = listOf(title, meta).filter { it.isNotBlank() }.joinToString(", ")
+    /**
+     * One list row as text: [emphasize] paints the glyph and meta in the accent (overdue only). [word] is
+     * the one word of [meta] that is always whole, and [hidden] stands for a title the widget withholds
+     * where there is no room for it. TalkBack says [saidTitle] and [saidMeta].
+     */
+    private data class RowText(
+        val glyph: String,
+        val title: String,
+        val meta: String,
+        val emphasize: Boolean = false,
+        val word: String = meta,
+        val hidden: String? = null,
+        val saidTitle: String = title,
+        val saidMeta: String = meta,
+    ) {
+        fun shownTitle(fit: WidgetFit): String = if (fit.tight) hidden ?: title else title
+
+        val spoken: String get() = listOf(saidTitle, saidMeta).filter { it.isNotBlank() }.joinToString(", ")
     }
 
     // The launcher redraws a layout it already shows in place, so whatever one fit sets, the others set
@@ -117,15 +132,34 @@ internal object WidgetRender {
     }
 
     /**
-     * A small layout's two texts. In a strip with room for one line, [mustSay] (a state word, or the cloud
-     * mark, which is never left out) joins the title and the rest is dropped; TalkBack still says it all.
+     * A small layout's two texts. [mustSay] (a state word, or the cloud mark) is never left out and never
+     * cut: it leads the line under the title, the time gives way to it two cells wide, and in a strip with
+     * room for one line it joins the title (before a [named] one, which may end in "…"). [last] comes after
+     * the time, where there is room. TalkBack still says it all.
      */
-    private fun bindSmall(context: Context, rv: RemoteViews, fit: WidgetFit, @IdRes titleId: Int, title: String, @IdRes metaId: Int, mustSay: String?, now: Long, titleSp: Float = 16f) {
-        rv.setTextViewText(titleId, if (fit.lines == 1) sep(context, title, mustSay) else title)
-        rv.setInt(titleId, "setMaxLines", if (fit.lines == 3) 2 else 1)
+    private fun bindSmall(
+        context: Context, rv: RemoteViews, fit: WidgetFit, @IdRes titleId: Int, title: String, @IdRes metaId: Int,
+        mustSay: String?, now: Long, titleSp: Float = 16f, named: Boolean = false, last: String? = null,
+    ) {
+        rv.setTextViewText(titleId, if (fit.lines > 1) title else if (named) sep(context, mustSay, title) else sep(context, title, mustSay))
+        val must = mustSay?.takeIf { it.isNotBlank() }
+        // The third line goes to the time under a name, to the rest of the title otherwise.
+        val both = must != null && (fit.lines == 4 || (fit.lines == 3 && named))
+        rv.setInt(titleId, "setMaxLines", if (fit.lines == 4 || (fit.lines == 3 && !both)) 2 else 1)
         showIf(rv, metaId, fit.lines > 1)
-        timeSize(context, rv, fit, metaId)
-        rv.setTextViewText(metaId, sep(context, mustSay, if (fit.narrow) clock(context, now) else asOf(context, now)))
+        rv.setInt(metaId, "setMaxLines", if (both) 2 else 1)
+        val large = context.resources.configuration.fontScale > 1.3f
+        if (fit.narrow) timeSize(context, rv, fit, metaId)
+        else rv.setTextViewTextSize(metaId, if (large) TypedValue.COMPLEX_UNIT_DIP else TypedValue.COMPLEX_UNIT_SP, if (large) 16f else 12f)
+        rv.setTextViewText(
+            metaId,
+            when {
+                !fit.narrow -> sep(context, must, if (large && must != null) clock(context, now) else asOf(context, now), last)
+                must == null -> clock(context, now)
+                both -> "$must\n${clock(context, now)}"
+                else -> must
+            },
+        )
         rv.setTextViewTextSize(titleId, TypedValue.COMPLEX_UNIT_SP, if (fit.narrow) 14f else titleSp)
     }
 
@@ -173,9 +207,15 @@ internal object WidgetRender {
     }
 
     @Volatile private var accent: Pair<Int, Int>? = null
+    @Volatile private var plain: Pair<Int, Int>? = null
 
-    private fun emphasize(context: Context, rv: RemoteViews, @IdRes vararg ids: Int) {
-        val (day, night) = accent ?: dayNight(context, R.color.widget_accent).also { accent = it }
+    /** The accent for overdue, and the plain colour back for a row that no longer is. */
+    private fun emphasize(context: Context, rv: RemoteViews, on: Boolean, @IdRes vararg ids: Int) {
+        val (day, night) = if (on) {
+            accent ?: dayNight(context, R.color.widget_accent).also { accent = it }
+        } else {
+            plain ?: dayNight(context, R.color.widget_text_mid).also { plain = it }
+        }
         ids.forEach { rv.setColorInt(it, "setTextColor", day, night) }
     }
 
@@ -240,7 +280,7 @@ internal object WidgetRender {
     ) {
         bindHeader(context, rv, fit, header, now)
         val slots = if (fit.size == WidgetSize.LARGE) 5 else 3
-        val shown = WidgetFits.rows(fit)
+        val shown = fit.rows
         rv.setTextViewText(R.id.empty_text, emptyText)
         showIf(rv, R.id.empty_text, rows.isEmpty())
         ROWS.take(slots).forEachIndexed { i, ids ->
@@ -248,9 +288,14 @@ internal object WidgetRender {
             showIf(rv, ids.row, row != null)
             if (row != null) {
                 rv.setTextViewText(ids.glyph, row.glyph)
-                rv.setTextViewText(ids.title, row.title)
-                rv.setTextViewText(ids.meta, row.meta)
-                if (row.emphasize) emphasize(context, rv, ids.glyph, ids.meta)
+                rv.setTextViewText(ids.title, row.shownTitle(fit))
+                // Beside the name; two cells wide, under it.
+                val meta = if (fit.narrow) row.word else row.meta
+                rv.setTextViewText(ids.meta, meta)
+                rv.setTextViewText(ids.note, meta)
+                showIf(rv, ids.meta, !fit.tight)
+                showIf(rv, ids.note, fit.tight && meta.isNotBlank())
+                emphasize(context, rv, row.emphasize, ids.glyph, ids.meta, ids.note)
             }
         }
     }
@@ -266,6 +311,11 @@ internal object WidgetRender {
             row.withheldBy == Withheld.PRIVACY -> context.getString(R.string.widget_task_private)
             row.title.isNullOrBlank() -> context.getString(R.string.widget_task_untitled)
             else -> row.title
+        }
+        val said = when (row.withheldBy) {
+            Withheld.CHAT -> context.getString(R.string.widget_task_withheld_spoken)
+            Withheld.PRIVACY -> context.getString(R.string.widget_task_private_spoken)
+            null -> title
         }
         val due = when (row.due) {
             DueKind.OVERDUE -> context.getString(R.string.widget_due_overdue)
@@ -286,7 +336,14 @@ internal object WidgetRender {
             row.state == TaskState.BLOCKED -> G_BLOCKED
             else -> G_OPEN
         }
-        return RowText(glyph, title, sep(context, due, state), emphasize = row.due == DueKind.OVERDUE)
+        return RowText(
+            glyph, title, sep(context, due, state),
+            emphasize = row.due == DueKind.OVERDUE,
+            // One word: what is due within a day, else what is blocked or being done, else the days left.
+            word = (if (row.due == DueKind.IN_DAYS) state ?: due else due ?: state).orEmpty(),
+            hidden = if (row.withheld) context.getString(R.string.widget_hidden) else null,
+            saidTitle = said,
+        )
     }
 
     fun nextUp(context: Context, widgetId: Int, m: NextUpModel, now: Long): RemoteViews {
@@ -306,8 +363,8 @@ internal object WidgetRender {
                 WidgetSize.SMALL, WidgetSize.WIDE -> views(context, R.layout.widget_list_small).also { rv ->
                     val first = rows.firstOrNull()
                     rv.setTextViewText(R.id.small_glyph, first?.glyph ?: G_CLEAR)
-                    bindSmall(context, rv, fit, R.id.small_title, first?.title ?: empty, R.id.small_meta, first?.meta, now, titleSp = 14f)
-                    if (first?.emphasize == true) emphasize(context, rv, R.id.small_glyph, R.id.small_meta)
+                    bindSmall(context, rv, fit, R.id.small_title, first?.shownTitle(fit) ?: empty, R.id.small_meta, if (fit.narrow) first?.word else first?.meta, now, titleSp = 14f, named = true)
+                    emphasize(context, rv, first?.emphasize == true, R.id.small_glyph, R.id.small_meta)
                     // The one task shown is the target: the To-do list opens on it, highlighted.
                     val target = WidgetRoute(WidgetDestination.TASKS, m.rows.firstOrNull()?.taskId)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_SMALL, target, "$header. ${first?.spoken ?: empty}. $asOf")
@@ -320,7 +377,7 @@ internal object WidgetRender {
                     bindList(context, rv, fit, header, now, rows, empty)
                     rv.setTextViewText(R.id.footer_text, counts)
                     wrapIfNarrow(rv, fit, R.id.footer_text)
-                    opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, rows, empty, WidgetFits.rows(fit)) + ". $counts. $asOf")
+                    opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, rows, empty, fit.rows) + ". $counts. $asOf")
                 }
             }
         }
@@ -574,10 +631,10 @@ internal object WidgetRender {
         LoopRunState.OTHER -> G_OTHER to row.stateKey
     }
 
-    private fun spendText(context: Context, spend: SpendText?): String? = spend?.let {
+    private fun spendText(context: Context, spend: SpendText?, spoken: Boolean): String? = spend?.let {
         when {
             it.minorUnits -> context.getString(R.string.widget_loop_spend_minor, it.amount)
-            it.estimated -> context.getString(R.string.widget_loop_spend_estimated, it.amount)
+            it.estimated -> context.getString(if (spoken) R.string.widget_loop_spend_estimated else R.string.widget_loop_spend_est, it.amount)
             else -> it.amount
         }
     }
@@ -590,13 +647,19 @@ internal object WidgetRender {
             r.namesHidden -> context.getString(R.string.widget_loop_private)
             else -> r.loopName ?: context.getString(R.string.widget_loop_unsaved)
         }
+        fun said(r: LoopRunRow) = if (r.namesHidden) context.getString(R.string.widget_loop_private_spoken) else name(r)
+        val hidden = context.getString(R.string.widget_hidden)
         val rows = runs.map { r ->
             val (glyph, word) = loopState(context, r)
-            RowText(glyph, name(r), word)
+            RowText(glyph, name(r), word, hidden = hidden.takeIf { r.namesHidden }, saidTitle = said(r))
         }
         val richRows = runs.map { r ->
             val (glyph, word) = loopState(context, r)
-            RowText(glyph, name(r), sep(context, word, spendText(context, r.spend)))
+            RowText(
+                glyph, name(r), sep(context, word, spendText(context, r.spend, spoken = false)),
+                word = word, hidden = hidden.takeIf { r.namesHidden }, saidTitle = said(r),
+                saidMeta = sep(context, word, spendText(context, r.spend, spoken = true)),
+            )
         }
         val route = WidgetRoute(WidgetDestination.LOOPS)
         return sized(context, WidgetKind.LOOP_RUNS) { fit ->
@@ -607,20 +670,19 @@ internal object WidgetRender {
                     rv.setTextViewText(R.id.small_glyph, row?.glyph ?: G_NONE)
                     val state = sep(context, row?.meta, first?.step)
                     val meta = sep(context, state, asOf)
-                    bindSmall(context, rv, fit, R.id.small_title, row?.title ?: empty, R.id.small_meta, state, now, titleSp = 14f)
-                    opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, "$header. ${row?.title ?: empty}. $meta")
+                    // The step after the time: it is a name, and may end in "…".
+                    bindSmall(context, rv, fit, R.id.small_title, row?.shownTitle(fit) ?: empty, R.id.small_meta, row?.meta, now, titleSp = 14f, named = true, last = first?.step)
+                    opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, "$header. ${row?.saidTitle ?: empty}. $meta")
                 }
                 WidgetSize.MEDIUM -> views(context, R.layout.widget_list_medium).also { rv ->
                     bindList(context, rv, fit, header, now, rows, empty)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, rows, empty, 3) + ". $asOf")
                 }
                 WidgetSize.LARGE -> views(context, R.layout.widget_list_large).also { rv ->
-                    // Two cells wide, the spend would leave the loop's name no room.
-                    val shownRows = if (fit.narrow) rows else richRows
-                    bindList(context, rv, fit, header, now, shownRows, empty)
+                    bindList(context, rv, fit, header, now, richRows, empty)
                     val footer = if (runs.isEmpty()) "" else context.resources.getQuantityString(R.plurals.widget_loops_count, runs.size, runs.size)
                     rv.setTextViewText(R.id.footer_text, footer)
-                    opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, richRows, empty, WidgetFits.rows(fit)) + ". $asOf")
+                    opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, richRows, empty, fit.rows) + ". $asOf")
                 }
             }
         }
