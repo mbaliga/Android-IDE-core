@@ -12,10 +12,10 @@ import dev.fonebrew.domain.cost.UsageAccumulator
 import dev.fonebrew.domain.cost.UsageReport
 import dev.fonebrew.domain.cost.UseMeter
 import dev.fonebrew.domain.inspect.ProviderLogprobs
+import dev.fonebrew.domain.stream.pieces
 import dev.fonebrew.inference.InferenceEngine
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -126,7 +126,7 @@ abstract class CloudEngine(
         params: SamplingParams,
         sessionLoadPath: String?,
         sessionSavePath: String?,
-    ): Flow<GeneratedToken> = callbackFlow {
+    ): Flow<GeneratedToken> = pieces {
         meter?.check() // before anything leaves the phone
         ServerAddress.refusal(provider.baseUrl)?.let { error(it) }
         var asking = supportsLogprobs

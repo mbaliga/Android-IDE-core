@@ -3,10 +3,10 @@ package dev.fonebrew.inference
 import dev.fonebrew.domain.GeneratedToken
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.SamplingParams
+import dev.fonebrew.domain.stream.pieces
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -79,7 +79,7 @@ class LlamaCppEngine : InferenceEngine {
         sessionLoadPath: String?,
         sessionSavePath: String?,
         holding: suspend (suspend (Long) -> Unit) -> Unit,
-    ): Flow<GeneratedToken> = callbackFlow {
+    ): Flow<GeneratedToken> = pieces {
         // The slot lock is held for the whole stream so the model can't be freed or swapped
         // mid-decode; unload()/loadModel() ask the decode to stop, then take the lock.
         holding { handle ->
