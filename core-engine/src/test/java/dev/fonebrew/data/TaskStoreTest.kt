@@ -308,4 +308,14 @@ class TaskStoreTest {
         val updated = store.tasks.first().single { it.id == target.id }
         assertEquals(listOf(c.id), updated.dependsOn)
     }
+
+    @Test fun `to-dos out of a copy come after the ones here, in their own order and each at a place of its own`() = runTest {
+        val store = TaskStore(FakeTaskDao())
+        val here = listOf(store.create("a", now = 1L), store.create("b", now = 2L))
+        val there = listOf("d" to 1024.0, "c" to 0.0).map { (id, at) -> here[0].copy(id = id, title = id, orderKey = at) }
+        assertEquals(2, store.addMissing(there))
+        val all = store.tasks.first()
+        assertEquals(listOf("a", "b", "c", "d"), all.map { it.title })
+        assertEquals(4, all.map { it.orderKey }.toSet().size)
+    }
 }

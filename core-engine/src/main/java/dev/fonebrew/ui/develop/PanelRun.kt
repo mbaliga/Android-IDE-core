@@ -39,7 +39,7 @@ class PanelRun(val scope: CoroutineScope, private val hold: (Boolean) -> Unit) {
     /** Nobody hears from it any more, and it may never say how it ended. */
     var unsure by mutableStateOf(false)
         private set
-    /** What somebody typed for a place to run, by that place. Nothing that is only guessed goes over it. */
+    /** What somebody typed for a place to run and a project, by those two. Nothing that is only guessed goes over it. */
     val typed = androidx.compose.runtime.mutableStateMapOf<String, String>()
     private var following: Job? = null
     private var files: Job? = null

@@ -75,13 +75,11 @@ object GitContentsApi {
      * Forgejo take a PUT only for a file that is there, by its [sha], and a POST for a new one.
      */
     fun putFile(host: GitHost, path: String, content: String, message: String, sha: String?, token: String): GitRequest {
-        val author = JSONObject().put("name", host.authorName).put("email", host.authorEmail)
         val body = JSONObject()
             .put("message", message)
             .put("content", Base64.getEncoder().encodeToString(content.toByteArray(Charsets.UTF_8)))
             .put("branch", host.branch)
-            .put("author", author)
-            .put("committer", author)
+            .signed(host, "author", "committer")
         if (sha != null) body.put("sha", sha)
         return GitRequest(
             if (sha == null && host.kind == GitHostKind.GITEA) "POST" else "PUT",
@@ -93,19 +91,23 @@ object GitContentsApi {
 
     /** DELETE a file; [sha] is the blob sha being removed (required by both hosts). */
     fun deleteFile(host: GitHost, path: String, message: String, sha: String, token: String): GitRequest {
-        val author = JSONObject().put("name", host.authorName).put("email", host.authorEmail)
         val body = JSONObject()
             .put("message", message)
             .put("sha", sha)
             .put("branch", host.branch)
-            .put("author", author)
-            .put("committer", author)
+            .signed(host, "author", "committer")
         return GitRequest(
             "DELETE",
             "${repoBase(host)}/contents/${encodePath(path)}",
             commonHeaders(host, token) + ("Content-Type" to "application/json"),
             body.toString(),
         )
+    }
+
+    /** Without a name and an address the host signs with whoever the token belongs to, which is right as well. */
+    internal fun JSONObject.signed(host: GitHost, vararg roles: String): JSONObject = apply {
+        if (host.authorName.isBlank() || host.authorEmail.isBlank()) return@apply
+        for (r in roles) put(r, JSONObject().put("name", host.authorName).put("email", host.authorEmail))
     }
 
     private fun repoBase(host: GitHost) = "${apiBase(host)}/repos/${host.owner}/${host.repo}"

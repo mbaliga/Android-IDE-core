@@ -78,6 +78,9 @@ class GitHostStore(context: Context) {
         prefs.edit().putString("configs", arr.toString()).apply()
     }
 
+    /** Earlier versions kept the word null where a host had given no name or address, and signed with it. */
+    private fun said(o: JSONObject, key: String) = o.optString(key, "").takeUnless { it == "null" }.orEmpty()
+
     private fun load(): List<GitHost> {
         val raw = prefs.getString("configs", null) ?: return emptyList()
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
@@ -92,8 +95,8 @@ class GitHostStore(context: Context) {
                 owner = o.getString("owner"),
                 repo = o.getString("repo"),
                 branch = o.optString("branch", "main"),
-                authorName = o.optString("authorName", ""),
-                authorEmail = o.optString("authorEmail", ""),
+                authorName = said(o, "authorName"),
+                authorEmail = said(o, "authorEmail"),
             )
         }
         return out.sortedBy { it.displayName.lowercase() }

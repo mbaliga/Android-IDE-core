@@ -804,4 +804,12 @@ unmentioned (`LoopPackageCodec.notToShare`). The small ones: a typed command was
 screen couldn't be read as it came, a theme on a full phone closed the app, every letter typed on the Agent page asked the Git host again, and two
 sentences about saving chats to a Git host said too little.
 
+A twenty-second reading looked at that change and at Settings, to-dos, the library and the builds page. It found the change sound, and two
+serious and six small faults, all fixed. Serious: a GitHub account that hides its address had its commits signed with the word null, because
+that is what Android makes of an empty answer (everything a Git host says is now read with `words`, and without an address the host signs with the
+token's owner); and a free allowance was told by a model's name, so a paid one could be booked as free and a free one be locked out
+(`FreeTierMatch` goes by the server alone). The small ones: a typed command stays with its project, a build that broke off can be fetched again,
+yesterday's count is gone in the morning, to-dos out of a copy can be moved, a repository picked with another token isn't kept, and a removed model
+isn't shown as a row of letters.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.builds
 
+import dev.fonebrew.domain.cloud.words
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
@@ -27,14 +28,14 @@ internal object BuildArtifactActions {
         val run = json(body)
         val expectedWorkflowPath = ".github/workflows/${request.workflow}"
         if (run.optLong("id") != request.runId || run.optLong("workflow_id") != request.workflowId ||
-            run.optString("path").substringBefore('@') != expectedWorkflowPath ||
+            run.words("path").substringBefore('@') != expectedWorkflowPath ||
             run.optJSONObject("actor")?.optLong("id") != request.actorId ||
-            run.optJSONObject("repository")?.optString("full_name")
+            run.optJSONObject("repository")?.words("full_name")
                 ?.equals(request.repository, ignoreCase = true) != true ||
-            run.optString("head_branch") != request.ref || run.optString("head_sha") != request.dispatchHeadSha ||
-            run.optString("display_title") != "Fonebrew ${request.nonce} ${request.sourceSha}" ||
-            run.optString("event") != "workflow_dispatch" || run.optInt("run_attempt") != 1 ||
-            run.optString("status") != "completed" || run.optString("conclusion") != "success"
+            run.words("head_branch") != request.ref || run.words("head_sha") != request.dispatchHeadSha ||
+            run.words("display_title") != "Fonebrew ${request.nonce} ${request.sourceSha}" ||
+            run.words("event") != "workflow_dispatch" || run.optInt("run_attempt") != 1 ||
+            run.words("status") != "completed" || run.words("conclusion") != "success"
         ) throw ArtifactVerificationException("No successful CI run matched the requested artifact")
     }
 
@@ -49,7 +50,7 @@ internal object BuildArtifactActions {
         if (artifact.optBoolean("expired", true)) throw ArtifactDownloadException(410, "That build isn't there any more. GitHub keeps them for a while only. Run it again.")
         val size = artifact.optLong("size_in_bytes")
         if (size !in 1..MAX_ARTIFACT_ARCHIVE) throw ArtifactVerificationException("Invalid artifact archive size")
-        val digest = artifact.optString("digest").takeUnless { it.isBlank() || it == "null" }?.let {
+        val digest = artifact.words("digest").takeUnless { it.isBlank() || it == "null" }?.let {
             val value = it.removePrefix("sha256:")
             if (value == it || !SHA256.matches(value)) throw ArtifactVerificationException("Invalid host archive digest")
             value

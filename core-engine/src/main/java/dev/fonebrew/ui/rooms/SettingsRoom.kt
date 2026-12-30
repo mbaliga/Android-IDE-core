@@ -1020,18 +1020,14 @@ private fun BuildsSection() {
                             if (url != null) {
                                 val prog = installProgress
                                 if (prog != null) {
-                                    Text(
-                                        if (prog < 0f) "✗" else "${(prog * 100).toInt()}%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (prog < 0f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                    )
+                                    Text("${(prog * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 } else {
                                     HylePill(text = "Install", onClick = {
                                         installProgress = 0f
                                         installError = null
                                         scope.launch {
                                             container.apkInstaller.downloadAndInstall(url, build.name, container.buildsRepo.headersFor(host, url), build.id) { p ->
-                                                installProgress = if (p.error != null) { installError = p.error; -1f } else if (p.done) null else p.fraction
+                                                installProgress = if (p.error != null) { installError = p.error; null } else if (p.done) null else p.fraction
                                             }
                                         }
                                     }, tone = HylePillTone.TEXT)
@@ -1039,7 +1035,7 @@ private fun BuildsSection() {
                             }
                         }
                         val p = installProgress
-                        if (p != null && p >= 0f) {
+                        if (p != null) {
                             LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                         }
                         installError?.let {
@@ -1504,7 +1500,7 @@ private fun GitConnectForm(
                                 val repos = if (rResp.code in 200..299) {
                                     runCatching { GitLookupApi.parseRepos(rResp.body, kind) }.getOrDefault(emptyList())
                                 } else emptyList()
-                                resolvedUser = user; repoList = repos; authorEmail = user.email
+                                resolvedUser = user; repoList = repos; authorEmail = user.email; selected = null
                                 step = ConnectStep.REPO_PICK
                             } catch (e: java.io.IOException) { connectErr = Trouble.of(e, "${kind.label} couldn't be reached. Check the address and the connection.")
                             } catch (e: IllegalArgumentException) { connectErr = "That address isn't written right. It starts with https:// and names your server."

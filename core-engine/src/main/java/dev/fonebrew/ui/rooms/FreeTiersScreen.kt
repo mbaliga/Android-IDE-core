@@ -52,6 +52,7 @@ fun FreeTiersScreen(onClose: () -> Unit) {
     var catalog by remember { mutableStateOf(container.freeTierStore.catalog()) }
     val mine by container.providerStore.providers.collectAsState()
     val usage by container.freeTierUsageStore.usage.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { container.freeTierUsageStore.today() } // yesterday's count isn't today's
     val auto by session.freeTierAutoUpdate.collectAsState()
     val source by session.freeTierSourceUrl.collectAsState()
     var updating by remember { mutableStateOf(false) }

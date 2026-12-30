@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.git
 
+import dev.fonebrew.domain.git.GitContentsApi.signed
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -96,12 +97,11 @@ object GitTreeApi {
 
     /** POST a commit pointing at [treeSha] with [parentSha]. */
     fun createCommit(host: GitHost, message: String, treeSha: String, parentSha: String, token: String): GitRequest {
-        val author = JSONObject().put("name", host.authorName).put("email", host.authorEmail)
         val body = JSONObject()
             .put("message", message)
             .put("tree", treeSha)
             .put("parents", JSONArray().put(parentSha))
-            .put("author", author)
+            .signed(host, "author")
         return GitRequest("POST", "${repoBase(host)}/git/commits", jsonHeaders(host, token), body.toString())
     }
 

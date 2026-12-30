@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.git
 
+import dev.fonebrew.domain.cloud.words
 import dev.fonebrew.domain.git.GitPublishSupport.headers
 import dev.fonebrew.domain.git.GitPublishSupport.repoBase
 import org.json.JSONObject
@@ -76,13 +77,13 @@ object GitPullRequestApi {
         GitPublishSupport.parseObject(status, body, ok, "pull request") { o ->
             // GitLab numbers by `iid` and says opened/merged; Bitbucket by `id` with the page under links.
             val number = if (o.has("iid")) o.optInt("iid", 0) else if (o.has("number")) o.optInt("number", 0) else o.optInt("id", 0)
-            val url = o.optString("html_url").ifEmpty { o.optString("web_url") }
-                .ifEmpty { o.optJSONObject("links")?.optJSONObject("html")?.optString("href").orEmpty() }
-            val state = when (val raw = o.optString("state").lowercase()) { "opened" -> "open"; "merged", "declined", "superseded" -> "closed"; else -> raw }
+            val url = o.words("html_url").ifEmpty { o.words("web_url") }
+                .ifEmpty { o.optJSONObject("links")?.optJSONObject("html")?.words("href").orEmpty() }
+            val state = when (val raw = o.words("state").lowercase()) { "opened" -> "open"; "merged", "declined", "superseded" -> "closed"; else -> raw }
             if (number <= 0 || url.isEmpty() || state.isEmpty()) null
             else PullRequest(
                 number, url, state, o.optBoolean("draft", false),
-                o.optBoolean("merged", false) || o.optString("state").equals("merged", ignoreCase = true),
+                o.optBoolean("merged", false) || o.words("state").equals("merged", ignoreCase = true),
             )
         }
 

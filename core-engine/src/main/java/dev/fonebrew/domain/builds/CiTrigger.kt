@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.builds
 
+import dev.fonebrew.domain.cloud.words
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
@@ -138,9 +139,9 @@ object CiTrigger {
             out.add(
                 Workflow(
                     id = id,
-                    name = w.optString("name"),
-                    path = w.optString("path"),
-                    state = w.optString("state"),
+                    name = w.words("name"),
+                    path = w.words("path"),
+                    state = w.words("state"),
                 ),
             )
         }
@@ -168,7 +169,7 @@ object CiTrigger {
     }
 
     private fun gitlabRun(r: JSONObject): WorkflowRun {
-        val (status, conclusion) = when (r.optString("status")) {
+        val (status, conclusion) = when (r.words("status")) {
             "success" -> "completed" to "success"
             "failed" -> "completed" to "failure"
             "canceled" -> "completed" to "cancelled"
@@ -177,16 +178,16 @@ object CiTrigger {
             else -> "queued" to null
         }
         return WorkflowRun(
-            id = r.optLong("id"), name = "Pipeline", workflowName = r.optString("name").takeIf { it.isNotBlank() && it != "null" } ?: "Pipeline ${r.optLong("id")}",
-            headBranch = r.optString("ref"), event = r.optString("source"), status = status, conclusion = conclusion,
-            createdAt = r.optString("created_at"), updatedAt = r.optString("updated_at"), htmlUrl = r.optString("web_url"), headSha = r.optString("sha"),
+            id = r.optLong("id"), name = "Pipeline", workflowName = r.words("name").takeIf { it.isNotBlank() && it != "null" } ?: "Pipeline ${r.optLong("id")}",
+            headBranch = r.words("ref"), event = r.words("source"), status = status, conclusion = conclusion,
+            createdAt = r.words("created_at"), updatedAt = r.words("updated_at"), htmlUrl = r.words("web_url"), headSha = r.words("sha"),
         )
     }
 
     private fun bitbucketRun(r: JSONObject): WorkflowRun {
         val state = r.optJSONObject("state")
-        val result = state?.optJSONObject("result")?.optString("name")
-        val (status, conclusion) = when (state?.optString("name")) {
+        val result = state?.optJSONObject("result")?.words("name")
+        val (status, conclusion) = when (state?.words("name")) {
             "COMPLETED" -> "completed" to when (result) { "SUCCESSFUL" -> "success"; "STOPPED" -> "cancelled"; else -> "failure" }
             "IN_PROGRESS" -> "in_progress" to null
             else -> "queued" to null
@@ -194,27 +195,27 @@ object CiTrigger {
         val target = r.optJSONObject("target")
         return WorkflowRun(
             id = r.optLong("build_number"), name = "Pipeline", workflowName = "Pipeline ${r.optLong("build_number")}",
-            headBranch = target?.optString("ref_name").orEmpty(), event = r.optJSONObject("trigger")?.optString("name").orEmpty().lowercase(),
-            status = status, conclusion = conclusion, createdAt = r.optString("created_on"), updatedAt = r.optString("completed_on"),
-            htmlUrl = "", headSha = target?.optJSONObject("commit")?.optString("hash").orEmpty(),
+            headBranch = target?.words("ref_name").orEmpty(), event = r.optJSONObject("trigger")?.words("name").orEmpty().lowercase(),
+            status = status, conclusion = conclusion, createdAt = r.words("created_on"), updatedAt = r.words("completed_on"),
+            htmlUrl = "", headSha = target?.optJSONObject("commit")?.words("hash").orEmpty(),
         )
     }
 
     private fun readRun(r: JSONObject): WorkflowRun = WorkflowRun(
         id = r.optLong("id"),
-        name = r.optString("name"),
-        workflowName = r.optString("display_title").ifEmpty { r.optString("name") },
-        headBranch = r.optString("head_branch"),
-        event = r.optString("event"),
-        status = r.optString("status"),
-        conclusion = r.optString("conclusion").takeIf { it.isNotBlank() && it != "null" },
-        createdAt = r.optString("created_at").ifEmpty { r.optString("run_started_at") },
-        updatedAt = r.optString("updated_at"),
-        htmlUrl = r.optString("html_url"),
-        headSha = r.optString("head_sha"),
+        name = r.words("name"),
+        workflowName = r.words("display_title").ifEmpty { r.words("name") },
+        headBranch = r.words("head_branch"),
+        event = r.words("event"),
+        status = r.words("status"),
+        conclusion = r.words("conclusion").takeIf { it.isNotBlank() && it != "null" },
+        createdAt = r.words("created_at").ifEmpty { r.words("run_started_at") },
+        updatedAt = r.words("updated_at"),
+        htmlUrl = r.words("html_url"),
+        headSha = r.words("head_sha"),
         workflowId = r.optLong("workflow_id"),
         actorId = r.optJSONObject("actor")?.optLong("id") ?: 0,
-        repo = r.optJSONObject("repository")?.optString("full_name").orEmpty(),
+        repo = r.optJSONObject("repository")?.words("full_name").orEmpty(),
         attempt = r.optInt("run_attempt"),
     )
 

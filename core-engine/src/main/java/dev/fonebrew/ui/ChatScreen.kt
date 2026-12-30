@@ -1435,6 +1435,7 @@ private fun headerStatus(state: ChatUiState): String? {
         }
         "QUOTA" -> {
             val usage by container.freeTierUsageStore.usage.collectAsState()
+            LaunchedEffect(Unit) { container.freeTierUsageStore.today() }
             usage.values.sumOf { it.requestsToday }.takeIf { it > 0 }?.let { "$it sent today" }
         }
         "TIME" -> dev.fonebrew.ui.rooms.relativeTime(first.createdAt)

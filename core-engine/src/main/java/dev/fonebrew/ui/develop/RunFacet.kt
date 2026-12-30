@@ -89,8 +89,9 @@ fun RunPanel() {
     var guess by remember(target?.targetId, project?.id) {
         mutableStateOf(when (target) { is RunTarget.Ci -> RunCommandPresets.DEFAULT_CI_WORKFLOW; null -> ""; else -> RunCommandPresets.DEFAULT_SHELL_COMMAND })
     }
-    val command = target?.let { run.typed[it.targetId] } ?: guess
-    fun type(words: String) { target?.let { run.typed[it.targetId] = words } }
+    val place = "${target?.targetId} ${project?.id?.takeIf { usesProject }}"
+    val command = run.typed[place] ?: guess
+    fun type(words: String) { run.typed[place] = words }
     // Detection only pre-fills the editable field; it never runs anything.
     LaunchedEffect(target?.targetId, project?.id) {
         if (target == null || target is RunTarget.Ci) return@LaunchedEffect

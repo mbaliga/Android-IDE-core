@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.git
 
+import dev.fonebrew.domain.cloud.words
 import dev.fonebrew.domain.git.GitPublishSupport.headers
 import dev.fonebrew.domain.git.GitPublishSupport.repoBase
 import org.json.JSONArray
@@ -142,12 +143,12 @@ object GitActionsApi {
             arr.objects().map { r ->
                 when (host.kind) {
                     GitHostKind.GITHUB -> WorkflowRun(
-                        r.optLong("id"), r.optString("name"), r.optString("status"), r.optString("conclusion"),
-                        r.optString("head_sha"), r.optString("html_url"),
+                        r.optLong("id"), r.words("name"), r.words("status"), r.words("conclusion"),
+                        r.words("head_sha"), r.words("html_url"),
                     )
                     else -> WorkflowRun(
-                        r.optLong("id"), r.optString("title"), r.optString("status"), "",
-                        r.optString("commit_sha"), r.optString("html_url"),
+                        r.optLong("id"), r.words("title"), r.words("status"), "",
+                        r.words("commit_sha"), r.words("html_url"),
                     )
                 }
             }
@@ -158,7 +159,7 @@ object GitActionsApi {
             val arr = o.optJSONArray("check_runs") ?: return@parseObject null
             CheckRunsPage(
                 o.optInt("total_count", arr.length()),
-                arr.objects().map { CheckRun(it.optString("name"), it.optString("status"), it.optString("conclusion")) },
+                arr.objects().map { CheckRun(it.words("name"), it.words("status"), it.words("conclusion")) },
             )
         }
 
@@ -168,18 +169,18 @@ object GitActionsApi {
         if (status == 200 && body.trimStart().startsWith("[")) {
             // A job GitLab was told may fail doesn't fail the commit there, so it doesn't here.
             runCatching { JSONArray(body).objects() }.getOrNull()
-                ?.filterNot { it.optBoolean("allow_failure", false) && it.optString("status") == "failed" }
-                ?.map { CommitStatus(it.optString("name"), commonState(it.optString("status"))) }
+                ?.filterNot { it.optBoolean("allow_failure", false) && it.words("status") == "failed" }
+                ?.map { CommitStatus(it.words("name"), commonState(it.words("status"))) }
                 ?.let { GitApiResult.Ok(StatusPage(it.size, it)) }
                 ?: GitPublishSupport.malformed(status, "commit status response is not JSON")
         } else GitPublishSupport.parseObject(status, body, setOf(200), "commit status") { o ->
             o.optJSONArray("values")?.let { v ->
-                return@parseObject StatusPage(o.optInt("size", v.length()), v.objects().map { CommitStatus(it.optString("name").ifEmpty { it.optString("key") }, commonState(it.optString("state"))) })
+                return@parseObject StatusPage(o.optInt("size", v.length()), v.objects().map { CommitStatus(it.words("name").ifEmpty { it.words("key") }, commonState(it.words("state"))) })
             }
             val arr = o.optJSONArray("statuses") ?: return@parseObject null
             StatusPage(
                 o.optInt("total_count", arr.length()),
-                arr.objects().map { CommitStatus(it.optString("context"), it.optString("state").ifEmpty { it.optString("status") }) },
+                arr.objects().map { CommitStatus(it.words("context"), it.words("state").ifEmpty { it.words("status") }) },
             )
         }
 

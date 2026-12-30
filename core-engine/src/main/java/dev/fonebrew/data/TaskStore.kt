@@ -45,11 +45,12 @@ class TaskStore(private val dao: TaskDao) {
         return task
     }
 
-    /** Adds the ones whose id isn't here yet, keeping their order; says how many that was. */
+    /** Adds the ones whose id isn't here yet after what is here, keeping their order; says how many that was. Every phone counts from nothing, so their places are given anew. */
     suspend fun addMissing(list: List<TaskEntity>): Int {
         val here = tasks.first().map { it.id }.toSet()
-        val new = list.filter { it.id !in here }.distinctBy { it.id }
-        new.forEach { dao.insert(it) }
+        val new = list.filter { it.id !in here }.distinctBy { it.id }.sortedWith(compareBy({ it.orderKey }, { it.createdAt }))
+        var last = dao.maxOrderKey()
+        new.forEach { t -> val at = TaskOrdering.keyForAppend(last); last = at; dao.insert(t.copy(orderKey = at)) }
         return new.size
     }
 

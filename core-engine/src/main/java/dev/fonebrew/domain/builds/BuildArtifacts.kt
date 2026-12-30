@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.builds
 
+import dev.fonebrew.domain.cloud.words
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -205,7 +206,7 @@ private fun readManifest(bytes: ByteArray, request: BuildArtifactRequest): List<
     fun matches(key: String, expected: String?) = expected == null || json.optString(key) == expected
 
     if (json.optInt("schema_version") != 1 || json.optLong("run_id") != request.runId ||
-        json.optInt("run_attempt") != 1 || !json.optString("repository").equals(request.repository, ignoreCase = true) ||
+        json.optInt("run_attempt") != 1 || !json.words("repository").equals(request.repository, ignoreCase = true) ||
         !matches("workflow", request.workflow) || !matches("request_nonce", request.nonce) ||
         !matches("source_sha", request.sourceSha)
     ) fail("Artifact manifest does not match the correlated source and run")
@@ -221,15 +222,15 @@ private fun readManifest(bytes: ByteArray, request: BuildArtifactRequest): List<
     val names = mutableSetOf<String>()
     val entries = List(members.length()) { index ->
         val value = members.optJSONObject(index) ?: fail("Invalid artifact entry")
-        val name = value.optString("name")
+        val name = value.words("name")
         if (!FILE_NAME.matches(name) || name == MANIFEST_NAME || !names.add(name.lowercase())) {
             fail("Invalid or duplicate artifact name")
         }
-        val type = BuildArtifactType.entries.singleOrNull { it.manifestName == value.optString("type") }
+        val type = BuildArtifactType.entries.singleOrNull { it.manifestName == value.words("type") }
             ?: fail("Unknown artifact type")
         if (type.extensions.none { name.endsWith(it, ignoreCase = true) }) fail("Artifact type does not match its file name")
         val size = value.optLong("size", -1)
-        val digest = value.optString("sha256")
+        val digest = value.words("sha256")
         if (size !in 1..MAX_EXPANDED || !SHA256.matches(digest)) fail("Invalid artifact size or SHA-256")
         total += size
         if (total > MAX_EXPANDED) fail("Artifact bundle is too large")
@@ -252,14 +253,14 @@ private fun readApkClaim(value: JSONObject): ApkClaim? {
     val present = APK_CLAIM_KEYS.count { value.has(it) }
     if (present == 0) return null
     if (present != APK_CLAIM_KEYS.size) fail("APK manifest entry is missing some of its identity fields")
-    val role = AppRole.entries.singleOrNull { it.name.equals(value.optString("role"), ignoreCase = true) }
+    val role = AppRole.entries.singleOrNull { it.name.equals(value.words("role"), ignoreCase = true) }
         ?: fail("APK manifest entry has an unknown role")
     val versionCode = value.optLong("version_code", -1)
-    val signer = value.optString("signer_sha256")
-    if (versionCode < 1 || !SHA256.matches(signer) || value.optString("application_id").isBlank() ||
-        value.optString("flavor").isBlank()
+    val signer = value.words("signer_sha256")
+    if (versionCode < 1 || !SHA256.matches(signer) || value.words("application_id").isBlank() ||
+        value.words("flavor").isBlank()
     ) fail("APK manifest entry has invalid identity fields")
-    return ApkClaim(value.optString("application_id"), versionCode, signer, value.optString("flavor"), role)
+    return ApkClaim(value.words("application_id"), versionCode, signer, value.words("flavor"), role)
 }
 
 private fun checkSignature(file: File, type: BuildArtifactType) {

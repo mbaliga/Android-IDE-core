@@ -56,7 +56,7 @@ fun MeScreen(onClose: () -> Unit) {
                 // A search or a tool is kept in the same book, but it isn't a model and has no tokens.
                 used.byModel.filterValues { it.totalTokens > 0 }.forEach { (id, m) ->
                     FigureRow(
-                        container.modelRegistry.byId(id)?.displayName ?: id.substringAfter(':'),
+                        container.modelRegistry.byId(id)?.displayName ?: if (id.startsWith("cloud:")) "A cloud model you removed" else id.substringAfter(':'),
                         LocaleFormat.tokens(m.totalTokens, locale) + " tokens", cloud = m.provenance != Provenance.LOCAL,
                     )
                 }

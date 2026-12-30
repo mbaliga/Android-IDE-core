@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.builds
 
+import dev.fonebrew.domain.cloud.words
 import dev.fonebrew.domain.git.GitActionsApi
 import dev.fonebrew.domain.git.GitApiResult
 import dev.fonebrew.domain.git.GitContentsApi
@@ -58,23 +59,23 @@ object BuildsApi {
         val out = ArrayList<Build>()
         for (i in 0 until arr.length()) {
             val rel = arr.getJSONObject(i)
-            val version = rel.optString("tag_name").ifEmpty { rel.optString("name") }
-            val branch = rel.optString("target_commitish")
-            val created = rel.optString("published_at").ifEmpty { rel.optString("created_at") }
+            val version = rel.words("tag_name").ifEmpty { rel.words("name") }
+            val branch = rel.words("target_commitish")
+            val created = rel.words("published_at").ifEmpty { rel.words("created_at") }
             rel.optJSONObject("assets")?.optJSONArray("links")?.let { links ->
                 // GitLab: a release carries links, each with a name and an address, and no size.
                 for (j in 0 until links.length()) {
                     val l = links.getJSONObject(j)
-                    val name = l.optString("name")
-                    val url = l.optString("direct_asset_url").ifEmpty { l.optString("url") }
+                    val name = l.words("name")
+                    val url = l.words("direct_asset_url").ifEmpty { l.words("url") }
                     if (!name.endsWith(".apk", ignoreCase = true) && !url.endsWith(".apk", ignoreCase = true)) continue
-                    out.add(Build("${l.opt("id") ?: "$version/$name"}", version.ifEmpty { name }, name, "", rel.optString("released_at").ifEmpty { created }, url, 0L, BuildSource.RELEASE_ASSET))
+                    out.add(Build("${l.opt("id") ?: "$version/$name"}", version.ifEmpty { name }, name, "", rel.words("released_at").ifEmpty { created }, url, 0L, BuildSource.RELEASE_ASSET))
                 }
             }
             val assets = rel.optJSONArray("assets") ?: continue
             for (j in 0 until assets.length()) {
                 val a = assets.getJSONObject(j)
-                val name = a.optString("name")
+                val name = a.words("name")
                 if (!name.endsWith(".apk", ignoreCase = true)) continue
                 out.add(
                     Build(
@@ -84,7 +85,7 @@ object BuildsApi {
                         branch = branch,
                         createdAt = created,
                         // The address for browsers wants a browser's sign-in on a private repository; GitHub's own one takes the token.
-                        downloadUrl = a.optString("url").takeIf { "/releases/assets/" in it } ?: a.optString("browser_download_url"),
+                        downloadUrl = a.words("url").takeIf { "/releases/assets/" in it } ?: a.words("browser_download_url"),
                         sizeBytes = a.optLong("size"),
                         source = BuildSource.RELEASE_ASSET,
                     ),
@@ -97,9 +98,9 @@ object BuildsApi {
     /** Bitbucket's downloads: a page of files with a name, a size and a self link that is the file. */
     private fun parseDownloads(json: String): List<Build> {
         val arr = JSONObject(json).optJSONArray("values") ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optString("name").endsWith(".apk", ignoreCase = true) }.map { o ->
-            val name = o.optString("name")
-            Build(name, name.removeSuffix(".apk"), name, "", o.optString("created_on"), o.optJSONObject("links")?.optJSONObject("self")?.optString("href").orEmpty(), o.optLong("size"), BuildSource.RELEASE_ASSET)
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.words("name").endsWith(".apk", ignoreCase = true) }.map { o ->
+            val name = o.words("name")
+            Build(name, name.removeSuffix(".apk"), name, "", o.words("created_on"), o.optJSONObject("links")?.optJSONObject("self")?.words("href").orEmpty(), o.optLong("size"), BuildSource.RELEASE_ASSET)
         }
     }
 
@@ -109,10 +110,10 @@ object BuildsApi {
         val out = ArrayList<Build>()
         for (i in 0 until arr.length()) {
             val e = arr.getJSONObject(i)
-            if (e.optString("type") != "file") continue
-            val name = e.optString("name")
+            if (e.words("type") != "file") continue
+            val name = e.words("name")
             if (!name.endsWith(".apk", ignoreCase = true)) continue
-            val sha = e.optString("sha")
+            val sha = e.words("sha")
             out.add(
                 Build(
                     id = sha.ifEmpty { "$branch/$name" },
@@ -120,7 +121,7 @@ object BuildsApi {
                     name = name,
                     branch = branch,
                     createdAt = "",
-                    downloadUrl = e.optString("download_url"),
+                    downloadUrl = e.words("download_url"),
                     sizeBytes = e.optLong("size"),
                     source = BuildSource.DIST_BRANCH,
                 ),
@@ -146,8 +147,8 @@ object BuildsApi {
         var pending = 0
         for (i in 0 until runs.length()) {
             val r = runs.getJSONObject(i)
-            val status = r.optString("status") // queued / in_progress / completed
-            val conclusion = r.optString("conclusion") // success / failure / ...
+            val status = r.words("status") // queued / in_progress / completed
+            val conclusion = r.words("conclusion") // success / failure / ...
             when {
                 status != "completed" -> pending++
                 conclusion == "success" -> passed++
@@ -161,7 +162,7 @@ object BuildsApi {
     private fun parseGiteaStatus(json: String): ChecksSummary {
         val obj = JSONObject(json)
         val total = obj.optJSONArray("statuses")?.length() ?: 0
-        return when (obj.optString("state")) {
+        return when (obj.words("state")) {
             "success" -> ChecksSummary(total, 0, 0, CheckConclusion.SUCCESS)
             "pending" -> ChecksSummary(0, 0, total, CheckConclusion.PENDING)
             "failure", "error" -> ChecksSummary(0, total, 0, CheckConclusion.FAILURE)
