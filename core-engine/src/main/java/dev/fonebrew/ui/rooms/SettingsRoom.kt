@@ -308,7 +308,7 @@ private fun GeneralSettings(
         )
     }
 
-    SettingsSection("While you're away", info = "A loop, the agent and a reply carry on when you leave Fonebrew. This tells you when one finishes or needs you. A locked screen shows only that something finished, never what.") {
+    SettingsSection("While you're away", info = "A loop, the agent and a reply carry on when you leave Fonebrew. This tells you when one finishes or needs you. If your phone hides sensitive notifications, its locked screen shows only that something finished, and not what.") {
         val tell by session.finishedNotices.collectAsState()
         var allowed by remember { mutableStateOf(dev.fonebrew.service.WorkNoticePoster.allowed(context)) }
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }

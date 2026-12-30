@@ -55,4 +55,9 @@ class ProjectTroubleTest {
             assertTrue(ProjectTrouble.of(t), "full" in ProjectTrouble.of(t))
         assertTrue("the server's own trouble", "server" in ProjectTrouble.of(GitClientException(GitFailure.RemoteError("No space left on device"), java.io.IOException("No space left on device"))))
     }
+
+    @Test fun `signing in by SSH key never asks for a token`() {
+        val T = dev.fonebrew.domain.gitcore.transport.SshKeyTrouble::class.java.enumConstants
+        for (why in T) ProjectTrouble.of(GitClientException(GitFailure.SshKey("h.test", why))).let { assertFalse(it, "token" in it); assertTrue(it, "SSH key" in it && "h.test" in it) }
+    }
 }

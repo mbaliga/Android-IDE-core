@@ -757,4 +757,13 @@ shared from another app is read in; opening a picture opens its chat afresh; loo
 phone is no longer called a broken connection during a clone; a deleted project takes the agent's last run with it; where a change was
 published is still there after its page was left; a zip made on a Mac is one project; and saying no to a machine's key says that.
 
+A seventeenth reading found nothing critical and five serious faults, fixed: a loop that waits for a yes no longer holds up the times
+of the others; a project from one's own machine over SSH (`you@host:folder/repo`) can be pulled and pushed again after it was cloned;
+signing in by SSH key says what is wrong with the key and never asks for a token; a file on a Git host that isn't UTF-8 text, or is too
+large for the host to send its words, isn't opened, because saving it would have damaged it; and after "Close all" the terminal says
+that it was closed. Also: a chat answered by several stays so after their answers were put together; a paid service picked for an
+object isn't taken into another chat; a shared file is held to the same check as a shared picture; the sentence about locked screens
+says what the phone's own setting decides; a command on another machine can be started only once at a time; emptying a file on a Git
+host leaves it there, empty; and a wrong passphrase isn't blamed on the server.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

@@ -48,7 +48,7 @@ class AgentContentsRepo(
             r.code == 404 -> RepoOutcome.Missing
             r.code !in 200..299 -> RepoOutcome.Failed(Trouble.answered(host.displayName, r.code))
             else -> decodeContentsBody(r.body)?.let { RepoOutcome.Ok(it) }
-                ?: RepoOutcome.Failed("That isn't a file that can be read. It may be a folder, a link, or too large.")
+                ?: RepoOutcome.Failed("That isn't a file that can be read. It may be a folder, a link, too large, or not text in UTF-8.")
         }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
@@ -78,7 +78,11 @@ class AgentMirrorRepo(private val mirror: dev.fonebrew.domain.git.RepoMirror) : 
     override suspend fun list(path: String): RepoOutcome<List<RepoEntry>> =
         look { mirror.list(path)?.map { RepoEntry(name = it.name, path = it.path, isDir = it.isDir, size = it.size) } }
 
-    override suspend fun read(path: String): RepoOutcome<String> = look { mirror.read(path)?.toString(Charsets.UTF_8) }
+    override suspend fun read(path: String): RepoOutcome<String> = when (val r = look { mirror.read(path) }) {
+        is RepoOutcome.Ok -> exactText(r.value)?.let { RepoOutcome.Ok(it) } ?: RepoOutcome.Failed("That file isn't text in UTF-8, so it can't be read here.")
+        is RepoOutcome.Missing -> r
+        is RepoOutcome.Failed -> r
+    }
 }
 
 /** The right view of [host] for the agent. */

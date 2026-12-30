@@ -8,6 +8,7 @@ import dev.fonebrew.domain.gitcore.transport.HostKeyPolicy
 import dev.fonebrew.domain.gitcore.transport.Payload
 import dev.fonebrew.domain.gitcore.transport.RemoteUrl
 import dev.fonebrew.domain.gitcore.transport.SshKeyProvider
+import dev.fonebrew.domain.gitcore.transport.SshKeyTrouble
 import dev.fonebrew.domain.gitcore.transport.TransportErrorKind
 import dev.fonebrew.domain.gitcore.transport.TransportException
 import dev.fonebrew.domain.remote.HostKey
@@ -59,21 +60,26 @@ class SshGitTransport(
             val endpoint = "${url.host}:${url.port}"
             val trust = knownHosts().classify(endpoint, key)
             if (!hostKeys.accept(endpoint, trust)) throw TransportException(TransportErrorKind.HOST_KEY_REJECTED, "host key not trusted", host = url.host)
-            val material = keys.keyFor(url.host, url.port, user) ?: throw TransportException(TransportErrorKind.AUTH_REQUIRED, "no SSH key is saved for ${url.host}", host = url.host)
-            try {
+            val material = keys.keyFor(url.host, url.port, user) ?: throw TransportException(TransportErrorKind.AUTH_REQUIRED, "no SSH key is saved for ${url.host}", host = url.host, key = SshKeyTrouble.MISSING)
+            val kp = try {
                 val finder = material.passphrase()?.let { PasswordUtils.createOneOff(it.toCharArray()) }
-                val kp = ssh.loadKeys(material.privateKeyPem(), null, finder)
+                // Opened here, so a wrong passphrase isn't taken for a server that refuses the key.
+                ssh.loadKeys(material.privateKeyPem(), null, finder).also { it.private }
+            } catch (e: IOException) {
+                throw TransportException(TransportErrorKind.AUTH_FAILED, "the saved SSH key could not be opened", host = url.host, cause = e, key = SshKeyTrouble.LOCKED)
+            }
+            try {
                 ssh.authPublickey(user, kp)
             } catch (e: IOException) {
                 if (cancel.cancelled) throw net(e, cancel)
-                throw TransportException(TransportErrorKind.AUTH_FAILED, "the SSH key was refused", host = url.host)
+                throw TransportException(TransportErrorKind.AUTH_FAILED, "the SSH key was refused", host = url.host, key = SshKeyTrouble.REFUSED)
             }
             val session = ssh.startSession()
             if (requestV2 && service == GitService.UPLOAD_PACK) {
                 // Servers may refuse to take the variable (AcceptEnv); then they simply answer in v0.
                 try { session.setEnvVar("GIT_PROTOCOL", "version=2") } catch (_: Exception) {}
             }
-            val cmd = session.exec("${service.wire} ${quote(url.path)}")
+            val cmd = session.exec("${service.wire} ${quote(url.asked)}")
             val err = StderrTail(cmd.errorStream)
             return object : GitSession {
                 override val advertisement: InputStream = wrapStream(cmd.inputStream, cancel, err)

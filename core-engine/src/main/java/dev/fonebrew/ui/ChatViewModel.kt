@@ -508,6 +508,13 @@ class ChatViewModel(
         copy(councilMode = several, modelDiversity = several && who == Voices.MODELS)
     }
 
+    /** What was picked for one chat doesn't go along into another: its documents, the web, and a service that makes pictures or objects. */
+    private fun Transient.forAnotherChat() = copy(
+        documents = null, webSearchOn = false,
+        imageMode = imageMode && pictureMaker?.cloud != true,
+        object3dMode = object3dMode && object3dScope != Object3dGenScope.CLOUD,
+    )
+
     private val transient = MutableStateFlow(
         // A chat that is opened again is set to its own in a moment, below.
         Transient().answeredBy(session.councilDefault.value),
@@ -659,15 +666,11 @@ class ChatViewModel(
         if (transient.value.genPhase != GenPhase.IDLE) return
         carryDraft = false
         moveLeaf(null)
-        transient.value = transient.value.copy(
-            webSearchOn = false,
+        transient.value = transient.value.forAnotherChat().copy(
             context = null,
             tokenStats = null,
             error = null,
             promptSuggestion = null,
-            documents = null,
-            // A provider is picked for the chat it was picked in.
-            imageMode = transient.value.imageMode && transient.value.pictureMaker?.cloud != true,
         ).answeredBy(session.councilDefault.value) // and so is who answers
     }
 
@@ -1446,7 +1449,7 @@ class ChatViewModel(
         // user actually opens a chat (on-device only; nothing leaves the device).
         session.recordConversationOpen(rootId)
         carryDraft = false
-        transient.value = transient.value.copy(documents = null, webSearchOn = false, imageMode = transient.value.imageMode && transient.value.pictureMaker?.cloud != true)
+        transient.value = transient.value.forAnotherChat()
         viewModelScope.launch {
             val tree = repository.tree()
             val leaf = tree.descendToLeaf(at) ?: return@launch
@@ -3178,6 +3181,7 @@ class ChatViewModel(
                     now = now,
                     metadata = mapOf(
                         dev.fonebrew.domain.tree.TreeFork.LINEAGE_KIND_KEY to dev.fonebrew.domain.tree.TreeFork.LineageKind.SPAWN.name,
+                        Voices.SWITCH to currentInteractionMode().name,
                         dev.fonebrew.domain.tree.TreeFork.LINEAGE_SRC_ROOT_KEY to srcRootId,
                         dev.fonebrew.domain.tree.TreeFork.LINEAGE_SRC_NODE_KEY to nodeId,
                         dev.fonebrew.domain.tree.TreeFork.LINEAGE_AT_KEY to now.toString(),

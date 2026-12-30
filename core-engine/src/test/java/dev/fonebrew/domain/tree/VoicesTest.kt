@@ -50,6 +50,8 @@ class VoicesTest {
         assertEquals(Voices.PERSONAS, Voices.answering(MessageTree(listOf(q, v("a", "q", Voices.PERSONAS, "m1"), v("b", "q", Voices.PERSONAS, "m2"))), "q"))
         assertEquals("an older chat", Voices.MODELS, Voices.answering(MessageTree(listOf(q, v("a", "q", null, "m1"), v("b", "q", null, "m2"))), "q"))
         assertEquals("an older chat", Voices.PERSONAS, Voices.answering(MessageTree(listOf(q, v("a", "q", null, "m1"), v("b", "q", null, "m1"))), "q"))
+        val together = MessageNode("t", "q", Role.ASSISTANT, "t", createdAt = at++, metadata = mapOf("aggregator" to "model"))
+        assertEquals("their answers put together", Voices.MODELS, Voices.answering(MessageTree(models.allNodes() + together), "t"))
         val over = MessageNode("s", "b", Role.SYSTEM, "s", createdAt = at++, metadata = mapOf(Voices.SWITCH to Voices.SINGLE))
         assertEquals("changed over since", Voices.SINGLE, Voices.answering(MessageTree(models.allNodes() + over + n("q3", "s", Role.USER)), "q3"))
     }

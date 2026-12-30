@@ -2,6 +2,7 @@ package dev.fonebrew.domain.gitcore.client
 
 import dev.fonebrew.domain.gitcore.GitErrorKind
 import dev.fonebrew.domain.gitcore.GitException
+import dev.fonebrew.domain.gitcore.transport.SshKeyTrouble
 import dev.fonebrew.domain.gitcore.transport.TransportErrorKind
 import dev.fonebrew.domain.gitcore.transport.TransportException
 import java.io.IOException
@@ -20,6 +21,14 @@ sealed class GitFailure {
     }
     data class AuthFailed(val host: String) : GitFailure() {
         override val explanation get() = "$host refused the saved sign-in. The token may be wrong, expired, or lack permission for this repository."
+    }
+    /** Signing in by SSH key: none is saved, the server refused it, or it didn't open with its passphrase. */
+    data class SshKey(val host: String, val why: SshKeyTrouble) : GitFailure() {
+        override val explanation get() = when (why) {
+            SshKeyTrouble.MISSING -> "$host asked for an SSH key and none is saved for it. Add one under Git access, on the list of projects, or use the https address."
+            SshKeyTrouble.REFUSED -> "$host refused the saved SSH key. Check that its public half is added to your account there, and that the name in the address is right."
+            SshKeyTrouble.LOCKED -> "The SSH key for $host couldn't be opened on this phone. Its passphrase is probably wrong. Save it again under Git access, on the list of projects."
+        }
     }
     data class NotFound(val where: String) : GitFailure() {
         override val explanation get() = "The repository was not found at $where. Check the address, and that your account can see it (private repositories answer 'not found' to the wrong sign-in)."
@@ -78,7 +87,7 @@ class GitClientException(val failure: GitFailure, cause: Throwable? = null) : Ru
 
 internal fun Throwable.toGitFailure(): GitFailure = when (this) {
     is GitClientException -> failure
-    is TransportException -> when (kind) {
+    is TransportException -> key?.let { GitFailure.SshKey(host ?: "the server", it) } ?: when (kind) {
         TransportErrorKind.AUTH_REQUIRED -> GitFailure.AuthRequired(host ?: "the server")
         TransportErrorKind.AUTH_FAILED -> GitFailure.AuthFailed(host ?: "the server")
         TransportErrorKind.NOT_FOUND -> GitFailure.NotFound(host ?: "that address")

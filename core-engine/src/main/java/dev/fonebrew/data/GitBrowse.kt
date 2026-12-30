@@ -37,11 +37,11 @@ class GitBrowse(private val transport: GitTransport, private val mirrors: GitMir
     /** Fetch + decode a file's text. */
     suspend fun read(host: GitHost, token: String, path: String): Result<String> = kept {
         if (host.kind.usesGitForFiles) {
-            return@kept mirror(host, token).also { it.ready() }.read(path)?.toString(Charsets.UTF_8) ?: error("There is no file called $path.")
+            return@kept mirror(host, token).also { it.ready() }.read(path).let { it ?: error("There is no file called $path.") }.let { exactText(it) ?: error("${path.substringAfterLast('/')} can't be opened here. It is too large, or its letters aren't in the usual form, UTF-8, and saving it would damage them.") }
         }
         val r = transport.execute(GitContentsApi.getFile(host, path, token))
         if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
-        decodeContentsBody(r.body) ?: error("${path.substringAfterLast('/')} can't be read as text.")
+        decodeContentsBody(r.body) ?: error("${path.substringAfterLast('/')} can't be opened here. It is too large, or its letters aren't in the usual form, UTF-8, and saving it would damage them.")
     }
 
     private fun mirror(host: GitHost, token: String) = (mirrors ?: error("Git isn't set up here.")).of(host, token)

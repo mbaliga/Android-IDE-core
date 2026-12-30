@@ -35,4 +35,22 @@ class GitFileCommitTest {
         assertTrue("Nothing was committed." in commit(RepoOutcome.Failed("It couldn't be read.")).exceptionOrNull()!!.message!!)
         assertTrue(sent.isEmpty())
     }
+
+    @Test fun `only text that goes back as it came is opened`() {
+        fun file(bytes: ByteArray, more: String = "") = """{"content":"${java.util.Base64.getEncoder().encodeToString(bytes)}","encoding":"base64"$more}"""
+        assertEquals("für\n", decodeContentsBody(file("für\n".toByteArray())))
+        assertEquals("", decodeContentsBody(file(ByteArray(0), ""","size":0""")))
+        assertEquals("letters of another kind", null, decodeContentsBody(file("für".toByteArray(Charsets.ISO_8859_1))))
+        assertEquals("too large, so the words are left out", null, decodeContentsBody("""{"content":"","encoding":"none","size":2000000}"""))
+        assertEquals(null, decodeContentsBody("""{"content":"","encoding":"base64","size":2000000}"""))
+    }
+
+    @Test fun `a file that is emptied stays a file`() {
+        val there = object : AgentRepo {
+            override suspend fun list(path: String): RepoOutcome<List<RepoEntry>> = RepoOutcome.Missing
+            override suspend fun read(path: String) = RepoOutcome.Ok("old")
+        }
+        runBlocking { GitFileCommit({ _, _ -> there }, { _, _, c, _ -> sent += c; listOf("abc") }).commit(host, "t", "a.txt", "old", "", "Empty") }
+        assertEquals(dev.fonebrew.domain.diff.ChangeOp.MODIFY, sent.single().effective.single().op)
+    }
 }

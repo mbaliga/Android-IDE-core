@@ -19,7 +19,10 @@ sealed class RemoteUrl {
     }
 
     data class Ssh(val host: String, val port: Int, val user: String?, val path: String) : RemoteUrl() {
-        override val display: String get() = "ssh://${user?.let { "$it@" } ?: ""}${if (host.contains(':')) "[$host]" else host}${if (port == 22) "" else ":$port"}${if (path.startsWith("/")) path else "/$path"}"
+        /** A path without a slash in front starts at the home folder there, and only `you@host:path` can say that. */
+        override val display: String get() = if (!path.startsWith("/") && port == 22 && ':' !in host) "${user?.let { "$it@" } ?: ""}$host:$path" else "ssh://${user?.let { "$it@" } ?: ""}${if (host.contains(':')) "[$host]" else host}${if (port == 22) "" else ":$port"}${if (path.startsWith("/")) path else "/$path"}"
+        /** The path as the server is asked for it: `/~/x` in an ssh:// address is the home folder too. */
+        val asked: String get() = if (path.startsWith("/~")) path.drop(1) else path
     }
 
     companion object {

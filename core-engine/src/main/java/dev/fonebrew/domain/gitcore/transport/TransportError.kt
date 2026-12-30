@@ -26,6 +26,9 @@ enum class TransportErrorKind {
     UNSUPPORTED,
 }
 
+/** What was wrong with signing in by SSH key. */
+enum class SshKeyTrouble { MISSING, REFUSED, LOCKED }
+
 /**
  * The one exception transports and protocol codecs throw. Messages are built from host/path and
  * server text only: NEVER a credential, a key, an Authorization header or a URL userinfo.
@@ -36,6 +39,8 @@ class TransportException(
     /** The `host` the failure concerns, for credential retry and for display; never a secret. */
     val host: String? = null,
     cause: Throwable? = null,
+    /** Set when the sign-in was by SSH key: a token is no help there. */
+    val key: SshKeyTrouble? = null,
 ) : RuntimeException(message, cause)
 
 internal fun protocol(msg: String): Nothing = throw TransportException(TransportErrorKind.PROTOCOL, msg)

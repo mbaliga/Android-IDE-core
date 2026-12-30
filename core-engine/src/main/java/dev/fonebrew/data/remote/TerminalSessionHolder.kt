@@ -179,6 +179,14 @@ class TerminalSessionHolder(
                 // not - it keeps the retry-on-next-open behaviour with its error shown.
                 if (!launchFailed) _closedByUser.value = true
             }
+            // It was closed from outside, as by "Close all" in the notification.
+            null -> {
+                current = null
+                _connecting.value = false
+                _shell.value = null
+                trustGate?.complete(false)
+                if (!launchFailed) _closedByUser.value = true
+            }
             else -> {}
         }
     }

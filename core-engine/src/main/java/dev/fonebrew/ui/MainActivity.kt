@@ -115,7 +115,9 @@ class MainActivity : ComponentActivity() {
                 // Words can come with a style of their own, and then they aren't a String.
                 val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
                 @Suppress("DEPRECATION")
-                val given = (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri)?.toString()
+                val given = (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri)
+                    // Only what the other app has to give, never a file of Fonebrew's own.
+                    ?.takeIf { it.scheme == "content" && !it.authority.orEmpty().startsWith(packageName) }?.toString()
                 val picture = intent.type?.startsWith("image/") == true
                 if (!text.isNullOrBlank() || given != null) {
                     container.sharedIntake.offer(Intake(text = text, imageUri = given.takeIf { picture }, fileUri = given.takeIf { !picture }, source = "share"))

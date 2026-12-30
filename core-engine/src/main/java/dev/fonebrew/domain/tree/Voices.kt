@@ -25,6 +25,7 @@ object Voices {
         for (node in tree.pathToRoot(leaf).asReversed()) {
             node.metadata[SWITCH]?.let { return if (it == PERSONAS || it == MODELS) it else SINGLE }
             val question = node.metadata[KEY] ?: node.id.takeIf { node.role == Role.USER }
+                ?: node.parentId.takeIf { "aggregator" in node.metadata } // the voices put together, beside them
             val voices = question?.let { q -> tree.childrenOf(q).filter { it.metadata[KEY] == q } }.orEmpty()
             if (voices.isNotEmpty()) return voices.firstNotNullOfOrNull { it.metadata[KIND] }
                 // From before this was written down: as many models as voices.

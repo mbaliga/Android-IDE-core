@@ -35,6 +35,17 @@ class ModelsTest {
         assertEquals(RemoteUrl.Ssh("github.com", 22, "git", "owner/repo.git"), RemoteUrl.parse("git@github.com:owner/repo.git"))
     }
 
+    @Test fun anSshAddressIsKeptAsItWasMeant() {
+        // Clone keeps what display says, and the next fetch has to ask for the same folder.
+        for (a in listOf("pi@raspberrypi:git/app.git", "git@github.com:owner/repo.git", "host:x/y", "ssh://git@example.com:2222/r/x.git", "git@h:/srv/x.git")) {
+            val one = RemoteUrl.parse(a) as RemoteUrl.Ssh
+            assertEquals(a, one, RemoteUrl.parse(one.display))
+        }
+        assertEquals("pi@raspberrypi:git/app.git", RemoteUrl.parse("pi@raspberrypi:git/app.git").display)
+        assertEquals("~/app.git", (RemoteUrl.parse("ssh://pi@h/~/app.git") as RemoteUrl.Ssh).asked)
+        assertEquals("/srv/x.git", (RemoteUrl.parse("ssh://pi@h/srv/x.git") as RemoteUrl.Ssh).asked)
+    }
+
     @Test fun unsupportedAndMalformedAddressesAreTyped() {
         for (bad in listOf("git://host/r", "file:///tmp/r", "/tmp/r", "../r")) try { RemoteUrl.parse(bad); fail(bad) } catch (e: TransportException) { assertEquals(TransportErrorKind.UNSUPPORTED, e.kind) }
         for (bad in listOf("", "https://host/r with space", "https://host/r?x=1", "nonsense")) try { RemoteUrl.parse(bad); fail(bad) } catch (e: GitException) { assertEquals(GitErrorKind.INVALID_ARGUMENT, e.kind) }

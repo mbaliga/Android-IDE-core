@@ -119,6 +119,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
 
     fun run() {
         val d = driver ?: return
+        phase = SessionState.Running // one at a time, from the first tap
         scope.launch {
             runCatching {
                 output = ""; ended = null
