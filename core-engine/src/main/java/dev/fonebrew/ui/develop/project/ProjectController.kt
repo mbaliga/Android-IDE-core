@@ -32,6 +32,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -267,6 +268,52 @@ class ProjectController(
         }
     }
 
+    // ------------------------------------------------------------------ to a file and back
+
+    /** Everything in [p], its history too, in one zip: for a project that was never pushed there is no other way out. */
+    fun saveToFile(p: ProjectRecord, open: () -> java.io.OutputStream?) {
+        launch("Saving ${p.name}") {
+            // Words in the editor that aren't saved yet belong to the project as much as the rest.
+            if (_selected.value?.id == p.id) file?.keep(now())
+            val unsaved = draftsOf(p).paths().size
+            val done = withContext(Dispatchers.IO) {
+                val out = open() ?: throw java.io.IOException("That place couldn't be opened.")
+                dev.fonebrew.domain.project.ProjectZip.write(registry.directoryOf(p), p.name, out) { ensureActive() }
+            }
+            _message.value = listOfNotNull(
+                "Saved ${p.name} and its history to a file.",
+                if (unsaved == 0) null else if (unsaved == 1) "What you hadn't saved in 1 file isn't in it." else "What you hadn't saved in $unsaved files isn't in it.",
+                if (done.links == 0) null else if (done.links == 1) "1 link to another place was left out." else "${done.links} links to other places were left out.",
+            ).joinToString(" ")
+        }
+    }
+
+    /** Brings in a project from a zip: one saved here, or one downloaded from a Git host's page. */
+    fun openFromFile(open: () -> java.io.InputStream?) {
+        launch("Opening the project") {
+            val rec0 = registry.reserve("project", null)
+            val dir = registry.directoryOf(rec0)
+            try {
+                val name = withContext(Dispatchers.IO) {
+                    dir.parentFile?.mkdirs()
+                    val from = open() ?: throw java.io.IOException("That file couldn't be opened.")
+                    dev.fonebrew.domain.project.ProjectZip.read(from, dir) { ensureActive() }
+                }
+                val taken = registry.projects.value.mapTo(HashSet()) { it.name.lowercase() }
+                val free = (sequenceOf(name) + generateSequence(2) { it + 1 }.map { "$name $it" }).first { it.lowercase() !in taken }
+                if (!java.io.File(dir, ".git").exists()) {
+                    val who = identity ?: throw IllegalArgumentException("Set your name and email under Git access first. This zip has no history, so the project starts with a commit of yours.")
+                    git.initWithCommit(dir.absolutePath, "Start $free", who)
+                }
+                val address = git.address(dir.absolutePath)?.takeIf { runCatching { ProjectRegistry.checkAddress(it) }.isSuccess }
+                val rec = rec0.copy(name = free.take(80), remoteUrl = address)
+                registry.commit(rec)
+                open(rec)
+                _message.value = "$free is here."
+            } catch (e: Throwable) { dir.deleteRecursively(); throw e }
+        }
+    }
+
     fun delete(p: ProjectRecord) {
         launch("Deleting ${p.name}") {
             if (_selected.value?.id == p.id) close()
@@ -364,6 +411,9 @@ class ProjectController(
             is GitClientException -> t.failure.explanation
             is GitException -> t.message ?: "Git could not complete that."
             is WorkspaceException -> t.message ?: "The file operation failed."
+            // Zip and stream errors say what is wrong with the file. Anything deeper down may name a path.
+            is java.util.zip.ZipException -> "That file isn't a zip, or it is damaged."
+            is java.io.IOException -> t.message?.takeIf { it.startsWith("That ") } ?: "The file couldn't be read or written. There may be no room left."
             is IllegalArgumentException -> t.message ?: "That can't be used."
             is dev.fonebrew.domain.gitcore.merge.SessionException -> t.message ?: "That conflict could not be resolved."
             else -> "That did not work (${t.javaClass.simpleName})."

@@ -182,6 +182,9 @@ class ProjectGit(
     /** An address someone put a password in is shown without it. */
     private fun withoutSecret(url: String): String = url.replace(Regex("^(https?://)[^/@]*@"), "$1")
 
+    /** Where the project goes when it is pushed, or null while it only lives here. */
+    suspend fun address(path: String, remote: String = "origin"): String? = repo(path) { it.config.remoteUrl(remote) }
+
     /** What a push of the current branch would send, and where to. */
     suspend fun outgoing(path: String, remote: String = "origin", limit: Int = 20): Outgoing = repo(path) { r ->
         val branch = r.currentBranch() ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached; check out a branch to push")

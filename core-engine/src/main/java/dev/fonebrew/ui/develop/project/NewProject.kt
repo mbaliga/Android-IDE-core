@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.ui.develop.project
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +55,9 @@ internal fun StartHere(c: ProjectController, practising: Boolean) {
             inYourName { c.createNew(name, { starters.files(starter, it) }) { naming = false; name = ""; starter = ProjectStarters.EMPTY.id } }
         }, enabled = busy == null && name.isNotBlank())
     }
+    val files = context.applicationContext.contentResolver
+    val fromFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) c.openFromFile { files.openInputStream(uri) } }
+    SettingsLink("Open one from a file", { if (busy == null) fromFile.launch(arrayOf("application/zip", "application/octet-stream")) }, "A zip")
     if (!practising) SettingsLink("See the agent work", {
         inYourName { c.createNew(PracticeProject.NAME, { PracticeProject.files.mapValues { (_, text) -> text.toByteArray() } }) }
     }, "Practice project")

@@ -363,7 +363,7 @@ private fun GeneralSettings(
     SettingsSection(
         "Your data",
         info = "A copy is one zip file with your chats, loops, to-dos, notes, documents and pictures. Your keys, downloaded models and code " +
-            "projects aren't in it. The file isn't locked, so keep it somewhere only you can open. Bringing one back only adds what is missing here.",
+            "projects aren't in it. Save a project to a file from its own page, under Develop. The file isn't locked, so keep it somewhere only you can open. Bringing one back only adds what is missing here.",
     ) {
         val copies = container.copyOfEverything
         val busy by copies.busy.collectAsState()
@@ -375,7 +375,7 @@ private fun GeneralSettings(
         val bringFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) copies.bringBack { app.contentResolver.openInputStream(uri) }
         }
-        SettingsLink("Save a copy of everything", { if (!busy) saveTo.launch("Fonebrew ${java.time.LocalDate.now()}.zip") })
+        SettingsLink("Save a copy", { if (!busy) saveTo.launch("Fonebrew ${java.time.LocalDate.now()}.zip") })
         SettingsLink("Bring back a copy", { if (!busy) bringFrom.launch(arrayOf("application/zip", "application/json", "application/octet-stream")) })
         note?.let { SettingsNote(it) }
         val observer by session.observerEnabled.collectAsState()

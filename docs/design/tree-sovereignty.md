@@ -49,7 +49,7 @@ hierarchy is needed — flat `nodes/` keeps merges trivial.
 
 ### The same thing as one file
 
-Settings, General, **Save a copy of everything** writes a zip with this exact layout, so a copy unzipped
+Settings, General, **Save a copy** writes a zip with this exact layout, so a copy unzipped
 into a repository is a Git backup. Beside the nodes it holds `fonebrew/profile.json` (loops, to-dos, notes,
 names, looks) and `fonebrew/files/` (pictures, attachments, 3D objects, documents). Keys, downloaded models
 and code projects are left out. **Bring back a copy** is the same union as a pull: it adds what is missing

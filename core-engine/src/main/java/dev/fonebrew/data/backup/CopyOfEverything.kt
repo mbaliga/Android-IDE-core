@@ -22,7 +22,8 @@ import java.util.zip.ZipException
  * or document that is already on this phone stays as it is here.
  *
  * Left out on purpose: keys and tokens (they never leave the Keystore), downloaded models (they can be
- * downloaded again) and code projects (they live in Git).
+ * downloaded again) and code projects, which are saved one by one from Develop
+ * ([dev.fonebrew.domain.project.ProjectZip]). What was left out is said each time.
  */
 class CopyOfEverything(private val container: AppContainer, private val filesDir: File) {
     private val _note = MutableStateFlow<String?>(null)
@@ -34,7 +35,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
     fun save(open: () -> OutputStream?) = go("Saving a copy", "That copy couldn't be saved.") {
         val out = open() ?: error("That place couldn't be opened.")
         write(out)
-        "Saved a copy of everything."
+        dev.fonebrew.domain.backup.saidOfCopy(container.projectRegistry.projects.value.map { it.name })
     }
 
     /** The same copy with nothing said about it, for one that saves itself. False when another is under way. */

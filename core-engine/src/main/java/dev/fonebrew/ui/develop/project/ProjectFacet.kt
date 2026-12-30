@@ -1,5 +1,7 @@
 package dev.fonebrew.ui.develop.project
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -16,6 +18,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +103,7 @@ private fun ProjectList(c: ProjectController) {
     val busy by c.busy.collectAsState()
     var confirmDelete by remember { mutableStateOf<ProjectRecord?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    val toFile = rememberSaveToFile(c)
 
     if (projects.isEmpty()) Hint("None yet.") else projects.forEach { p ->
         HylePanel(Modifier.fillMaxWidth(), onClick = {
@@ -126,13 +130,28 @@ private fun ProjectList(c: ProjectController) {
         }
         confirmDelete?.let { d ->
             AskSheet(
-                "Delete ${d.name} from this phone?", "Everything in it goes, its trash and unsaved words too. What you pushed is still at your Git host.",
+                "Delete ${d.name} from this phone?",
+                "Everything in it goes, its trash and unsaved words too. " + if (d.remoteUrl == null) "It was never pushed, so this is the only copy." else "What you pushed is still at your Git host.",
                 "Delete it", { c.delete(d); confirmDelete = null; deleting = false }, { confirmDelete = null },
+                other = "Save it to a file first" to { toFile(d); confirmDelete = null },
             )
         }
         Spacer(Modifier.height(12.dp))
     }
     GitAccessSection()
+}
+
+/** Asks where the file goes, and saves the project there. */
+@Composable
+private fun rememberSaveToFile(c: ProjectController): (ProjectRecord) -> Unit {
+    val files = LocalContext.current.applicationContext.contentResolver
+    val projects by c.projects.collectAsState()
+    var which by rememberSaveable { mutableStateOf<String?>(null) }
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        projects.firstOrNull { it.id == which }?.let { p -> if (uri != null) c.saveToFile(p) { files.openOutputStream(uri, "wt") } }
+        which = null
+    }
+    return { p -> which = p.id; place.launch("${dev.fonebrew.domain.project.ProjectZip.folderName(p.name)} ${java.time.LocalDate.now()}.zip") }
 }
 
 /** Asks once for the name and email that commits carry. */
@@ -269,12 +288,16 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
             "changes not committed".takeIf { st != null && !st.isClean },
         ).joinToString(", ") + ".",
     )
-    if (project.remoteUrl == null) SendTo(c, enabled = busy == null)
-    else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val toFile = rememberSaveToFile(c)
+    if (project.remoteUrl == null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SendTo(c, enabled = busy == null)
+        WireButton("Save to a file", enabled = busy == null, onClick = { toFile(project) })
+    } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         WireButton("Fetch", enabled = busy == null, onClick = { c.fetch() })
         WireButton("Pull", enabled = busy == null && st?.operation == null, onClick = { c.pull() })
         WireButton("Push", enabled = busy == null && st?.operation == null, onClick = { c.push() })
         WireButton("Refresh", enabled = busy == null, onClick = { c.refresh() })
+        WireButton("Save to a file", enabled = busy == null, onClick = { toFile(project) })
     }
     Spacer(Modifier.height(8.dp))
 

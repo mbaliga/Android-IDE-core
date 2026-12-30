@@ -18,6 +18,11 @@ class GitConfig private constructor(private var lines: MutableList<String>) {
 
     private fun entries(): List<Entry> = cache ?: parse(lines).also { cache = it }
 
+    data class Setting(val section: String, val sub: String?, val key: String, val value: String)
+
+    /** Every setting, in the order it stands in the file. */
+    fun all(): List<Setting> = entries().map { Setting(it.section, it.sub, it.key, it.value) }
+
     fun getAll(section: String, sub: String?, key: String): List<String> =
         entries().filter { it.section == section.lowercase(Locale.ROOT) && it.sub == sub && it.key == key.lowercase(Locale.ROOT) }.map { it.value }
 
