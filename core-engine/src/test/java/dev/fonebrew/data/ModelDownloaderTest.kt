@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.data
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -15,7 +13,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.net.InetAddress
-import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
 import java.nio.file.Files
 
 /** Downloads from a real server on this machine: only a whole file may end up under the model's name. */
@@ -25,18 +25,37 @@ class ModelDownloaderTest {
     private val ranges = mutableListOf<String?>()
     private val ifRanges = mutableListOf<String?>()
     private var answer: (HttpExchange, String?) -> Unit = ::likeAServer
-    private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
-        createContext("/m") { x -> val r = x.requestHeaders.getFirst("Range"); ranges += r; ifRanges += x.requestHeaders.getFirst("If-Range"); answer(x, r); x.close() }
-        start()
+    private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).also { s ->
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (true) {
+                val sock = try { s.accept() } catch (_: SocketException) { break }
+                sock.use { runCatching { val x = HttpExchange(it); val r = x.asked["range"]; ranges += r; ifRanges += x.asked["if-range"]; answer(x, r) } }
+            }
+        }
+    }
+
+    /** One question and its answer, on a plain socket: Android's own classes have no small server in them. */
+    private class HttpExchange(sock: Socket) {
+        val asked: Map<String, String>
+        val headers = mutableListOf<Pair<String, String>>()
+        val responseBody: java.io.OutputStream = sock.getOutputStream()
+        init {
+            val lines = sock.getInputStream().bufferedReader(Charsets.ISO_8859_1).let { r -> generateSequence { r.readLine()?.takeIf { it.isNotEmpty() } }.toList() }
+            asked = lines.drop(1).associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
+        }
+        fun sendResponseHeaders(code: Int, size: Long) {
+            val head = headers + listOf("Content-Length" to "$size", "Connection" to "close")
+            responseBody.write(("HTTP/1.1 $code Status\r\n" + head.joinToString("") { (k, v) -> "$k: $v\r\n" } + "\r\n").toByteArray(Charsets.ISO_8859_1)); responseBody.flush()
+        }
     }
     private var saved = 0
     private val downloader = ModelDownloader(dir) { saved++ }
 
-    @After fun done() { server.stop(0); dir.deleteRecursively() }
+    @After fun done() { server.close(); dir.deleteRecursively() }
 
     private fun send(x: HttpExchange, code: Int, body: ByteArray, vararg headers: Pair<String, String>) {
-        headers.forEach { (k, v) -> x.responseHeaders.add(k, v) }
-        x.sendResponseHeaders(code, body.size.toLong()); x.responseBody.write(body)
+        headers.forEach { (k, v) -> x.headers += k to v }
+        x.sendResponseHeaders(code, body.size.toLong()); x.responseBody.write(body); x.responseBody.flush()
     }
 
     private fun likeAServer(x: HttpExchange, range: String?) {
@@ -45,7 +64,7 @@ class ModelDownloaderTest {
         else send(x, 206, file.copyOfRange(from, file.size), "Content-Range" to "bytes $from-${file.size - 1}/${file.size}")
     }
 
-    private fun get() = runBlocking { downloader.download("http://127.0.0.1:${server.address.port}/m", "m.gguf").toList() }.last()
+    private fun get() = runBlocking { downloader.download("http://127.0.0.1:${server.localPort}/m", "m.gguf").toList() }.last()
     private fun part(bytes: ByteArray) = File(dir, "m.gguf.part").writeBytes(bytes)
     private val model get() = File(dir, "m.gguf")
 
@@ -94,8 +113,8 @@ class ModelDownloaderTest {
         var first = true
         answer = { x, range ->
             val (bytes, mark) = now()
-            x.responseHeaders.add("ETag", mark)
-            val same = !looksAtIfRange || x.requestHeaders.getFirst("If-Range")?.let { it == mark } ?: true
+            x.headers += "ETag" to mark
+            val same = !looksAtIfRange || x.asked["if-range"]?.let { it == mark } ?: true
             if (first) { first = false; x.sendResponseHeaders(200, bytes.size.toLong()); runCatching { x.responseBody.write(bytes, 0, 2_000); x.responseBody.flush() } }
             else if (range != null && same) {
                 val from = range.removePrefix("bytes=").removeSuffix("-").toInt()

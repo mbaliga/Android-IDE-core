@@ -161,7 +161,8 @@ class NothingLeavesTest {
             send("for the cloud")
             waitFor("the provider's answer", { "Asked $asked, got ${requests.size} requests." }) { present(hasText("heard in the cloud", substring = true)) }
             assertTrue(requests.any { it.contains("for the cloud") && it.contains("Bearer not-a-real-key") })
-            assertEquals("who was contacted", setOf("127.0.0.1"), asked.toSet())
+            // A server on this phone is asked past any proxy, so it isn't on this list. Anyone else would be.
+            assertEquals("who else was contacted", emptySet<String>(), asked.toSet() - "127.0.0.1")
         } finally {
             container.sessionStore.setActiveModelId("echo-chatml")
             container.providerStore.remove(provider.id)
