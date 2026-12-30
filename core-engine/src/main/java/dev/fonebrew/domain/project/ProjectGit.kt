@@ -378,6 +378,9 @@ class ProjectGit(
         }
     }
 
+    /** Takes [file] as it is on the phone now, for one that was settled by hand. Refuses while a place in it is still marked as clashing. */
+    suspend fun keepAsItIs(path: String, file: String) { repo(path) { ConflictSession.open(it).markResolved(file) } }
+
     /** Finishes the merge once every conflict is resolved and staged. Returns the new commit id. */
     suspend fun continueOperation(path: String, message: String? = null, identity: Identity? = null): String =
         repo(path) { it.continueMerge(ContinueOptions(message = message, identity = identity)).hex }

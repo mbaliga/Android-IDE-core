@@ -60,6 +60,9 @@ fun ConflictPanel(c: ProjectController, st: ProjectStatus, snapshot: ConflictSna
                 "DU" -> Hint("You deleted this file, and theirs changes it.")
                 "AA" -> Hint("Both of you added a file with this name.")
             }
+            // Settled by hand, in the terminal for one. The two buttons for all of it would write over that.
+            val byHand = f.file.resolution == FileResolution.READY && f.regions.isEmpty()
+            if (byHand) Hint("Nothing in this file clashes any more. All mine and All theirs put one side back over what is in it now.")
             if (!f.file.textual && f.file.code !in setOf("UD", "DU")) Hint("This isn't text, so it is one or the other as a whole.")
             val chosen = remember(f.file.path, f.regions.size) { mutableStateMapOf<Int, ResolveChoice>() }
             f.regions.forEach { r ->
@@ -84,6 +87,7 @@ fun ConflictPanel(c: ProjectController, st: ProjectStatus, snapshot: ConflictSna
                 if (f.file.textual && f.regions.isNotEmpty()) {
                     WireButton("Use these", enabled = busy == null && chosen.size == f.regions.size, onClick = { c.resolveRegions(f.file.path, chosen.toMap()) })
                 }
+                if (byHand) WireButton("Use it as it is", enabled = busy == null, onClick = { c.keepAsItIs(f.file.path) })
                 WireButton(if (f.file.code == "DU") "Delete it" else if (f.file.code == "UD") "Keep mine" else "All mine", enabled = busy == null, onClick = { c.resolveFile(f.file.path, ResolveChoice.OURS) })
                 WireButton(if (f.file.code == "UD") "Delete it" else if (f.file.code == "DU") "Take theirs" else "All theirs", enabled = busy == null, onClick = { c.resolveFile(f.file.path, ResolveChoice.THEIRS) })
             }

@@ -474,7 +474,7 @@ class AppContainer(context: Context) {
 
     /** The real git engine's network facade (clone/fetch/pull/push; docs/design/git-transport.md).
      *  HTTPS credentials come ONLY after a 401, per exact host: first the connected Git hosts' tokens
-     *  ([gitHostStore]), then the saved logins ([gitAccessStore]). SSH uses the saved keys, and a host
+     *  ([gitHostStore]), then the saved logins ([gitAccessStore]), and the next one when one is refused. SSH uses the saved keys, and a host
      *  key is trusted only when pinned in [remoteHostStore]'s known hosts (the same record SSH terminals
      *  use); an unknown or CHANGED key is refused and surfaced through [gitAccessStore.pendingTrust] for
      *  the user to decide. Runtime is owner-verified. */

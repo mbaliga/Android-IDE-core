@@ -31,7 +31,7 @@ class GitHostStore(context: Context) {
         val list = _hosts.value.filter { it.id != host.id } + host
         persist(list)
         if (!token.isNullOrBlank()) {
-            prefs.edit().putString(tokenEntry(host.id), KeystoreSecret.encrypt(token)).apply()
+            prefs.edit().putString(tokenEntry(host.id), KeystoreSecret.encrypt(token.trim())).apply()
         }
         _hosts.value = list.sortedBy { it.displayName.lowercase() }
     }

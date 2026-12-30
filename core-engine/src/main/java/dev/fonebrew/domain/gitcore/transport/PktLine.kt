@@ -86,7 +86,7 @@ class PktLineReader(private val input: InputStream) {
         } catch (e: TransportException) {
             throw e
         } catch (e: IOException) {
-            throw TransportException(TransportErrorKind.NETWORK, "connection failed while reading: ${e.javaClass.simpleName}", cause = e)
+            throw connectionLost(e)
         }
         return off
     }

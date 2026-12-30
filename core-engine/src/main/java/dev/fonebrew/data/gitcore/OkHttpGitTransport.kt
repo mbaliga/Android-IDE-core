@@ -11,6 +11,7 @@ import dev.fonebrew.domain.gitcore.transport.Payload
 import dev.fonebrew.domain.gitcore.transport.RemoteUrl
 import dev.fonebrew.domain.gitcore.transport.TransportErrorKind
 import dev.fonebrew.domain.gitcore.transport.TransportException
+import dev.fonebrew.domain.gitcore.transport.connectionLost
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -35,6 +36,8 @@ import java.util.zip.GZIPOutputStream
  *  - a credential is attached solely to requests for the origin it was issued for, so a redirect
  *    to another host (or port, or scheme) never carries it, and that host's own 401 asks the
  *    provider again, by host;
+ *  - when a credential is refused (401, 403, or the 404 that private repositories give), the next different one saved
+ *    for that same origin is tried, [MAX_SIGN_INS] in all; the failure names where the last one is saved;
  *  - redirects are followed by us (OkHttp's are off): at most [MAX_REDIRECTS], https -> http is
  *    refused, and the discovery redirect must still end in `/info/refs`;
  *  - nothing here puts a credential in a message, a header log or a toString.
@@ -60,6 +63,8 @@ class OkHttpGitTransport(
         private var base: HttpUrl = url.base.toHttpUrlOrNull() ?: throw TransportException(TransportErrorKind.PROTOCOL, "bad address")
         private var cred: Credential? = null
         private var credOrigin: Origin? = null
+        /** The others that are saved for [credOrigin], and for no other. */
+        private var untried: List<Credential> = emptyList()
         private var lastResponse: Response? = null
         private var discovered: InputStream? = null
 
@@ -131,9 +136,18 @@ class OkHttpGitTransport(
 
         private fun netError(e: IOException): TransportException =
             if (cancel.cancelled) TransportException(TransportErrorKind.CANCELLED, "cancelled")
-            else TransportException(TransportErrorKind.NETWORK, "connection failed (${e.javaClass.simpleName})", cause = e)
+            else connectionLost(e)
 
-        /** One logical request: handles the 401 retry and (when allowed) redirects. Returns a 200 response. */
+        /** Puts the next sign-in for the same origin in the place of the one that was refused. False when there is none left. */
+        private fun nextSignIn(): Boolean {
+            cred = untried.firstOrNull() ?: return false
+            untried = untried.drop(1)
+            return true
+        }
+
+        private fun repositoryPath(at: HttpUrl): String = at.encodedPath.removeSuffix("/info/refs").removeSuffix("/${service.wire}")
+
+        /** One logical request: handles the 401 retry, a sign-in that is refused and (when allowed) redirects. Returns a 200 response. */
         private fun execute(start: HttpUrl, followRedirects: Boolean, build: (Request.Builder) -> Unit): Response {
             var cur = start
             var redirects = 0
@@ -144,7 +158,8 @@ class OkHttpGitTransport(
                 build(rb)
                 val o = cur.origin()
                 val c = cred
-                if (c != null && credOrigin == o) {
+                val signedIn = c != null && credOrigin == o
+                if (c != null && signedIn) {
                     rb.header("Authorization", okhttp3.Credentials.basic(c.username, c.password(), Charsets.UTF_8))
                 }
                 val call: Call = http.newCall(rb.build())
@@ -164,20 +179,30 @@ class OkHttpGitTransport(
                     401 -> {
                         val challenge = resp.headers("WWW-Authenticate")
                         resp.close()
-                        if (c != null && credOrigin == o) throw TransportException(TransportErrorKind.AUTH_FAILED, "the server refused the saved sign-in", host = cur.host)
+                        if (signedIn) {
+                            if (nextSignIn()) continue
+                            throw TransportException(TransportErrorKind.AUTH_FAILED, "the server refused the saved sign-in", host = cur.host, signIn = c?.savedIn)
+                        }
                         if (triedAuthFor == o) throw TransportException(TransportErrorKind.AUTH_FAILED, "the server refused the sign-in", host = cur.host)
                         if (challenge.isNotEmpty() && challenge.none { it.trim().startsWith("Basic", ignoreCase = true) }) {
                             throw TransportException(TransportErrorKind.AUTH_REQUIRED, "the server wants a sign-in method this app does not support", host = cur.host)
                         }
-                        val got = credentials.credentialFor(CredentialRequest(cur.scheme, cur.host, cur.port, url.usernameHint.takeIf { cur.host.equals(url.host, ignoreCase = true) }))
-                            ?: throw TransportException(TransportErrorKind.AUTH_REQUIRED, "sign-in required for ${cur.host}", host = cur.host)
-                        cred = got; credOrigin = o; triedAuthFor = o
+                        val hint = url.usernameHint.takeIf { cur.host.equals(url.host, ignoreCase = true) }
+                        val saved = credentials.credentialsFor(CredentialRequest(cur.scheme, cur.host, cur.port, hint, repositoryPath(cur)))
+                            .distinctBy { it.username to it.password() }.take(MAX_SIGN_INS)
+                        if (saved.isEmpty()) throw TransportException(TransportErrorKind.AUTH_REQUIRED, "sign-in required for ${cur.host}", host = cur.host)
+                        cred = saved.first(); untried = saved.drop(1); credOrigin = o; triedAuthFor = o
                     }
                     403 -> {
                         resp.close()
-                        throw TransportException(if (c != null && credOrigin == o) TransportErrorKind.AUTH_FAILED else TransportErrorKind.AUTH_REQUIRED, "the server denied access (HTTP 403)", host = cur.host)
+                        if (signedIn && nextSignIn()) continue
+                        throw TransportException(if (signedIn) TransportErrorKind.AUTH_FAILED else TransportErrorKind.AUTH_REQUIRED, "the server denied access (HTTP 403)", host = cur.host, signIn = c?.savedIn.takeIf { signedIn })
                     }
-                    404, 410 -> { resp.close(); throw TransportException(TransportErrorKind.NOT_FOUND, "repository not found", host = cur.host) }
+                    404, 410 -> {
+                        resp.close()
+                        if (signedIn && nextSignIn()) continue
+                        throw TransportException(TransportErrorKind.NOT_FOUND, "repository not found", host = cur.host, signIn = c?.savedIn.takeIf { signedIn })
+                    }
                     else -> { resp.close(); throw TransportException(TransportErrorKind.REMOTE_ERROR, "the server answered HTTP $code", host = cur.host) }
                 }
             }
@@ -186,6 +211,8 @@ class OkHttpGitTransport(
 
     companion object {
         const val MAX_REDIRECTS = 5
+        /** Enough for what a person has saved for one host, and few enough that no server takes it for guessing. */
+        const val MAX_SIGN_INS = 5
         const val GZIP_THRESHOLD = 1024
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()

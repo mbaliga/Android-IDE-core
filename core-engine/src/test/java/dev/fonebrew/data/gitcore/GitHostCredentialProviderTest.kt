@@ -37,6 +37,24 @@ class GitHostCredentialProviderTest {
         assertNotNull(c); assertFalse(c.toString().contains("GITHUBTOKEN"))
     }
 
+    @Test fun theTokenSavedWithTheRepositoryComesFirstThenTheOwnersThenTheRestAndEachOnce() {
+        fun gh(id: String, owner: String, repo: String) = GitHost(id, id, GitHostKind.GITHUB, "", owner, repo, "main", "A", "a@x")
+        val all = listOf(gh("a", "octo", "one"), gh("b", "team", "two"), gh("c", "octo", "three"), gh("d", "else", "four"), gh("e", "else", "five"))
+        fun asked(path: String, tokens: (String) -> String?) = GitHostCredentialProvider({ all }, tokens).credentialsFor(CredentialRequest("https", "github.com", 443, null, path)).map { it.password() }
+        assertEquals(listOf("T-c", "T-a", "T-b"), asked("/Octo/three.git") { "T-$it" })
+        assertEquals(listOf("T-b", "T-a", "T-c"), asked("/team/two") { "T-$it" })
+        assertEquals("one token for all of them is one sign-in", listOf("same", "T-e"), asked("/octo/one") { if (it == "e") "T-e\n" else "same " })
+        assertEquals(emptyList<String>(), asked("/octo/one") { null })
+    }
+
+    @Test fun aTokenOfAnotherPortIsLeftOutWhenThisOneHasItsOwn() {
+        val two = listOf(host("web", GitHostKind.GITEA, "https://box.home"), host("other", GitHostKind.GITEA, "https://box.home:3000"))
+        val q = GitHostCredentialProvider({ two }, { "T-$it" })
+        assertEquals(listOf("T-other"), q.credentialsFor(CredentialRequest("https", "box.home", 3000, null, "/octo/repo.git")).map { it.password() })
+        assertEquals(listOf("T-web"), q.credentialsFor(req("box.home")).map { it.password() })
+        assertEquals(dev.fonebrew.domain.gitcore.transport.SignInPlace.SETTINGS, q.credentialFor(req("box.home"))!!.savedIn)
+    }
+
     @Test fun gitLabAndBitbucketGetTheirFixedNameAndNeverTheGroup() {
         val more = listOf(host("gl", GitHostKind.GITLAB, "", "group/sub"), host("bb", GitHostKind.BITBUCKET, "", "team"), host("own", GitHostKind.PLAIN, "https://box.example.org/n.git", "me"))
         val q = GitHostCredentialProvider({ more }, { "T-$it" })

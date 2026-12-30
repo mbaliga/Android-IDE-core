@@ -184,6 +184,17 @@ class TrashTest {
         assertTrue(e.ops.delete(e.pa("huge"), permanent = true) is FileOpResult.Done)
     }
 
+    @Test fun `a trash that cannot write down where a file came from leaves the file alone`() {
+        val e = Env(); File(e.dirA, "only.txt").writeText("the only copy"); File(e.dirA, "d").mkdirs(); File(e.dirA, "d/x").writeText("x")
+        // A folder is in the way of the note each of the two would get.
+        for (n in 1..2) File(e.trashDir, "${e.now}-$n/meta.json").mkdirs()
+        assertTrue(e.ops.delete(e.pa("only.txt")) !is FileOpResult.Done)
+        assertTrue(e.trash.put(e.a.id, "d", File(e.dirA, "d").toPath()) is TrashPut.Failed)
+        assertEquals("the only copy", File(e.dirA, "only.txt").readText()); assertEquals("x", File(e.dirA, "d/x").readText())
+        assertTrue(e.trash.list().isEmpty())
+        assertTrue("and the next one works", e.ops.delete(e.pa("only.txt")) is FileOpResult.Done)
+    }
+
     @Test fun `a forged token cannot traverse out of the trash`() {
         val e = Env()
         assertEquals(FileOpRefusal.NOT_FOUND, (e.ops.undoDelete(UndoToken("../../etc")) as FileOpResult.Refused).reason)

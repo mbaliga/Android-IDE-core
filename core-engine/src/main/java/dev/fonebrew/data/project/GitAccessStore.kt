@@ -5,6 +5,7 @@ import dev.fonebrew.domain.gitcore.transport.SshKeyMaterial
 import dev.fonebrew.domain.project.PendingHostTrust
 import dev.fonebrew.domain.project.SavedHttpsLogin
 import dev.fonebrew.domain.project.SavedSshKey
+import dev.fonebrew.domain.project.withKey
 import dev.fonebrew.security.KeystoreSecret
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,12 +48,13 @@ class GitAccessStore(context: Context) {
 
     // ---- HTTPS logins ----
 
+    /** [host] may name a port. [secret] is a token, so a space or a line end that came along with it isn't part of it. */
     fun saveLogin(host: String, username: String, secret: String) {
         val h = host.trim().lowercase()
         require(h.isNotEmpty() && !h.contains('/') && !h.contains(' ')) { "Give only the name of the host, like github.com." }
         require(secret.isNotBlank()) { "There is no token in there yet." }
         val next = _logins.value.filter { !it.host.equals(h, true) } + SavedHttpsLogin(h, username.trim())
-        prefs.edit().putString("login_$h", KeystoreSecret.encrypt(secret)).putString(KEY_LOGINS, loginsJson(next)).apply()
+        prefs.edit().putString("login_$h", KeystoreSecret.encrypt(secret.trim())).putString(KEY_LOGINS, loginsJson(next)).apply()
         _logins.value = next.sortedBy { it.host }
     }
 
@@ -67,13 +69,14 @@ class GitAccessStore(context: Context) {
 
     // ---- SSH keys ----
 
-    /** Saves a private key (PEM). [hosts] empty = the default key for every host. Returns the new key id. */
+    /** Saves a private key (PEM), in the place of one for the same hosts. [hosts] empty = the default key for every host. Returns the new key id. */
     fun saveKey(label: String, pem: String, passphrase: String?, hosts: List<String>, fingerprint: String?): String {
         require(pem.contains("PRIVATE KEY")) { "That doesn't look like a private key." }
         val id = "key_" + UUID.randomUUID().toString()
         val e = prefs.edit().putString("pem_$id", KeystoreSecret.encrypt(pem))
         if (!passphrase.isNullOrEmpty()) e.putString("pass_$id", KeystoreSecret.encrypt(passphrase))
-        val next = _keys.value + SavedSshKey(id, label.trim().ifEmpty { "SSH key" }, hosts.map { it.trim() }.filter { it.isNotEmpty() }, fingerprint)
+        val next = _keys.value.withKey(SavedSshKey(id, label.trim().ifEmpty { "SSH key" }, hosts.map { it.trim() }.filter { it.isNotEmpty() }, fingerprint))
+        for (old in _keys.value - next.toSet()) e.remove("pem_${old.id}").remove("pass_${old.id}")
         e.putString(KEY_KEYS, keysJson(next)).apply()
         _keys.value = next
         return id

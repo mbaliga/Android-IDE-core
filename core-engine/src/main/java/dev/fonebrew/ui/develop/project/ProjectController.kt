@@ -34,6 +34,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -222,6 +223,9 @@ class ProjectController(
 
     // ------------------------------------------------------------------ clone
 
+    /** Takes away what was made of [rec] so far, but never through a link in it, which may lead to another project. */
+    private suspend fun dropHalf(rec: ProjectRecord) = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { dev.fonebrew.domain.workspace.files.Trash.gone(registry.makingOf(rec)) }
+
     fun clone(url: String, name: String?) {
         val u = url.trim()
         if (u.isEmpty()) { _message.value = "Enter the repository address first."; return }
@@ -229,7 +233,8 @@ class ProjectController(
             _message.value = e.message; return
         }
         launch("Cloning ${rec.name}") {
-            val dir = registry.directoryOf(rec)
+            // The projects inside it come after it, so it stays marked as half made until they are here too.
+            val dir = registry.makingOf(rec)
             dir.parentFile?.mkdirs()
             val missing = LinkedHashMap<String, String>()
             try {
@@ -241,14 +246,12 @@ class ProjectController(
                         ProjectEvent.Done -> null
                     }
                 }
-                registry.commit(rec)
+                registry.finish(rec)
                 open(rec)
                 _message.value = "Cloned ${rec.name}." + if (missing.isEmpty()) "" else " " + notHere(missing)
             } catch (e: Throwable) {
-                // never leave a half clone behind (the engine already removes its staging dir; this covers submodules)
-                // never through a link in it, which may lead to another project
-                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { dev.fonebrew.domain.workspace.files.Trash.gone(dir) }
-                throw e
+                // The engine removes its own staging folder; this covers the projects inside.
+                dropHalf(rec); throw e
             } finally { _progress.value = null }
         }
     }
@@ -260,16 +263,16 @@ class ProjectController(
         if (registry.projects.value.any { it.name.equals(name.trim(), ignoreCase = true) }) { _message.value = "There is already a project called ${name.trim()}."; return }
         val rec = registry.reserve(name, null)
         launch("Starting ${rec.name}") {
-            val dir = registry.directoryOf(rec)
+            val dir = registry.makingOf(rec)
             try {
                 withContext(Dispatchers.IO) {
                     dir.mkdirs()
                     files(rec.name).forEach { (p, bytes) -> java.io.File(dir, p).also { it.parentFile?.mkdirs() }.writeBytes(bytes) }
                 }
                 git.initWithCommit(dir.absolutePath, "Start ${rec.name}", who)
-                registry.commit(rec)
+                registry.finish(rec)
                 open(rec); opened()
-            } catch (e: Throwable) { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { dev.fonebrew.domain.workspace.files.Trash.gone(dir) }; throw e }
+            } catch (e: Throwable) { dropHalf(rec); throw e }
         }
     }
 
@@ -300,7 +303,7 @@ class ProjectController(
     fun openFromFile(open: () -> java.io.InputStream?) {
         launch("Opening the project") {
             val rec0 = registry.reserve("project", null)
-            val dir = registry.directoryOf(rec0)
+            val dir = registry.makingOf(rec0)
             try {
                 val name = withContext(Dispatchers.IO) {
                     dir.parentFile?.mkdirs()
@@ -315,10 +318,10 @@ class ProjectController(
                 }
                 val address = git.address(dir.absolutePath)?.takeIf { runCatching { ProjectRegistry.checkAddress(it) }.isSuccess }
                 val rec = rec0.copy(name = free.take(80), remoteUrl = address)
-                registry.commit(rec)
+                registry.finish(rec)
                 open(rec)
                 _message.value = "$free is here."
-            } catch (e: Throwable) { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { dev.fonebrew.domain.workspace.files.Trash.gone(dir) }; throw e }
+            } catch (e: Throwable) { dropHalf(rec0); throw e }
         }
     }
 
@@ -339,6 +342,7 @@ class ProjectController(
         launch("Deleting ${p.name}") {
             if (_selected.value?.id == p.id) close()
             withContext(Dispatchers.IO) { registry.remove(p.id) }
+            keepCommitWords(p.id, "")
             whenGone(p)
             _message.value = "Deleted ${p.name} from this phone."
         }
@@ -356,11 +360,17 @@ class ProjectController(
         act(label, body)
     }
 
-    /** [done] once it is committed, and only then: a refused commit leaves the words where they were written. */
-    fun commit(message: String, done: () -> Unit = {}) {
+    private val _commitWords = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** What was typed for each project's next commit, by its id, so that looking at a file first doesn't lose it. */
+    val commitWords: StateFlow<Map<String, String>> = _commitWords.asStateFlow()
+    fun keepCommitWords(projectId: String, words: String) = _commitWords.update { if (words.isEmpty()) it - projectId else it + (projectId to words) }
+
+    /** Once it is committed, and only then, the words go: a refused commit leaves them where they were written. */
+    fun commit(message: String) {
+        val p = _selected.value ?: return
         val who = identity
         if (who == null) { _message.value = "Set your name and email under Git access first. Each commit carries them."; return }
-        move("Committing") { _message.value = "Committed ${git.commit(it, message, who).take(10)}."; done() }
+        move("Committing") { _message.value = "Committed ${git.commit(it, message, who).take(10)}."; keepCommitWords(p.id, "") }
     }
 
     // ------------------------------------------------------------------ branches / network
@@ -421,6 +431,9 @@ class ProjectController(
 
     fun resolveFile(file: String, choice: ResolveChoice) = act("Resolving $file") { git.resolveFile(it, file, choice) }
     fun resolveRegions(file: String, choices: Map<Int, ResolveChoice>) = act("Resolving $file") { git.resolveRegions(it, file, choices) }
+
+    /** For a file that was settled by hand, in the terminal for one. */
+    fun keepAsItIs(file: String) = act("Resolving $file") { git.keepAsItIs(it, file) }
 
     fun continueMerge(message: String?) {
         act("Finishing") { _message.value = "Joined and committed, ${git.continueOperation(it, message, identity).take(10)}. Push when you're ready."; alsoInner(it) }

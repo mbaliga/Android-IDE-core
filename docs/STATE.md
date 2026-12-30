@@ -535,7 +535,7 @@ evidence only; nothing here has been used on a phone.
   stage/unstage/discard, commit (never under an invented identity), branches, fetch/pull/push. A pull that
   **diverges merges**: clean → merge commit; conflicting → a conflict state in `.git` (ours/theirs/base per
   region, whole-file or per-region choices, continue, abort) that survives process death.
-- **Access** (`GitAccessStore`, Keystore-encrypted): HTTPS logins per exact host, SSH private keys (paste;
+- **Access** (`GitAccessStore`, Keystore-encrypted): HTTPS logins per exact host (and port, when one is given), SSH private keys (paste;
   optionally bound to hosts), commit identity. SSH host keys are trusted only when pinned in the existing
   known-hosts record; an unknown or **changed** key is refused and shown with its fingerprint(s) for the user
   to decide — no credential is sent before that.

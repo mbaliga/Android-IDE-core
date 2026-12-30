@@ -11,6 +11,7 @@ import dev.fonebrew.domain.gitcore.transport.SshKeyProvider
 import dev.fonebrew.domain.gitcore.transport.SshKeyTrouble
 import dev.fonebrew.domain.gitcore.transport.TransportErrorKind
 import dev.fonebrew.domain.gitcore.transport.TransportException
+import dev.fonebrew.domain.gitcore.transport.connectionLost
 import dev.fonebrew.domain.remote.HostKey
 import dev.fonebrew.domain.remote.KnownHosts
 import net.schmizz.sshj.SSHClient
@@ -95,7 +96,8 @@ class SshGitTransport(
             }
         } catch (e: Throwable) {
             try { ssh.disconnect() } catch (_: Exception) {}
-            throw e
+            // Opening the channel can fail like any other part of the connection.
+            throw if (e is IOException) net(e, cancel) else e
         }
     }
 
@@ -107,7 +109,7 @@ class SshGitTransport(
 
     private fun net(e: IOException, cancel: CancelToken, remote: String? = null): TransportException =
         if (cancel.cancelled) TransportException(TransportErrorKind.CANCELLED, "cancelled")
-        else TransportException(TransportErrorKind.NETWORK, "SSH connection failed (${e.javaClass.simpleName})" + (remote?.takeIf { it.isNotBlank() }?.let { "; the server said: $it" } ?: ""), host = url.host, cause = e)
+        else connectionLost(e, url.host, remote)
 
     /** Drains stderr (so the channel window never stalls) and keeps a short sanitised tail for messages. */
     private class StderrTail(input: InputStream) {

@@ -228,7 +228,7 @@ private fun GitAccessSection() {
             WireButton("Remove", onClick = { access.removeLogin(l.host) })
         }
     }
-    HyleField(host, { host = it }, label = "Host", placeholder = "github.com", modifier = Modifier.fillMaxWidth())
+    HyleField(host, { host = it }, label = "Host, with its port if it has one", placeholder = "github.com", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
     HyleField(user, { user = it }, label = "Username, if it needs one", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
@@ -251,7 +251,7 @@ private fun GitAccessSection() {
             WireButton("Remove", onClick = { access.removeKey(k.id) })
         }
     }
-    Hint("Paste a private key. It is kept encrypted on this phone and never shown again.")
+    Hint("Paste a private key. It is kept encrypted on this phone and never shown again. It takes the place of a key saved before for the same hosts. A key for one host is used before one for any host.")
     HyleField(label, { label = it }, label = "Label", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
     HyleField(pem, { pem = it }, label = "Private key", singleLine = false, modifier = Modifier.fillMaxWidth(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
@@ -329,16 +329,19 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
     Spacer(Modifier.height(8.dp))
     when (at.part) {
         ProjectPart.FILES -> FilesSection(c, ws, finder, at.folder)
-        ProjectPart.CHANGES -> ChangesSection(c, st)
+        ProjectPart.CHANGES -> ChangesSection(c, project, st)
         ProjectPart.BRANCHES -> BranchesSection(c, branches, busy == null)
         ProjectPart.AGENT -> ProjectAgentPanel(c, project, ws)
     }
 }
 
 @Composable
-private fun ChangesSection(c: ProjectController, st: ProjectStatus?) {
+private fun ChangesSection(c: ProjectController, project: ProjectRecord, st: ProjectStatus?) {
     if (st == null) { Hint("Reading"); return }
-    var message by remember { mutableStateOf("") }
+    val kept = c.commitWords.collectAsState().value[project.id]
+    var message by remember(project.id) { mutableStateOf(kept.orEmpty()) }
+    // Gone from the controller means committed. It is asked again, as a letter may have been typed since.
+    LaunchedEffect(project.id, kept == null) { if (c.commitWords.value[project.id] == null) message = "" }
     val busy by c.busy.collectAsState()
     val staged = st.files.filter { it.staged != null }
     val unstaged = st.files.filter { it.unstaged != null }
@@ -376,9 +379,9 @@ private fun ChangesSection(c: ProjectController, st: ProjectStatus?) {
         }
         Spacer(Modifier.height(6.dp))
     }
-    HyleField(message, { message = it }, label = "Commit message", singleLine = false, modifier = Modifier.fillMaxWidth())
+    HyleField(message, { message = it; c.keepCommitWords(project.id, it) }, label = "Commit message", singleLine = false, modifier = Modifier.fillMaxWidth())
     if (c.identity == null) Hint("Commits need your name. Set it under Git access, on the list of projects.")
-    HylePill(if (staged.size == 1) "Commit 1 file" else "Commit ${staged.size} files", enabled = busy == null && staged.isNotEmpty() && message.isNotBlank(), onClick = { c.commit(message) { message = "" } })
+    HylePill(if (staged.size == 1) "Commit 1 file" else "Commit ${staged.size} files", enabled = busy == null && staged.isNotEmpty() && message.isNotBlank(), onClick = { c.commit(message) })
     looking?.let { (file, staged) ->
         val seen by androidx.compose.runtime.produceState<dev.fonebrew.domain.project.SeenChange?>(null, file, staged) { value = c.changeOf(file, staged) }
         dev.fonebrew.ui.develop.WholePage({ looking = null }) { dev.fonebrew.ui.ide.SeenChangePage(file, seen) { looking = null } }

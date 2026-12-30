@@ -40,13 +40,16 @@ interface GitTransport {
  * One credential. [toString] is redacted and the secret is only readable through [password]; the
  * class is deliberately not a data class so `copy`/`equals` cannot leak or compare secrets by accident.
  */
-class Credential(val username: String, private val secret: String) {
+class Credential(val username: String, private val secret: String, val savedIn: SignInPlace? = null) {
     fun password(): String = secret
     override fun toString() = "Credential(user=<redacted>, secret=<redacted>)"
 }
 
-/** What a transport knows when it asks for credentials. Scoped to ONE origin. */
-data class CredentialRequest(val scheme: String, val host: String, val port: Int, val usernameHint: String?)
+/** Where a person saved a sign-in, so that one a server refuses can be found again. [words] end a sentence. */
+enum class SignInPlace(val words: String) { SETTINGS("in Settings, Dev"), GIT_ACCESS("under Git access, on the list of projects") }
+
+/** What a transport knows when it asks for credentials. Scoped to ONE origin; [path] is the repository's own there. */
+data class CredentialRequest(val scheme: String, val host: String, val port: Int, val usernameHint: String?, val path: String = "")
 
 /**
  * The credential PORT. Called per origin, only after the server answered 401 with a Basic
@@ -55,6 +58,9 @@ data class CredentialRequest(val scheme: String, val host: String, val port: Int
  */
 fun interface CredentialProvider {
     fun credentialFor(request: CredentialRequest): Credential?
+
+    /** All there is for this host, the likeliest first. A transport goes on to the next when one is refused. */
+    fun credentialsFor(request: CredentialRequest): List<Credential> = listOfNotNull(credentialFor(request))
 
     companion object { val NONE = CredentialProvider { null } }
 }
