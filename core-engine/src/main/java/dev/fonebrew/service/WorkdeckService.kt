@@ -71,6 +71,15 @@ class WorkdeckService : Service() {
         return START_STICKY
     }
 
+    /** Android's daily hours for work out of sight are used up, and the app is closed if this goes on. */
+    override fun onTimeout(startId: Int, fgsType: Int) = tooLong()
+
+    private fun tooLong() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        WorkdeckSessionHub.update { it.copy(lastError = "Android lets this run out of sight for about six hours a day. Turn it on again here.") }
+    }
+
     override fun onDestroy() {
         runCatching { serverSocket?.close() }
         projection.stop()
@@ -82,12 +91,14 @@ class WorkdeckService : Service() {
     private fun startServer() {
         if (serverJob?.isActive == true) return
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, NotificationCompat.Builder(this, CHANNEL_ID)
+        // Refused when the day's hours are gone. Android starts this service again by itself, so it mustn't close the app each time.
+        val shown = runCatching { startForeground(NOTIFICATION_ID, NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle("Fonebrew Workdeck")
             .setContentText("Waiting for the paired Kindle on the local network")
             .setOngoing(true)
-            .build())
+            .build()) }.isSuccess
+        if (!shown) { tooLong(); return }
         serverJob = scope.launch { serverLoop() }
     }
 

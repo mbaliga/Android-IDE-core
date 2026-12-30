@@ -42,4 +42,11 @@ class WorkNoticesTest {
             assertFalse(n.quiet.contains("scaffold"))
         }
     }
+
+    @Test fun `when Android's hours run out only someone with work under way is told`() {
+        assertEquals(null, WorkNotices.paused(listOf(job("a", done = true)), answering = false, downloading = false))
+        assertEquals(null, WorkNotices.paused(listOf(job("a").copy(waiting = true)), answering = false, downloading = false))
+        assertEquals(WorkNotice.Opens.PROJECTS, WorkNotices.paused(listOf(job("a", "agent-project")), answering = false, downloading = false)?.opens)
+        assertEquals(WorkNotice.Opens.CHAT, WorkNotices.paused(emptyList(), answering = false, downloading = true)?.opens)
+    }
 }

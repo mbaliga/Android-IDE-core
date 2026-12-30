@@ -34,6 +34,10 @@ class WorkNoticePoster(
     private val review: AgentReviewHolder,
     private val chat: GenerationStatus,
     private val copies: StateFlow<CopiesKept>,
+    private val usedUp: StateFlow<Boolean>,
+    /** Whether a download was stopped with it. */
+    private val downloadHeld: () -> Boolean,
+    private val onShown: () -> Unit,
 ) {
     private var onScreen = 0
 
@@ -42,7 +46,7 @@ class WorkNoticePoster(
             override fun onActivityStarted(activity: Activity) { onScreen++ }
             override fun onActivityStopped(activity: Activity) { onScreen = (onScreen - 1).coerceAtLeast(0) }
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
-            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = onShown()
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
@@ -60,6 +64,12 @@ class WorkNoticePoster(
             chat.state.collect { now ->
                 if (before == GenerationStatus.Phase.GENERATING && now.phase == GenerationStatus.Phase.IDLE) post(ANSWER_ID, WorkNotices.ANSWER)
                 before = now.phase
+            }
+        }
+        scope.launch {
+            usedUp.collect { up ->
+                if (up) WorkNotices.paused(jobs.jobs.value, chat.state.value.phase == GenerationStatus.Phase.GENERATING, downloadHeld())?.let { post(PAUSED_ID, it) }
+                else app.getSystemService(NotificationManager::class.java)?.cancel(PAUSED_ID)
             }
         }
         scope.launch {
@@ -100,6 +110,7 @@ class WorkNoticePoster(
         private const val CHANNEL = "fonebrew.finished"
         private const val ANSWER_ID = 1005
         private const val COPY_ID = 1006
+        private const val PAUSED_ID = 1007
 
         /** Android 13 and up asks the owner first; before that there is nothing to ask. */
         fun allowed(context: android.content.Context): Boolean =

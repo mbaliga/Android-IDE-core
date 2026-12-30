@@ -74,6 +74,8 @@ class AgentRepoRunner(
     private val idGen: () -> String = { UUID.randomUUID().toString() },
     /** Usage-ledger sink ("Myself" record). Wired in AppContainer; the default drops rows. */
     private val appendLedger: suspend (LedgerEntry) -> Unit = {},
+    /** Returns when the next step may begin: at once, unless Android has stopped work out of sight. */
+    private val mayGoOn: suspend () -> Unit = {},
     /** Price lookup by engine tokenizer id - the same book a chat turn prices through. */
     private val priceFor: (String) -> UsagePricing = { PricingBook().priceFor(it) },
     /** Whether that price is one the person set, by the same id. */
@@ -278,9 +280,10 @@ class AgentRepoRunner(
             val seed = AgentSeed.build(ws, picks)
             for ((path, text) in seed.files) record.record(RunEvent.ContextPart(part = "file", name = path, fate = Fate.INCLUDED, bytesAfter = text.toByteArray().size.toLong(), text = Words.of(text)))
             seed.notes.forEach { record.record(RunEvent.Note(Words.of(it))) }
-            val turns = AgentEngineTurnSource(
+            val model = AgentEngineTurnSource(
                 engine, spec, cancel, clock, idGen, appendLedger, priceFor, isPriced, recordFreeTier,
             )
+            val turns = dev.fonebrew.domain.agent.AgentTurnSource { messages, limits -> mayGoOn(); model.next(messages, limits) }
             val outcome = AgentSession(tools, turns, fitting, policy, gate, cancel, writing, mode, course?.invoke(spec, engine), clock, oneCall = spec.isOnDevice)
                 .run(objective, seed.files, ws, opening())
             writing.finish(outcome, ws.fetchedFiles)

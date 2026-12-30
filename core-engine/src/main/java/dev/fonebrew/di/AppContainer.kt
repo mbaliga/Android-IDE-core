@@ -710,10 +710,12 @@ class AppContainer(context: Context) {
     // Agentic repo loop (IA: agentic-ide #1): read repo → model proposes a ChangeSet → review → commit.
     // Graph-wave lane D: `repository` is wired so a successful commit mints a queryable
     // CommitAnchor node into the real message tree (dev.fonebrew.data.AgentRepoRunner's own KDoc).
+    val backgroundTime: dev.fonebrew.data.BackgroundTime = dev.fonebrew.data.BackgroundTime()
     val agentRepoRunner: dev.fonebrew.data.AgentRepoRunner =
         dev.fonebrew.data.AgentRepoRunner(
             gitTransport, gitHostStore, modelRegistry, engineProvider, repository,
             appendLedger = { ledgerStore.append(it) },
+            mayGoOn = { backgroundTime.whenAllowed() },
             priceFor = { pricingStore.book.value.priceFor(it) },
             isPriced = { pricingStore.book.value.isExplicit(it) },
             recordFreeTier = { providerId, tokensIn, tokensOut -> freeTierUsageStore.record(providerId, tokensIn, tokensOut) },

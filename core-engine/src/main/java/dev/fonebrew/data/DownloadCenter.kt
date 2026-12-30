@@ -81,6 +81,18 @@ class DownloadCenter(private val context: Context) {
         stopServiceIfIdle()
     }
 
+    private val held = LinkedHashSet<String>()
+    /** Whether something waits for the app to be opened. */
+    val holding: Boolean @Synchronized get() = held.isNotEmpty()
+
+    /** Android's time for downloading out of sight is up: everything under way pauses until [release]. */
+    @Synchronized
+    fun holdAll() { _active.value.values.filter { it.running }.forEach { held += it.request.id; pause(it.request.id) } }
+
+    /** The app is open: what [holdAll] paused goes on, and what the person paused stays paused. */
+    @Synchronized
+    fun release() { held.toList().also { held.clear() }.forEach(::retry) }
+
     /** User cancel: stop the transfer and discard the partial file. */
     @Synchronized
     fun cancel(id: String) {

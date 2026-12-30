@@ -202,6 +202,8 @@ class GraphRunner(
     private val course: (suspend (GraphStep) -> String?)? = null,
     /** Asked just before a tool step the person hasn't said yes to. `null` (default): such a run never starts. */
     private val mayUse: (suspend (ToolUse) -> Boolean)? = null,
+    /** Returns when the next step may begin. Nothing is half done here, so this is where a run can wait. */
+    private val mayGoOn: suspend () -> Unit = {},
 ) {
     /**
      * Run [graph] toward [objective]. Task nodes execute; gateways branch; the walk ends at an
@@ -341,6 +343,7 @@ class GraphRunner(
                     current = advance(current, steps.lastOrNull()?.output ?: "")
 
                 else -> {
+                    try { mayGoOn() } catch (c: CancellationException) { return finish("cancelled", reachedEnd = false) }
                     if (steps.size >= hardCap) return finish("hit step cap ($hardCap)", reachedEnd = false)
                     budgetStop()?.let { return finish(it, reachedEnd = false) }
 

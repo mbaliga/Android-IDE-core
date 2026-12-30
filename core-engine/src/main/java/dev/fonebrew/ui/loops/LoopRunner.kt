@@ -2,6 +2,7 @@
 package dev.fonebrew.ui.loops
 
 import android.content.Context
+import dev.fonebrew.data.lettingGo
 import dev.fonebrew.data.loop.LoopEgressMemory
 import dev.fonebrew.data.loop.OkHttpLoopTransport
 import dev.fonebrew.di.AppContainer
@@ -182,7 +183,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
 
         suspend fun hold(q: LoopQuestion): Boolean {
             container.backgroundJobs.waiting(jobId, true)
-            return try { work.ask(q) } finally { container.backgroundJobs.waiting(jobId, false) }
+            return try { lettingGo({ on -> if (on) GenerationService.start(app, TAG) else GenerationService.stop(app, TAG) }) { work.ask(q) } } finally { container.backgroundJobs.waiting(jobId, false) }
         }
 
         return try {
@@ -226,6 +227,8 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         fun engineOf(spec: ModelSpec) = engines.getOrPut(spec.id) { container.engineProvider.engineFor(spec)!! }
         val generators = HashMap<String, EngineGenerator>()
         fun generatorOf(spec: ModelSpec) = generators.getOrPut(spec.id) { EngineGenerator(engineOf(spec), spec.modelPath, spec.contextWindow) }
+        // How long the run stood still because Android had stopped work out of sight. It isn't the run's own time.
+        var stood = 0L
 
         // Every document the steps work from, found before the first step: a run that would have to stop
         // halfway for a missing one does not start.
@@ -286,6 +289,15 @@ class LoopRunner(private val container: AppContainer, context: Context) {
             },
             course = { step -> course.after(step, nameOf(ask.graph.node(step.nodeId), step.role)) },
             // Nobody saw a run sheet for a run that started by itself, so it asks when it gets there.
+            now = { System.currentTimeMillis() - stood },
+            mayGoOn = {
+                // A run that started by itself has nobody to open the app for it, so it goes on for as long as it is let.
+                if (ask.attended && container.backgroundTime.usedUp.value) {
+                    val from = System.currentTimeMillis()
+                    container.backgroundTime.whenAllowed()
+                    stood += System.currentTimeMillis() - from
+                }
+            },
             mayUse = if (ask.attended) null else { use -> hold(LoopQuestion.Step(use)).also { record.asked(use, it) } },
         ).run(
             graph = ask.graph, objective = ask.objective, params = ask.params, budget = ask.budget,

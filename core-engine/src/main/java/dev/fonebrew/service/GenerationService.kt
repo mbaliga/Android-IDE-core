@@ -61,6 +61,16 @@ class GenerationService : Service() {
         return START_NOT_STICKY
     }
 
+    /**
+     * Android's daily hours for this kind of work are used up. It closes the whole app when this isn't
+     * answered by stopping, within seconds. The work itself pauses at its next step ([dev.fonebrew.data.BackgroundTime]).
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        (application as? dev.fonebrew.FonebrewApp)?.containerOrNull?.backgroundTime?.ranOut()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     /** Swiped away in Recents while an answer was being written: an incognito chat ends with the task. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         (application as? dev.fonebrew.FonebrewApp)?.containerOrNull?.incognito?.close()
@@ -89,6 +99,16 @@ class GenerationService : Service() {
 
         fun start(context: Context, who: String = "chat") {
             synchronized(holders) { holders += who; waiting++ }
+            ask(context)
+        }
+
+        /** The app is open again after Android stopped this: whoever still works gets it back. */
+        fun again(context: Context) {
+            synchronized(holders) { if (holders.isEmpty()) return; waiting++ }
+            ask(context)
+        }
+
+        private fun ask(context: Context) {
             val intent = Intent(context, GenerationService::class.java)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

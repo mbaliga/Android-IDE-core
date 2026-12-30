@@ -28,7 +28,9 @@ open class FonebrewApp : Application() {
         // Don't let an init failure brick the process silently — record it and let MainActivity recover.
         try {
             container = AppContainer(this)
-            container.let { dev.fonebrew.service.WorkNoticePoster(this, it.sessionStore.finishedNotices, it.backgroundJobs, it.agentReview, it.generationStatus, it.copiesByItself.kept).start(it.workScope) }
+            container.let { dev.fonebrew.service.WorkNoticePoster(this, it.sessionStore.finishedNotices, it.backgroundJobs, it.agentReview, it.generationStatus, it.copiesByItself.kept,
+                it.backgroundTime.usedUp, { it.downloadCenter.holding },
+            ) { if (it.backgroundTime.startsAfresh()) { dev.fonebrew.service.GenerationService.again(this); it.downloadCenter.release() } }.start(it.workScope) }
             container.copiesByItself.schedule()
             container.gitCopiesByItself.schedule()
             // A video a provider was making when the app closed. With none waiting, this reaches nobody.

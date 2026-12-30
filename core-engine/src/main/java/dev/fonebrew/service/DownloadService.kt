@@ -64,6 +64,13 @@ class DownloadService : Service() {
         return START_NOT_STICKY
     }
 
+    /** As in [GenerationService.onTimeout]. What has come in so far is kept, and the rest follows when the app is opened. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        (application as? FonebrewApp)?.containerOrNull?.let { it.downloadCenter.holdAll(); it.backgroundTime.ranOut() }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()

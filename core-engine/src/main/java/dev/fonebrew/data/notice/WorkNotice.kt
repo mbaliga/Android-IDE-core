@@ -46,6 +46,24 @@ object WorkNotices {
         if (job.kind == "loop") WorkNotice(job.label, "It waits for your yes or no.", "Something needs you", WorkNotice.Opens.LOOPS)
         else WorkNotice("The agent is asking you", "It waits for your yes or no.", "Something needs you", WorkNotice.Opens.PROJECTS)
 
+    /** Android's time for work out of sight is up. Null when nothing was going on that needs the person back. */
+    fun paused(jobs: List<BackgroundJobs.Job>, answering: Boolean, downloading: Boolean): WorkNotice? {
+        val going = jobs.filter { it.finishedAt == null && !it.waiting }
+        val opens = when {
+            going.any { it.kind == "agent-project" } -> WorkNotice.Opens.PROJECTS
+            going.any { it.kind == "loop" } -> WorkNotice.Opens.LOOPS
+            going.any { it.kind == "agent" } -> WorkNotice.Opens.AGENT
+            going.isNotEmpty() || answering || downloading -> WorkNotice.Opens.CHAT
+            else -> return null
+        }
+        return WorkNotice(
+            "Open Fonebrew to go on",
+            "Android lets an app work out of sight for about six hours a day, and those are used up. " +
+                (if (going.isEmpty() && !answering) "The download" else "The work") + " goes on from where it is when you open the app.",
+            "Work has paused", opens,
+        )
+    }
+
     /** Only when it starts going wrong: a copy that keeps failing says so once, not every few hours. */
     fun copyFailed(before: String?, after: String?): WorkNotice? =
         if (before != null || after == null) null
