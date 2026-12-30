@@ -32,6 +32,7 @@ import dev.fonebrew.domain.project.ProjectAgentRepo
 import dev.fonebrew.domain.project.ProjectEditApplier
 import dev.fonebrew.domain.project.ProjectGit
 import dev.fonebrew.domain.project.ProjectWork
+import dev.fonebrew.domain.project.RunChanges
 import dev.fonebrew.domain.project.WorkOrders
 import dev.fonebrew.domain.record.ApprovalDecision
 import dev.fonebrew.domain.record.FileAct
@@ -84,7 +85,7 @@ class ProjectWorkTest {
 
     private fun go(
         vararg replies: String,
-        orders: WorkOrders = WorkOrders(true, PracticeProject.TEST_COMMAND, "phone", true, true),
+        orders: WorkOrders = WorkOrders(true, PracticeProject.TEST_COMMAND, "termux", true, true),
         gate: ConsentGate = ConsentGate.DENY_ALL,
         notMine: Set<String> = emptySet(),
         budgets: AgentBudgets = AgentBudgets(),
@@ -92,10 +93,11 @@ class ProjectWorkTest {
         phone: Boolean = false,
         objective: String = PracticeProject.OBJECTIVE,
         onAsk: (TurnLimits) -> Unit = {},
+        done: RunChanges = RunChanges(),
     ): SessionOutcome = runBlocking {
         val files = PrivateProjectWorkspace("p", dir)
         val view = AgentWorkspace(ProjectAgentRepo(files), budgets)
-        work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, shell, { me }, orders, notMine, { drafts.get(it) != null })
+        work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, shell, { me }, orders, notMine, { drafts.get(it) != null }, done)
         var i = 0
         val turns = object : AgentTurnSource {
             override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply { told = messages.map { it.text }; asked = limits; onAsk(limits); return TurnReply(replies[minOf(i++, replies.size - 1)], usage) }
@@ -325,5 +327,81 @@ class ProjectWorkTest {
         val o = go(tool("replace_in_file", "path" to "price.sh", body = "$old\n---\n$old\n=======\necho \$((price * (100 - off) / 100))"), tool("run_tests"), tool("finish", "summary" to "x"))
         assertEquals(CallStatus.OK, o.steps[0].calls.single().status)
         assertEquals(true, work.lastTestPassed)
+    }
+
+    private val here = WorkOrders(true, PracticeProject.TEST_COMMAND, "phone", true, true)
+
+    @Test fun `on this phone the tests are asked for again after every change, and the question says what they can reach`() {
+        val asked = ArrayList<ConsentRequest>()
+        fun change(n: Int) = tool("write_file", "path" to "notes$n.txt", body = "note $n")
+        go(tool("run_tests"), change(1), tool("run_tests"), change(2), tool("run_tests"), tool("finish", "summary" to "x"),
+            orders = here, gate = { asked += it; true }, budgets = AgentBudgets(maxSteps = 6))
+        assertEquals(listOf("run_tests", "run_tests"), asked.map { it.tool })
+        val q = asked.first().asking!!
+        assertTrue(q.what!!.contains(PracticeProject.TEST_COMMAND) && q.what!!.contains("On this phone"))
+        assertTrue(q.why!!, q.why!!.contains("just written") && q.why!!.contains("your chats included"))
+    }
+
+    @Test fun `on this phone a no to the tests means they don't run`() {
+        go(tool("write_file", "path" to "a.txt", body = "x"), tool("run_tests"), tool("finish", "summary" to "x"), orders = here)
+        assertTrue(ran.isEmpty())
+    }
+
+    @Test fun `a command may have brought other code in, so the next tests are asked for`() {
+        val asked = ArrayList<String>()
+        go(tool("run_command", body = "echo hi"), tool("run_tests"), tool("run_tests"), tool("finish", "summary" to "x"), orders = here, gate = { asked += it.tool; true }, budgets = AgentBudgets(maxSteps = 4))
+        assertEquals(listOf("run_command", "run_tests"), asked)
+    }
+
+    @Test fun `a run cut off by Android can be looked at, put back and gone on with`() {
+        val file = LastRunFile(File(dir.parentFile, "agent-run.json"))
+        lateinit var c: RunChanges
+        fun write(x: RunChanges) = file.write(LastRun("p", "Fix it", "m", true, here, 12, null, false, "agent/fix-it", x))
+        c = RunChanges(saved = ::write)
+        val before = File(dir, "test.sh").readText()
+        go(tool("write_file", "path" to "test.sh", body = "exit 0"), tool("write_file", "path" to "new.txt", body = "new"), budgets = AgentBudgets(maxSteps = 2), done = c)
+
+        // The app is gone; this is what the next start finds.
+        val r = file.read()!!
+        assertEquals(null, r.ended)
+        assertEquals("agent/fix-it", r.branch)
+        assertEquals(here, r.orders)
+        assertEquals(listOf("new.txt", "test.sh"), r.changes.all().effective.map { it.path }.sorted())
+        assertEquals(setOf("test.sh", "new.txt"), r.changes.uncommitted)
+        val applier = ProjectEditApplier(PrivateProjectWorkspace("p", dir), drafts, saveOpenBuffers = true)
+        assertTrue(r.changes.keep(dev.fonebrew.domain.diff.ChangeSet(emptyList()), applier).all { it is ProjectEditApplier.Result.Applied })
+        assertEquals(before, File(dir, "test.sh").readText())
+        assertFalse(File(dir, "new.txt").exists())
+    }
+
+    @Test fun `what a finished run says about itself comes back too`() {
+        val file = LastRunFile(File(dir.parentFile, "agent-run.json"))
+        val changes = RunChanges(mapOf("a" to null, "b" to "old"), mapOf("a" to "new", "b" to null), listOf("b"), listOf("abc"), true)
+        val whole = LastRun("p", "Say \"hi\"", "m", false, here, 9, 250, true, null, changes, LastRun.Ended("Finished", "FINISHED", "Did it", "rec"))
+        file.write(whole)
+        val r = file.read()!!
+        assertEquals(whole.ended, r.ended); assertEquals(250L, r.maxSpendMinor); assertEquals(null, r.branch)
+        assertEquals(changes.asFound, r.changes.asFound); assertEquals(changes.now, r.changes.now)
+        assertEquals(listOf("abc"), r.changes.commits); assertEquals(true, r.changes.lastTestPassed)
+        File(dir.parentFile, "agent-run.json").writeText("{ half")
+        assertEquals(null, file.read())
+    }
+
+    @Test fun `a push says where to, which branch and which commits, and never shows a password`() = runBlocking {
+        val config = File(dir, ".git/config")
+        config.appendText("[remote \"origin\"]\n\turl = https://me:secret@git.example.test/me/tool.git\n")
+        File(dir, "a.txt").writeText("a"); git.stage(dir.path, listOf("a.txt")); git.commit(dir.path, "Add a", me)
+        val asked = ArrayList<ConsentRequest>()
+        go(tool("git_push"), tool("finish", "summary" to "x"), gate = { asked += it; false })
+        val what = asked.single().asking!!.what!!
+        assertTrue(what, what.startsWith("To https://git.example.test/me/tool.git\nbranch main") && "2 commits" in what && "Add a" in what)
+        assertFalse("secret" in what)
+        assertTrue(asked.single().asking!!.why!!.contains("isn't there yet"))
+
+        // Once the host has the first commit, only the second is new.
+        val first = git.log(dir.path).last().id
+        File(dir, ".git/refs/remotes/origin").mkdirs(); File(dir, ".git/refs/remotes/origin/main").writeText("$first\n")
+        val o = git.outgoing(dir.path)
+        assertEquals(listOf("Add a"), o.commits.map { it.subject }); assertEquals(1, o.total); assertFalse(o.isNew)
     }
 }

@@ -140,6 +140,8 @@ class ToolSpec(
     val bodySplit: String? = null,
     /** Whether something has happened in this run that a standing yes to this tool didn't cover, so that this call is asked for. */
     val askAgain: () -> Boolean = { false },
+    /** What the person should see when a call to it is asked for, when the call itself doesn't show it. */
+    val asking: suspend (ToolArgs) -> Asking? = { null },
     val execute: suspend (ToolArgs) -> ToolResult,
 )
 
@@ -162,8 +164,14 @@ data class ConsentPolicy(
     }
 }
 
-/** [detail] is what the call carries, whole: the command itself, the new text of a file, the commit message. */
-data class ConsentRequest(val tool: String, val effect: SideEffect, val argsSummary: String, val detail: String? = null)
+/** [what] is what will happen, in full: where to, and with what. [why] is why it is asked, or what a yes lets in. */
+data class Asking(val what: String? = null, val why: String? = null)
+
+/**
+ * [detail] is what the call carries, whole: the command itself, the new text of a file, the commit message.
+ * [asking] is what the tool adds to that from what it knows about the project.
+ */
+data class ConsentRequest(val tool: String, val effect: SideEffect, val argsSummary: String, val detail: String? = null, val asking: Asking? = null)
 
 /** Asked once per call for a [Consent.PER_CALL] tool. The default refuses everything. */
 fun interface ConsentGate {

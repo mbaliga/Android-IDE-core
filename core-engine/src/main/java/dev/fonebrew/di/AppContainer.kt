@@ -779,6 +779,7 @@ class AppContainer(context: Context) {
                 if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "agent-project")
                 else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "agent-project")
             },
+            lastRun = dev.fonebrew.data.project.LastRunFile(java.io.File(context.applicationContext.filesDir, "projects/agent-run.json")), projectOf = projectRegistry::find,
         )
     }
 

@@ -159,7 +159,7 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
                 project, objective.trim(), id, cloud.isEmpty(),
                 WorkOrders(choices.withoutAsking, test.trim().ifEmpty { null }, target, choices.withoutAsking, choices.withoutAsking),
                 choices.ownBranch,
-                AgentBudgets(maxSteps = steps, maxContextBytes = 2_000_000, maxSpendMinor = if (cloud.isEmpty()) null else choices.spendLimitMinor),
+                AgentBudgets(maxSteps = steps, maxContextBytes = ProjectAgentWork.MAX_CONTEXT_BYTES, maxSpendMinor = if (cloud.isEmpty()) null else choices.spendLimitMinor),
                 askJudge = choices.askJudge,
             ),
         )
@@ -214,7 +214,8 @@ private fun AllowPanel(r: ConsentRequest, orders: WorkOrders?, onAnswer: (Boolea
         else -> "May it use ${r.tool}?"
     }
     Text(what, style = MaterialTheme.typography.titleSmall)
-    val said = when (r.tool) {
+    r.asking?.why?.let { Hint(it) }
+    val said = r.asking?.what ?: when (r.tool) {
         ProjectWork.TEST -> orders?.testCommand
         ProjectWork.WRITE, ProjectWork.REPLACE, ProjectWork.DELETE -> null
         else -> r.detail
@@ -276,6 +277,7 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     WireButton(if (steps) "Hide the steps" else "Show the steps", onClick = { steps = !steps })
     if (steps) AgentRunLogView(engineOf(now), emptyList(), now.steps, now.totals, o.words, money())
     Spacer(Modifier.height(8.dp))
+    if (o.stop != dev.fonebrew.domain.agent.StopReason.FINISHED && !o.undone) { HylePill("Go on from here", onClick = { work.goOn() }); Spacer(Modifier.height(8.dp)) }
     HylePill("Ask for something else", secondary = true, onClick = { work.clear(); c.refresh() })
 
     if (looking) WholePage({ looking = false }) {

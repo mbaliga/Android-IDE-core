@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.project
 
+import dev.fonebrew.domain.agent.Asking
 import dev.fonebrew.domain.agent.ParamSpec
 import dev.fonebrew.domain.agent.RepoEntry
 import dev.fonebrew.domain.agent.RepoOutcome
@@ -148,13 +149,16 @@ object ProjectGitTools {
     }
 
     /** Seeing where the branch stands, and exchanging it with its remote; every exchange is asked for. */
-    fun registerSharing(registry: ToolRegistry, git: ProjectGit, projectPath: String, identity: () -> Identity?): ToolRegistry {
+    fun registerSharing(registry: ToolRegistry, git: ProjectGit, projectPath: String, identity: () -> Identity?, onPulled: () -> Unit = {}): ToolRegistry {
         registry.register(ToolSpec("git_status", SideEffect.READ_LOCAL, "show the branch, ahead/behind, changed files and any unfinished merge") { _ ->
             guard { val s = git.status(projectPath); ToolResult.ok("branch ${s.branch ?: "(detached)"}, ${s.files.size} changed", render(s)) }
         })
-        registry.register(ToolSpec("git_pull", SideEffect.NETWORK, "fetch and bring the current branch up to date (merges if diverged)") { _ ->
+        registry.register(ToolSpec("git_pull", SideEffect.NETWORK, "fetch and bring the current branch up to date (merges if diverged)", asking = {
+            val o = git.outgoing(projectPath)
+            Asking("From ${o.address}\ninto ${o.branch}", "It fetches what is new there and joins it with the files here.")
+        }) { _ ->
             guard {
-                when (val r = git.pull(projectPath, identity = identity())) {
+                when (val r = git.pull(projectPath, identity = identity()).also { onPulled() }) {
                     PullResult.UpToDate -> ToolResult.ok("already up to date")
                     is PullResult.FastForwarded -> ToolResult.ok("fast-forwarded to ${r.head.take(10)}")
                     is PullResult.Merged -> ToolResult.ok("merged cleanly as ${r.head.take(10)}")
@@ -162,7 +166,9 @@ object ProjectGitTools {
                 }
             }
         })
-        registry.register(ToolSpec("git_push", SideEffect.NETWORK, "push the current branch to its remote (never forced)") { _ ->
+        registry.register(ToolSpec("git_push", SideEffect.NETWORK, "push the current branch to its remote (never forced)", asking = {
+            git.outgoing(projectPath).let { Asking(it.inFull(), if (it.isNew) "The branch isn't there yet, so this makes it." else null) }
+        }) { _ ->
             guard { git.push(projectPath); ToolResult.ok("pushed") }
         })
         return registry

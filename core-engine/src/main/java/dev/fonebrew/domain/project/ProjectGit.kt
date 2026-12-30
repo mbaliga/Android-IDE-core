@@ -168,15 +168,30 @@ class ProjectGit(
     /** The checked-out branch's history, newest first; empty when nothing has been committed yet. */
     suspend fun log(path: String, limit: Int = 100): List<CommitLine> = repo(path) { r ->
         if (r.refs.resolve("HEAD") == null) return@repo emptyList()
-        r.log("HEAD", LogOptions(limit = limit)).map { e ->
-            CommitLine(
-                id = e.id.hex,
-                subject = e.commit.message.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "No message",
-                author = e.commit.author.name,
-                atMs = e.commit.author.epochSeconds * 1000,
-                isMerge = e.commit.parents.size > 1,
-            )
-        }
+        r.log("HEAD", LogOptions(limit = limit)).map(::lineOf)
+    }
+
+    private fun lineOf(e: dev.fonebrew.domain.gitcore.LogEntry) = CommitLine(
+        id = e.id.hex,
+        subject = e.commit.message.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "No message",
+        author = e.commit.author.name,
+        atMs = e.commit.author.epochSeconds * 1000,
+        isMerge = e.commit.parents.size > 1,
+    )
+
+    /** An address someone put a password in is shown without it. */
+    private fun withoutSecret(url: String): String = url.replace(Regex("^(https?://)[^/@]*@"), "$1")
+
+    /** What a push of the current branch would send, and where to. */
+    suspend fun outgoing(path: String, remote: String = "origin", limit: Int = 20): Outgoing = repo(path) { r ->
+        val branch = r.currentBranch() ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached; check out a branch to push")
+        val address = r.config.remoteUrl(remote) ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "this project has no address to push to yet")
+        val head = r.headCommitId()
+        val there = r.refs.resolve("refs/remotes/$remote/$branch")
+        // A branch the host doesn't have yet brings everything the host has on no other branch.
+        val known = there?.let(::listOf) ?: r.refs.list("refs/remotes/$remote/").keys.filterNot { it.endsWith("/HEAD") }.mapNotNull(r.refs::resolve)
+        val all = if (head == null) emptyList() else r.log(listOf(head), LogOptions(limit = 1_000, hide = known))
+        Outgoing(withoutSecret(address), branch, isNew = there == null, commits = all.take(limit).map(::lineOf), total = all.size)
     }
 
     suspend fun branches(path: String): BranchList = repo(path) { r ->
@@ -400,6 +415,16 @@ data class ProjectStatus(
     val operation: PendingOperation?,
 ) {
     val isClean: Boolean get() = files.none { it.staged != null || (it.unstaged != null && it.unstaged != Change.UNTRACKED) }
+}
+
+/** What a push would send: [total] commits, the newest of them in [commits]. */
+data class Outgoing(val address: String, val branch: String, val isNew: Boolean, val commits: List<CommitLine>, val total: Int) {
+    fun inFull(): String = buildString {
+        append("To ").append(address).append("\nbranch ").append(branch).append("\n\n")
+        append(if (total == 0) "No new commits" else if (total == 1) "1 commit" else "$total commits")
+        for (c in commits) append('\n').append(c.id.take(8)).append("  ").append(c.subject)
+        if (total > commits.size) append("\nand ${total - commits.size} more")
+    }
 }
 
 /** One commit as a list shows it. */

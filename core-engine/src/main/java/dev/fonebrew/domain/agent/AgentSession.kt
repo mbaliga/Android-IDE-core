@@ -211,7 +211,7 @@ class AgentSession(
                         val allowed = when (consent) {
                             Consent.AUTO -> true
                             Consent.DENY -> false
-                            Consent.PER_CALL -> gate.approve(ConsentRequest(v.spec.name, v.spec.effect, argsSummary, raw.body)).also { yes ->
+                            Consent.PER_CALL -> gate.approve(ConsentRequest(v.spec.name, v.spec.effect, argsSummary, raw.body, about(v))).also { yes ->
                                 val said = if (yes) ApprovalDecision.ALLOWED_ONCE else ApprovalDecision.REFUSED
                                 observer.onEvent(RunEvent.Approval(v.spec.name, v.spec.effect.name.lowercase(), argsSummary, said, step = n))
                             }
@@ -283,6 +283,15 @@ class AgentSession(
             changeSet = workspace.changeSet(), summary = workspace.finishSummary,
             filesRead = workspace.filesRead, totals = totals,
         )
+    }
+
+    /** A question is still asked when what belongs beside it can't be found. */
+    private suspend fun about(v: ToolRegistry.Validated.Ok): Asking? = try {
+        v.spec.asking(v.args)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     /** Runs what [opening] names, if it may run without a question, and gives back what the model is told of it. */
