@@ -165,7 +165,7 @@ controls; it presents material whose physics you read for yourself.
 | BPMN serialisation | `domain/bpmn/{BpmnGraph,BpmnArchive}` | loops as BPMN 2.0 XML with `<fonebrew:meta>`; DI bounds; round-trip tested |
 | Progressive disclosure | `domain/disclosure/Disclosure` | CORE/STUDIO/POWER tiers; mandatory surfaces can't be hidden |
 | SD image generation | `sdengine/`, `inference/image/SdImageEngine` | DreamShaper8 / SD1.5 / SDXL-Turbo |
-| Cloud image generation | `inference/image/{GptImage1,StabilitySD3,ImagenEngine}` | watched |
+| Cloud image generation | `inference/image/CloudImageEngines.kt (OpenAI, Google Gemini, Stable Diffusion by Comfy)` | watched |
 | Downloads | `data/{ModelDownloader,DownloadCenter,DownloadResume,DownloadService}` | HTTP Range resume, FGS, notification |
 | Tree backup (Git) | `data/GitBackup`, `domain/sync/TreeArchive` | push/pull; open tree format; conflict-free union |
 | Git host layer | `domain/git/GitContentsApi`, `data/GitHostStore`, `data/GitTransport` | GitHub + Gitea/Forgejo; PAT in Keystore |

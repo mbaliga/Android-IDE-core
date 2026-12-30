@@ -81,9 +81,12 @@ class ApkInstaller(
             return
         }
 
+        var fromTheStart = false
         withContext(Dispatchers.IO) {
             try {
                 client.newCall(request).execute().use { response ->
+                    // What is here doesn't fit the file that is there now, and would be refused every time.
+                    if (response.code == 416 && partBytes > 0 && part.delete()) { fromTheStart = true; return@withContext }
                     if (response.code !in 200..299) {
                         onProgress(Progress(partBytes, 0L, error = Trouble.answered("Your Git host", response.code)))
                         return@withContext
@@ -156,6 +159,7 @@ class ApkInstaller(
                 }
             }
         }
+        if (fromTheStart) downloadAndInstall(url, fileName, headers, build, onProgress)
     }
 
     /** What the install gate says about [apkFile], without launching anything. */

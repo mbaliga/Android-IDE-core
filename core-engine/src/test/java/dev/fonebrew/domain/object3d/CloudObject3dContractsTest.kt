@@ -26,15 +26,34 @@ class CloudObject3dContractsTest {
         assertEquals("a red teapot", body.getString("prompt"))
     }
 
-    @Test fun `textTo3dCreate against Tripo uses Tripo's own API base`() {
-        val req = CloudObject3dContracts.textTo3dCreate(Object3dCloudProvider.TRIPO, "sk-test-key", "a wooden chair")
-        assertEquals("https://api.tripo3d.ai/openapi/v2/text-to-3d", req.url)
+    @Test fun `Meshy is asked in the shape that goes on working in 2027, and only for the shape`() {
+        val body = JSONObject(CloudObject3dContracts.textTo3dCreate(Object3dCloudProvider.MESHY, "sk-test-key", "a fox").body!!)
+        assertTrue("mode stops working in March 2027", !body.has("mode"))
+        assertEquals(false, body.getBoolean("should_texture"))
+        assertEquals("glb", body.getJSONArray("target_formats").getString(0))
     }
 
-    @Test fun `textTo3dCreate includes an optional art style when provided`() {
-        val req = CloudObject3dContracts.textTo3dCreate(Object3dCloudProvider.MESHY, "sk-test-key", "a fox", artStyle = "low-poly")
+    @Test fun `Tripo is asked at Tripo's own address, in Tripo's own words`() {
+        val req = CloudObject3dContracts.textTo3dCreate(Object3dCloudProvider.TRIPO, "sk-test-key", "a wooden chair")
+        assertEquals("https://openapi.tripo3d.ai/v3/generation/text-to-model", req.url)
         val body = JSONObject(req.body!!)
-        assertEquals("low-poly", body.getString("art_style"))
+        assertEquals("a wooden chair", body.getString("prompt"))
+        assertTrue("Tripo refuses a request with no model", body.getString("model").isNotBlank())
+        assertEquals(false, body.getBoolean("texture"))
+        assertEquals("pbr brings the colours back", false, body.getBoolean("pbr"))
+    }
+
+    @Test fun `words a service won't take are refused before anything is sent`() {
+        assertEquals(null, CloudObject3dContracts.tooLong(Object3dCloudProvider.MESHY, "a".repeat(800)))
+        assertTrue(CloudObject3dContracts.tooLong(Object3dCloudProvider.MESHY, "a".repeat(801))!!.contains("800"))
+        assertEquals(null, CloudObject3dContracts.tooLong(Object3dCloudProvider.TRIPO, "a".repeat(1024)))
+    }
+
+    @Test fun `a Tripo added before is asked at the new address, and an own address is kept`() {
+        assertEquals("https://openapi.tripo3d.ai/v3", Object3dCloudProvider.TRIPO.address("https://api.tripo3d.ai"))
+        assertEquals("https://openapi.tripo3d.ai/v3", Object3dCloudProvider.TRIPO.address(""))
+        assertEquals("https://mine.example", Object3dCloudProvider.TRIPO.address("https://mine.example"))
+        assertEquals("https://api.meshy.ai", Object3dCloudProvider.MESHY.address("https://api.meshy.ai"))
     }
 
     @Test fun `textTo3dCreate rejects a blank apiKey`() {
@@ -60,23 +79,19 @@ class CloudObject3dContractsTest {
     @Test fun `imageTo3dCreate builds a POST carrying the image reference`() {
         val req = CloudObject3dContracts.imageTo3dCreate(Object3dCloudProvider.TRIPO, "sk-test-key", "https://example.com/photo.png")
         assertEquals("POST", req.method)
-        assertEquals("https://api.tripo3d.ai/openapi/v2/image-to-3d", req.url)
+        assertEquals("https://openapi.tripo3d.ai/v3/generation/image-to-model", req.url)
         val body = JSONObject(req.body!!)
-        assertEquals("https://example.com/photo.png", body.getString("image_url"))
+        assertEquals("https://example.com/photo.png", body.getString("input"))
     }
 
     // ---- pollJob --------------------------------------------------------------------------------
 
-    @Test fun `pollJob builds a GET at the mode-appropriate path with no body`() {
-        val req = CloudObject3dContracts.pollJob(Object3dCloudProvider.MESHY, "sk-test-key", "msy_123", Object3dJobMode.TEXT_TO_3D)
-        assertEquals("GET", req.method)
-        assertEquals("https://api.meshy.ai/openapi/v2/text-to-3d/msy_123", req.url)
-        assertEquals(null, req.body)
-    }
-
-    @Test fun `pollJob for IMAGE_TO_3D uses the image-to-3d path segment`() {
-        val req = CloudObject3dContracts.pollJob(Object3dCloudProvider.TRIPO, "sk-test-key", "tp_456", Object3dJobMode.IMAGE_TO_3D)
-        assertEquals("https://api.tripo3d.ai/openapi/v2/image-to-3d/tp_456", req.url)
+    @Test fun `pollJob asks each service for its task, with no body`() {
+        val meshy = CloudObject3dContracts.pollJob(Object3dCloudProvider.MESHY, "sk-test-key", "msy_123")
+        assertEquals("GET", meshy.method)
+        assertEquals("https://api.meshy.ai/openapi/v2/tasks/msy_123", meshy.url)
+        assertEquals(null, meshy.body)
+        assertEquals("https://openapi.tripo3d.ai/v3/tasks/tp_456", CloudObject3dContracts.pollJob(Object3dCloudProvider.TRIPO, "sk-test-key", "tp_456").url)
     }
 
     @Test fun `no request builder ever puts the api key in the URL`() {
@@ -84,7 +99,7 @@ class CloudObject3dContractsTest {
         val urls = listOf(
             CloudObject3dContracts.textTo3dCreate(Object3dCloudProvider.MESHY, apiKey, "a fox").url,
             CloudObject3dContracts.imageTo3dCreate(Object3dCloudProvider.MESHY, apiKey, "https://x/y.png").url,
-            CloudObject3dContracts.pollJob(Object3dCloudProvider.MESHY, apiKey, "msy_1", Object3dJobMode.TEXT_TO_3D).url,
+            CloudObject3dContracts.pollJob(Object3dCloudProvider.MESHY, apiKey, "msy_1").url,
         )
         for (url in urls) assertTrue("URL must not embed the API key: $url", !url.contains(apiKey))
     }

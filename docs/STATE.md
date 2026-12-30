@@ -812,4 +812,13 @@ token's owner); and a free allowance was told by a model's name, so a paid one c
 yesterday's count is gone in the morning, to-dos out of a copy can be moved, a repository picked with another token isn't kept, and a removed model
 isn't shown as a row of letters.
 
+A twenty-third reading found the change before it sound, and two serious faults in places it left alone: services that had moved on. OpenAI and Google have
+shut the picture models Fonebrew came with, so one added in Settings could only fail; both have a current one now, Google's asked through
+`generateContent`, and one added before is moved to it (`ImageProvider.brought`). Stability closed its picture service on 10 December 2026 and Comfy runs
+its models with a key of its own, so the old one says so and its key is never sent there. Tripo was asked at Meshy's paths; it has its own address and
+words now, and Meshy is asked in the shape that goes on after March 2027. Both make the shape without colours, and a text too long for them is
+refused before it is sent. Small ones: a quick model on this phone (SDXL-Turbo) draws in 4 steps without guidance, a half download the host no longer
+accepts starts again, a loop that failed says so on the watch, the speed test says that it ends an answer, and flashing a board says that nothing was
+read back. None of the services has been asked with a real key.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

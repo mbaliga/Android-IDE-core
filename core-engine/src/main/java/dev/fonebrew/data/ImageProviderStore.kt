@@ -3,6 +3,7 @@ package dev.fonebrew.data
 import android.content.Context
 import dev.fonebrew.domain.image.ImageProvider
 import dev.fonebrew.domain.image.ImageProviderKind
+import dev.fonebrew.domain.image.brought
 import dev.fonebrew.security.KeystoreSecret
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,7 +69,7 @@ class ImageProviderStore(context: Context) {
                     .getOrDefault(ImageProviderKind.OPENAI_IMAGE),
                 baseUrl = o.getString("baseUrl"),
                 model = o.getString("model"),
-            )
+            ).brought()
         }
         return out.sortedBy { it.displayName.lowercase() }
     }

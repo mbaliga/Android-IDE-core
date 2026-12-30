@@ -39,7 +39,7 @@ class SdImageEngine(
         val out = store.newPath("png")
         val ok = nativeSdTxt2Img(
             handle, prompt, params.negativePrompt, params.steps,
-            params.size, params.size, params.seed ?: -1L, out,
+            params.size, params.size, params.seed ?: -1L, params.guidance ?: -1f, out,
         )
         check(ok) { "image generation failed" }
         out
@@ -62,6 +62,7 @@ class SdImageEngine(
         width: Int,
         height: Int,
         seed: Long,
+        guidance: Float,
         outPath: String,
     ): Boolean
 

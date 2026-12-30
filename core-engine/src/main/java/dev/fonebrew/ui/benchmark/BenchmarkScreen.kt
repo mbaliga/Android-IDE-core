@@ -147,7 +147,7 @@ private fun SetupPanel(
     val willUnload = spec != null && controller.wouldUnloadResidentModel(spec)
     if (willUnload) {
         Text(
-            "A chat has a model open. It is closed first, and opens again when you go on with that chat.",
+            "A chat has a model open. It is closed first, which ends an answer it is still writing. It opens again when you go on with that chat.",
             style = MaterialTheme.typography.bodySmall,
         )
     }

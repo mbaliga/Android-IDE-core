@@ -110,7 +110,7 @@ class Object3dProviderStore(context: Context) {
                 id = o.getString("id"),
                 displayName = o.getString("displayName"),
                 kind = kind,
-                baseUrl = o.optString("baseUrl").ifBlank { kind.apiBaseUrl },
+                baseUrl = kind.address(o.optString("baseUrl")),
             )
         }
         return out.sortedBy { it.displayName.lowercase() }

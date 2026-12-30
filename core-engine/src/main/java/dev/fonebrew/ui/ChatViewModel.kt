@@ -2274,7 +2274,7 @@ class ChatViewModel(
                     engines.unloadLocalModel()
                     val engine = dev.fonebrew.inference.image.SdImageEngine(sdModel.path, imageStore)
                     try {
-                        engine.generate(prompt, ImageParams(size = 512, steps = 20)) to "sd:${sdModel.name}"
+                        engine.generate(prompt, ImageParams.onPhone(sdModel.path)) to "sd:${sdModel.name}"
                     } finally {
                         engine.release()
                     }

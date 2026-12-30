@@ -18,7 +18,30 @@ enum class ImageProviderKind(
     val defaultBaseUrl: String,
     val defaultModel: String,
 ) {
-    OPENAI_IMAGE("OpenAI (gpt-image-1)", "https://api.openai.com/v1", "gpt-image-1"),
-    STABILITY("Stability AI (SD3)", "https://api.stability.ai", "sd3.5-large"),
-    GEMINI_IMAGE("Google Imagen", "https://generativelanguage.googleapis.com", "imagen-3.0-generate-002"),
+    OPENAI_IMAGE("OpenAI", "https://api.openai.com/v1", "gpt-image-2.6-flare"),
+    STABILITY("Stable Diffusion 3.5, by Comfy", "https://stability.comfy.org", "sd3.5-large"),
+    GEMINI_IMAGE("Google Gemini", "https://generativelanguage.googleapis.com", "gemini-nano-banana-2.1"),
 }
+
+private val OLD_NAMES = setOf("OpenAI (gpt-image-1)", "Google Imagen")
+private val CLOSED_AT_OPENAI = setOf("dall-e-2", "dall-e-3", "gpt-image-1")
+
+/**
+ * The same provider with a model it still answers to. OpenAI and Google have shut the ones Fonebrew first came
+ * with, so one that was added then can't make a picture any more. The key and the company stay the same.
+ */
+fun ImageProvider.brought(): ImageProvider {
+    val shut = when (kind) {
+        ImageProviderKind.OPENAI_IMAGE -> model in CLOSED_AT_OPENAI
+        ImageProviderKind.GEMINI_IMAGE -> model.startsWith("imagen-")
+        ImageProviderKind.STABILITY -> false
+    }
+    if (!shut) return this
+    return copy(model = kind.defaultModel, displayName = if (displayName in OLD_NAMES) kind.label else displayName)
+}
+
+/** Why this one can't be asked at all, or null. Another company took the service over, so the key isn't sent on to it. */
+fun ImageProvider.closed(): String? =
+    if (kind == ImageProviderKind.STABILITY && baseUrl.contains("api.stability.ai", ignoreCase = true))
+        "Stability AI closed this service on 10 December 2026. Comfy runs its models now and wants its own key. Remove $displayName in Settings, Models, and add Comfy."
+    else null

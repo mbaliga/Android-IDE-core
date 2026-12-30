@@ -160,7 +160,7 @@ class ImagesViewModel(
                 try {
                 engineProvider.unloadLocalModel()
                 val engine = SdImageEngine(modelPath, imageStore)
-                runCatching { engine.generate(text, ImageParams(size = 512, steps = 20)) }
+                runCatching { engine.generate(text, ImageParams.onPhone(modelPath)) }
                     .onSuccess { setTile(SD_LOCAL_ID) { t -> t.copy(generating = false, path = it) }; refreshGallery() }
                     .onFailure { setTile(SD_LOCAL_ID) { t -> t.copy(generating = false, error = dev.fonebrew.domain.net.Trouble.of(it, "The picture couldn't be made. Try again.")) } }
                 engine.release()

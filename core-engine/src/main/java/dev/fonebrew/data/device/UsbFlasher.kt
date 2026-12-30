@@ -148,7 +148,7 @@ class UsbFlasher(private val context: Context) {
             val pages = IntelHex.pages(image, pageSize = part.flashPageSize)
             onProgress("Writing ${image.size} bytes to the ${part.name}")
             stk.program(pages)
-            onProgress("Done. ${image.size} bytes are on the ${part.name}.")
+            onProgress("Sent. The ${part.name} took all ${image.size} bytes. They weren't read back to check them.")
         }
     }.onFailure { if (it is CancellationException) throw it }
 

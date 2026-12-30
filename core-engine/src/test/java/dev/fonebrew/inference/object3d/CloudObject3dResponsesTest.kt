@@ -56,6 +56,19 @@ class CloudObject3dResponsesTest {
         assertEquals("https://tripo3d.ai/x.glb", TripoResponses.downloadUrl(json))
     }
 
+    @Test fun `meshy's newer answer keeps the file under output`() {
+        val json = JSONObject().put("output", JSONObject().put("model_urls", JSONObject().put("glb", "https://assets.meshy.ai/y.glb")))
+        assertEquals("https://assets.meshy.ai/y.glb", MeshyResponses.downloadUrl(json))
+    }
+
+    @Test fun `tripo's newer answer names the file model_url and says why it failed`() {
+        val done = JSONObject().put("data", JSONObject().put("output", JSONObject().put("model_url", "https://cdn.tripo3d.ai/y.glb")))
+        assertEquals("https://cdn.tripo3d.ai/y.glb", TripoResponses.downloadUrl(done))
+        val failed = JSONObject().put("data", JSONObject().put("status", "expired").put("error_message", "too late"))
+        assertEquals(PollStatus.FAILED, TripoResponses.status(failed))
+        assertEquals("too late", TripoResponses.error(failed))
+    }
+
     @Test fun `unresolvable fields return null rather than throwing`() {
         val empty = JSONObject()
         assertNull(MeshyResponses.providerJobId(empty))
