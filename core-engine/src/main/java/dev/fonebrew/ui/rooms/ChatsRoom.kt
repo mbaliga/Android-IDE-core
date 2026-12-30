@@ -230,6 +230,12 @@ fun ChatsRoom(
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (several == null) 104.dp else 160.dp),
                     verticalArrangement = Arrangement.spacedBy(if (tab == ChatsTab.IMAGES) 20.dp else 2.dp),
                 ) {
+                    if (tab == ChatsTab.ARCHIVED) item(key = "archived") {
+                        Text(
+                            "Hidden from your list. They are still on this phone, in search and in the copies you save.",
+                            style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
                     when (tab) {
                         ChatsTab.IMAGES -> items(imageNodes, key = { it.id }) { node ->
                             ImageRow(

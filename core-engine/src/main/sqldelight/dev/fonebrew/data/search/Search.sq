@@ -140,7 +140,7 @@ SELECT count(*) FROM conv_projection;
 -- match without touching its last-activity timestamp, so an updated_at-only comparison would
 -- leave those edits invisible to search until the next cold rebuild.
 selectIndexStamps:
-SELECT p.conv_id, p.updated_at, p.projection_version,
+SELECT p.conv_id, p.updated_at, p.projection_version, p.title_raw,
        f.starred, f.archived, f.project_id, f.model_ids,
        f.turn_count, f.branch_count, f.has_image, f.has_code, f.cost_minor,
        f.lineage_parent, f.lineage_kind, f.chapter_count, f.compaction_count

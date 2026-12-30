@@ -86,6 +86,13 @@ class SearchProjectorTest {
         assertEquals("the actual answer", row.snippetRaw)
     }
 
+    @Test fun `a chat is found under the name it was given`() {
+        val tree = MessageTree(listOf(node("u1", null, Role.USER, "hello", 1L)))
+        fun title(names: Map<String, String>) = SearchProjector.project(tree, emptySet(), emptySet(), emptyMap(), emptyMap(), names = names).single().titleRaw
+        assertEquals("Tax 2026", title(mapOf("u1" to "Tax 2026")))
+        assertEquals(title(emptyMap()), title(mapOf("u1" to " ", "u2" to "Other")))
+    }
+
     @Test fun `falls back to the user turn when there is no assistant turn yet`() {
         val tree = MessageTree(listOf(node("u1", null, Role.USER, "question only", 1L)))
         val row = SearchProjector.project(tree, emptySet(), emptySet(), emptyMap(), emptyMap()).single()

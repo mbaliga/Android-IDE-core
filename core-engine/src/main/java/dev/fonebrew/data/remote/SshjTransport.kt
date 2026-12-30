@@ -35,7 +35,7 @@ import java.security.PublicKey
  */
 class SshjTransport(
     private val secretProvider: (id: String) -> String?,
-    private val newClient: () -> SSHClient = { SSHClient() },
+    private val newClient: () -> SSHClient = SshSecurity::client,
 ) : RemoteTransport {
 
     private var client: SSHClient? = null
@@ -115,7 +115,7 @@ class SshjTransport(
         }
     }
 
-    override suspend fun shell(onOutput: (ExecChunk) -> Unit): dev.fonebrew.domain.remote.ShellSession =
+    override suspend fun shell(onOutput: (ExecChunk) -> Unit, onEnd: () -> Unit): dev.fonebrew.domain.remote.ShellSession =
         withContext(Dispatchers.IO) {
             val ssh = client ?: error("The connection to the machine is gone. Connect again.")
             val session = ssh.startSession()
@@ -134,6 +134,8 @@ class SshjTransport(
                         if (n > 0) onOutput(ExecChunk(ExecChunk.StdStream.OUT, buf.copyOf(n)))
                     }
                 } catch (_: Exception) { /* channel closed */ }
+                // It ended by itself: `exit`, or the connection went.
+                if (running.get()) onEnd()
             }.apply { isDaemon = true; start() }
 
             object : dev.fonebrew.domain.remote.ShellSession {

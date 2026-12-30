@@ -372,8 +372,10 @@ fun ChatScreen(
     // the lens that has a composer (the share could arrive while Terminal/Tasks is up).
     val intake by viewModel.intake.collectAsState()
     LaunchedEffect(intake) {
-        intake?.text?.let {
-            input = it
+        intake?.let { given ->
+            // What was typed already stays, with this under it.
+            given.text?.takeIf { it.isNotBlank() }?.let { input = if (input.isBlank()) it else input.trimEnd() + "\n\n" + it }
+            given.imageUri?.let(viewModel::addSharedPicture)
             viewModel.consumeIntake()
         }
     }
@@ -589,6 +591,7 @@ fun ChatScreen(
                                     object3dMode = state.object3dMode,
                                     watched = state.answeringInCloud,
                                     deciding = state.deciding,
+                                    summarizing = state.summarizing,
                                 )
                             }
                         }
@@ -732,7 +735,7 @@ fun ChatScreen(
             )
         }
 
-        LaunchedEffect(givenBack) { givenBack?.let { if (input.isBlank()) input = it; viewModel.tookBack() } }
+        LaunchedEffect(givenBack) { givenBack?.let { back -> if (input.isBlank()) input = back else if (back.trim() !in input) input = back.trimEnd() + "\n\n" + input; viewModel.tookBack() } }
 
         if (open.talking) VoiceScreen(viewModel, onClose = { open.talking = false })
 
@@ -864,6 +867,7 @@ fun ChatScreen(
                 },
                 onRate = { g -> if (g == null) viewModel.clearVerdict(step.node.id) else viewModel.setVerdict(step.node.id, g) },
                 onToggleBookmark = { viewModel.toggleMessageBookmark(step.node.id) },
+                onAskDifferently = { viewModel.askDifferently(step.node.id); close() },
                 onBranch = { viewModel.branchFrom(step.node.id); close() },
                 onFork = { viewModel.forkFrom(step.node.id); close() },
                 onSpawn = { viewModel.spawnFrom(step.node.id); close() },
@@ -1703,6 +1707,7 @@ private fun StreamingBubble(
     object3dMode: Boolean = false,
     watched: Boolean = false,
     deciding: Boolean = false,
+    summarizing: Boolean = false,
 ) {
     val c = LocalHyleColors.current
     val said = remember(tokens.size) { Thinking.split(tokens.joinToString("") { it.text }) }
@@ -1711,6 +1716,7 @@ private fun StreamingBubble(
     val waiting = when {
         making != null -> making
         object3dMode -> "Making the 3D object"
+        summarizing -> "Writing the summary"
         deciding -> "Choosing who answers"
         phase == GenPhase.LOADING -> "Getting the model ready. The first time takes longest"
         tokens.isEmpty() -> "Thinking"

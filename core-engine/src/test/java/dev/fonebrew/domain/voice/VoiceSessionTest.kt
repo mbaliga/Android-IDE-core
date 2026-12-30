@@ -91,6 +91,13 @@ class VoiceSessionTest {
         assertEquals(VoicePhase.MUTED, phase)
     }
 
+    @Test fun `a reply spoken after leaving isn't followed by listening`() {
+        session.begin(); val first = ears.heard; first!!.finished("Hello")
+        session.reply("Hi there. ", true); session.leave(); mouth.finishOne()
+        assertEquals(VoicePhase.PAUSED, phase); assertTrue("nothing listens again", ears.heard === first)
+        session.tap(); assertEquals(VoicePhase.LISTENING, phase)
+    }
+
     @Test fun `leaving the app stops listening, ending stops everything`() {
         session.begin(); session.leave()
         assertFalse(ears.open)

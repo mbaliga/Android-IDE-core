@@ -36,7 +36,7 @@ class SshGitTransport(
     private val keys: SshKeyProvider,
     private val hostKeys: HostKeyPolicy,
     private val knownHosts: () -> KnownHosts,
-    private val newClient: () -> SSHClient = { SSHClient() },
+    private val newClient: () -> SSHClient = dev.fonebrew.data.remote.SshSecurity::client,
 ) : GitTransport {
 
     override val displayUrl: String get() = url.display

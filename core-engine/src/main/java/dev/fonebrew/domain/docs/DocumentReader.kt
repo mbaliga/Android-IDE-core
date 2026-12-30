@@ -30,6 +30,8 @@ class DocumentReader(
     } catch (_: java.io.IOException) {
         // PdfBox reports a broken PDF this way too.
         ReadResult.Failed("That file couldn't be read.")
+    } catch (_: RuntimeException) {
+        ReadResult.Failed("That file is damaged, so it can't be read.")
     } catch (_: OutOfMemoryError) {
         ReadResult.Failed("That file is more than this phone has memory for.")
     }

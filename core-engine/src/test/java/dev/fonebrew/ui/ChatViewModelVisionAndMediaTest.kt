@@ -41,6 +41,7 @@ class ChatViewModelVisionAndMediaTest {
         vm.send("what is this?"); settle()
 
         assertEquals("Echo A (dev) can't see images. Switch model or remove the photo.", vm.uiState.value.error)
+        assertTrue("the words go back to the box", !vm.givenBack.value.isNullOrBlank())
         assertTrue(h.nodes().isEmpty())
         assertEquals(0, h.echoA.generateCalls)
         assertTrue("never even loaded the model", h.echoA.loads.isEmpty())

@@ -59,6 +59,47 @@ class ChatViewModelTreeTest {
         assertEquals("the later turns are still in the tree", before, h.nodes())
     }
 
+    @Test fun `a copy opens at its end, and what is asked next goes on from there`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel(); observe(vm); settle()
+        val before = twoTurns(h, vm)
+
+        vm.forkFrom(before.last().id); settle()
+
+        assertEquals(before.map { it.content }, vm.uiState.value.steps.map { it.node.content })
+        assertTrue("it is a chat of its own", vm.uiState.value.steps.none { s -> before.any { it.id == s.node.id } })
+        vm.send("question three"); settle()
+        assertEquals(before.map { it.content } + "question three", h.echoA.prompts.last().map { it.content })
+    }
+
+    @Test fun `a question put differently gives its words back and starts beside the old one`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel(); observe(vm); settle()
+        val before = twoTurns(h, vm)
+
+        vm.askDifferently(before[2].id); settle()
+
+        assertEquals("question two", vm.givenBack.value)
+        assertEquals(before[1].id, h.session.activeLeafId.value)
+        assertEquals(before, h.nodes())
+        vm.askDifferently(before[0].id); settle()
+        assertNull("the first question starts a chat afresh", h.session.activeLeafId.value)
+    }
+
+    @Test fun `a chat found by its words opens on the branch that holds them`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel(); observe(vm); settle()
+        val before = twoTurns(h, vm)
+        vm.branchFrom(before[1].id); settle()
+        h.echoA.script = toks("a newer reply")
+        vm.send("another way"); settle()
+
+        vm.openConversation(before[0].id, words = "second"); settle()
+        assertEquals("second reply", vm.uiState.value.steps.last().node.content)
+        vm.openConversation(before[0].id, words = "question one"); settle()
+        assertEquals("a newer reply", vm.uiState.value.steps.last().node.content)
+    }
+
     @Test fun `sending from a restored node branches - the later history survives beside the new branch`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         val vm = h.newViewModel(); observe(vm); settle()

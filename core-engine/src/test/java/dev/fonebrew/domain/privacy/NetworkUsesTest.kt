@@ -28,6 +28,7 @@ class NetworkUsesTest {
         "data/gitcore/OkHttpGitTransport.kt" to listOf("git"),
         "data/gitcore/SshGitTransport.kt" to listOf("git"),
         "data/remote/SshjTransport.kt" to listOf("ssh"),
+        "data/remote/SshSecurity.kt" to listOf("git", "ssh"),
         "data/DocumentFetcher.kt" to listOf("web-page"),
         "data/loop/OkHttpLoopTransport.kt" to listOf("loop-web"),
         "data/kindle/ApprovedPackageDownloader.kt" to listOf("kindle"),
@@ -46,7 +47,7 @@ class NetworkUsesTest {
     private val opens = Regex(
         """OkHttpClient\(|OkHttpClient\.Builder|\.newCall\(|newEventSource\(|newWebSocket\(|openConnection\(|HttpURLConnection|HttpsURLConnection|""" +
             """\b(Server|Datagram|Multicast|SSL)?Socket\(|SocketFactory\.getDefault|(Async)?(Server)?SocketChannel\.open|DatagramChannel\.open|InetAddress\.(getByName|getAllByName)|""" +
-            """\bWebView\(|DownloadManager\.Request|SSHClient\(|\bWearable\.get|GenerativeModel\(|\.openStream\(\)|LocalSocket\(|LocalServerSocket\(|""" +
+            """\bWebView\(|DownloadManager\.Request|SSHClient\(|SshSecurity(::|\.)client|\bWearable\.get|GenerativeModel\(|\.openStream\(\)|LocalSocket\(|LocalServerSocket\(|""" +
             """NsdManager|WifiP2pManager|BluetoothSocket|createRfcomm|HttpEngine|CronetEngine|java\.net\.http|createSpeechRecognizer\(""",
     )
 

@@ -65,6 +65,7 @@ import dev.fonebrew.ui.chat.SheetHeading
 import dev.fonebrew.ui.chat.SheetRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -88,15 +89,17 @@ class DocumentAdder internal constructor(
 @Composable
 fun rememberDocumentAdder(store: DocumentStore, onAdded: (DocRecord) -> Unit): DocumentAdder {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val here = rememberCoroutineScope()
+    // Reading goes on when somebody leaves this page; the document is then in the list of documents.
+    val scope = (context.applicationContext as dev.fonebrew.FonebrewApp).container.syncScope
     var state by remember { mutableStateOf(DocumentAdder.State()) }
     var job by remember { mutableStateOf<Job?>(null) }
     val added by rememberUpdatedState(onAdded)
     fun take(uri: Uri) {
-        job = scope.launch {
+        job = scope.launch(Dispatchers.Main.immediate) {
             state = DocumentAdder.State(reading = true)
             state = when (val r = store.add(context, uri)) {
-                is AddResult.Added -> { added(r.record); DocumentAdder.State() }
+                is AddResult.Added -> { if (here.isActive) added(r.record); DocumentAdder.State() }
                 is AddResult.Failed -> DocumentAdder.State(problem = r.reason)
             }
         }

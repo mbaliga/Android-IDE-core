@@ -33,10 +33,9 @@ class MainActivity : ComponentActivity() {
         if (CrashRecovery.maybeShowRecovery(this, appLabel = "Fonebrew", style = FonebrewCrashRecoveryStyle)) return
 
         val app = application as FonebrewApp
-        handleIntake(intent)
-        // A recreated activity (rotation, theme switch) is handed its original intent again; a
-        // widget tap must act once, or "New chat" would reset the chat on every rotation.
-        if (savedInstanceState == null) handleWidgetTap(intent)
+        // A recreated activity (rotation, theme switch, closed by Android) is handed its original intent
+        // again. Something shared and a widget tap are acted on once.
+        if (savedInstanceState == null) { handleIntake(intent); handleWidgetTap(intent) }
         val session = app.container.sessionStore
         setContent {
             val modeStr by session.themeMode.collectAsState()
@@ -108,6 +107,8 @@ class MainActivity : ComponentActivity() {
     /** Route shared / selected text (and shared images) into the app (§7). */
     private fun handleIntake(intent: Intent?) {
         intent ?: return
+        // Reopened from Recents, the task's first intent comes back too.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val container = (application as FonebrewApp).container
         when (intent.action) {
             Intent.ACTION_SEND -> {

@@ -254,6 +254,8 @@ data class ChatUiState(
     val canChoose: Boolean = false,
     /** It is choosing right now. */
     val deciding: Boolean = false,
+    /** A summary is being written, for a chat or a branch that starts from one. */
+    val summarizing: Boolean = false,
     /** What is being written now comes from the cloud. */
     val answeringInCloud: Boolean = false,
 ) {
@@ -302,6 +304,8 @@ private data class Transient(
     /** Documents added or taken off since the last message; null while nothing has changed. */
     val documents: List<DocRef>? = null,
     val deciding: Boolean = false,
+    /** A summary is being written, for a chat or a branch that starts from one. */
+    val summarizing: Boolean = false,
     /** The model writing now, which is not the chat's own when this phone chose another. */
     val answering: String? = null,
 )
@@ -957,7 +961,7 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 val leaf = activeLeafId.value
-                val summary = summarizeActivePath(leaf)
+                val summary = summarizeInView(leaf)
                 val parent = leaf?.let { repository.node(it) }
                 val label = interactionModeLabel(mode)
                 val spec = activeModelId.value?.let { registry.byId(it) }
@@ -1011,6 +1015,11 @@ class ChatViewModel(
      * generalized to take an explicit anchor so [spawnFrom] (THREAD_TOPOLOGY_PLAN.md WP2) can reuse
      * the exact same prose pattern for an arbitrary spawn point rather than duplicating it.
      */
+    private suspend fun summarizeInView(leafId: String?): String {
+        transient.value = transient.value.copy(error = null, summarizing = true, genPhase = GenPhase.GENERATING)
+        try { return summarizeActivePath(leafId) } finally { transient.value = transient.value.copy(summarizing = false, genPhase = GenPhase.IDLE) }
+    }
+
     private suspend fun summarizeActivePath(leafId: String? = activeLeafId.value): String {
         val leaf = leafId ?: return "(no conversation yet)"
         val path = repository.tree().pathToRoot(leaf)
@@ -1114,6 +1123,7 @@ class ChatViewModel(
                 choosing = choosing(modelId),
                 canChoose = chooser?.ready() == true,
                 deciding = t.deciding,
+                summarizing = t.summarizing,
                 answeringInCloud = t.genPhase != GenPhase.IDLE && !t.deciding && if (t.imageMode) t.pictureMaker?.cloud == true else if (t.object3dMode) t.object3dScope == Object3dGenScope.CLOUD else (t.answering?.let { registry.byId(it) } ?: spec)?.isOnDevice == false,
             )
         }.stateIn(
@@ -1180,8 +1190,19 @@ class ChatViewModel(
             val bytes = withContext(Dispatchers.IO) {
                 runCatching { appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
             }
+            val before = _pendingAttachments.value.size
             bytes?.let { addPendingAttachmentFromBytes(it) }
+            if (_pendingAttachments.value.size == before) transient.value = transient.value.copy(error = "That picture couldn't be opened.")
         }
+    }
+
+    /** A picture handed over by another app: only what that app itself offers, never a file or a place of ours. */
+    fun addSharedPicture(address: String) {
+        val uri = Uri.parse(address)
+        if (uri.scheme != "content" || uri.authority.orEmpty().startsWith(appContext.packageName)) {
+            transient.value = transient.value.copy(error = "That picture couldn't be opened."); return
+        }
+        addPendingAttachmentFromUri(uri)
     }
 
     internal suspend fun addPendingAttachmentFromBytes(bytes: ByteArray) {
@@ -1194,7 +1215,8 @@ class ChatViewModel(
      *  token cost across providers regardless of source resolution. Decode+scale is real CPU
      *  work on a full-res photo, so this always runs off the main thread (caller is on IO). */
     private fun downscaleAndStore(bytes: ByteArray): String? = runCatching {
-        val original = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val original = dev.fonebrew.data.docs.Upright.of(decoded, dev.fonebrew.data.docs.Upright.turn(bytes.inputStream()))
         val longestEdge = maxOf(original.width, original.height)
         val scaled = if (longestEdge > ATTACHMENT_MAX_EDGE) {
             val scale = ATTACHMENT_MAX_EDGE.toFloat() / longestEdge
@@ -1336,7 +1358,7 @@ class ChatViewModel(
         )
 
     /** Open a conversation from the map: land on the tip of its newest branch. */
-    fun openConversation(rootId: String, at: String = rootId) {
+    fun openConversation(rootId: String, at: String = rootId, words: String = "") {
         if (transient.value.genPhase != GenPhase.IDLE) return
         // Honest "most used" signal for the Conversations room: count the open here, where the
         // user actually opens a chat (on-device only; nothing leaves the device).
@@ -1345,7 +1367,20 @@ class ChatViewModel(
         transient.value = transient.value.copy(documents = null)
         viewModelScope.launch {
             val tree = repository.tree()
-            moveLeaf(tree.descendToLeaf(at) ?: return@launch)
+            val leaf = tree.descendToLeaf(at) ?: return@launch
+            // The newest branch may not be the one that holds the words this was found by.
+            moveLeaf(if (words.isBlank()) leaf else tree.leafSaying(rootId, leaf) { dev.fonebrew.ui.search.InChatFindPresenter.find(listOf("" to it.content), words, dev.fonebrew.ui.search.InChatFindPresenter.FindOptions()).hits.isNotEmpty() })
+            recomputeStatusAsync()
+        }
+    }
+
+    /** A question put differently: its words go back to the box, and the answer to them starts a branch beside the old one. */
+    fun askDifferently(nodeId: String) {
+        if (transient.value.genPhase != GenPhase.IDLE) return
+        viewModelScope.launch {
+            val node = repository.node(nodeId) ?: return@launch
+            moveLeaf(node.parentId)
+            _givenBack.value = node.content
             recomputeStatusAsync()
         }
     }
@@ -1369,7 +1404,8 @@ class ChatViewModel(
         val spoken = spokenNext
         spokenNext = false
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || transient.value.genPhase != GenPhase.IDLE) return
+        if (trimmed.isEmpty()) return
+        if (transient.value.genPhase != GenPhase.IDLE) { _givenBack.value = text; return }
         if (activeLeafId.value == null) carryDraft = true
         pickUp?.let { p -> if (p.draft(_draftKey.value).trim() == trimmed) p.setDraft(_draftKey.value, "") }
         if (dev.fonebrew.ui.components.isShellEscape(trimmed)) { sendShellEscape(trimmed); return }
@@ -1382,11 +1418,11 @@ class ChatViewModel(
             letPhoneChoose(content, _pendingAttachments.value.isNotEmpty(), spoken, trimmed) { spec, v -> spokenNext = spoken; send(text, spec, v) }
             return
         }
-        val spec = chosen ?: activeModelId.value?.let { registry.byId(it) } ?: run { sayNobodyHere(); return }
+        val spec = chosen ?: activeModelId.value?.let { registry.byId(it) } ?: run { sayNobodyHere(); _givenBack.value = trimmed; return }
         // W2: the globe toggle only ever takes effect on a model that actually supports search
         // (defense in depth — the composer chip is already disabled otherwise).
         val webSearchOn = transient.value.webSearchOn && spec.supportsSearch
-        val engine = engines.engineFor(spec, webSearchEnabled = webSearchOn) ?: return // not runnable yet
+        val engine = engines.engineFor(spec, webSearchEnabled = webSearchOn) ?: run { _givenBack.value = trimmed; return } // not runnable yet
 
         // W1: a vision-blind model with pending photos never silently drops them — refuse the
         // send with a visible error instead (plan §Send path). Nothing is inserted.
@@ -1395,12 +1431,14 @@ class ChatViewModel(
             transient.value = transient.value.copy(
                 error = "${spec.displayName} can't see images. Switch model or remove the photo.",
             )
+            _givenBack.value = trimmed
             return
         }
 
         viewModelScope.launch {
             transient.value = transient.value.copy(error = null)
-            if (limitReached(spec)) { sayLimitReached(); return@launch }
+            if (limitReached(spec)) { sayLimitReached(); _givenBack.value = trimmed; return@launch }
+            var kept = false
             try {
                 val parent = activeLeafId.value?.let { repository.node(it) }
                 val metadata = buildMap {
@@ -1421,11 +1459,13 @@ class ChatViewModel(
                     metadata = metadata,
                 )
                 repository.insert(userNode)
+                kept = true
                 embeddingLogger.onMessageInserted(userNode)
                 moveLeaf(userNode.id)
                 clearPendingAttachments()
                 runTurn(spec, engine, userNode, webSearchEnabled = webSearchOn, verdict = verdict)
             } catch (t: Throwable) {
+                if (!kept) _givenBack.value = trimmed
                 transient.value = transient.value.copy(error = Trouble.of(t, NOT_SENT))
             }
         }
@@ -1809,12 +1849,13 @@ class ChatViewModel(
             transient.value = transient.value.copy(
                 error = "None of the voices here can see pictures. Take the photo off, or give one a model that can.",
             )
+            _givenBack.value = text
             return
         }
 
         viewModelScope.launch {
             transient.value = transient.value.copy(error = null)
-            voices.firstOrNull { !it.spec.isOnDevice }?.let { if (limitReached(it.spec)) { sayLimitReached(); return@launch } }
+            voices.firstOrNull { !it.spec.isOnDevice }?.let { if (limitReached(it.spec)) { sayLimitReached(); _givenBack.value = text; return@launch } }
             val parent = activeLeafId.value?.let { repository.node(it) }
             val userNode = Nodes.child(
                 parent, Role.USER, text, System.currentTimeMillis(),
@@ -1840,6 +1881,7 @@ class ChatViewModel(
                 embeddingLogger.onMessageInserted(userNode)
             } catch (t: Throwable) {
                 transient.value = transient.value.copy(error = Trouble.of(t, NOT_SENT))
+                _givenBack.value = text
                 return@launch
             }
             moveLeaf(userNode.id)
@@ -1964,6 +2006,7 @@ class ChatViewModel(
             transient.value = transient.value.copy(
                 error = "Making an image doesn't use a photo. Switch mode or remove the photo.",
             )
+            _givenBack.value = prompt
             return
         }
         viewModelScope.launch {
@@ -1976,6 +2019,7 @@ class ChatViewModel(
                 embeddingLogger.onMessageInserted(userNode)
             } catch (t: Throwable) {
                 transient.value = transient.value.copy(error = Trouble.of(t, NOT_SENT))
+                _givenBack.value = prompt
                 return@launch
             }
             moveLeaf(userNode.id)
@@ -2050,6 +2094,7 @@ class ChatViewModel(
                 embeddingLogger.onMessageInserted(userNode)
             } catch (t: Throwable) {
                 transient.value = transient.value.copy(error = Trouble.of(t, NOT_SENT))
+                _givenBack.value = prompt
                 return@launch
             }
             moveLeaf(userNode.id)
@@ -2820,7 +2865,7 @@ class ChatViewModel(
                 return@launch
             }
             result.nodes.forEach { repository.insert(it) }
-            moveLeaf(result.newRootId)
+            moveLeaf(result.nodes.last().id)
             threadMarkerStore.markLineageSource(
                 newRootId = result.newRootId,
                 srcRootId = srcRootId,
@@ -2849,7 +2894,7 @@ class ChatViewModel(
             if (ancestors.isEmpty()) return@launch
             val now = System.currentTimeMillis()
             try {
-                val prose = summarizeActivePath(nodeId)
+                val prose = summarizeInView(nodeId)
                 val spec = activeModelId.value?.let { registry.byId(it) }
                 val srcExcerpt = ancestors.lastOrNull { it.content.isNotBlank() }?.content.orEmpty()
                 val spawnBridge = dev.fonebrew.domain.bridge.SpawnBridges.build(

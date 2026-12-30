@@ -115,7 +115,10 @@ class VoiceSession(
     fun leave() {
         if (!open) return
         if (state.phase == VoicePhase.LISTENING) { turn++; ears.stop(); state = VoiceState(VoicePhase.PAUSED) }
+        // A reply may be spoken to its end, but nothing listens after it until somebody is back.
+        else if (state.phase == VoicePhase.THINKING || state.phase == VoicePhase.SPEAKING) pauseAfter = true
     }
+    private var pauseAfter = false
 
     /** The reply so far, each time it grows, and once more when it is [finished]. */
     fun reply(text: String, finished: Boolean) {
@@ -137,10 +140,13 @@ class VoiceSession(
 
     private fun next() {
         if (!replyFinished || speaking > 0) return
-        if (muteAfter) { muteAfter = false; turn++; state = VoiceState(VoicePhase.MUTED) } else listen()
+        if (muteAfter) { muteAfter = false; turn++; state = VoiceState(VoicePhase.MUTED) }
+        else if (pauseAfter) { pauseAfter = false; turn++; state = VoiceState(VoicePhase.PAUSED) }
+        else listen()
     }
 
     private fun listen() {
+        pauseAfter = false
         val mine = ++turn
         feed = SentenceFeed()
         speaking = 0

@@ -35,7 +35,8 @@ interface RemoteTransport {
      * sending keystrokes and resizing. Optional — a transport without interactive support may
      * throw [UnsupportedOperationException].
      */
-    suspend fun shell(onOutput: (ExecChunk) -> Unit): ShellSession =
+    /** [onEnd] is called once when the shell ends by itself, never after a close. */
+    suspend fun shell(onOutput: (ExecChunk) -> Unit, onEnd: () -> Unit = {}): ShellSession =
         throw UnsupportedOperationException("interactive shell not supported")
 
     /** Close the session. */

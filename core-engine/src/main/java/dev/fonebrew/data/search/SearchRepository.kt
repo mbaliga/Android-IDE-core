@@ -59,7 +59,7 @@ class SearchRepository(
         val projects = sessionStore.conversationProjects.value
         val ledgerByConversation = ledgerStore.entries().first().groupBy { it.chatId }
         val markersByRoot = threadMarkerStore.markers.first().groupBy { it.rootId }
-        val rows = SearchProjector.project(tree, starred, archived, projects, ledgerByConversation, markersByRoot)
+        val rows = SearchProjector.project(tree, starred, archived, projects, ledgerByConversation, markersByRoot, sessionStore.conversationTitles.value)
         SearchIndexer.reindex(database, rows, nowMillis)
         // LoopStore/TaskStore need no chunked backfill (see SearchIndexer's KDoc on syncLoops/
         // syncTasks) — sync() alone already backfills an empty index in one pass.
@@ -106,10 +106,11 @@ class SearchRepository(
                 ledgerStore.entries(),
             ) { tree, starred, archived, projects, ledger -> ProjectionInputs(tree, starred, archived, projects, ledger) },
             threadMarkerStore.markers,
-        ) { inputs, markers ->
+            sessionStore.conversationTitles,
+        ) { inputs, markers, names ->
             SearchProjector.project(
                 inputs.tree, inputs.starred, inputs.archived, inputs.projects,
-                inputs.ledger.groupBy { it.chatId }, markers.groupBy { it.rootId },
+                inputs.ledger.groupBy { it.chatId }, markers.groupBy { it.rootId }, names,
             )
         }
         // LoopStore/TaskStore each project independently of the conversation tree, so their own

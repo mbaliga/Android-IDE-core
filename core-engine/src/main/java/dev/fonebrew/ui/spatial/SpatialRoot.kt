@@ -658,7 +658,7 @@ fun SpatialRoot() {
             SearchOverlay(
                 viewModel = searchViewModel,
                 onOpenConversation = { rootId, findText ->
-                    chatViewModel.openConversation(rootId)
+                    chatViewModel.openConversation(rootId, words = findText)
                     pendingFind = findText.takeIf { it.isNotBlank() }
                     searchOpen = false
                     controller.closeAll()

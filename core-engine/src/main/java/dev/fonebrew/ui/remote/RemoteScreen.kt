@@ -80,6 +80,10 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     // Trust prompt: connect suspends here until the user accepts/rejects a non-vetted key.
+    var forgetting by remember { mutableStateOf<String?>(null) }
+    // The connection made here ends with this page.
+    val open by androidx.compose.runtime.rememberUpdatedState(driver)
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { open?.let { d -> container.syncScope.launch { runCatching { d.close() } } } } }
     var pendingTrust by remember { mutableStateOf<Trust?>(null) }
     var trustGate by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
 
@@ -89,6 +93,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
 
     fun connect(host: RemoteHost, identity: Identity) {
         error = null; output = ""
+        driver?.let { old -> container.syncScope.launch { runCatching { old.close() } } }
         val d = RemoteSessionDriver(container.newSshTransport(), store.knownHosts.value)
         driver = d
         scope.launch {
@@ -133,7 +138,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(12.dp))
 
-        AddHostForm(onAdd = { host, secretPlain, isKey ->
+        AddHostForm(taken = hosts.mapTo(HashSet()) { it.alias.lowercase() }, onAdd = { host, secretPlain, isKey ->
             store.upsert(host)
             if (secretPlain.isNotBlank()) store.setHostSecret(host.alias, secretPlain, isKey)
         })
@@ -164,10 +169,17 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
                         term.ensureOpen()
                         onOpenTerminal()
                     })
-                    WireButton("Forget", onClick = { store.remove(host.alias) })
+                    WireButton("Forget", onClick = { forgetting = host.alias })
                 }
             }
             Spacer(Modifier.height(8.dp))
+        }
+
+        forgetting?.let { name ->
+            dev.fonebrew.ui.develop.AskSheet(
+                "Forget $name?", "Its address and its saved password or key are deleted from this phone. Nothing changes on the machine.",
+                "Forget it", { store.remove(name); forgetting = null }, { forgetting = null }, safeFirst = true,
+            )
         }
 
         if (phase is SessionState.Ready || phase is SessionState.Running) {
@@ -202,7 +214,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
 }
 
 @Composable
-private fun AddHostForm(onAdd: (RemoteHost, String, Boolean) -> Unit) {
+private fun AddHostForm(taken: Set<String>, onAdd: (RemoteHost, String, Boolean) -> Unit) {
     var alias by remember { mutableStateOf("") }
     var hostname by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("22") }
@@ -224,9 +236,11 @@ private fun AddHostForm(onAdd: (RemoteHost, String, Boolean) -> Unit) {
         }
         WireField(if (isKey) "Private key, the whole text of its file" else "Password", secret, { secret = it }, secret = true)
         Spacer(Modifier.height(8.dp))
+        val used = alias.trim().lowercase() in taken
+        if (used) Text("There is already a machine called ${alias.trim()}. Pick another name, or forget that one first.", style = MaterialTheme.typography.bodySmall)
         WireButton(
             "Save host",
-            enabled = alias.isNotBlank() && hostname.isNotBlank() && username.isNotBlank(),
+            enabled = !used && alias.isNotBlank() && hostname.isNotBlank() && username.isNotBlank(),
             onClick = {
                 onAdd(
                     RemoteHost(alias.trim(), hostname.trim(), port.toIntOrNull() ?: 22, username.trim()),

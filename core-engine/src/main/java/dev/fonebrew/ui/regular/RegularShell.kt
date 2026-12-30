@@ -152,6 +152,12 @@ fun RegularShell() {
         }
     }
 
+    // Something shared from another app lands in the chat's box.
+    val intake by chatViewModel.intake.collectAsState()
+    LaunchedEffect(intake) {
+        if (intake != null) { searchOpen = false; showTree = false; showLoops = false; destination = RegularDestination.CHAT }
+    }
+
     // Back precedence is decided by RegularShellPresenter.backAction (JVM-tested); one
     // BackHandler per action, enabled only when it is THE action, so they never contend.
     val backAction = RegularShellPresenter.backAction(searchOpen, showTree || showLoops, destination)
@@ -299,7 +305,7 @@ fun RegularShell() {
             SearchOverlay(
                 viewModel = searchViewModel,
                 onOpenConversation = { rootId, findText ->
-                    chatViewModel.openConversation(rootId)
+                    chatViewModel.openConversation(rootId, words = findText)
                     pendingFind = findText.takeIf { it.isNotBlank() }
                     searchOpen = false
                     showTree = false

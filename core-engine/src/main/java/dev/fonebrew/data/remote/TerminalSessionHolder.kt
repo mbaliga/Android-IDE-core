@@ -303,11 +303,14 @@ class TerminalSessionHolder(
             }
             ok
         }
-        val shell = driver.shell { chunk: ExecChunk -> io.onOutput(chunk.bytes, chunk.bytes.size) }
+        fun hangUp() { scope.launch { runCatching { driver.close() } } }
+        val shell = try {
+            driver.shell({ chunk: ExecChunk -> io.onOutput(chunk.bytes, chunk.bytes.size) }, onEnd = { hangUp(); io.onExit(null) })
+        } catch (e: Throwable) { hangUp(); throw e }
         // sshj's allocateDefaultPTY() is a fixed 80x24; tell the channel the size the phone is
         // actually rendering so the first prompt does not paint against the wrong width.
         runCatching { shell.resize(size.rows, size.cols) }
-        ShellSessionBackend(shell) { s -> scope.launch { runCatching { s.close() } } }
+        ShellSessionBackend(shell) { s -> scope.launch { runCatching { s.close() }; runCatching { driver.close() } } }
     }
 
     /** The trust dialog's verdict lands here. */

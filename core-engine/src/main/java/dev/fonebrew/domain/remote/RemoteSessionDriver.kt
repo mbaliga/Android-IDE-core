@@ -58,7 +58,7 @@ class RemoteSessionDriver(
         try {
             transport.authenticate(identity)
         } catch (e: Exception) {
-            move(SessionState.Failed(e.message ?: "auth failed")); throw e
+            transport.close(); move(SessionState.Failed(e.message ?: "auth failed")); throw e
         }
         move(SessionState.Ready)
     }
@@ -77,9 +77,9 @@ class RemoteSessionDriver(
     }
 
     /** Open an interactive shell on a Ready session (delegates to the transport). */
-    suspend fun shell(onOutput: (ExecChunk) -> Unit): ShellSession {
+    suspend fun shell(onOutput: (ExecChunk) -> Unit, onEnd: () -> Unit = {}): ShellSession {
         check(state is SessionState.Ready) { "shell requires Ready, was $state" }
-        return transport.shell(onOutput)
+        return transport.shell(onOutput, onEnd)
     }
 
     /** Close the session if still live. */

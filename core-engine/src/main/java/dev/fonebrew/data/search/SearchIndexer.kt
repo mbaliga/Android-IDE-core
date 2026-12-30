@@ -153,6 +153,7 @@ object SearchIndexer {
     private fun SelectIndexStamps.matches(row: SearchProjector.Row): Boolean =
         updated_at == row.updatedAt &&
             projection_version == row.projectionVersion &&
+            title_raw == row.titleRaw &&
             starred == row.starred.toSqlBoolean() &&
             archived == row.archived.toSqlBoolean() &&
             project_id == row.projectId &&

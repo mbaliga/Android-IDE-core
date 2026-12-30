@@ -60,8 +60,10 @@ fun rememberDictation(onText: (String) -> Unit, onProblem: (String) -> Unit): Di
             },
             onError = {
                 control.listening = false
+                // What was on the screen already was heard, whatever came after it.
+                val heard = control.heard
                 control.heard = ""
-                problem(it)
+                if (heard.isNotBlank()) text(heard) else problem(it)
             },
         )
     }

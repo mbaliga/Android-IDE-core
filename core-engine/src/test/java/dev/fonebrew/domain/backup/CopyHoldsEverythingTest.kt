@@ -153,6 +153,9 @@ class CopyHoldsEverythingTest {
     ).map { File(root, it) }.filter { it.isDirectory }.flatMap { d -> d.walkTopDown().onEnter { it.name != "cpp" }.filter { it.isFile && it.extension in setOf("kt", "java") } }
         .associate { it.invariantSeparatorsPath.substringAfter("dev/fonebrew/").substringAfter("src/main/java/") to code(it) }
 
+    /** The crash screen comes from its own repository, which the desktop's checks leave out. The app's have it. */
+    private fun notHere(vararg names: String) = if (File(root, "shared-libraries/crash-recovery/src/main").isDirectory) emptySet() else names.toSet()
+
     private val ask = "Something is kept in a new place, or no longer is. Decide what a copy does with it and say so in this file."
 
     @Test fun everyTableIsDecided() {
@@ -163,7 +166,7 @@ class CopyHoldsEverythingTest {
 
     @Test fun everySettingsFileIsDecided() {
         val found = sources.values.flatMap { t -> Regex("""getSharedPreferences\(\s*([^,)]+),""").findAll(t).map { it.groupValues[1].trim() } }.toSortedSet()
-        assertEquals(ask, settingsFiles.keys.toSortedSet(), found)
+        assertEquals(ask, (settingsFiles.keys - notHere("ENTRY_PREFS_NAME")).toSortedSet(), found)
         val others = sources.filter { (_, t) -> Regex("""DataStore|getDefaultSharedPreferences|SQLiteOpenHelper|openOrCreateDatabase|openFileOutput|getDir\(|noBackupFilesDir|getExternalFilesDir|externalMediaDirs""").containsMatchIn(t) }
         assertEquals("A way of keeping things that this test doesn't know", emptySet<String>(), others.keys)
     }
@@ -188,8 +191,8 @@ class CopyHoldsEverythingTest {
         }
         // A copy writes under names out of its own list, and goes through these by a variable.
         found -= setOf("folder", "place.folder", "name", "filesDir.absolutePath")
-        assertEquals(ask, folders.keys.toSortedSet(), found)
-        assertEquals("A file hands on the app's whole folder. Say here where it ends up.", handsOn.keys.toSortedSet(), rest)
+        assertEquals(ask, (folders.keys - notHere("EXIT_SEEN_FILE_NAME", "ATTEMPT_FILE_NAME", "HISTORY_DIR_NAME", "FILE_NAME", "STREAK_FILE_NAME", "QUARANTINE_META_FILE", "QUARANTINE_DIR")).toSortedSet(), found)
+        assertEquals("A file hands on the app's whole folder. Say here where it ends up.", (handsOn.keys - notHere(*handsOn.keys.filter { "/crashrecovery/" in it }.toTypedArray())).toSortedSet(), rest)
         assertTrue(handsOn.values.all { it.isNotBlank() })
     }
 

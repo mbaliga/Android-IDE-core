@@ -651,4 +651,10 @@ tokens with decimals and limits follow the currency; a model file can be added f
 start and stop in order; a loop's commands are allowed one by one and the yes is kept; a cloud model gets a file that may hold a
 key only after a yes (`PrivateFiles`); the agent's branch can be brought into yours, and a branch of the Git host opened.
 
+A fourth reading, mostly of older parts, found eight. Fixed: SSH uses the app's own cryptography, because Android's lacks what
+today's servers ask for (`SshSecurity`); a copied chat opens at its end; words in the box survive a share, a refused send and a
+restart; a shared picture is attached; photos are turned upright before anything reads them; a remote terminal that ends says so
+and hangs up; search knows the names chats were given and opens the branch that holds the words. Left for the owner: whether a
+chat can be deleted. Archived chats now say what archiving doesn't do.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

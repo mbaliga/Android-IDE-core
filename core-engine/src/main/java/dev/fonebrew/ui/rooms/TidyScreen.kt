@@ -65,7 +65,7 @@ internal fun TidyScreen(titles: Map<String, String>, onClose: () -> Unit) {
         }
         filing.forEach { t -> Suggestion(t, titles[t.rootId].orEmpty(), { organiser.keep(listOf(t)) }, { organiser.refuse(t) }) }
         val onlyOld = old - filing.toSet()
-        if (onlyOld.isNotEmpty()) SettingsSection("Not opened in two months", info = "Archiving hides a chat from the list. It is still there, still found by search, and comes back from the Archived tab.") {
+        if (onlyOld.isNotEmpty()) SettingsSection("Not opened in two months", info = "Archiving hides a chat from the list. It is still on this phone, still found by search and still in the copies you save, and comes back from the Archived tab.") {
             onlyOld.forEach { t -> Suggestion(t, titles[t.rootId].orEmpty(), { organiser.keep(listOf(t)) }, { organiser.refuse(t) }) }
         }
         SettingsSection("Who reads them") {
