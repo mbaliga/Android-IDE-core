@@ -1,8 +1,11 @@
 package dev.fonebrew.data
 
+import dev.fonebrew.domain.model.OwnModel
 import dev.fonebrew.domain.net.Trouble
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
@@ -11,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /**
@@ -21,7 +25,8 @@ import java.util.concurrent.TimeUnit
  *
  * Interrupted downloads resume: the .part is kept on any failure and a retry asks
  * the server for the remainder via a Range request ([DownloadResume] decides how
- * to treat the answer). The .part is deleted only on explicit user cancel.
+ * to treat the answer), and only if the file there is still the same one. The .part is deleted on explicit
+ * user cancel, or when it turns out to be the beginning of something else.
  */
 class ModelDownloader(
     private val targetDir: File,
@@ -48,8 +53,14 @@ class ModelDownloader(
 
     /** Explicit user cancel is the one moment the partial file is discarded. */
     fun discardPart(fileName: String) {
-        runCatching { partFile(fileName).delete() }
+        for (f in listOf(partFile(fileName), originFile(fileName), copyFile(fileName))) runCatching { f.delete() }
     }
+
+    /** Where the `.part` came from ([DownloadResume.Origin]). */
+    private fun originFile(fileName: String): File = File(targetDir, "$fileName.part.from")
+    private fun origin(fileName: String): DownloadResume.Origin? = runCatching { DownloadResume.Origin.decode(originFile(fileName).readText()) }.getOrNull()
+
+    private fun copyFile(fileName: String): File = File(targetDir, fileName + COPYING)
 
     /**
      * Download [url] into a file named [fileName]. Emits progress; the terminal
@@ -69,11 +80,13 @@ class ModelDownloader(
         val target = File(targetDir, fileName)
         val part = partFile(fileName)
         val partBytes = if (part.exists()) part.length() else 0L
-        val plan = DownloadResume.plan(partBytes)
+        val from = if (partBytes > 0) origin(fileName) else null
+        val plan = DownloadResume.plan(partBytes, from, url)
+        if (plan.startOver) return false
 
         val request = try {
             Request.Builder().url(url)
-                .apply { plan.rangeHeader?.let { header("Range", it) } }
+                .apply { plan.rangeHeader?.let { header("Range", it) }; plan.ifRange?.let { header("If-Range", it) } }
                 .build()
         } catch (e: Exception) {
             emit(Progress(0, 0, error = "That address can't be used. Check that it is written right."))
@@ -82,6 +95,9 @@ class ModelDownloader(
 
         try {
             client.newCall(request).execute().use { response ->
+                val etag = response.header("ETag")
+                val dated = response.header("Last-Modified")
+                if (DownloadResume.changed(response.code, from, etag, dated)) return false
                 val outcome = DownloadResume.interpret(
                     response.code,
                     response.header("Content-Range"),
@@ -94,6 +110,7 @@ class ModelDownloader(
                 if (outcome.askAgain) return false
                 if (outcome.alreadyComplete) {
                     if (part.renameTo(target)) {
+                        originFile(fileName).delete()
                         onSaved()
                         emit(Progress(partBytes, partBytes, done = true, resumedFrom = partBytes))
                     } else {
@@ -112,6 +129,8 @@ class ModelDownloader(
                 val total = body.contentLength().let { if (it >= 0) it + resumedFrom else it }
                 val type = response.header("Content-Type")
                 DownloadResume.problem(1, 1, type)?.let { emit(Progress(partBytes, 0, error = it)); return@use }
+                // Before the first byte, or a file broken off here would be gone on with later as if it were still the same.
+                if (!append) originFile(fileName).writeText(DownloadResume.Origin(url, DownloadResume.Origin.mark(etag, dated)).encode())
                 body.byteStream().use { input ->
                     FileOutputStream(part, append).use { output ->
                         val buf = ByteArray(1 shl 16)
@@ -133,6 +152,7 @@ class ModelDownloader(
                 if (problem != null) {
                     emit(Progress(downloaded, total, error = problem))
                 } else if (part.renameTo(target)) {
+                    originFile(fileName).delete()
                     onSaved()
                     emit(Progress(downloaded, total, done = true, resumedFrom = resumedFrom))
                 } else {
@@ -149,5 +169,62 @@ class ModelDownloader(
         return true
     }
 
-    private companion object { const val NOT_KEPT = "The file came, but couldn't be kept. Make some room on this phone and try again." }
+    /** Why [size] more bytes don't fit here, or null. */
+    fun noRoom(size: Long): String? = OwnModel.room(size, targetDir.usableSpace)
+
+    /** A model file the person picked on this phone. [size] is below zero when whoever holds it didn't say. */
+    class Picked(val size: Long, val open: () -> InputStream?)
+
+    /**
+     * Copies [from] in under [fileName]. It has another name until it is whole, and nothing of it stays when it is
+     * stopped or breaks off: a copy is quick to begin again, and half a file is only in the way.
+     */
+    fun copyIn(from: Picked, fileName: String): Flow<Progress> = flow {
+        val half = copyFile(fileName)
+        try {
+            noRoom(from.size)?.let { emit(Progress(0, from.size, error = it)); return@flow }
+            val input = from.open() ?: run { emit(Progress(0, from.size, error = NOT_READ)); return@flow }
+            var copied = 0L
+            input.use { source ->
+                val first = ByteArray(OwnModel.HEADER_BYTES)
+                var n = 0
+                while (n < first.size) { val r = source.read(first, n, first.size - n); if (r < 0) break; n += r }
+                OwnModel.header(first.copyOf(n))?.let { emit(Progress(0, from.size, error = it)); return@flow }
+                FileOutputStream(half).use { out ->
+                    out.write(first)
+                    copied = n.toLong()
+                    val buf = ByteArray(1 shl 17)
+                    var shown = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val r = source.read(buf)
+                        if (r < 0) break
+                        out.write(buf, 0, r)
+                        copied += r
+                        if (copied - shown >= 8_000_000L) { shown = copied; emit(Progress(copied, from.size)) }
+                    }
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            if (from.size > 0 && copied < from.size) emit(Progress(copied, from.size, error = NOT_READ))
+            else if (half.renameTo(File(targetDir, fileName))) { onSaved(); emit(Progress(copied, copied, done = true)) }
+            else emit(Progress(copied, from.size, error = NOT_COPIED))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emit(Progress(0, from.size, error = if (targetDir.usableSpace < 5_000_000L) NOT_COPIED else NOT_READ))
+        } finally {
+            half.delete()
+        }
+    }.flowOn(Dispatchers.IO)
+
+    companion object {
+        private const val NOT_KEPT = "The file came, but couldn't be kept. Make some room on this phone and try again."
+        private const val NOT_COPIED = "It couldn't be copied. Make some room on this phone and try again."
+        private const val NOT_READ = "That file couldn't be read to its end. Try again, or put it on this phone first."
+        private const val COPYING = ".copying"
+
+        /** What a copy left when the app was closed in the middle of it. Only for when nothing can be copying yet. */
+        fun clearHalfCopies(dir: File) { dir.listFiles { f -> f.name.endsWith(COPYING) }?.forEach { it.delete() } }
+    }
 }

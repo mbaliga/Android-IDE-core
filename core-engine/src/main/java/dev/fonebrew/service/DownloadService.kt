@@ -36,9 +36,9 @@ class DownloadService : Service() {
         ensureChannel()
         val shown = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIF_ID, notification("Downloading model…", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                startForeground(NOTIF_ID, notification("Getting a model", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             } else {
-                startForeground(NOTIF_ID, notification("Downloading model…", 0, 0))
+                startForeground(NOTIF_ID, notification("Getting a model", 0, 0))
             }
             true
         } catch (t: Throwable) {
@@ -60,10 +60,10 @@ class DownloadService : Service() {
                 if (running.isNotEmpty()) {
                     val first = running.first()
                     val pct = (first.progress.fraction * 100).toInt()
-                    val title = if (running.size == 1) {
-                        "Downloading ${first.request.fileName}"
-                    } else {
-                        "Downloading ${running.size} models"
+                    val title = when {
+                        running.size > 1 -> "Getting ${running.size} models"
+                        first.request.picked != null -> "Copying ${first.request.fileName}"
+                        else -> "Downloading ${first.request.fileName}"
                     }
                     getSystemService(NotificationManager::class.java)
                         .notify(NOTIF_ID, notification(title, pct, 100))

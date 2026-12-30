@@ -599,7 +599,7 @@ class ChatViewModel(
 
     fun downloadModel(model: CatalogModel) {
         val url = model.downloadUrl ?: return
-        downloadCenter.enqueue(model.id, url, model.fileName, downloader)
+        downloadCenter.enqueue(model.id, url, model.fileName, downloader, model.sizeBytes)
     }
 
     fun pauseDownload(id: String) = downloadCenter.pause(id)

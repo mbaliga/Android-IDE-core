@@ -231,7 +231,6 @@ private fun LocalModels(kind: String) {
                 viewModel(factory = dev.fonebrew.ui.ImagesViewModel.Factory)
             ImageOnDeviceShelf(
                 downloads = container.downloadCenter,
-                onCustomUrl = { imagesVm.downloadSdModel(it) },
                 imagesViewModel = imagesVm,
             )
         }
@@ -240,7 +239,6 @@ private fun LocalModels(kind: String) {
                 viewModel(factory = dev.fonebrew.ui.ModelsViewModel.Factory)
             ChatOnDeviceShelf(
                 downloads = container.downloadCenter,
-                onCustomUrl = { modelsVm.downloadCustom(it) },
                 modelsViewModel = modelsVm,
             )
         }

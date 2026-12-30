@@ -166,7 +166,7 @@ private fun ModelPage(onUseKey: () -> Unit) {
         preselected = ModelSizing.preselect(sizes, device),
         device = device,
         downloads = downloads,
-        onDownload = { m -> m.downloadUrl?.let { container.downloadCenter.enqueue(m.id, it, m.fileName, container.modelDownloader) } },
+        onDownload = { m -> m.downloadUrl?.let { container.downloadCenter.enqueue(m.id, it, m.fileName, container.modelDownloader, m.sizeBytes) } },
         onPause = container.downloadCenter::pause,
         onResume = container.downloadCenter::retry,
         onCancel = container.downloadCenter::cancel,

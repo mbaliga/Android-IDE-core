@@ -89,4 +89,41 @@ class DownloadResumeTest {
         val o = DownloadResume.interpret(503, null, 1_234)
         assertEquals("That site has a problem of its own (503). Try again later.", o.error)
     }
+
+    @Test
+    fun theRestIsWantedOnlyOfTheVeryFileThatWasBegun() {
+        val from = DownloadResume.Origin("https://a/m.gguf", "\"v1\"")
+        assertEquals(DownloadResume.Plan("bytes=10-", "\"v1\""), DownloadResume.plan(10, from, "https://a/m.gguf"))
+        assertTrue(DownloadResume.plan(10, from, "https://b/m.gguf").startOver)
+        // Begun by an older version, which kept no mark: it goes on as it did then.
+        assertEquals(DownloadResume.Plan("bytes=10-"), DownloadResume.plan(10, null, "https://a/m.gguf"))
+        assertEquals(DownloadResume.Plan(null), DownloadResume.plan(0, from, "https://b/m.gguf"))
+        assertEquals(from, DownloadResume.Origin.decode(from.encode()))
+        assertEquals(from.copy(mark = null), DownloadResume.Origin.decode(from.copy(mark = null).encode()))
+        assertNull(DownloadResume.Origin.decode("")); assertNull(DownloadResume.Origin.decode("a\nb\nc"))
+    }
+
+    @Test
+    fun aMarkIsOnlyOneThatPromisesTheSameBytes() {
+        val date = "Wed, 21 Oct 2026 07:28:00 GMT"
+        assertEquals("\"abc\"", DownloadResume.Origin.mark("\"abc\"", date))
+        assertEquals(date, DownloadResume.Origin.mark("W/\"abc\"", date))
+        assertNull(DownloadResume.Origin.mark(null, null))
+    }
+
+    @Test
+    fun aServerThatGoesOnWithAnotherFileIsCaught() {
+        val from = DownloadResume.Origin("u", "\"v1\"")
+        assertTrue(DownloadResume.changed(206, from, "\"v2\"", null)); assertTrue(DownloadResume.changed(416, from, "\"v2\"", null))
+        assertFalse(DownloadResume.changed(206, from, "\"v1\"", "x")); assertFalse(DownloadResume.changed(206, from, null, null))
+        assertFalse("the whole new file comes with it", DownloadResume.changed(200, from, "\"v2\"", null))
+        assertTrue(DownloadResume.changed(206, DownloadResume.Origin("u", "Mon"), "\"v2\"", "Tue")); assertFalse(DownloadResume.changed(206, null, "\"v2\"", null))
+    }
+
+    @Test
+    fun anotherPartOfTheFileIsNeverWrittenDownAsItsBeginning() {
+        assertTrue(DownloadResume.interpret(206, "bytes 500-9999/10000", 1_234).askAgain)
+        assertFalse(DownloadResume.interpret(206, "bytes 0-9999/10000", 1_234).askAgain)
+        assertFalse("asked for all of it and not again and again", DownloadResume.interpret(206, null, 0).askAgain)
+    }
 }

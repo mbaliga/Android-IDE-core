@@ -113,6 +113,7 @@ class CopyHoldsEverythingTest {
         "\"embedding-models\"" to Out(LeftOut.MODELS, "can be downloaded again"),
         "\"projects\"" to Out(LeftOut.PROJECTS, "saved one by one, with their history"), "\"projects/trees\"" to Out(LeftOut.PROJECTS, "the projects themselves"),
         "\"projects/place.json\"" to NotTheirs("the project and file that were open"),
+        "\"agent/suggestion.json\"" to Out(LeftOut.UNFINISHED, "changes the agent suggested that nobody has answered, for a Git host the other phone may not have"),
         "\"projects/agent-run.json\"" to Out(LeftOut.PROJECTS, "what the agent last did to a project, which goes with it"),
         "\"projects/drafts\"" to Out(LeftOut.UNFINISHED, "changes to a project's files that aren't saved"),
         "\"terminal\"" to Out(LeftOut.TERMINAL, "can hold whole programs"), "\"terminal/home\"" to Out(LeftOut.TERMINAL, "can hold whole programs"),

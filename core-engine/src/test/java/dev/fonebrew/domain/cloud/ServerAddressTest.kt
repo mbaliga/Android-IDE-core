@@ -14,10 +14,11 @@ class ServerAddressTest {
         for (a in listOf(
             "http://192.168.1.4:11434/v1", " http://10.0.0.2/v1 ", "http://172.16.0.1", "http://172.31.255.255", "http://169.254.7.7:80", "http://127.0.0.1:8080/v1",
             "http://localhost:11434", "http://desk.local:11434/v1", "HTTP://NAS.lan/v1", "http://box.home", "http://pi.home.arpa.", "http://[::1]:1/v1", "http://[fe80::1]/v1", "http://[fd12:3456::1]:11434/v1",
+            "http://nas:11434", "http://my_nas/v1", "http://local", "http://NAS.", "http://100.64.0.1", "http://100.100.7.8:11434/v1", "http://100.127.255.255",
         )) assertEquals(a, Reach.NEARBY, ServerAddress.reach(a))
         for (a in listOf(
-            "http://api.example.com/v1", "http://8.8.8.8", "http://172.15.0.1", "http://172.32.0.1", "http://192.169.1.1", "http://11.0.0.1", "http://100.64.0.1",
-            "http://192.168.1.4.example.com", "http://local", "http://mylocal", "http://evil.com/.local", "http://evil.com?x=.local", "http://192.168.1", "http://0300.0250.1.4",
+            "http://api.example.com/v1", "http://8.8.8.8", "http://172.15.0.1", "http://172.32.0.1", "http://192.169.1.1", "http://11.0.0.1", "http://100.63.255.255", "http://100.128.0.1", "http://101.64.0.1",
+            "http://192.168.1.4.example.com", "http://3232235777", "http://nas.example", "http://evil.com/.local", "http://evil.com?x=.local", "http://192.168.1", "http://0300.0250.1.4",
             "http://[2001:db8::1]", "http://[fd::1]", "http://[::ffff:8.8.8.8]", "http://0.0.0.0",
         )) assertEquals(a, Reach.OPEN, ServerAddress.reach(a))
         assertEquals(Reach.SECURE, ServerAddress.reach("https://my_server.example.com")); assertEquals(Reach.NEARBY, ServerAddress.reach("http://my_nas.local:11434/v1"))
@@ -29,11 +30,18 @@ class ServerAddressTest {
 
     @Test fun `the number a name led to is held to the same rule`() {
         fun b(vararg n: Int) = ByteArray(n.size) { n[it].toByte() }
-        for (a in listOf(b(10, 1, 1, 1), b(192, 168, 0, 9), b(172, 20, 0, 1), b(169, 254, 1, 1), b(127, 0, 0, 1))) assertTrue(ServerAddress.isPrivate(a))
-        for (a in listOf(b(8, 8, 8, 8), b(172, 32, 0, 1), b(192, 0, 0, 1), b(0, 0, 0, 0), b(100, 64, 0, 1), b())) assertFalse(ServerAddress.isPrivate(a))
+        for (a in listOf(b(10, 1, 1, 1), b(192, 168, 0, 9), b(172, 20, 0, 1), b(169, 254, 1, 1), b(127, 0, 0, 1), b(100, 64, 0, 1), b(100, 127, 255, 255))) assertTrue(ServerAddress.isPrivate(a))
+        for (a in listOf(b(8, 8, 8, 8), b(172, 32, 0, 1), b(192, 0, 0, 1), b(0, 0, 0, 0), b(100, 63, 0, 1), b(100, 128, 0, 1), b())) assertFalse(ServerAddress.isPrivate(a))
         fun v6(first: Int, second: Int, last: Int = 1) = ByteArray(16).also { it[0] = first.toByte(); it[1] = second.toByte(); it[15] = last.toByte() }
         for (a in listOf(v6(0, 0), v6(0xfe, 0x80), v6(0xfe, 0xbf), v6(0xfc, 0), v6(0xfd, 0x12))) assertTrue(ServerAddress.isPrivate(a))
         for (a in listOf(v6(0, 0, 0), v6(0, 0, 2), v6(0x20, 1), v6(0xfe, 0xc0), v6(0xff, 2))) assertFalse(ServerAddress.isPrivate(a))
+    }
+
+    @Test fun `an address of the kind Tailscale gives has a sentence of its own`() {
+        val said = ServerAddress.caution("http://100.101.102.103:11434/v1")!!
+        assertTrue(said, "Tailscale" in said && "mobile networks" in said && "could read" in said)
+        assertTrue("Anyone on the same network" in ServerAddress.caution("http://nas:11434")!!)
+        assertTrue(ServerAddress.keyOptional("http://nas:11434")); assertNull(ServerAddress.refusal("http://nas:11434"))
     }
 
     @Test fun `what a person is told`() {

@@ -112,10 +112,17 @@ class ImagesViewModel(
         _selected.update { it + SD_LOCAL_ID }
     }
 
-    fun downloadSdModel(url: String) {
+    fun downloadSdModel(url: String, sizeBytes: Long? = null) {
         val name = url.substringBefore('?').substringAfterLast('/').ifBlank { "sd-model.safetensors" }
-        downloadCenter.enqueue("sd:$name", url, name, sdDownloader)
+        downloadCenter.enqueue("sd:$name", url, name, sdDownloader, sizeBytes)
     }
+
+    fun downloadOwnSdModel(at: dev.fonebrew.domain.model.OwnModel.Address.Found) =
+        downloadCenter.enqueue(OWN + at.fileName, at.url, at.fileName, sdDownloader)
+
+    /** Brings in a file the person picked. Returns why it can't be, or null when it is on its way. */
+    suspend fun bringFile(uri: android.net.Uri): String? =
+        dev.fonebrew.data.PickedModels.bring(getApplication<Application>(), uri, OWN, downloadCenter, sdDownloader, sdModels.value.map { it.name })
 
     fun deleteSdModel(model: LocalModel) = sdModelStore.delete(model)
 
@@ -177,6 +184,9 @@ class ImagesViewModel(
     }
 
     companion object {
+        /** What the id of a model of one's own begins with, downloaded or copied. */
+        const val OWN = "sd-own:"
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as FonebrewApp
