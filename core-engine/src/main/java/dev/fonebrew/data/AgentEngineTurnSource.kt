@@ -38,9 +38,8 @@ class AgentEngineTurnSource(
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
     /** Returns when nobody else needs the phone's one place for a model. */
     private val chatIsQuiet: suspend () -> Unit = {},
+    private val till: dev.fonebrew.domain.cost.Till = dev.fonebrew.domain.cost.Till(),
 ) : AgentTurnSource {
-
-    private val till = dev.fonebrew.domain.cost.Till()
 
     /** A chat with another model stops the answer in hand. Half an answer is no step, so once the chat is done the same one is asked again. */
     override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply {

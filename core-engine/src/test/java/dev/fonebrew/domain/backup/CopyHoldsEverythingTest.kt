@@ -55,6 +55,7 @@ class CopyHoldsEverythingTest {
         "\"fonebrew.branchnotes\"" to In("branchNotes"),
         "\"fonebrew.chatlimits\"" to In("chatLimits"),
         "\"fonebrew.pricing\"" to In("prices"),
+        "\"fonebrew.tills\"" to NotTheirs("the parts of a cent that wait to make a whole one"),
         "\"fonebrew.providers\"" to Out(LeftOut.CONNECTIONS, "keys never leave the phone, and an address out of a file from outside could be handed the key typed next"),
         "\"fonebrew.image.providers\"" to Out(LeftOut.CONNECTIONS, "as for the text ones"),
         "\"fonebrew.object3d.providers\"" to Out(LeftOut.CONNECTIONS, "as for the text ones"),

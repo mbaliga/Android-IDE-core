@@ -33,3 +33,17 @@ object CurrencyPref {
         return if (isValid(trimmed)) trimmed else DEFAULT
     }
 }
+
+/** What goes when the person picks another currency than [from]: what they typed was in that one. */
+data class CurrencyChange(val from: String, val prices: Boolean, val limits: Boolean, /** Loops that run by themselves within a limit. */ val loops: Int) {
+    val takesSomething: Boolean get() = prices || limits || loops > 0
+
+    fun words(to: String): String {
+        val what = listOfNotNull("the prices you set".takeIf { prices }, "your spending limits".takeIf { limits || loops > 0 })
+        val gone = if (what.isEmpty()) "" else " So ${what.joinToString(" and ")} in $from are taken off, and you type them again in $to."
+        val stop = when (loops) { 0 -> ""; 1 -> " One loop that runs by itself is switched off until it has a new limit."; else -> " $loops loops that run by themselves are switched off until they have a new limit." }
+        return "Fonebrew never looks up an exchange rate.$gone$stop What you spent before isn't counted in $to."
+    }
+
+    companion object { const val LOOP_STOPPED = "Your currency changed, so its limit was taken off. Set a new one to switch it on." }
+}

@@ -29,7 +29,7 @@ import dev.fonebrew.domain.loop.LoopTools
 import dev.fonebrew.domain.loop.LoopTrial
 import dev.fonebrew.domain.loop.ToolSideEffect
 import dev.fonebrew.domain.loop.TrialModel
-import dev.fonebrew.ui.develop.MoneyText
+import dev.fonebrew.domain.cost.MoneyText
 import dev.fonebrew.ui.rooms.OverRoomPage
 import dev.fonebrew.ui.rooms.SettingsLink
 import dev.fonebrew.ui.rooms.SettingsNote
@@ -105,7 +105,7 @@ internal fun worst(w: LoopTrial.Worst, currency: String): String = buildString {
         when {
             w.cloudSteps == 0 -> "All on this phone, so it costs nothing."
             w.costMinor == null -> "${w.cloudSteps} on a cloud model without a price, so what it costs isn't known. Prices are in Settings, Models."
-            else -> "${w.cloudSteps} on a cloud model, about $currency ${MoneyText.of(w.costMinor)}."
+            else -> "${w.cloudSteps} on a cloud model, about $currency ${MoneyText.of(w.costMinor, currency)}."
         },
     )
 }

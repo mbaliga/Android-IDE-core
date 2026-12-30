@@ -36,6 +36,7 @@ open class FonebrewApp : Application() {
             // A video a provider was making when the app closed. With none waiting, this reaches nobody.
             container.videoJobs.carryOn()
             container.startOrganiser(this)
+            container.moneySettings.putLimitsRight()
             container.loopsByThemselves.resume()
         } catch (e: Throwable) {
             CrashRecovery.captureInitError(this, appLabel = "Fonebrew", e)

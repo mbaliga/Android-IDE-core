@@ -347,7 +347,7 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         nodes.forEach { container.repository.insert(it) }
         GraphRunLedger.toEntries(
             result = result, treeNodes = nodes, loopId = ask.loopId, runId = runId, projectId = null, timestampMillis = System.currentTimeMillis(),
-            pricingBook = container.pricingStore.book.value,
+            pricingBook = container.pricingStore.book.value, till = container.pricingStore.till("loop"),
             // A step that names no model ran on [fallback], and is priced as that one.
             resolveTokenizerId = { id -> (runnable.of(id) ?: fallback)?.tokenizerId },
         ).forEach { container.ledgerStore.append(it) }

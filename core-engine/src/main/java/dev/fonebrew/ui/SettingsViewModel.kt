@@ -39,7 +39,6 @@ class SettingsViewModel(
     fun setModelPrice(tokenizerId: String, pricing: UsagePricing) = pricingStore.setPrice(tokenizerId, pricing)
     fun clearModelPrice(tokenizerId: String) = pricingStore.clear(tokenizerId)
     fun setFallbackPrice(pricing: UsagePricing) = pricingStore.setFallback(pricing)
-    fun setDisplayCurrency(code: String) = pricingStore.setCurrencyCode(code)
 
     /** Whether it can be asked as it stands: it has its key, or is a server at home that needs none. */
     fun hasKey(p: CloudProvider): Boolean = store.hasApiKey(p.id) || dev.fonebrew.domain.cloud.ServerAddress.keyOptional(p.baseUrl)

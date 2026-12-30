@@ -51,6 +51,16 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
     /** Adds what a copy brought, all of it switched off. Only loops that have no time here yet may be in [list]. */
     fun bringIn(list: List<LoopTiming>) { if (list.isNotEmpty()) write(_kept.value + list.map { it.copy(on = false, startedAt = 0) }) }
 
+    /** Every limit in money, changed by [to]. A loop whose limit is taken off is switched off with it, or it could spend without one. */
+    fun changeLimits(to: (Long) -> Long?) {
+        if (_kept.value.none { it.spendLimitMinor != null }) return
+        write(_kept.value.map { t ->
+            val limit = t.spendLimitMinor ?: return@map t
+            to(limit)?.let { t.copy(spendLimitMinor = it) } ?: LoopSchedule.limitTakenOff(t)
+        })
+        schedule()
+    }
+
     fun remove(loopId: String) { write(_kept.value.filterNot { it.loopId == loopId }); schedule() }
 
     /** Puts right what a closed app left behind and asks Android for the next wake. Call it when the app opens. */

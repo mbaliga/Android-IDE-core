@@ -39,6 +39,10 @@ object LoopSchedule {
     /** How long to leave between two tries while another loop is at work. */
     const val AGAIN_MS = 15L * 60 * 1000
 
+    /** Without its limit it has no leave to spend, so it stops running by itself until it gets a new one. */
+    fun limitTakenOff(t: LoopTiming): LoopTiming =
+        t.copy(on = false, spendLimitMinor = null, lastAt = 0, outcome = dev.fonebrew.domain.cost.CurrencyChange.LOOP_STOPPED, went = true)
+
     /** The first time it is due after [after], or null when there is none. */
     fun next(t: LoopTiming, after: Long, zone: ZoneId): Long? {
         if (!t.on) return null

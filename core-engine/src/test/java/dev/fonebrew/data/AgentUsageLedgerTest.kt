@@ -38,7 +38,7 @@ class AgentUsageLedgerTest {
         spec = spec, tokenizerId = "cloud:x", reported = reported, countTokens = count,
         promptText = "prompt", outputText = "output", startedAt = 1_000, finishedAt = 1_250, runId = "run-1",
         appendLedger = { sink.rows += it },
-        priceFor = { UsagePricing(centsPer1kInput = 100L, centsPer1kOutput = 200L) },
+        priceFor = { UsagePricing.perThousand(100L, 200L) },
         recordFreeTier = { p, i, o -> sink.freeTier += Triple(p, i, o) },
     )
 

@@ -6,6 +6,7 @@ import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNode
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.cost.PricingBook
+import dev.fonebrew.domain.cost.Till
 import dev.fonebrew.domain.cost.UsageReport
 import dev.fonebrew.domain.docs.DocLoopKeys
 import dev.fonebrew.domain.docs.roughTokens
@@ -82,6 +83,7 @@ data class LoopTrial(
 
             var cloud = 0
             var cost: Long? = 0
+            val till = Till()
             val filler = "x".repeat((ANSWER_TOKENS * 3.6).toInt())
             val long = walk(graph, objective, params, tools, plan, Ways(graph, longest = true), cap, { filler }) { _, node, s, u ->
                 val m = modelOf(node)
@@ -90,10 +92,12 @@ data class LoopTrial(
                     val id = m.tokenizerId
                     cost = cost?.let { sum ->
                         if (id == null || !prices.isExplicit(id)) null
-                        else sum + UsageReport((roughTokens(s) + roughTokens(u) + readsBesides(node)).toLong(), ANSWER_TOKENS.toLong()).toAdviceCost(prices.priceFor(id)).moneyMinor
+                        else sum + till.take(UsageReport((roughTokens(s) + roughTokens(u) + readsBesides(node)).toLong(), ANSWER_TOKENS.toLong()), prices.priceFor(id))
                     }
                 }
             }
+            // It is the most it can cost, so a part of a cent counts as a whole one.
+            if (till.hasOver) cost = cost?.plus(1)
             return LoopTrial(steps, good.stoppedBecause, good.reachedEnd, Worst(long.steps.size, cloud, cost, !long.reachedEnd && long.steps.size >= cap))
         }
 

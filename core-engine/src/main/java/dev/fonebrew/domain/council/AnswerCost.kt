@@ -2,6 +2,7 @@
 package dev.fonebrew.domain.council
 
 import dev.fonebrew.domain.cost.PricingBook
+import dev.fonebrew.domain.cost.UsageReport
 
 /** One of the answers a message is about to ask for. */
 data class Asked(
@@ -21,24 +22,24 @@ data class Asked(
 data class AnswerCost(
     val answers: Int,
     val inCloud: Int,
-    /** Thousandths of the smallest unit of the person's currency, over the answers that have a price. */
-    val thousandths: Long,
+    /** Millionths of the smallest unit of the person's currency, over the answers that have a price. */
+    val millionths: Long,
     /** Cloud models with no price set, by name. */
     val unpriced: List<String>,
 ) {
     private fun figure(money: (Long) -> String): String = when {
-        thousandths < 1_000 -> "less than ${money(1)}"
-        else -> "about ${money((thousandths + 500) / 1_000)}"
+        millionths < 1_000_000 -> "less than ${money(1)}"
+        else -> "about ${money((millionths + 500_000) / 1_000_000)}"
     }
 
-    private val priced: Boolean get() = thousandths > 0
+    private val priced: Boolean get() = millionths > 0
 
     /** For the page where people pick who answers. [money] writes an amount in the smallest unit. */
     fun line(money: (Long) -> String): String = when {
         inCloud == 0 -> if (answers == 1) "Nothing. It answers on this phone." else "Nothing. They all answer on this phone."
         unpriced.isEmpty() && !priced -> "Nothing, by the prices you set."
         unpriced.isEmpty() -> "${figure(money).replaceFirstChar { it.uppercase() }} for each message."
-        priced -> "At least ${money(((thousandths + 500) / 1_000).coerceAtLeast(1))} for each message. ${noPrice()}"
+        priced -> "At least ${money(((millionths + 500_000) / 1_000_000).coerceAtLeast(1))} for each message. ${noPrice()}"
         else -> "Not known. ${noPrice()}"
     }
 
@@ -61,16 +62,16 @@ data class AnswerCost(
 
         /** [chatTokens] is what is in the chat so far, which every one of them is sent. */
         fun of(asked: List<Asked>, chatTokens: Int, prices: PricingBook): AnswerCost {
-            var thousandths = 0L
+            var millionths = 0L
             val unpriced = LinkedHashSet<String>()
             for (a in asked) {
                 if (a.onDevice) continue
                 val id = a.tokenizerId
                 if (id == null || !prices.isExplicit(id)) { unpriced += a.model; continue }
                 val price = prices.priceFor(id)
-                thousandths += (chatTokens.toLong() + MESSAGE_TOKENS + a.reads) * price.centsPer1kInput + ANSWER_TOKENS * price.centsPer1kOutput
+                millionths += price.millionthsFor(UsageReport(chatTokens.toLong() + MESSAGE_TOKENS + a.reads, ANSWER_TOKENS.toLong()))
             }
-            return AnswerCost(asked.size, asked.count { !it.onDevice }, thousandths, unpriced.toList())
+            return AnswerCost(asked.size, asked.count { !it.onDevice }, millionths, unpriced.toList())
         }
     }
 }

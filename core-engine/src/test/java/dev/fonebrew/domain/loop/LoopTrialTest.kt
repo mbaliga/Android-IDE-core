@@ -6,6 +6,7 @@ import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNode
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.cost.PricingBook
+import dev.fonebrew.domain.cost.TokenPrice
 import dev.fonebrew.domain.cost.UsagePricing
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -28,7 +29,7 @@ class LoopTrialTest {
             BpmnEdge("no", "ok", "write", condition = "!approved"), BpmnEdge("yes", "ok", "end", condition = "approved"),
         ),
     )
-    private val book = PricingBook().with("cloud:big", UsagePricing(100, 200))
+    private val book = PricingBook().with("cloud:big", UsagePricing.perThousand(100, 200))
     private suspend fun trial(prices: PricingBook = book, g: BpmnGraph = graph, params: Map<String, String> = mapOf("page" to "tea"), cap: Int? = null, model: TrialModel = TrialModel("Big", false, "cloud:big")) =
         LoopTrial.of(g, "Learn \${page}", params, LoopTools.describeOnly, { model }, prices, maxSteps = cap)
 
@@ -64,5 +65,12 @@ class LoopTrialTest {
 
     @Test fun `what isn't filled in yet is shown by its name`() = runTest {
         assertEquals("Write about page", trial(params = emptyMap()).steps.last().instructions)
+    }
+
+    @Test fun `steps that each cost less than a cent add up`() = runTest {
+        // $0.10 and $0.40 for a million: an answer of 1,000 tokens is 0.04 of a cent.
+        val cheap = PricingBook().with("cloud:big", UsagePricing(TokenPrice(10_000_000), TokenPrice(40_000_000)))
+        assertEquals(1L, trial(prices = cheap, cap = 2).worst.costMinor)
+        assertTrue(trial(prices = cheap).worst.costMinor!! >= 2) // 23 answers, and what each was given
     }
 }

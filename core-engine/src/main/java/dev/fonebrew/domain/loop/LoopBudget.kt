@@ -9,9 +9,9 @@ import dev.fonebrew.domain.cost.UsageReport
  * [GraphRunner]'s `hardCap`, which is an **engine safety net** that always applies.
  *
  * [maxSpendMinor] is in the minor currency unit the usage ledger already uses
- * (`LedgerEntry.estCostMinor`, `UsagePricing.centsPer1k*`); the currency label is the user's
+ * (`LedgerEntry.estCostMinor`, which `UsagePricing` is also in); the currency label is the user's
  * `CurrencyPref`, with no exchange rate ever. Money is priced through the existing
- * [UsageReport.toAdviceCost]/[PricingBook] path ([StepPricing]) — **not** `domain/council/
+ * [dev.fonebrew.domain.cost.Till]/[PricingBook] path ([StepPricing]) — **not** `domain/council/
  * CostEstimator`, which stays fenced to council escalation (CORE_PHASES.md rule 5).
  *
  * Semantics, stated plainly (docs/design/loop-tools.md, "Money budget"): the check runs BEFORE the
@@ -55,7 +55,7 @@ object StepPricing {
      * when provider usage exists AND the user set an explicit price for [tokenizerId]:
      * [PricingBook]'s fallback is a labelled placeholder, not a quote.
      */
-    fun price(isCloud: Boolean, usage: UsageReport?, tokenizerId: String?, book: PricingBook, till: dev.fonebrew.domain.cost.Till = dev.fonebrew.domain.cost.Till()): StepCost {
+    fun price(isCloud: Boolean, usage: UsageReport?, tokenizerId: String?, book: PricingBook, till: dev.fonebrew.domain.cost.Till): StepCost {
         if (!isCloud) return StepCost.Free
         if (usage == null || usage.totalTokens <= 0) return StepCost.Unknown("the provider reported no usage")
         if (tokenizerId == null || !book.isExplicit(tokenizerId)) return StepCost.Unknown("no price is set for this model")

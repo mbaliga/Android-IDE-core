@@ -19,10 +19,13 @@ data class PricingBook(
 ) {
     /** The price for [modelId]: an explicit entry, else ON_DEVICE for local models, else [fallback]. */
     fun priceFor(modelId: String): UsagePricing =
-        byModel[modelId] ?: if (isCloud(modelId)) fallback else UsagePricing.ON_DEVICE
+        byModel[modelId]?.takeIf { it.settled } ?: if (isCloud(modelId)) fallback else UsagePricing.ON_DEVICE
 
     /** True when the user has set an explicit price for [modelId] (vs. a fallback/on-device guess). */
-    fun isExplicit(modelId: String): Boolean = byModel.containsKey(modelId)
+    fun isExplicit(modelId: String): Boolean = byModel[modelId]?.settled == true
+
+    /** True for a bare zero from an older version: nobody has said yet whether [modelId] is free. */
+    fun asksIfFree(modelId: String): Boolean = byModel[modelId]?.settled == false
 
     fun with(modelId: String, pricing: UsagePricing): PricingBook =
         copy(byModel = byModel + (modelId to pricing))
@@ -34,33 +37,33 @@ data class PricingBook(
     private fun isCloud(modelId: String): Boolean = modelId.startsWith("cloud:")
 }
 
-/** JSON (de)serialisation for persisting a [PricingBook] (the data-layer store writes this string). */
+/**
+ * JSON (de)serialisation for persisting a [PricingBook] (the data-layer store writes this string, and it sits
+ * in a copy of everything). Prices are [TokenPrice.millionths] under "inPerMillion" and "outPerMillion". Until
+ * December 2026 they were whole smallest units for a thousand tokens under "in" and "out", which [decode]
+ * still reads, without losing anything.
+ */
 object PricingCodec {
+    private const val IN = "inPerMillion"
+    private const val OUT = "outPerMillion"
 
     fun encode(book: PricingBook): String {
         val models = JSONObject()
-        for ((id, p) in book.byModel) {
-            models.put(id, JSONObject().put("in", p.centsPer1kInput).put("out", p.centsPer1kOutput))
-        }
-        return JSONObject()
-            .put("fallback", JSONObject().put("in", book.fallback.centsPer1kInput).put("out", book.fallback.centsPer1kOutput))
-            .put("models", models)
-            .toString()
+        for ((id, p) in book.byModel) models.put(id, write(p))
+        return JSONObject().put("fallback", write(book.fallback)).put("models", models).toString()
     }
 
     fun decode(json: String): PricingBook {
         val root = runCatching { JSONObject(json) }.getOrNull() ?: return PricingBook()
-        val fb = root.optJSONObject("fallback")?.let {
-            UsagePricing(it.optLong("in", 1), it.optLong("out", 3))
-        } ?: UsagePricing.CONSERVATIVE_DEFAULT
         val models = root.optJSONObject("models")
         val map = LinkedHashMap<String, UsagePricing>()
-        if (models != null) {
-            for (key in models.keys()) {
-                val o = models.getJSONObject(key)
-                map[key] = UsagePricing(o.optLong("in", 0), o.optLong("out", 0))
-            }
-        }
-        return PricingBook(map, fb)
+        if (models != null) for (key in models.keys()) models.optJSONObject(key)?.let { map[key] = read(it) }
+        return PricingBook(map, root.optJSONObject("fallback")?.let(::read)?.takeIf { it.settled } ?: UsagePricing.CONSERVATIVE_DEFAULT)
     }
+
+    private fun write(p: UsagePricing) = JSONObject().put(IN, p.input.millionths).put(OUT, p.output.millionths).also { if (p.saidFree) it.put("free", true) }
+
+    private fun read(o: JSONObject): UsagePricing =
+        if (o.has(IN) || o.has(OUT)) UsagePricing(TokenPrice(o.optLong(IN).coerceAtLeast(0)), TokenPrice(o.optLong(OUT).coerceAtLeast(0)), o.optBoolean("free"))
+        else UsagePricing.perThousand(o.optLong("in"), o.optLong("out"))
 }
