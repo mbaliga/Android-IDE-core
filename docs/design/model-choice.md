@@ -25,7 +25,8 @@ loop or the agent it is a `choice` line in the run's record.
 
 - **Chats.** "Let this phone choose" is one more model in the model sheet. "Try again" chooses again.
 - **Loops.** A step that names a model keeps it. The rest are settled before the first step runs, so the run
-  sheet can say which cloud models might be used. A run nobody is watching never gets a cloud model this way.
+  sheet can say which cloud models might be used. A run nobody is watching never gets a cloud model this way. A run
+  somebody started asks before it uses a cloud model that was picked, and a no gives the step to a model here.
 - **The agent.** One model is chosen for the whole run, from the task as it was written.
 
 ## Defaults taken

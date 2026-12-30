@@ -69,4 +69,20 @@ class LoopScheduleTest {
         assertEquals(19 to 30, LoopSchedule.time("1930")); assertEquals(7 to 0, LoopSchedule.time("7"))
         listOf("", "25:00", "7:60", "7:5", "noon").forEach { assertNull(it, LoopSchedule.time(it)) }
     }
+
+    @Test fun `a run that Android cuts short still has a next turn`() {
+        val now = at("2026-12-23T08:40")
+        val running = LoopSchedule.started(timing(LoopEvery.DAY), at("2026-12-23T08:30"), at("2026-12-23T08:31"))
+        assertEquals(at("2026-12-24T08:30"), LoopSchedule.wake(listOf(running), now, zone, notBefore = now + LoopSchedule.AGAIN_MS))
+        // Another loop is due as well: it gets its turn, though not while Android wants the phone.
+        val due = timing(LoopEvery.DAY).copy(loopId = "m", handled = at("2026-12-22T09:00"))
+        assertEquals(now + LoopSchedule.AGAIN_MS, LoopSchedule.wake(listOf(running, due), now, zone, notBefore = now + LoopSchedule.AGAIN_MS))
+        assertEquals(now, LoopSchedule.wake(listOf(due), now, zone))
+        assertNull(LoopSchedule.wake(listOf(due.copy(on = false)), now, zone))
+        // The app is started again for that turn, and nothing of the last one is in the way.
+        val right = LoopSchedule.leftOver(listOf(running, due), mine = null, zone = zone).single()
+        assertEquals(at("2026-12-24T08:30"), LoopSchedule.due(right, at("2026-12-24T08:35"), zone))
+        assertTrue(right.outcome!!, "cut off" in right.outcome!!)
+        assertTrue(LoopSchedule.leftOver(listOf(running), mine = running.loopId, zone = zone).isEmpty())
+    }
 }

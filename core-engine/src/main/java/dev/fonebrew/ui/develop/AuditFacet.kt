@@ -22,6 +22,7 @@ import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
+import dev.fonebrew.data.project.ProjectRecord
 import dev.fonebrew.domain.audit.AuditCheck
 import dev.fonebrew.domain.audit.AuditChecklist
 import dev.fonebrew.domain.audit.AuditStatus
@@ -32,13 +33,14 @@ import dev.fonebrew.ui.rooms.SettingsSection
 import kotlinx.coroutines.flow.update
 
 /**
- * Audit: things worth checking about a project, not a scanner. Asking puts the check to the model in Chat,
- * where it can use the real tool, and the person writes down how it went. Nothing here says that a check
+ * Audit: things worth checking about a project, not a scanner. For a project here the check is handed to the
+ * agent, which can read the files and run the real tool; for anything else a model in Chat can only say how
+ * it is done, and is asked for that. The person writes down how it went. Nothing here says that a check
  * passed on its own. What is written down belongs to one project and lasts as long as the app runs
- * ([dev.fonebrew.domain.audit.AuditBook]). [onRunPrompt] hands the words to Chat.
+ * ([dev.fonebrew.domain.audit.AuditBook]). [onRunPrompt] hands the words to Chat, [onGiveAgent] opens the project's agent with them.
  */
 @Composable
-fun AuditFacet(onRunPrompt: (String) -> Unit) {
+fun AuditFacet(onRunPrompt: (String) -> Unit, onGiveAgent: (ProjectRecord, String) -> Unit) {
     // The one place here where Run means a real command on a real target; see [RunPanel].
     RunPanel()
 
@@ -56,8 +58,8 @@ fun AuditFacet(onRunPrompt: (String) -> Unit) {
 
     SettingsSection(
         "Checks",
-        info = "Things worth checking, not a scanner. Ask puts the check to your model in Chat, where it can use the real tool. " +
-            "You record how it went. It is kept for each project until the app closes.",
+        info = "Things worth checking, not a scanner. Give it to the agent opens your project with the question filled in. The agent can read the files and run commands there, and asks you first. " +
+            "What only shows on a screen you have to look at yourself. For something that isn't a project here, your model in Chat can only tell you how to check it. You record how it went. It is kept for each project until the app closes.",
         trailing = {
             Text(
                 if (done == 0) "${counts.total} to go" else "$done of ${counts.total}" + if (counts.failed > 0) ", ${counts.failed} failed" else "",
@@ -72,8 +74,9 @@ fun AuditFacet(onRunPrompt: (String) -> Unit) {
                 check, book.markOf(project?.id, check.id)?.let { whenWas(it.atMs, now) },
                 onAsk = {
                     container.auditBook.update { it.mark(project?.id, check.id, AuditStatus.RUNNING, System.currentTimeMillis()) }
-                    onRunPrompt(if (project != null) AuditChecklist.promptFor(check, project.name) else AuditChecklist.promptFor(check))
+                    if (project != null) onGiveAgent(project, AuditChecklist.promptFor(check, project.name)) else onRunPrompt(AuditChecklist.howTo(check))
                 },
+                ask = if (project != null) "Give it to the agent" else "Ask how",
             ) { outcome -> container.auditBook.update { it.mark(project?.id, check.id, outcome, System.currentTimeMillis()) } }
         }
         if (book.lastAt(project?.id) != null) HylePill("Clear these", { container.auditBook.update { it.forget(project?.id) } }, tone = HylePillTone.TEXT)
@@ -86,14 +89,14 @@ internal fun whenWas(atMs: Long, nowMs: Long): String =
 
 /** One check: what it is, asking for it, and how it went. The outcome is a word, never only a color. */
 @Composable
-private fun CheckRow(check: AuditCheck, marked: String?, onAsk: () -> Unit, onOutcome: (AuditStatus) -> Unit) {
+private fun CheckRow(check: AuditCheck, marked: String?, onAsk: () -> Unit, ask: String, onOutcome: (AuditStatus) -> Unit) {
     val c = LocalHyleColors.current
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(check.title, style = MaterialTheme.typography.bodyLarge, color = c.textHigh)
         Text(check.description, style = MaterialTheme.typography.bodySmall, color = c.textMid)
         if (marked != null) Text(outcomeWord(check.status) + ", $marked", style = MaterialTheme.typography.bodySmall, color = c.textHigh)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            WireButton(if (check.status == AuditStatus.RUNNING) "Ask again" else "Ask", onClick = onAsk)
+            WireButton(ask, onClick = onAsk)
             for ((status, word) in listOf(AuditStatus.PASSED to "Passed", AuditStatus.FAILED to "Failed", AuditStatus.SKIPPED to "Skip")) {
                 WireButton(word, selected = check.status == status, onClick = { onOutcome(status) })
             }

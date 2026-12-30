@@ -15,6 +15,8 @@ class LoopSyncRepo(
     private val mirrors: GitMirrors,
     private val gitHostStore: GitHostStore,
     private val loopStore: LoopStore,
+    /** A loop from there arrives with no yes to its commands, even one that was here under the same id. */
+    private val forgetYes: (loopId: String) -> Unit = {},
 ) {
     private fun first(): Pair<GitHost, String> {
         val host = gitHostStore.hosts.value.firstOrNull() ?: error("Connect a Git host first, in Settings, Dev.")
@@ -48,6 +50,7 @@ class LoopSyncRepo(
             val graph = runCatching { BpmnArchive.read(xml) }.getOrNull() ?: continue
             val name = runCatching { LoopConfigBpmn.fromGraph(graph).name }.getOrNull() ?: continue
             val clean = dev.fonebrew.domain.loop.LoopProvenance.unsigned(graph)
+            forgetYes(id)
             loopStore.save(Loop(id = id, name = name.ifBlank { id }, bpmnXml = if (clean === graph) xml else BpmnArchive.write(clean)))
             n++
         }

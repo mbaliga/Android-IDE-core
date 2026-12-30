@@ -27,6 +27,7 @@ import dev.fonebrew.domain.execution.ProjectRunner
 import dev.fonebrew.domain.execution.ProviderResolver
 import dev.fonebrew.domain.execution.ReceiptSink
 import dev.fonebrew.domain.execution.RunGrants
+import dev.fonebrew.domain.loop.LoopCommands
 import dev.fonebrew.domain.execution.RunTarget
 import dev.fonebrew.domain.loop.LoopTools
 import dev.fonebrew.domain.loop.RunCommandTool
@@ -70,7 +71,26 @@ class ProjectCommandServiceTest {
             },
             ProviderResolver { if (it == RunTarget.Local) local as ExecutionProvider else null }, ReceiptSink { },
         )
-        service = ProjectCommandService(registry, { PrivateProjectWorkspace(it.id, registry.directoryOf(it)) }, ProjectRunner({ r, c -> launcher.launch(r, c) }, { launcher.preflight(it) }, null))
+        service = ProjectCommandService(registry, { PrivateProjectWorkspace(it.id, registry.directoryOf(it)) }, ProjectRunner({ r, c -> launcher.launch(r, c) }, { launcher.preflight(it) }, null)) { t ->
+            val g = RunGrants.defaultGrantFor(t, "loop.local", Instant.now(), RunGrants.ONE_START)
+            grants.add(g); { grants.removeById(g.grantId) }
+        }
+    }
+
+    @Test fun `a loop starts exactly the command it has a yes for, days later too, and nothing is left open behind it`() {
+        val yes = setOf(LoopCommands.made("cat hello.txt", "phone", null, service::homeOf).key)
+        val port = service.forLoop(yes)
+        fun go(cmd: String, project: String? = null) = runBlocking { port.run(LaunchSource.LOOP, cmd, "phone", project, 20) }
+        assertEquals(CommandOutcome.Kind.SUCCEEDED, go("cat hello.txt").kind)
+        assertEquals(CommandOutcome.Kind.SUCCEEDED, go("cat hello.txt", "demo").kind)
+        assertTrue(grants.grantsForPrincipal("loop.local").isEmpty())
+        val other = go("cat hello.txt; ls")
+        assertEquals(CommandOutcome.Kind.REFUSED, other.kind); assertTrue(other.text, "Run by itself" in other.text)
+        assertEquals(CommandOutcome.Kind.UNAVAILABLE, go("cat hello.txt", "nope").kind)
+        // Another project is the usual one now, so the same words would run somewhere else.
+        registry.reserve("a first one", null).also { registry.directoryOf(it).mkdirs(); registry.commit(it) }
+        assertEquals(CommandOutcome.Kind.REFUSED, go("cat hello.txt").kind)
+        assertEquals("the plain door stays shut", CommandOutcome.Kind.REFUSED, run(LaunchSource.LOOP, "cat hello.txt", project = "demo").kind)
     }
 
     private fun allow(principal: String) = grants.add(RunGrants.defaultGrantFor(RunTarget.Local, principal, Instant.now()))

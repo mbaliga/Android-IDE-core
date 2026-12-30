@@ -35,11 +35,14 @@ import dev.fonebrew.FonebrewApp
 import dev.fonebrew.domain.bpmn.BpmnArchive
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.loop.Loop
+import dev.fonebrew.domain.loop.LoopCommand
+import dev.fonebrew.domain.loop.LoopCommands
 import dev.fonebrew.domain.loop.LoopEvery
 import dev.fonebrew.domain.loop.LoopParams
 import dev.fonebrew.domain.loop.LoopSchedule
 import dev.fonebrew.domain.loop.LoopTiming
 import dev.fonebrew.domain.loop.LoopTools
+import dev.fonebrew.domain.loop.RunCommandTool
 import dev.fonebrew.domain.loop.RunPlan
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.develop.MoneyText
@@ -93,7 +96,11 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
                 loop.id, loop.name, every, at?.first ?: 0, at?.second ?: 0, (if (every == LoopEvery.ONCE || every == LoopEvery.WEEK) day else today).toEpochDay(),
                 params = values.filterKeys { it in keys }, spendLimitMinor = MoneyText.toMinor(limit).takeIf { cloud.isNotEmpty() },
             )
-            val asks = RunPlan.of(graph, LoopTools.describeOnly, made.params).toolUses
+            // A yes to an address is asked for on the way. One to a command is settled here, so no turn is spent on a run that would stop at it.
+            val asks = RunPlan.of(graph, LoopTools.describeOnly, made.params).toolUses.filter { it.toolId != RunCommandTool.ID }
+            val commands = remember(made.params) { container.loopRunner.commandsOf(graph, made.params) }
+            var yesTo by remember { mutableStateOf(container.loopCommandYes.keys(loop.id)) }
+            val cannot = remember(made.params) { container.loopRunner.missingFor(commands) ?: container.loopRunner.unnamedCloud(graph) }
 
             SettingsSection("When", info = TIMING_INFO) {
                 SettingsChoice(null, LoopEvery.entries.map { it to it.label }, every, { every = it })
@@ -117,19 +124,47 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
                 )
                 if (!priced) SettingsNote("This model has no price yet, so a limit can't be kept and the run would stop. Set one in Settings, Models.")
             }
+            LoopCommandsAsk(commands, commands.all { it.key in yesTo }) { on ->
+                if (!on) commands.forEach { container.loopCommandYes.takeBack(loop.id, it) }
+                yesTo = if (on) yesTo + commands.map { it.key } else yesTo - commands.map { it.key }.toSet()
+            }
             if (asks.isNotEmpty()) SettingsNote("It stops at ${asks.map { it.nodeName }.distinct().joinToString(", ")} and waits for your yes. A notification says so.")
 
             val waits = when {
                 at == null -> "Write the time like 08:00."
                 keys.any { values[it].isNullOrBlank() } -> "It needs ${keys.filter { values[it].isNullOrBlank() }.joinToString(", ") { it.replace('_', ' ') }}."
+                cannot != null -> cannot
+                commands.any { it.key !in yesTo } -> "It needs your yes to what it runs."
                 cloud.isNotEmpty() && made.spendLimitMinor == null -> "By itself, a cloud step needs a spending limit."
                 LoopSchedule.next(made, now, ZoneId.systemDefault()) == null -> "That time has gone by."
                 else -> null
             }
             SettingsNote(waits ?: LoopSchedule.line(made), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            HylePill("Save", { askToNotify(); timings.set(made); onDismiss() }, enabled = waits == null, height = 56.dp, modifier = Modifier.fillMaxWidth())
+            HylePill("Save", { askToNotify(); container.loopCommandYes.allow(loop.id, commands); timings.set(made); onDismiss() }, enabled = waits == null, height = 56.dp, modifier = Modifier.fillMaxWidth())
             if (before != null) HylePill("Don't run it by itself", { timings.remove(loop.id); onDismiss() }, tone = HylePillTone.TEXT, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
+    }
+}
+
+/** The commands a loop runs each time, whole, and the yes that covers them from now on. */
+@Composable
+private fun LoopCommandsAsk(commands: List<LoopCommand>, allowed: Boolean, onAllow: (Boolean) -> Unit) {
+    if (commands.isEmpty()) return
+    SettingsSection("What it runs", info = KEPT_YES) {
+        CommandsWhole(commands)
+        SettingsSwitch(if (commands.size == 1) "Let it run this each time" else "Let it run these each time", allowed, onAllow)
+    }
+}
+
+/** What stands between a loop and its next turn, if anything does: a command that changed, or one whose yes was taken back. */
+@Composable
+private fun waitingFor(t: LoopTiming, loop: Loop): String? {
+    val container = (LocalContext.current.applicationContext as FonebrewApp).container
+    val yes by container.loopCommandYes.kept.collectAsState()
+    return remember(t.params, loop.bpmnXml, yes) {
+        val graph = loop.bpmnXml?.let { runCatching { BpmnArchive.read(it) }.getOrNull() } ?: return@remember null
+        val commands = container.loopRunner.commandsOf(graph, t.params)
+        container.loopRunner.missingFor(commands) ?: "It won't run until you say yes to what it runs. Choose Change to see it.".takeIf { LoopCommands.waiting(commands, container.loopCommandYes.keys(loop.id)).isNotEmpty() }
     }
 }
 
@@ -144,7 +179,7 @@ internal fun LoopTimingsScreen(onChange: (Loop) -> Unit, onBack: () -> Unit) {
         kept.sortedBy { LoopSchedule.next(it, System.currentTimeMillis(), zone) ?: Long.MAX_VALUE }.forEach { t ->
             SettingsSwitch(t.name.ifBlank { "Untitled loop" }, t.on, { container.loopsByThemselves.switch(t.loopId, it) })
             SettingsNote("${LoopSchedule.line(t)}. ${LoopSchedule.state(t, System.currentTimeMillis(), zone)}")
-            container.loopStore.get(t.loopId)?.let { loop -> SettingsLink("Change", { onChange(loop) }) }
+            container.loopStore.get(t.loopId)?.let { loop -> if (t.on) waitingFor(t, loop)?.let { SettingsNote(it) }; SettingsLink("Change", { onChange(loop) }) }
         }
         if (kept.isNotEmpty()) SettingsNote(TIMING_INFO, Modifier.padding(top = 20.dp))
     }

@@ -1432,15 +1432,33 @@ class ChatViewModel(
         }
     }
 
+    /** A message that would run as a command here and hasn't had a yes yet. */
+    private val _commandAsked = MutableStateFlow<String?>(null)
+    val commandAsked: StateFlow<String?> = _commandAsked.asStateFlow()
+    private val commandsAllowed = HashSet<String>()
+
+    fun runCommand() {
+        val text = _commandAsked.value ?: return
+        _commandAsked.value = null
+        dev.fonebrew.ui.components.shellEscapeCommand(text)?.let { commandsAllowed += it }
+        send(text)
+    }
+    fun dropCommand() { _commandAsked.value?.let { _commandAsked.value = null; _givenBack.value = it } }
+
     /**
      * `!`-sigil shell escape (Jupyter/IPython convention): runs the rest of [text] as a single
      * local command on this phone and posts its raw output as a turn — no model involved. Uses
      * [dev.fonebrew.data.remote.LocalExec], a one-shot exec, not the persistent interactive pty
      * the Terminal facet uses — a chat turn wants a finished result, not a live session.
+     *
+     * The first time a command is sent it waits in [commandAsked] for a yes, since it can do whatever the app
+     * can and "!" is easily typed by accident. The yes is for exactly that command, until the app closes.
      */
     private fun sendShellEscape(text: String) {
         val command = dev.fonebrew.ui.components.shellEscapeCommand(text) ?: return
+        if (command !in commandsAllowed) { _commandAsked.value = text; return }
         viewModelScope.launch {
+            stopRequested = false
             transient.value = transient.value.copy(error = null, genPhase = GenPhase.GENERATING)
             try {
                 val parent = activeLeafId.value?.let { repository.node(it) }
@@ -1448,10 +1466,11 @@ class ChatViewModel(
                 repository.insert(userNode)
                 embeddingLogger.onMessageInserted(userNode)
                 moveLeaf(userNode.id)
-                val output = shellExec(command, appContext.filesDir)
+                var output: String? = null
+                collectCancellable { output = shellExec(command, appContext.filesDir) }
                 val resultNode = Nodes.child(
-                    userNode, Role.ASSISTANT, output.ifBlank { "(no output)" }, System.currentTimeMillis(),
-                    metadata = mapOf("shell" to "true"),
+                    userNode, Role.ASSISTANT, output?.ifBlank { "(no output)" } ?: "You stopped it.", System.currentTimeMillis(),
+                    metadata = if (output == null) mapOf("shell" to "true", "stopped" to "true") else mapOf("shell" to "true"),
                 )
                 repository.insert(resultNode)
                 moveLeaf(resultNode.id)

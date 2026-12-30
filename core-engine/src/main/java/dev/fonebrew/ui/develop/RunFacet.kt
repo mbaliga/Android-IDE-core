@@ -55,10 +55,9 @@ import kotlinx.coroutines.launch
  * consumer — see [dev.fonebrew.data.execution.RunSessionDriver]). Lives inside the Audit tab
  * rather than a fifth top-level tab: the free-core Develop surface is deliberately exactly
  * Hardware/Files/Terminal/Audit (see [DevelopRoom]'s own doc comment), and Audit is already the
- * "run a check for real" surface — its existing per-item **Run** buttons fire a chat prompt
- * ([AuditChecklist.promptFor]); this panel is the one place in Audit where "Run" instead means
- * *actually execute a command on a real target and record what happened*, which is why it keeps
- * its own distinct label ("Run command") rather than colliding with those buttons' wording.
+ * "run a check for real" surface — its per-item buttons hand a question to the agent
+ * ([AuditChecklist.promptFor]); this panel is the one place in Audit where "Run" means
+ * *actually execute a command on a real target and record what happened*.
  *
  * Only the providers that exist are offered: [RunTargetCatalog] lists this phone plus whatever
  * SSH hosts / Git hosts are actually connected — never a target with nothing behind it.
@@ -181,7 +180,7 @@ fun RunPanel() {
         if (termux.value.step != dev.fonebrew.domain.runtime.termux.TermuxStep.READY && (target is RunTarget.Termux || !termuxInstalled && target is RunTarget.Local))
             SettingsLink(if (termuxInstalled) "Finish setting up Termux" else "Set up Termux", { settingUp = true }, "For Python, Node and compilers")
         if (settingUp) TermuxSetupSheet(termux, command) { settingUp = false }
-        if (target is RunTarget.Termux) Hint("Each run works on a copy. New and changed files come back when it succeeds, never over one you edited meanwhile. Packages it installs, such as node_modules, stay in Termux for the next run.")
+        if (target is RunTarget.Termux) Hint("Each run works on a copy. What it made, changed or deleted comes back when it succeeds, never over a file you edited meanwhile. Packages it installs, such as node_modules, stay in Termux for the next run.")
         if (usesProject) {
             if (projects.isEmpty()) Hint("Clone a project under Projects first.")
             else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -210,13 +209,10 @@ fun RunPanel() {
             })
         }
         if (usesProject && target != null) {
-            SettingsLink("Who else may run here", { allowing = !allowing }, if (allowing) "Hide" else "Agent, Loops")
+            SettingsLink("Who else may run here", { allowing = !allowing }, if (allowing) "Hide" else "The agent")
             if (allowing) {
-                Hint("Your own permission never covers them.")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WireButton("Allow the agent", onClick = { driver.grant(target, LaunchSource.AGENT); status = "The agent may now ask to run commands on ${target.label}. It still asks you before each one." })
-                    WireButton("Allow Loops", onClick = { driver.grant(target, LaunchSource.LOOP); status = "Loops that run a command may now do it on ${target.label}, once you confirm the run." })
-                }
+                Hint("Your own permission doesn't cover the agent. A loop asks about its own commands when you run it or give it a time.")
+                WireButton("Allow the agent", onClick = { driver.grant(target, LaunchSource.AGENT); status = "For a day, or until Fonebrew closes, the agent may ask to run commands on ${target.label}. It still asks you before each one." })
             }
         }
         RecipesSection(termuxReady = target is RunTarget.Termux, onRunStep = { command = it }, onMessage = { status = it })
@@ -240,17 +236,9 @@ fun RunPanel() {
         Spacer(Modifier.height(8.dp))
         OutcomeBox(o)
     }
-    writeBack?.let { wb ->
+    writeBack?.let { wb -> if (wb == WriteBackState.Pending) "Waiting for the run to end before its files come back." else wb.said() }?.let {
         Spacer(Modifier.height(6.dp))
-        Hint(when (wb) {
-            WriteBackState.NotApplicable -> ""
-            WriteBackState.Pending -> "Files: waiting for the run to finish before copying results back."
-            is WriteBackState.Skipped -> "Files: ${wb.why}."
-            is WriteBackState.Failed -> "Files: could not be copied back. ${wb.why.trimEnd('.')}."
-            is WriteBackState.Done -> "Files: ${wb.report.updated.size} updated, ${wb.report.created.size} new" +
-                (if (wb.report.conflicts.isNotEmpty()) ", ${wb.report.conflicts.size} not written, because you changed them meanwhile (${wb.report.conflicts.take(3).joinToString()})" else "") +
-                (if (wb.report.skipped.isNotEmpty()) ", ${wb.report.skipped.size} skipped" else "") + "."
-        }.ifBlank { "" })
+        Hint(it)
     }
     if (output.isNotBlank()) {
         Spacer(Modifier.height(8.dp))

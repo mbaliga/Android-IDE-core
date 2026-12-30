@@ -112,11 +112,17 @@ fun DevelopRoom(
                             Spacer(Modifier.height(20.dp))
                             dev.fonebrew.ui.rooms.SettingsLink("Past runs", { runs = true })
                         }
-                        DEVELOP_TAB_AUDIT -> AuditFacet(onRunPrompt = { prompt ->
-                            // Audit is a to-do list: "Run" fires the check as a prompt in Chat (§7.4).
-                            container.sharedIntake.offer(dev.fonebrew.data.Intake(text = prompt, source = "audit"))
-                            onClose()
-                        })
+                        DEVELOP_TAB_AUDIT -> AuditFacet(
+                            onRunPrompt = { prompt ->
+                                container.sharedIntake.offer(dev.fonebrew.data.Intake(text = prompt, source = "audit"))
+                                onClose()
+                            },
+                            onGiveAgent = { project, words ->
+                                container.forTheAgent.value = project.id to words
+                                container.projectDesk.open(project, dev.fonebrew.domain.project.ProjectPart.AGENT)
+                                tab = DEVELOP_TAB_PROJECT
+                            },
+                        )
                         else -> studioTabs[tab - DEVELOP_CORE_TABS].content()
                     }
                 }

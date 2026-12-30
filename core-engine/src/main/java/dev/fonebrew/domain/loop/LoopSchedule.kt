@@ -65,6 +65,13 @@ object LoopSchedule {
         while (true) { val n = next(t, after, zone)?.takeIf { it <= now } ?: return found; found = n; after = n }
     }
 
+    /** When Android should next wake the app for any of [all], or null. One that is due already is looked at right away, but never before [notBefore]. */
+    fun wake(all: List<LoopTiming>, now: Long, zone: ZoneId, notBefore: Long = now): Long? =
+        all.mapNotNull { t -> if (t.startedAt == 0L && due(t, now, zone) != null) now else next(t, now, zone) }.minOrNull()?.let { maxOf(it, notBefore) }
+
+    /** Of [all], those with a run left over from an app that Android closed, put right. [mine] is the one this app is running. */
+    fun leftOver(all: List<LoopTiming>, mine: String?, zone: ZoneId): List<LoopTiming> = all.filter { it.startedAt > 0 && it.loopId != mine }.map { cutOff(it, zone) }
+
     /** "7:30", "07.30", "730" or "7" as an hour and a minute, or null. */
     fun time(text: String): Pair<Int, Int>? {
         val m = Regex("(\\d{1,2})(?:[:. ]?(\\d{2}))?").matchEntire(text.trim()) ?: return null

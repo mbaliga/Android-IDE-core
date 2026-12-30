@@ -55,14 +55,22 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
 
     /** Puts right what a closed app left behind and asks Android for the next wake. Call it when the app opens. */
     fun resume() {
-        _kept.value.filter { it.startedAt > 0 && it.loopId != mine }.forEach { put(LoopSchedule.cutOff(it, zone())) }
+        putRight()
         schedule()
     }
 
-    private fun schedule(soonest: Long? = null) {
+    private fun putRight() = LoopSchedule.leftOver(_kept.value, mine, zone()).forEach(::put)
+
+    /**
+     * Android took the wake back, and may close the app before [look] gets to its end. So the next turn is asked
+     * for now, whatever becomes of the run under way.
+     */
+    fun cutShort() = schedule(notBefore = System.currentTimeMillis() + LoopSchedule.AGAIN_MS)
+
+    private fun schedule(soonest: Long? = null, notBefore: Long = 0) {
         val android = app.getSystemService(JobScheduler::class.java) ?: return
         val now = System.currentTimeMillis()
-        val next = soonest ?: _kept.value.mapNotNull { t -> LoopSchedule.due(t, now, zone())?.let { now } ?: LoopSchedule.next(t, now, zone()) }.minOrNull()
+        val next = soonest ?: LoopSchedule.wake(_kept.value, now, zone(), maxOf(now, notBefore))
         if (next == null) { android.cancel(JobIds.LOOPS); return }
         val wait = (next - now).coerceAtLeast(0)
         android.schedule(
@@ -73,6 +81,7 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
     /** Runs what is due, one after another, and asks Android for the next wake. */
     suspend fun look() {
         var later = false
+        putRight()
         try {
             while (true) {
                 val now = System.currentTimeMillis()

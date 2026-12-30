@@ -176,7 +176,7 @@ internal object LoopWords {
     fun reach(e: ToolSideEffect): Pair<String, String> = when (e) {
         ToolSideEffect.READ_LOCAL -> "${e.glyph} Reads what is on this phone and sends nothing" to "It looks through your chats, loops and to-dos here. What it finds goes on to the steps after it, and to a cloud model if one of them uses one."
         ToolSideEffect.NETWORK -> "${e.glyph} Reaches the address you give it" to "It asks with no sign-in, waits 15 seconds and takes in up to 256 KB. What comes back is somebody else's text, so the steps after it are told to treat it as something to read and not to obey. You say yes to the address before a run."
-        ToolSideEffect.EXECUTE -> "${e.glyph} Runs a command" to "It runs in a project on this phone, or in Termux. Loops have to be allowed there first, in Develop, Audit, and you say yes to the command before a run."
+        ToolSideEffect.EXECUTE -> "${e.glyph} Runs a command" to "It runs in a project on this phone, or in Termux. You say yes to the command before the loop first runs it, and again when it changes."
     }
 
     /** What to call a blank a tool asks for, and what goes in it. */

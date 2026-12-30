@@ -103,6 +103,17 @@ class ProjectRunnerTest {
         val l = runner.run(project(), LaunchSource.RUN_PANEL, RunTarget.Termux, "echo junk > partial.txt; exit 2") as ProjectLaunch.Started
         assertEquals(ExecutionExitState.FAILED_SAFE, finish(l).exitState)
         assertTrue(settled(l) is WriteBackState.Skipped); assertFalse(File(projectDir, "partial.txt").exists())
+        assertEquals("What it changed was not brought back, because the command did not succeed: partial.txt.", settled(l).said())
+    }
+
+    @Test fun `what a command deletes in Termux is deleted here too, unless it was changed meanwhile, and that is said`() = runBlocking<Unit> {
+        for (n in listOf("old/a.txt", "old/b.txt", "mine.txt")) ws.write(n, n.toByteArray())
+        allow(RunTarget.Termux)
+        val l = runner.run(project(), LaunchSource.RUN_PANEL, RunTarget.Termux, "rm -r old mine.txt; echo n > new.txt; sleep 1") as ProjectLaunch.Started
+        Thread.sleep(300); ws.write("mine.txt", "newer".toByteArray())
+        finish(l)
+        assertEquals("New: new.txt. Deleted: old/a.txt, old/b.txt. Not brought back, because they were changed here while it ran: mine.txt.", settled(l).said())
+        assertFalse(File(projectDir, "old").exists()); assertEquals("newer", File(projectDir, "mine.txt").readText())
     }
 
     @Test fun `a file you edited while the command ran is never overwritten`() = runBlocking<Unit> {

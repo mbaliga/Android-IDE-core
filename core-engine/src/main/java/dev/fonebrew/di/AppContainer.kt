@@ -223,7 +223,12 @@ class AppContainer(context: Context) {
 
     /** For the agent and Loops: runs a command under THEIR principal (never the user's), through the same guarded launcher. */
     val commandService: dev.fonebrew.data.execution.ProjectCommandService by lazy {
-        dev.fonebrew.data.execution.ProjectCommandService(projectRegistry, ::projectWorkspace, projectRunner)
+        dev.fonebrew.data.execution.ProjectCommandService(projectRegistry, ::projectWorkspace, projectRunner) { runSessionDriver.grantForOneStart(it) }
+    }
+
+    /** The commands each loop may run, as the person said. On this phone only. */
+    val loopCommandYes: dev.fonebrew.data.loop.LoopCommandYes by lazy {
+        dev.fonebrew.data.loop.LoopCommandYes(java.io.File(context.applicationContext.filesDir, "loops/commands-allowed.json"))
     }
 
     /** Runs a command IN a project (this phone: its directory; Termux: a mirrored per-run copy), only ever through the guarded launcher. */
@@ -502,6 +507,8 @@ class AppContainer(context: Context) {
     private fun projectFiles(p: dev.fonebrew.data.project.ProjectRecord) = dev.fonebrew.domain.project.ProjectFiles(
         p.id, p.name, projectRegistry.directoryOf(p), dev.fonebrew.domain.workspace.files.Trash(projectRegistry.trashOf(p)), draftJournal(p),
     )
+    /** What to ask the agent about a project, by its id, until that project's agent page has taken it up. */
+    val forTheAgent = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
     /** How the checks under Develop, Audit went, for as long as the app runs. */
     val auditBook = kotlinx.coroutines.flow.MutableStateFlow(dev.fonebrew.domain.audit.AuditBook())
     /** The single door for project Git: Develop → Project and the agent's git_* tools both call this. */
@@ -510,7 +517,7 @@ class AppContainer(context: Context) {
         dev.fonebrew.data.project.PrivateProjectWorkspace(p.id, projectRegistry.directoryOf(p))
     val buildsRepo: BuildsRepo = BuildsRepo(gitTransport, gitHostStore)
     /** Push/pull loop .bpmn files to the user's Git host (P6 made real). */
-    val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo by lazy { dev.fonebrew.data.LoopSyncRepo(gitMirrors, gitHostStore, loopStore) }
+    val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo by lazy { dev.fonebrew.data.LoopSyncRepo(gitMirrors, gitHostStore, loopStore) { loopCommandYes.forget(it) } }
     /** PARKED (2026-09-15): re-verified still unread — the Project-room Kanban board over a Git
      *  host's issues (domain/pm/IssueBoard.kt) is built + JVM-tested but has no UI reader yet,
      *  awaiting the board surface docs/design/project-management.md names. Lazy so it costs
