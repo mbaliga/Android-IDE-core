@@ -546,8 +546,10 @@ class ChatViewModel(
     private fun Transient.whoAnswers(): String = whoAfter ?: if (!councilMode) Voices.SINGLE else if (modelDiversity) Voices.MODELS else Voices.PERSONAS
 
     /** What was picked for one chat doesn't go along into another: its documents, the web, and a service that makes pictures or objects. */
-    private fun Transient.forAnotherChat(chat: String) = if (chat == _draftKey.value) this else copy(
-        documents = null, webSearchOn = false,
+    private fun Transient.forAnotherChat(chat: String) = if (chat == _draftKey.value) this else copy(documents = null).withoutServices()
+
+    private fun Transient.withoutServices() = copy(
+        webSearchOn = false,
         imageMode = imageMode && pictureMaker?.cloud != true,
         object3dMode = object3dMode && object3dScope != Object3dGenScope.CLOUD,
     )
@@ -704,7 +706,8 @@ class ChatViewModel(
         if (transient.value.genPhase != GenPhase.IDLE) return
         carryDraft = false
         headed = PickUpStore.NEW
-        val next = transient.value.forAnotherChat(PickUpStore.NEW)
+        // Someone who asks for a new chat while one lies here unwritten keeps what they put in it, and starts at this phone all the same.
+        val next = transient.value.forAnotherChat(PickUpStore.NEW).withoutServices()
         transient.value = next
         moveLeaf(null)
         transient.value = next.copy(documents = transient.value.documents).copy(
