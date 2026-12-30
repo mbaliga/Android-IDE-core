@@ -49,6 +49,21 @@ class TaskStoreTest {
     private fun store() = TaskStore(FakeTaskDao())
 
     @Test
+    fun `a swipe that began before an edit doesn't undo the edit`() = runTest {
+        val store = store()
+        val before = store.create("milk", now = 1L)
+        store.rename(before, "oat milk", now = 2L)
+        store.setDueAt(before, 99L, now = 3L)
+        store.toggleDone(before, now = 4L)
+        store.reorder(before, 5.0, 7.0, now = 5L)
+        val now = store.tasks.first().single()
+        assertEquals(listOf("oat milk", 99L, TaskState.DONE), listOf(now.title, now.dueAt, now.state))
+        store.delete(now); assertTrue(store.tasks.first().isEmpty())
+        store.toggleDone(now); assertTrue("one that is gone stays gone", store.tasks.first().isEmpty())
+        store.putBack(now); assertEquals(now, store.tasks.first().single())
+    }
+
+    @Test
     fun `create appends with an ascending order key and default TODO state`() = runTest {
         val store = store()
         val a = store.create("first", now = 1L)

@@ -53,6 +53,8 @@ internal fun TidyScreen(titles: Map<String, String>, onClose: () -> Unit) {
         Text(
             when {
                 work.reading > 0 -> "Reading your chats, ${work.reading} to go."
+                work.problem != null -> work.problem.orEmpty()
+                list.isEmpty() && here == null -> "Nothing to suggest. With a model on this phone it could read them too."
                 list.isEmpty() -> "Your chats are tidy."
                 else -> "Nothing changes until you keep it."
             },

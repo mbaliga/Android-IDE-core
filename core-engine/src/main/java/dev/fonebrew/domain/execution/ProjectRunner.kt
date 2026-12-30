@@ -66,6 +66,8 @@ sealed interface ProjectLaunch {
         val started: Launch.Started, val writeBack: StateFlow<WriteBackState>,
         /** What a run that failed says it could not find, asked once it has ended: see [MissingTool]. */
         val missing: (output: String) -> MissingTool? = { null },
+        /** What of the project the command didn't have, in words; null when it had it all. */
+        val leftOut: String? = null,
     ) : ProjectLaunch
     data class Refused(val why: Preflight) : ProjectLaunch
     data class Unavailable(val reason: String) : ProjectLaunch
@@ -152,14 +154,18 @@ class ProjectRunner(
                 l.handle.reconnectToken?.let { t -> runCatching { away.put(AwayRun(id, t.token, project.workspace.projectId, base.command, now(), mirrored)) } }
                 hold(id, true)
                 scope.launch { try { supervise(project, m, mirrored, l, state) } finally { hold(id, false) } }
-                ProjectLaunch.Started(l, state.asStateFlow()) { output ->
+                ProjectLaunch.Started(l, state.asStateFlow(), { output ->
                     val packageJson = if ("package.json" in mirrored.files) try { project.workspace.read("package.json", 1L shl 20).bytes.decodeToString() } catch (_: dev.fonebrew.domain.project.WorkspaceException) { null } else null
                     MissingTool.find(base.command, output, onPhone = false, packageJson, hasNodeModules = "node_modules" in mirrored.brought)
-                }
+                }, leftOut(mirrored))
             }
             is Launch.Refused -> { m.keepInstalled(mirrored.runId); m.discard(mirrored.runId); ProjectLaunch.Refused(l.why) }
             is Launch.Unavailable -> { m.keepInstalled(mirrored.runId); m.discard(mirrored.runId); ProjectLaunch.Unavailable(l.reason) }
         }
+    }
+
+    private fun leftOut(m: WorkspaceMirror.Mirrored): String? = m.skipped.filter { "excluded directory" !in it.reason }.takeIf { it.isNotEmpty() }?.let { all ->
+        "Termux didn't have ${all.take(6).joinToString { it.path }}${if (all.size > 6) " and ${all.size - 6} more" else ""}: links and files over 8 MB aren't copied there."
     }
 
     private suspend fun supervise(project: ProjectRef, m: WorkspaceMirror, mirrored: WorkspaceMirror.Mirrored, l: Launch.Started, state: MutableStateFlow<WriteBackState>) {

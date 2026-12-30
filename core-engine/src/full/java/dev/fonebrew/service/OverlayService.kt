@@ -130,7 +130,7 @@ class OverlayService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "fonebrew.overlay"
-        private const val NOTIF_ID = 1005
+        private const val NOTIF_ID = 1009
 
         /** Whether the bubble is on the screen now. */
         @Volatile var on = false

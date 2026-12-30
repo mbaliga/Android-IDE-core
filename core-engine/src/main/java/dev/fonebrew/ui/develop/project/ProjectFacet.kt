@@ -293,10 +293,13 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
         ).joinToString(", ") + ".",
     )
     val toFile = rememberSaveToFile(c)
+    val missingParts by c.missingParts.collectAsState()
+    if (missingParts.isNotEmpty()) Hint("Not here: ${missingParts.joinToString()}. ${if (missingParts.size == 1) "It is a project of its own that couldn't" else "They are projects of their own that couldn't"} be reached. If one needs a sign-in, add it under Git access.")
     if (project.remoteUrl == null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         SendTo(c, enabled = busy == null)
         WireButton("Save to a file", enabled = busy == null, onClick = { toFile(project) })
     } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (missingParts.isNotEmpty()) WireButton("Get what is missing", enabled = busy == null, onClick = { c.getMissingParts() })
         WireButton("Fetch", enabled = busy == null, onClick = { c.fetch() })
         WireButton("Pull", enabled = busy == null && st?.operation == null, onClick = { c.pull() })
         WireButton("Push", enabled = busy == null && st?.operation == null, onClick = { c.push() })

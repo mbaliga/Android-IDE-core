@@ -9,6 +9,7 @@ import dev.fonebrew.ui.chatharness.MainDispatcherRule
 import dev.fonebrew.ui.chatharness.VISION_SPEC
 import dev.fonebrew.ui.chatharness.observe
 import dev.fonebrew.ui.chatharness.ofRole
+import dev.fonebrew.ui.chatharness.seedNode
 import dev.fonebrew.ui.chatharness.settle
 import dev.fonebrew.ui.chatharness.toks
 import kotlinx.coroutines.test.runTest
@@ -169,6 +170,16 @@ class ChatViewModelVisionAndMediaTest {
     // ── 3D object mode ───────────────────────────────────────────────────────
 
     private val triangleObj = "```object3d\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n```"
+
+    @Test fun `while a service still makes an object, asking again isn't offered, as that would pay twice`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.seed(seedNode("q", null, Role.USER, "a chair", 1))
+        dev.fonebrew.data.Object3dProviderStore(h.context).keepMaking(dev.fonebrew.data.Object3dProviderStore.Making("p", "job", "q", 1))
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.branchFrom("q"); settle()
+        assertTrue(vm.uiState.value.beingMade)
+        assertFalse(vm.uiState.value.canRegenerate)
+    }
 
     @Test fun `an on-device 3D turn runs the active on-device engine and mints a 3D node under the prompt`() = runTest(main.dispatcher) {
         val h = ChatHarness()

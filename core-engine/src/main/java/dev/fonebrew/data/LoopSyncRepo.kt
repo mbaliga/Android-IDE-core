@@ -32,7 +32,7 @@ class LoopSyncRepo(
         val (host, token) = to ?: first()
         val mirror = mirrors.of(host, token).also { it.refresh() }
         val changed = LinkedHashMap<String, ByteArray?>()
-        val sent = ArrayList<Pair<String, String>>(); var theirs = 0
+        val sent = ArrayList<Pair<String, String>>(); var theirs = 0; var unsure = 0
         for (loop in loopStore.loops.value) {
             val xml = loop.bpmnXml?.toByteArray() ?: continue
             val path = LoopSync.pathFor(loop.id)
@@ -41,11 +41,12 @@ class LoopSyncRepo(
                 LoopSync.Move.NOTHING -> if (there == here) sent += loop.id to here
                 LoopSync.Move.SEND -> { changed[path] = xml; sent += loop.id to here }
                 LoopSync.Move.TAKE -> Unit // only theirs is new, and sending would undo it
-                LoopSync.Move.BOTH -> theirs++
+                LoopSync.Move.BOTH -> if (last(host, loop.id) == null) unsure++ else theirs++
             }
         }
         if (changed.isNotEmpty()) mirror.commit(changed, if (changed.size == 1) "Save 1 loop" else "Save ${changed.size} loops")
         sent.forEach { (id, s) -> keep(host, id, s, s) }
+        if (unsure > 0) error((if (unsure == 1) "1 loop is" else "$unsure loops are") + " different there, and it isn't known which is newer, so nothing was written over. Get loops from there first: theirs come in beside yours.")
         if (theirs > 0) error((if (theirs == 1) "1 loop was" else "$theirs loops were") + " changed there as well as here, so nothing was written over. Get loops from there first: theirs come in beside yours.")
         changed.size
     }

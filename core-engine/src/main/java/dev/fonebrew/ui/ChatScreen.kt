@@ -699,6 +699,8 @@ fun ChatScreen(
                     state.genPhase == GenPhase.IDLE && state.context?.fits == false -> if (!state.newestTooLong)
                         ComposerNotice("This chat is longer than the model can read at once.", "Shorten it") { viewModel.openCompactionPreview() }
                         else ComposerNotice("This is longer than the model can read at once. Send less of it, or use one that reads more.", "Choose another model") { open.models = true }
+                    state.beingMade && state.genPhase == GenPhase.IDLE ->
+                        ComposerNotice("Your 3D object is still being made. Looking again costs nothing.", "Look now") { viewModel.carryOn3d(tell = true) }
                     state.canRegenerate && state.engineAvailable && !state.imageMode && !state.object3dMode ->
                         ComposerNotice(if (unanswered == state.steps.lastOrNull()?.node?.id) "The app was closed before this was answered." else "This has no answer yet.", "Ask again") { viewModel.answerNow() }
                     cutShort(state) != null && !state.imageMode && !state.object3dMode -> ComposerNotice(cutShort(state).orEmpty(), "Go on") { viewModel.goOn() }

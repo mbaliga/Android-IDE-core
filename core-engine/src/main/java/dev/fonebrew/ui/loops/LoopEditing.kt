@@ -8,6 +8,7 @@ import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNode
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.loop.KeptDraft
+import dev.fonebrew.domain.loop.printOf
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.ToolNodes
 import java.util.UUID
@@ -109,8 +110,8 @@ internal fun Loop.toDraft(density: Float): LoopDraft? = read(bpmnXml)?.let { g -
 private fun KeptDraft.toDraft(): LoopDraft? = read(bpmnXml)?.let { LoopDraft(fromBpmnNodes(it), fromBpmnEdges(it), objective) }
 
 /** The other way: what is on screen, to be kept. */
-internal fun LoopDraft.keep(key: String, loopId: String?, name: String, asSaved: LoopDraft?, at: Long) =
-    KeptDraft(key, loopId, name, objective, BpmnArchive.write(toBpmnGraph(key, name, nodes, edges)), this != asSaved, at)
+internal fun LoopDraft.keep(key: String, loopId: String?, name: String, asSaved: LoopDraft?, at: Long, base: String? = null) =
+    KeptDraft(key, loopId, name, objective, BpmnArchive.write(toBpmnGraph(key, name, nodes, edges)), this != asSaved, at, base)
 
 /** A loop placed in the editor. [before] is what undo goes back to, and what Save would change; null for one that came from outside. */
 internal class Placed(
@@ -120,13 +121,15 @@ internal class Placed(
     val name: String,
     val now: LoopDraft,
     val before: LoopDraft?,
+    /** [printOf] the saved loop as it was when this was opened from it. */
+    val base: String? = null,
 ) {
     val changed: Boolean get() = now != before
 
     companion object {
         fun blank(density: Float, modelId: String?) = blankDraft(density, modelId).let { Placed(null, UUID.randomUUID().toString(), "New loop", it, it) }
 
-        fun saved(loop: Loop, density: Float): Placed? = loop.toDraft(density)?.let { Placed(loop.id, UUID.randomUUID().toString(), loop.name, it, it) }
+        fun saved(loop: Loop, density: Float): Placed? = loop.toDraft(density)?.let { Placed(loop.id, UUID.randomUUID().toString(), loop.name, it, it, printOf(loop.bpmnXml)) }
 
         /** [kept] as it was left, with the saved loop, or a blank one, a single undo away. [saved] finds the loop it is a change to. */
         fun kept(kept: KeptDraft, saved: (String) -> Loop?, density: Float, modelId: String?): Placed? {
@@ -138,7 +141,7 @@ internal class Placed(
                 kept.changed -> blankDraft(density, modelId)
                 else -> now
             }
-            return Placed(loop?.id, if (loop == null) kept.key else UUID.randomUUID().toString(), kept.name, now, before)
+            return Placed(loop?.id, if (loop == null) kept.key else UUID.randomUUID().toString(), kept.name, now, before, kept.base ?: printOf(loop?.bpmnXml))
         }
     }
 }

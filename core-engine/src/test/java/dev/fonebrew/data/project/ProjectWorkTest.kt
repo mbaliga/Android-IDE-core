@@ -34,6 +34,7 @@ import dev.fonebrew.domain.project.ProjectEditApplier
 import dev.fonebrew.domain.project.ProjectGit
 import dev.fonebrew.domain.project.ProjectWork
 import dev.fonebrew.domain.project.PullResult
+import dev.fonebrew.domain.project.ResolveChoice
 import dev.fonebrew.domain.project.RunChanges
 import dev.fonebrew.domain.project.WorkOrders
 import dev.fonebrew.domain.record.ApprovalDecision
@@ -518,5 +519,17 @@ class ProjectWorkTest {
         File(dir, ".git/refs/remotes/origin").mkdirs(); File(dir, ".git/refs/remotes/origin/main").writeText("$first\n")
         val o = git.outgoing(dir.path)
         assertEquals(listOf("Add a"), o.commits.map { it.subject }); assertEquals(1, o.total); assertFalse(o.isNew)
+    }
+
+    @Test fun `all theirs settles the places that clash and keeps what else I changed in that file`() = runBlocking<Unit> {
+        val f = File(dir, "long.txt"); val lines = (1..30).map { "line $it" }
+        fun save(change: Map<Int, String>, words: String) { f.writeText(lines.mapIndexed { i, l -> change[i + 1] ?: l }.joinToString("\n") + "\n"); runBlocking { git.stage(dir.path, listOf("long.txt")); git.commit(dir.path, words, me) } }
+        save(emptyMap(), "Long"); val home = git.status(dir.path).branch!!
+        git.createBranch(dir.path, "other"); save(mapOf(15 to "theirs", 28 to "their own"), "Theirs")
+        git.checkout(dir.path, home); save(mapOf(2 to "my own", 15 to "mine"), "Mine")
+        assertEquals(PullResult.Conflicts(listOf("long.txt")), git.bringIn(dir.path, "other", null, me))
+        git.resolveFile(dir.path, "long.txt", ResolveChoice.THEIRS)
+        val now = f.readLines()
+        assertEquals(listOf("my own", "theirs", "their own"), listOf(now[1], now[14], now[27]))
     }
 }

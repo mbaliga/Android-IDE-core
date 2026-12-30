@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -237,9 +238,10 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
                             if (idx != -1) {
                                 val before = list.getOrNull(idx - 1)?.orderKey
                                 val after = list.getOrNull(idx + 1)?.orderKey
-                                scope.launch { store.reorder(task, before, after) }
+                                if (list.map { it.id } == active.map { it.id }) dragOrder = null else scope.launch { store.reorder(task, before, after) }
                             }
                         },
+                        onDragCancel = { dragOrder = null },
                     )
                 }
 
@@ -283,7 +285,11 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
             onDue = { at -> scope.launch { store.setDueAt(task, at) }; editing = null },
             onDelete = {
                 editing = null
-                scope.launch { store.delete(task) }
+                scope.launch {
+                    val was = tasks.firstOrNull { it.id == task.id } ?: task
+                    store.delete(was)
+                    if (snackbarHost.showSnackbar("Deleted", actionLabel = "Undo") == SnackbarResult.ActionPerformed) store.putBack(was)
+                }
             },
             onDismiss = { editing = null },
         )
@@ -335,10 +341,15 @@ private fun TaskRow(
     onDragStart: () -> Unit = {},
     onDragMove: (Int) -> Unit = {},
     onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
 ) {
+    // A swipe and a drag keep what they were first given for as long as the row is there, so they look these up each time.
+    val toggle by rememberUpdatedState(onToggle)
+    val dragStart by rememberUpdatedState(onDragStart); val dragMove by rememberUpdatedState(onDragMove)
+    val dragEnd by rememberUpdatedState(onDragEnd); val dragCancel by rememberUpdatedState(onDragCancel)
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value != SwipeToDismissBoxValue.Settled) onToggle()
+            if (value != SwipeToDismissBoxValue.Settled) toggle()
             false // the row's own state (not swipe offset) reflects done-ness; snap back
         },
     )
@@ -376,16 +387,16 @@ private fun TaskRow(
                 .pointerInput(task.id) {
                     var accumulated = 0f
                     detectDragGesturesAfterLongPress(
-                        onDragStart = { onDragStart() },
-                        onDragEnd = { accumulated = 0f; rowOffsetIndex = 0; onDragEnd() },
-                        onDragCancel = { accumulated = 0f; rowOffsetIndex = 0 },
+                        onDragStart = { dragStart() },
+                        onDragEnd = { accumulated = 0f; rowOffsetIndex = 0; dragEnd() },
+                        onDragCancel = { accumulated = 0f; rowOffsetIndex = 0; dragCancel() },
                         onDrag = { change, dragAmount ->
                             change.consume()
                             accumulated += dragAmount.y
                             val rowHeightPx = 64.dp.toPx()
                             val steps = (accumulated / rowHeightPx).toInt()
                             if (steps != 0) {
-                                onDragMove(steps)
+                                dragMove(steps)
                                 accumulated -= steps * rowHeightPx
                                 rowOffsetIndex += steps
                             }

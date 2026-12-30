@@ -143,8 +143,7 @@ class SshExecutionProvider(
         if (driver.state !is dev.fonebrew.domain.remote.SessionState.Ready) {
             runsByHandle.remove(handleId)
             handleByReconnectToken.remove(reconnectTok)
-            error("SshExecutionProvider.start: session did not reach Ready (state=${driver.state}) -- " +
-                "the user's trust decision rejected this host, or the session otherwise failed to authenticate.")
+            error("Fonebrew doesn't know this machine's key yet. Connect to it once from the terminal, check the key, and then run it here.")
         }
 
         follow(run, request)

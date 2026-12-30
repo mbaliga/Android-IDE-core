@@ -58,6 +58,12 @@ class OrganiserTest {
         organiser.tidyUp(); assertEquals("Plan a weekend in Hampi", store.state.value.waiting.getValue("a").title)
     }
 
+    @Test fun `a chat nobody read isn't called tidy, so a model can read it later`() {
+        runBlocking { h.seed(seedNode("c", null, Role.USER, "ok", 30)) }
+        organiser.tidyUp()
+        assertTrue(store.state.value.waiting.isEmpty()); assertNull(store.state.value.settled["c"])
+    }
+
     @Test fun `it is all still there after a restart`() {
         seed(); organiser.tidyUp(); store.setOn(false)
         assertEquals(store.state.value, OrganiseStore(h.context).state.value)

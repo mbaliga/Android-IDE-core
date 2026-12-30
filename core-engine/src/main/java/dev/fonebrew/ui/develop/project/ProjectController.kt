@@ -231,19 +231,19 @@ class ProjectController(
         launch("Cloning ${rec.name}") {
             val dir = registry.directoryOf(rec)
             dir.parentFile?.mkdirs()
-            var missing: String? = null; var part: String? = null
+            val missing = LinkedHashMap<String, String>()
             try {
                 git.clone(u, dir.absolutePath, CloneOptions()).collect { ev ->
                     _progress.value = when (ev) {
                         is ProjectEvent.Transfer -> transferText(ev.event)
-                        is ProjectEvent.Submodule -> { part = ev.path; "submodule ${ev.path}: ${ev.note}" }
-                        is ProjectEvent.PartMissing -> { missing = ev.why; null }
+                        is ProjectEvent.Submodule -> "submodule ${ev.path}: ${ev.note}"
+                        is ProjectEvent.PartMissing -> { missing[ev.path ?: "a project inside it"] = ev.why; null }
                         ProjectEvent.Done -> null
                     }
                 }
                 registry.commit(rec)
                 open(rec)
-                _message.value = "Cloned ${rec.name}." + missing?.let { why -> " A project inside it${part?.let { ", $it," }.orEmpty()} couldn't be brought along, so its folder may be empty. $why" }.orEmpty()
+                _message.value = "Cloned ${rec.name}." + if (missing.isEmpty()) "" else " " + notHere(missing)
             } catch (e: Throwable) {
                 // never leave a half clone behind (the engine already removes its staging dir; this covers submodules)
                 if (dir.exists()) dir.deleteRecursively()
@@ -368,17 +368,35 @@ class ProjectController(
     fun openRemote(remoteBranch: String) = move("Opening ${remoteBranch.substringAfter('/')}") { git.openRemote(it, remoteBranch) }
 
     /** Joins [branch] into [into], or into the open branch. */
-    fun bringIn(branch: String, into: String? = null) = move("Joining $branch") { p ->
+    fun bringIn(branch: String, into: String? = null) { if (canJoin()) move("Joining $branch") { p ->
         val here = into ?: _status.value?.branch.orEmpty()
         _message.value = when (val r = git.bringIn(p, branch, into, identity)) {
             PullResult.UpToDate -> "Everything on $branch is in $here already."
             is PullResult.FastForwarded, is PullResult.Merged -> "$branch is in $here now. You're on $here."
             is PullResult.Conflicts -> clash(r.paths.size)
         }
-    }
+    } }
+    /** Joining two branches makes a commit, and finding out in the middle that it can't leaves the project half joined. */
+    private fun canJoin(): Boolean = (identity != null).also { if (!it) _message.value = "Set your name and email under Git access first. Joining their work with yours makes a commit that carries them." }
     private fun clash(n: Int) = "${if (n == 1) "1 file clashes" else "$n files clash"} with yours. Settle that below. Nothing is lost, and you can still go back."
 
     fun createBranch(name: String) = move("Creating $name") { git.createBranch(it, name.trim()) }
+    private val _missingParts = MutableStateFlow<List<String>>(emptyList())
+    /** Projects inside this one that couldn't be brought along when it was cloned. */
+    val missingParts: StateFlow<List<String>> = _missingParts
+
+    fun getMissingParts() {
+        val url = _selected.value?.remoteUrl
+        act("Getting what is missing") { p ->
+            val left = LinkedHashMap<String, String>()
+            git.updateSubmodules(p, url, missingOnly = true).collect { ev ->
+                if (ev is ProjectEvent.PartMissing) left[ev.path.orEmpty()] = ev.why
+                if (ev is ProjectEvent.Transfer) _progress.value = transferText(ev.event)
+            }
+            _message.value = if (left.isEmpty()) "Everything is here now." else notHere(left)
+        }
+    }
+    private fun notHere(missing: Map<String, String>) = "${missing.keys.joinToString()} couldn't be brought along, so ${if (missing.size == 1) "its folder is" else "their folders are"} empty. ${missing.values.first()}"
     fun fetch() = act("Fetching") { git.fetch(it) { e -> _progress.value = transferText(e) }; _message.value = "Fetched." }
     fun push() = act("Pushing") { git.push(it, onEvent = { e -> _progress.value = transferText(e) }); _message.value = "Pushed." }
 
@@ -396,8 +414,7 @@ class ProjectController(
     }
 
     fun pull() {
-        // Joining theirs with yours makes a commit, and finding that out in the middle leaves the project half joined.
-        if (identity == null) { _message.value = "Set your name and email under Git access first. Joining their work with yours makes a commit that carries them."; return }
+        if (!canJoin()) return
         move("Pulling") { p ->
             _message.value = when (val r = git.pull(p, identity = identity, onEvent = { e -> _progress.value = transferText(e) })) {
                 PullResult.UpToDate -> "Already up to date."
@@ -429,9 +446,10 @@ class ProjectController(
     }
 
     private suspend fun refreshNow(p: ProjectRecord) {
+        val missing = runCatching { git.missingParts(path(p)) }.getOrDefault(emptyList())
         val s = git.status(path(p)); val b = git.branches(path(p)); val c = if (s.operation != null) git.conflicts(path(p)) else null
         // Another project may have been opened meanwhile, and what is shown is acted on.
-        if (_selected.value?.id == p.id) { _status.value = s; _branches.value = b; _conflicts.value = c }
+        if (_selected.value?.id == p.id) { _status.value = s; _branches.value = b; _conflicts.value = c; _missingParts.value = missing }
     }
 
     private fun launch(label: String, body: suspend () -> Unit) {

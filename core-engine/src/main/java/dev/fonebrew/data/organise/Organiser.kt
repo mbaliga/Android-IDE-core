@@ -107,7 +107,12 @@ class Organiser(
             val all = facts(repository.tree())
             val todo = all.filter { !it.archived && !settled(it) }.sortedByDescending { it.lastActiveAt }.take(MOST_AT_ONCE)
             try {
-                todo.forEachIndexed { i, chat -> _work.value = _work.value.copy(reading = todo.size - i, problem = null); suggest(chat, all, spec, load = true) }
+                todo.forEachIndexed { i, chat -> _work.value = _work.value.copy(reading = todo.size - i, problem = null)
+                    if (!suggest(chat, all, spec, load = true) && spec != null) {
+                        _work.value = _work.value.copy(problem = "${spec.displayName.removePrefix("\u2601").trim()} didn't answer, so ${if (todo.size - i == 1) "1 chat wasn't" else "${todo.size - i} chats weren't"} read. Try again later.")
+                        return@launch
+                    }
+                }
             } finally { _work.value = _work.value.copy(reading = 0) }
         }
     }
@@ -149,13 +154,16 @@ class Organiser(
     private fun settle(id: String) = store.settle(id, clock())
     private fun settled(c: ChatFacts) = (store.state.value.settled[c.rootId] ?: -1) >= c.lastActiveAt
 
-    private suspend fun suggest(chat: ChatFacts, all: List<ChatFacts>, spec: ModelSpec?, load: Boolean) {
+    /** False when a model should have read it and none did. The simple rules stand in, and it is read another time. */
+    private suspend fun suggest(chat: ChatFacts, all: List<ChatFacts>, spec: ModelSpec?, load: Boolean): Boolean {
         val rules = Organise.byRules(chat, all, clock())
         val groups = all.mapNotNull { it.group }.distinct().sorted()
         val needsReading = !chat.named || chat.tags.isEmpty()
         val said = if (!needsReading) null else writer.write(Organise.question(chat, groups), maxTokens = 60, spec = spec, load = load)
         val t = if (said == null) rules else Organise.read(said.text, chat, groups, rules, said.by)
-        if (t.isEmpty) settle(chat.rootId) else store.suggest(t)
+        val read = said != null || !needsReading
+        if (!t.isEmpty) store.suggest(t) else if (read) settle(chat.rootId)
+        return read
     }
 
     private fun facts(tree: MessageTree): List<ChatFacts> {

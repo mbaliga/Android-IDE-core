@@ -42,6 +42,7 @@ import dev.fonebrew.domain.loop.RunPhase
 import dev.fonebrew.domain.loop.RunView
 import dev.fonebrew.domain.loop.EditHistory
 import dev.fonebrew.domain.loop.KeptDraft
+import dev.fonebrew.domain.loop.printOf
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.LoopParams
@@ -124,6 +125,7 @@ fun LoopRoom(
     var loopName by remember { mutableStateOf(first.name) }
     /** The loop as it is saved, to tell what isn't; null for one that never was. */
     var asSaved by remember { mutableStateOf(first.before) }
+    var base by remember { mutableStateOf(first.base) }
     /** What came back with changes in it, so the page can say so until something is done. */
     var cameBack by remember { mutableStateOf(first.now.takeIf { first.changed }) }
     // Loops opens on the list of loops; a loop someone asked for opens straight into the editor.
@@ -204,14 +206,14 @@ fun LoopRoom(
     }
     /** Writes down what is on screen, so it is here next time whatever closes the app. */
     fun keepNow() {
-        drafts.keep(draft().keep(loopId ?: draftToken, loopId, loopName, asSaved, System.currentTimeMillis()))
+        drafts.keep(draft().keep(loopId ?: draftToken, loopId, loopName, asSaved, System.currentTimeMillis(), base))
     }
     /** Puts another loop in the editor. The one it takes the place of keeps its changes. */
     fun place(p: Placed, keepFirst: Boolean = true) {
         if (keepFirst) keepNow()
         history.startOver(); p.before?.let(history::settle); history.settle(p.now)
         show(p.now)
-        loopId = p.loopId; draftToken = p.token; loopName = p.name; asSaved = p.before
+        loopId = p.loopId; draftToken = p.token; loopName = p.name; asSaved = p.before; base = p.base
         cameBack = p.now.takeIf { p.before != null && p.changed }
         savedNote = null; packageNote = null; inLibrary = false
         if (work.owner != (p.loopId ?: p.token)) work.clear()
@@ -238,7 +240,11 @@ fun LoopRoom(
 
     fun loadLoop(loop: Loop) {
         // The one in the editor stays as it is, with everything there is to undo.
-        if (loop.id == loopId) { inLibrary = false; return }
+        if (loop.id == loopId) {
+            // Brought in anew since it was opened, and nothing here to lose: show what is saved now.
+            if (printOf(loop.bpmnXml) != base && draft() == asSaved) Placed.saved(loop, density)?.let { place(it, keepFirst = false) }
+            inLibrary = false; return
+        }
         val model = runnable.firstOrNull()?.id
         val p = shelf.of(loop.id)?.takeIf { it.changed }?.let { Placed.kept(it, store::get, density, model) } ?: Placed.saved(loop, density)
         p?.let { place(it) }
@@ -739,8 +745,12 @@ fun LoopRoom(
         SaveLoopSheet(
             initialName = loopName,
             onDismiss = { showSave = false },
-            onSave = { name ->
-                val id = loopId ?: UUID.randomUUID().toString()
+            onSave = { called ->
+                // It was changed somewhere else since it was opened, so this is saved beside it and not over it.
+                val apart = loopId?.let(store::get)?.let { base != null && printOf(it.bpmnXml) != base } == true
+                val was = loopId
+                val id = was?.takeIf { !apart } ?: UUID.randomUUID().toString()
+                val name = if (apart && store.get(was.orEmpty())?.name == called) "$called, my changes" else called
                 val withObjective = nodes.map { if (it.kind == BpmnNodeKind.START_EVENT) it.copy(provenanceExt = it.provenanceExt + (EXT_OBJECTIVE to objective)) else it }
                 val xml = BpmnArchive.write(toBpmnGraph(id, name, withObjective, edges.toList()))
                 val now = System.currentTimeMillis()
@@ -754,7 +764,8 @@ fun LoopRoom(
                 )
                 drafts.letGo(loopId ?: draftToken)
                 if (work.owner == draftToken) work.owner = id // the run follows its draft into the name it was saved under
-                loopId = id; loopName = name; asSaved = draft(); savedNote = "Saved"; showSave = false
+                loopId = id; loopName = name; asSaved = draft(); base = printOf(xml); showSave = false
+                savedNote = if (apart) "Saved as \"$name\", because the other one was changed on another phone meanwhile" else "Saved"
                 keepNow()
             },
         )

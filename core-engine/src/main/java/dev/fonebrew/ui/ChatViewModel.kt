@@ -207,6 +207,8 @@ data class ChatUiState(
     val noModelActive: Boolean = false,
     /** The active "model" is the debug build's echo stand-in, which only repeats the message back. */
     val standInActive: Boolean = false,
+    /** The 3D object asked for last is still being made at its service, and paid for. */
+    val beingMade: Boolean = false,
     /** The last few messages alone, which shortening leaves word for word, are more than the model can read. */
     val newestTooLong: Boolean = false,
     /** With no model on this phone: one in the cloud that could answer, the last one picked first. It is only ever offered, because the cloud is a choice each time. */
@@ -668,7 +670,7 @@ class ChatViewModel(
     /** Emits whenever the available model set changes (cloud providers or downloads). */
     private val registryChanges = combine(
         providers.providers, locals.models, freeAllowance?.choices ?: MutableStateFlow(null), freeTierUsage.usage, chooser?.choices ?: MutableStateFlow(null),
-    ) { _, _, _, _, _ -> Unit }.let { models -> combine(models, councilStore.participants, councilStore.cloudModels) { _, _, _ -> Unit } }
+    ) { _, _, _, _, _ -> Unit }.let { models -> combine(models, councilStore.participants, councilStore.cloudModels, object3dProviders.waiting) { _, _, _, _ -> Unit } }
 
     /** True while this chat leaves it to the phone, and there is still something to choose from. */
     private fun choosing(modelId: String? = activeModelId.value) = modelId == dev.fonebrew.data.Chooser.MODEL_ID && chooser?.ready() == true
@@ -1136,7 +1138,8 @@ class ChatViewModel(
                 standInChosen = spec?.runtime == Runtime.ECHO_DEV && session.activeModelId.value == spec.id,
                 unavailableReason = spec?.let { if (it.providerId == null && onFree(modelId)) dev.fonebrew.domain.cost.FreeAllowance.NOBODY else engines.unavailableReason(it) },
                 error = t.error,
-                canRegenerate = steps.lastOrNull()?.node?.role == Role.USER &&
+                beingMade = leaf != null && leaf in object3dProviders.waiting.value,
+                canRegenerate = steps.lastOrNull()?.node?.role == Role.USER && leaf !in object3dProviders.waiting.value &&
                     councilCards.isEmpty() && t.genPhase == GenPhase.IDLE,
                 genPhase = t.genPhase,
                 promptSuggestion = t.promptSuggestion,
@@ -1581,6 +1584,8 @@ class ChatViewModel(
         if (transient.value.genPhase != GenPhase.IDLE) return
         viewModelScope.launch {
             val asked = activeLeafId.value?.let { repository.node(it) }?.takeIf { it.role == Role.USER } ?: return@launch
+            // It is being made already, and asking again would pay for a second one.
+            if (asked.id in object3dProviders.waiting.value) { carryOn3d(tell = true); return@launch }
             if (askedOtherwise(asked, null)) return@launch
             if (transient.value.councilMode) sendCouncil(asked.content, asked) else answerAlone(asked)
         }
@@ -2284,7 +2289,8 @@ class ChatViewModel(
     private var looking3d: Job? = null
 
     /** Looks how the 3D objects are doing that a service was still making when the connection or the app went. Asking again costs nothing. */
-    fun carryOn3d() {
+    fun carryOn3d(tell: Boolean = false) {
+        if (tell && looking3d?.isActive == true) transient.value = transient.value.copy(error = "Fonebrew is looking now. The object shows up here when it is done.")
         if (looking3d?.isActive == true || transient.value.genPhase != GenPhase.IDLE || object3dProviders.making().isEmpty()) return
         looking3d = viewModelScope.launch {
             for (m in object3dProviders.making()) {
@@ -2301,6 +2307,7 @@ class ChatViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: dev.fonebrew.inference.object3d.StillBeingMade) {
+                    if (tell) transient.value = transient.value.copy(error = e.message)
                     if (System.currentTimeMillis() - m.startedAt > DAY_MS) {
                         object3dProviders.doneMaking(m)
                         transient.value = transient.value.copy(error = "${config.displayName} still hadn't finished your 3D object after a day. Look at your account there.")

@@ -117,8 +117,7 @@ class ProjectGit(
         // What the project itself holds is here now. A part of it that can't be reached is said, and doesn't take the rest away.
         if (recurseSubmodules) try {
             updateSubmodules(directory, url).collect { emit(it) }
-        } catch (e: GitException) { emit(ProjectEvent.PartMissing(e.message.orEmpty()))
-        } catch (e: dev.fonebrew.domain.gitcore.client.GitClientException) { emit(ProjectEvent.PartMissing(e.failure.explanation)) }
+        } catch (e: GitException) { emit(ProjectEvent.PartMissing(null, e.message.orEmpty())) }
         emit(ProjectEvent.Done)
     }.flowOn(io)
 
@@ -342,11 +341,18 @@ class ProjectGit(
         })
     }
 
-    /** Takes the same [choice] for every region of [file], writes the file and stages it. */
+    /**
+     * Takes the same [choice] for every place in [file] that clashes, writes the file and stages it. What both sides
+     * changed elsewhere in it stays. One that has no such places, as it isn't text or one side deleted it, is taken whole.
+     */
     suspend fun resolveFile(path: String, file: String, choice: ResolveChoice) {
         repo(path) { r ->
             val s = ConflictSession.open(r)
-            when (choice) {
+            val inPlaces = s.files.firstOrNull { it.path == file }?.textual == true && s.regions(file).isNotEmpty()
+            if (inPlaces && choice != ResolveChoice.BOTH) {
+                s.chooseAll(file, if (choice == ResolveChoice.OURS) Choice.Ours else if (choice == ResolveChoice.THEIRS) Choice.Theirs else Choice.Base)
+                s.markResolved(file)
+            } else when (choice) {
                 ResolveChoice.OURS -> s.resolveWith(file, WholeFile.OURS)
                 ResolveChoice.THEIRS -> s.resolveWith(file, WholeFile.THEIRS)
                 ResolveChoice.BASE -> s.resolveWith(file, WholeFile.BASE)
@@ -385,11 +391,13 @@ class ProjectGit(
      * [parentUrl]); an existing one is fetched if it lacks the pinned commit. The pinned commit —
      * never the branch tip — is what ends up checked out (detached), exactly like `git submodule update`.
      */
-    fun updateSubmodules(path: String, parentUrl: String?, depth: Int = 0): Flow<ProjectEvent> = flow {
+    fun updateSubmodules(path: String, parentUrl: String?, depth: Int = 0, missingOnly: Boolean = false): Flow<ProjectEvent> = flow {
         if (depth > MAX_SUBMODULE_DEPTH) throw GitException(GitErrorKind.INVALID_ARGUMENT, "submodules nested deeper than $MAX_SUBMODULE_DEPTH")
         val subs = withContext(io) { pinnedSubmodules(path) }
         for (sm in subs) {
             val target = "$path/${sm.path}"
+            if (missingOnly && isHere(target)) continue
+            val why = try {
             emit(ProjectEvent.Submodule(sm.path, "checking out ${sm.commit.take(10)}"))
             val url = resolveSubmoduleUrl(sm.url, parentUrl)
             val present = withContext(io) { fs.stat("$target/.git")?.kind == FileKind.DIRECTORY }
@@ -407,8 +415,23 @@ class ProjectGit(
             }
             emit(ProjectEvent.Submodule(sm.path, "at ${sm.commit.take(10)}"))
             updateSubmodules(target, url, depth + 1).collect { emit(it) }
+            null
+            } catch (e: GitException) { e.message.orEmpty()
+            } catch (e: dev.fonebrew.domain.gitcore.client.GitClientException) { e.failure.explanation }
+            if (why != null) {
+                // Its empty folder is what Git has for one that isn't here. With none, it looks as if somebody deleted it.
+                withContext(io) { if (fs.stat(target) == null) fs.mkdirs(target) }
+                emit(ProjectEvent.PartMissing(sm.path, why))
+            }
         }
     }.flowOn(io)
+
+    private fun isHere(target: String) = fs.stat("$target/.git")?.kind == FileKind.DIRECTORY
+
+    /** The projects inside this one that aren't here, by path. */
+    suspend fun missingParts(path: String): List<String> = withContext(io) {
+        if (fs.stat("$path/.gitmodules") == null) emptyList() else pinnedSubmodules(path).map { it.path }.filterNot { isHere("$path/$it") }
+    }
 
     /** The submodules recorded in HEAD: a gitlink entry in the tree joined with its `.gitmodules` url. */
     fun pinnedSubmodules(path: String): List<PinnedSubmodule> = open(path).use { r ->
@@ -471,7 +494,7 @@ sealed interface ProjectEvent {
     data class Transfer(val event: TransferEvent) : ProjectEvent
     data class Submodule(val path: String, val note: String) : ProjectEvent
     /** A project inside this one couldn't be brought along. The rest is here. */
-    data class PartMissing(val why: String) : ProjectEvent
+    data class PartMissing(val path: String?, val why: String) : ProjectEvent
     object Done : ProjectEvent
 }
 

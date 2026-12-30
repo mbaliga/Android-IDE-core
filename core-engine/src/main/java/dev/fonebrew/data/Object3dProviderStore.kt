@@ -61,6 +61,10 @@ class Object3dProviderStore(context: Context) {
     /** One the service is still making: where it was asked for, and since when. The words stay in the chat. */
     data class Making(val providerId: String, val jobId: String, val nodeId: String, val startedAt: Long)
 
+    private val _waiting by lazy(LazyThreadSafetyMode.PUBLICATION) { MutableStateFlow(making().mapTo(HashSet<String>()) { it.nodeId } as Set<String>) }
+    /** The questions whose object is still being made at the service, and paid for already. */
+    val waiting: StateFlow<Set<String>> get() = _waiting
+
     @Synchronized
     fun making(): List<Making> = runCatching {
         val a = JSONArray(prefs.getString("making", "[]"))
@@ -77,6 +81,7 @@ class Object3dProviderStore(context: Context) {
         val a = JSONArray()
         all.forEach { a.put(JSONObject().put("provider", it.providerId).put("job", it.jobId).put("node", it.nodeId).put("since", it.startedAt)) }
         prefs.edit().putString("making", a.toString()).apply()
+        _waiting.value = all.mapTo(HashSet()) { it.nodeId }
     }
 
     fun newId(): String = UUID.randomUUID().toString()

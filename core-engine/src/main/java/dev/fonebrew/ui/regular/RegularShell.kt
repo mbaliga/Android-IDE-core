@@ -117,6 +117,7 @@ fun RegularShell() {
         val route = container.widgetRoutes.consume() ?: return@LaunchedEffect
         showTree = false
         showLoops = false
+        searchOpen = false
         when (route.destination) {
             WidgetDestination.NEW_CHAT -> {
                 chatViewModel.newChat()

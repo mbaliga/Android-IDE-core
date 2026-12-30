@@ -254,6 +254,9 @@ class ProjectGitFlowTest {
         val said = git.clone(fx.url("parent.git"), dir.path).toList()
         assertTrue(said.toString(), said.any { it is ProjectEvent.PartMissing } && said.last() == ProjectEvent.Done)
         assertEquals("mine\n", File(dir, "own.txt").readText())
+        assertEquals("nothing looks deleted", "", GitTestSupport.git(dir, "status", "--porcelain").trim())
+        assertTrue(git.status(dir.path).isClean)
+        assertEquals(listOf("libs/gone"), git.missingParts(dir.path))
     }
 
     @Test fun relativeSubmoduleUrlsResolveAgainstTheParent() {

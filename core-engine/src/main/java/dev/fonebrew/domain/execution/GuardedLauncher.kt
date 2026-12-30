@@ -107,6 +107,10 @@ class GuardedLauncher(
             Launch.Unavailable(e.message ?: "the runtime is not ready")
         } catch (e: IllegalArgumentException) {
             Launch.Unavailable(e.message ?: "the request was refused by the runtime")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) {
+            // A machine that is off, or doesn't let you in, is an answer and not the end of the app.
+            Launch.Unavailable(dev.fonebrew.domain.net.Trouble.of(e, "${req.target.label} can't be reached. Try again."))
         }
     }
 

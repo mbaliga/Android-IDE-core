@@ -100,7 +100,7 @@ class ProjectCommandService(
                 // Files a Termux run changed come back after it ends; whoever reads next must see them.
                 if (rc != null) withTimeoutOrNull(60_000L) { r.writeBack.first { it !is dev.fonebrew.domain.execution.WriteBackState.Pending } }
                 // Above what it printed, since a long log gets cut from below.
-                fun head() = "${rc!!.exitState.name.lowercase().replace('_', ' ')} on ${t.label}\n" + r.writeBack.value.said()?.let { "$it\n" }.orEmpty()
+                fun head() = "${rc!!.exitState.name.lowercase().replace('_', ' ')} on ${t.label}\n" + listOfNotNull(r.leftOut, r.writeBack.value.said()).joinToString("") { "$it\n" }
                 if (done == null || rc == null) CommandOutcome(CommandOutcome.Kind.STILL_RUNNING, "the command is still running after $waitSeconds seconds; it keeps running for up to half an hour in all, and its result is recorded when it ends. Do not start it again.")
                 else if (CommandPort.describe(rc.exitState) == CommandOutcome.Kind.FAILED) {
                     val said = rc.logs.excerpt.orEmpty()

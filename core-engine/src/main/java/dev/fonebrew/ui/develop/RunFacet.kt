@@ -112,6 +112,7 @@ fun RunPanel() {
     var error by remember { mutableStateOf<String?>(null) }
     var writeBack by remember { mutableStateOf<WriteBackState?>(null) }
     var live by remember { mutableStateOf<Launch.Started?>(null) }
+    var leftOut by remember { mutableStateOf<String?>(null) }
 
     fun request(t: RunTarget) = LaunchRequest(LaunchSource.RUN_PANEL, t, command.trim(), projectLabel = project?.name, wallClockSeconds = 1800)
 
@@ -134,7 +135,7 @@ fun RunPanel() {
     }
 
     fun launch(t: RunTarget, confirmation: Confirmation?) {
-        busy = true; output = ""; outcome = null; error = null; gate = null; writeBack = null; status = null
+        busy = true; output = ""; outcome = null; error = null; gate = null; writeBack = null; status = null; leftOut = null
         scope.launch {
             val req = request(t)
             val r: ProjectLaunch = if (usesProject && project != null) {
@@ -145,7 +146,7 @@ fun RunPanel() {
                 is Launch.Unavailable -> ProjectLaunch.Unavailable(l.reason)
             }
             when (r) {
-                is ProjectLaunch.Started -> follow(r.started, t, r.writeBack, r.missing)
+                is ProjectLaunch.Started -> { leftOut = r.leftOut; follow(r.started, t, r.writeBack, r.missing) }
                 is ProjectLaunch.Refused -> { gate = r.why; busy = false }
                 is ProjectLaunch.Unavailable -> {
                     error = r.reason + (if (t is RunTarget.Ci) ". Add a token for this host in Settings, Dev." else "")
@@ -237,6 +238,7 @@ fun RunPanel() {
         Spacer(Modifier.height(8.dp))
         OutcomeBox(o)
     }
+    leftOut?.let { Spacer(Modifier.height(6.dp)); Hint(it) }
     writeBack?.let { wb -> if (wb == WriteBackState.Pending) "Waiting for the run to end before its files come back." else wb.said() }?.let {
         Spacer(Modifier.height(6.dp))
         Hint(it)

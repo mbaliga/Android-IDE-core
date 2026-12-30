@@ -706,4 +706,12 @@ chat that is too long is offered the way on that works, which goes away once it 
 voices again, stopped answers count towards a month's limit, a picture that may have been paid for isn't asked for twice without a
 word, commits name the files that Git ignores, and tests an agent runs have half an hour.
 
+An eleventh reading found nothing critical and six serious faults, fixed: a swipe or a drag no longer writes an older version of a
+to-do back (`TaskStore.change`); while a service still makes a 3D object, Fonebrew offers to look and not to ask, and pay, again; a
+machine that can't be reached over SSH is an answer and not the end of the app; a loop brought in from the Git host while it was
+open in the editor is saved beside, never over (`KeptDraft.base`); "All mine" and "All theirs" settle the places that clash and
+leave the rest of the file; and a project inside a project that couldn't be cloned keeps its empty folder, is named, and can be
+fetched later. With them: deleting a to-do can be undone, Tidy up doesn't call a chat tidy that nobody read, and a Termux run says
+which files it didn't have.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.
