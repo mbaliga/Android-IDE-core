@@ -27,9 +27,13 @@
     <string name="widget_separator">%1$s · %2$s</string>
     <string name="widget_spoken_open">%1$s. Opens %2$s.</string>
 
-    <string name="widget_next_up_empty">No open tasks. Your To-do list is clear.</string>
-    <string name="widget_task_withheld">Task from a chat (title hidden here)</string>
-    <string name="widget_task_private">Task (title hidden here)</string>
+    <string name="widget_next_up_empty">No open tasks.</string>
+    <!-- In place of a title that is kept off the home screen; the _spoken ones are what TalkBack says. -->
+    <string name="widget_hidden">Hidden</string>
+    <string name="widget_task_withheld">From a chat</string>
+    <string name="widget_task_withheld_spoken">Task from a chat (title hidden here)</string>
+    <string name="widget_task_private">Hidden task</string>
+    <string name="widget_task_private_spoken">Task (title hidden here)</string>
     <string name="widget_task_untitled">Untitled task</string>
     <string name="widget_due_overdue">overdue</string>
     <string name="widget_due_soon">due soon</string>
@@ -54,7 +58,7 @@
     <string name="widget_model_loading">Loading model</string>
     <string name="widget_model_ready">Ready</string>
     <string name="widget_model_none">No model yet</string>
-    <string name="widget_model_none_hint">Download a model, or add a cloud provider in Settings.</string>
+    <string name="widget_model_none_hint">Download or connect one.</string>
     <string name="widget_mode_council">Council</string>
     <string name="widget_mode_image">image</string>
     <string name="widget_mode_object3d">3D object</string>
@@ -64,18 +68,18 @@
     <string name="widget_model_run_cloud">This turn uses a cloud model</string>
     <string name="widget_provenance_on_device">On-device</string>
     <string name="widget_provenance_cloud">Cloud · watched</string>
-    <string name="widget_model_last_ended">last turn ended %1$s</string>
+    <string name="widget_model_last_ended">last used %1$s</string>
     <plurals name="widget_model_on_device_count">
-        <item quantity="one">%d on-device model on this phone</item>
-        <item quantity="other">%d on-device models on this phone</item>
+        <item quantity="one">%d model on this phone</item>
+        <item quantity="other">%d models on this phone</item>
     </plurals>
-    <string name="widget_model_no_downloads">No downloads running</string>
+    <string name="widget_model_no_downloads">None downloading</string>
     <plurals name="widget_model_downloads_running">
-        <item quantity="one">%d download running</item>
-        <item quantity="other">%d downloads running</item>
+        <item quantity="one">%d downloading</item>
+        <item quantity="other">%d downloading</item>
     </plurals>
 
-    <string name="widget_downloads_empty">No model downloads in flight.</string>
+    <string name="widget_downloads_empty">None running.</string>
     <string name="widget_downloads_none_short">No downloads</string>
     <string name="widget_download_running">Downloading</string>
     <string name="widget_download_paused">Paused</string>
@@ -93,16 +97,16 @@
         <item quantity="one">%d change to review</item>
         <item quantity="other">%d changes to review</item>
     </plurals>
-    <string name="widget_agent_ready_body">Review it hunk by hunk; nothing commits without you.</string>
-    <string name="widget_agent_working">The agent is proposing changes</string>
-    <string name="widget_agent_working_body">You\'ll review whatever it proposes before anything commits.</string>
-    <string name="widget_agent_failed">The last agent run didn\'t finish</string>
-    <string name="widget_agent_failed_body">Open Develop → Agent to try again.</string>
-    <string name="widget_agent_nothing">The agent proposed no changes</string>
-    <string name="widget_agent_idle">Nothing waiting for review</string>
-    <string name="widget_agent_idle_body">Ask for a change in Develop → Agent.</string>
-    <string name="widget_agent_no_host">No Git host connected</string>
-    <string name="widget_agent_no_host_body">Connect one in Settings to use the agent.</string>
+    <string name="widget_agent_ready_body">Nothing commits without you.</string>
+    <string name="widget_agent_working">Proposing changes</string>
+    <string name="widget_agent_working_body">You review it before it commits.</string>
+    <string name="widget_agent_failed">Last run didn\'t finish</string>
+    <string name="widget_agent_failed_body">Try again in Develop → Agent.</string>
+    <string name="widget_agent_nothing">No changes proposed</string>
+    <string name="widget_agent_idle">Nothing to review</string>
+    <string name="widget_agent_idle_body">Ask in Develop → Agent.</string>
+    <string name="widget_agent_no_host">No Git host</string>
+    <string name="widget_agent_no_host_body">Connect one in Settings.</string>
     <string name="widget_agent_lines">+%1$d −%2$d lines</string>
     <plurals name="widget_agent_files_read">
         <item quantity="one">read %d file</item>
@@ -115,11 +119,13 @@
 
     <string name="widget_loops_empty">No loop runs yet.</string>
     <string name="widget_loop_unsaved">Unsaved loop</string>
-    <string name="widget_loop_private">Loop run (name hidden here)</string>
+    <string name="widget_loop_private">Hidden loop</string>
+    <string name="widget_loop_private_spoken">Loop run (name hidden here)</string>
     <string name="widget_loop_running">running</string>
     <string name="widget_loop_complete">complete</string>
     <string name="widget_loop_stopped">stopped</string>
     <string name="widget_loop_failed">failed</string>
+    <string name="widget_loop_spend_est">est. %1$s</string>
     <string name="widget_loop_spend_estimated">~%1$s (estimated)</string>
     <string name="widget_loop_spend_minor">%1$s (minor units)</string>
     <plurals name="widget_loops_count">
@@ -142,17 +148,17 @@
     <string name="widget_dest_models">Models</string>
 
     <!-- Picker previews only (previewLayout): sample content, never shown on a home screen. -->
-    <string name="widget_preview_as_of">as of Tue 09:41</string>
-    <string name="widget_preview_task_1">Renew the domain</string>
-    <string name="widget_preview_task_2">Review the loop budget</string>
-    <string name="widget_preview_task_3">Flash the Uno sketch</string>
+    <string name="widget_preview_as_of">as of 09:41</string>
+    <string name="widget_preview_task_1">Renew domain</string>
+    <string name="widget_preview_task_2">Loop budget</string>
+    <string name="widget_preview_task_3">Flash the Uno</string>
     <string name="widget_preview_in_days">in 3d</string>
-    <string name="widget_preview_model_value">▶ Generating</string>
-    <string name="widget_preview_model_name">⌂ Chats use an on-device model</string>
+    <string name="widget_preview_model_value">● Ready</string>
+    <string name="widget_preview_model_name">⌂ A model on this phone</string>
     <string name="widget_preview_download_name">model-q4_k_m.gguf</string>
     <string name="widget_preview_download_meta">Downloading · 58% · 1.2 GB of 2.1 GB</string>
     <string name="widget_preview_agent_title">◆ 3 changes to review</string>
-    <string name="widget_preview_loop_1">Draft and review</string>
+    <string name="widget_preview_loop_1">Daily notes</string>
     <string name="widget_preview_loop_2">Release notes</string>
     <string name="widget_preview_loop_3">Nightly triage</string>
     <string name="widget_preview_pad_new_chat">+\nNew chat</string>

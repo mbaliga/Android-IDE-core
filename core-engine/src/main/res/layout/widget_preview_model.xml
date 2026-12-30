@@ -21,14 +21,15 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/widget_model_label" />
-        <TextView
-            android:id="@+id/header_meta"
-            style="@style/FonebrewWidgetText.Meta"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/widget_preview_as_of"
-            android:layout_marginStart="8dp" />
     </LinearLayout>
+    <TextView
+        android:id="@+id/header_time"
+        style="@style/FonebrewWidgetText.Meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="-4dp"
+        android:layout_marginBottom="6dp"
+        android:text="@string/widget_preview_as_of" />
     <TextView
         style="@style/FonebrewWidgetText.Value"
         android:layout_width="match_parent"
@@ -39,6 +40,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/widget_preview_model_name"
+        android:maxLines="3"
         android:layout_marginTop="4dp" />
     <TextView
         style="@style/FonebrewWidgetText.Meta"

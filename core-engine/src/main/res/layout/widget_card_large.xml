@@ -27,6 +27,15 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp" />
     </LinearLayout>
+    <!-- The time, where the name needs the whole line above. -->
+    <TextView
+        android:id="@+id/header_time"
+        style="@style/FonebrewWidgetText.Meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="-4dp"
+        android:layout_marginBottom="6dp"
+        android:visibility="gone" />
     <!-- Text takes what is left and is what gets cut; the action below is never pushed off. -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -59,8 +68,7 @@
         android:id="@+id/card_action"
         style="@style/FonebrewWidgetPad.Primary"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="@dimen/widget_touch_min"
         android:layout_marginTop="8dp"
-        android:autoSizeTextType="none"
         android:maxLines="1" />
 </LinearLayout>

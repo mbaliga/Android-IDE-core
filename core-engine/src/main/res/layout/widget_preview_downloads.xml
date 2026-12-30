@@ -47,6 +47,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/widget_preview_download_meta"
+            android:maxLines="2"
             android:layout_marginTop="2dp" />
         <ProgressBar
             android:id="@+id/dl1_bar"

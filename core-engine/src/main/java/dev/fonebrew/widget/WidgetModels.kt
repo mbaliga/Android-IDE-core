@@ -73,6 +73,89 @@ enum class WidgetKind(val template: String, val sizes: List<SizeBreak>) {
     QUICK_START("pads", WidgetSizes.PADS),
 }
 
+/**
+ * One drawing the launcher can pick, from [widthDp] x [heightDp] up: a size layout plus how it uses the
+ * room. [WidgetSizes] says which layouts exist; this says how each is set for a narrow cell, a low strip
+ * and the reader's font size, so a name is never squeezed out by the time and no line is cut in half.
+ */
+data class WidgetFit(
+    val size: WidgetSize,
+    val widthDp: Float,
+    val heightDp: Float,
+    /** Two cells wide, or large text: the name keeps its line and the time goes under it. */
+    val narrow: Boolean = false,
+    /** Small layouts: how many lines there is room for, 1 to 4 (4 = two of each text). */
+    val lines: Int = 2,
+    /** Lists: how many rows fit. */
+    val rows: Int = if (size == WidgetSize.LARGE) 5 else 3,
+    /** Quick start's one pad fills a strip that has no room for a border around 48 dp. */
+    val fills: Boolean = false,
+) {
+    /** Two cells wide: a row's state word goes under its name, and only the word that matters most is kept. */
+    val tight: Boolean get() = narrow && widthDp < WidgetFits.HEADER_ROW_DP
+}
+
+object WidgetFits {
+    /** The name and "as of Wed 12:38 PM" fit on one header line from here, at 1x font scale. */
+    const val HEADER_ROW_DP = 230f
+
+    /** Height (dp) of a narrow layout at 1x font scale, and how much more it needs at 2x. */
+    private data class Need(val dp: Float, val more: Float)
+
+    // Added up from the layouts: 24 padding, 36 header, every line at its most.
+    private fun narrow(kind: WidgetKind): Pair<Need, Need> = when (kind) {
+        // One line a row, at large text on a wide widget; two cells wide, see tightList.
+        WidgetKind.NEXT_UP, WidgetKind.LOOP_RUNS -> Need(126f, 80f) to Need(188f, 128f)
+        WidgetKind.MODEL -> Need(153f, 110f) to Need(216f, 168f)
+        WidgetKind.DOWNLOADS -> Need(124f, 114f) to Need(198f, 176f)
+        WidgetKind.AGENT_REVIEW -> Need(135f, 146f) to Need(210f, 162f)
+        WidgetKind.QUICK_START -> error("pads have no header")
+    }
+
+    /** A list two cells wide: 24 padding, the name and its time, rows of a name over its state word, the footer. */
+    private fun tightList(size: WidgetSize, rows: Int, scale: Float): WidgetFit {
+        val footer = if (size == WidgetSize.LARGE) 4f + 32f * scale else 0f
+        val height = 26f + 6f * rows + (32f + 35f * rows) * scale + footer
+        return WidgetFit(size, WidgetSizes.SMALL.widthDp, height, narrow = true, rows = rows)
+    }
+
+    fun of(kind: WidgetKind, fontScale: Float): List<WidgetFit> {
+        val scale = fontScale.coerceAtLeast(1f)
+        val more = scale - 1f
+        if (kind == WidgetKind.QUICK_START) {
+            return kind.sizes.map { WidgetFit(it.size, it.widthDp, it.heightDp, fills = it.size == WidgetSize.SMALL) } +
+                WidgetFit(WidgetSize.SMALL, WidgetSizes.SMALL.widthDp, WidgetSizes.PAD_WIDE.heightDp)
+        }
+        val (width, low) = WidgetSizes.SMALL.widthDp to WidgetSizes.SMALL.heightDp
+        val (medium, large) = narrow(kind)
+        val list = kind.template == "list"
+        fun stacked(atWidth: Float) = listOf(
+            WidgetFit(WidgetSize.MEDIUM, atWidth, medium.dp + medium.more * more, narrow = true),
+            WidgetFit(WidgetSize.LARGE, atWidth, large.dp + large.more * more, narrow = true, rows = 4),
+        )
+        val tight = if (!list) stacked(width) else listOf(
+            tightList(WidgetSize.MEDIUM, 2, scale),
+            tightList(WidgetSize.MEDIUM, 3, scale),
+            tightList(WidgetSize.LARGE, 3, scale),
+            tightList(WidgetSize.LARGE, 5, scale),
+        )
+        // The launcher takes the nearest size that fits, so what is offered two cells wide is also offered
+        // at the wide width, or a wide widget would show the narrow one: at large text always, and for a
+        // list's taller rows at any.
+        val twins = (if (more > 0f) stacked(HEADER_ROW_DP) else emptyList()) +
+            if (list) tight.filter { it.size == WidgetSize.LARGE }.map { WidgetFit(WidgetSize.LARGE, HEADER_ROW_DP, it.heightDp, narrow = more > 0f, rows = if (more > 0f) 4 else 5) } else emptyList()
+        return listOfNotNull(
+            WidgetFit(WidgetSize.SMALL, width, low, narrow = true, lines = 1).takeIf { more > 0f },
+            WidgetFit(WidgetSize.SMALL, width, low * scale, narrow = true),
+            WidgetFit(WidgetSize.SMALL, HEADER_ROW_DP, low * scale),
+            WidgetFit(WidgetSize.SMALL, width, 10f + 54f * scale, narrow = true, lines = 3),
+            WidgetFit(WidgetSize.SMALL, width, 10f + 70f * scale, narrow = true, lines = 4),
+            WidgetFit(WidgetSize.MEDIUM, HEADER_ROW_DP * scale, WidgetSizes.MEDIUM.heightDp * scale),
+            WidgetFit(WidgetSize.LARGE, HEADER_ROW_DP * scale, WidgetSizes.LARGE.heightDp * scale),
+        ) + tight + twins
+    }
+}
+
 /** Collapse whitespace and control characters to single spaces and cap the length with an ellipsis. */
 internal fun oneLine(text: String, maxChars: Int): String {
     val flat = text.map { if (it.isISOControl() || it.isWhitespace()) ' ' else it }

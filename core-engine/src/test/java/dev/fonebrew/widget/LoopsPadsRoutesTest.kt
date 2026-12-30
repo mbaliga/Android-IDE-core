@@ -105,9 +105,57 @@ class QuickStartAndSizesTest {
             val padHeight = (br.heightDp - padding) / rows - gap
             val padWidth = (br.widthDp - padding) / cols - gap
             assertTrue("${br.size}: pads are >= 48 dp tall at the breakpoint (got $padHeight)", padHeight >= 48f)
-            // "New chat" at 12-14 sp is about 53-62 dp wide, plus 4 dp padding each side.
+            // "New chat" at 12-14 sp is about 53-62 dp wide, plus 1 dp padding each side.
             assertTrue("${br.size}: pads are wide enough for a label (got $padWidth)", padWidth >= 64f)
         }
+    }
+
+    /** What Android picks from the size map: of the fits that go in, the nearest in size. */
+    private fun at(kind: WidgetKind, w: Float, h: Float, scale: Float = 1f): WidgetFit =
+        WidgetFits.of(kind, scale).filter { it.widthDp <= w && it.heightDp <= h }
+            .minBy { (w - it.widthDp) * (w - it.widthDp) + (h - it.heightDp) * (h - it.heightDp) }
+
+    @Test
+    fun aNarrowOrLargeTextWidget_putsTheTimeUnderItsName() {
+        for (kind in WidgetKind.entries - WidgetKind.QUICK_START) {
+            assertEquals("$kind 2x2", WidgetSize.LARGE to true, at(kind, 130f, 220f).let { it.size to it.narrow })
+            assertEquals("$kind 4x2", WidgetSize.LARGE to false, at(kind, 276f, 220f).let { it.size to it.narrow })
+            assertEquals("$kind 4x2 at 1.5x", WidgetSize.MEDIUM to true, at(kind, 276f, 220f, 1.5f).let { it.size to it.narrow })
+            assertEquals("$kind 4x3 at 1.5x", WidgetSize.LARGE to true, at(kind, 276f, 338f, 1.5f).let { it.size to it.narrow })
+        }
+    }
+
+    @Test
+    fun aSmallWidget_dropsTheTimeBeforeItCutsALine_andWrapsWhereItCan() {
+        for (kind in WidgetKind.entries - WidgetKind.QUICK_START) {
+            assertEquals("$kind 2x1", 4, at(kind, 130f, 102f).lines)
+            assertEquals("$kind 2x1 at 1.5x", 3, at(kind, 130f, 102f, 1.5f).lines)
+            assertEquals("$kind 4x1 keeps one line", 2, at(kind, 276f, 102f).lines)
+            assertEquals("$kind landscape row", 2, at(kind, 269f, 51f).lines)
+            assertEquals("$kind landscape row at 1.5x", 1, at(kind, 269f, 51f, 1.5f).lines)
+            assertTrue("$kind: Android allows 16 sizes", WidgetFits.of(kind, 1.5f).size <= 16)
+        }
+    }
+
+    @Test
+    fun aListTwoCellsWide_putsTheStateUnderTheName_andShowsOnlyRowsThatFit() {
+        for (kind in listOf(WidgetKind.NEXT_UP, WidgetKind.LOOP_RUNS)) {
+            assertEquals("$kind 2x2", true to 3, at(kind, 130f, 220f).let { it.tight to it.rows })
+            assertEquals("$kind 2x2 at 1.5x", true to 2, at(kind, 130f, 220f, 1.5f).let { it.tight to it.rows })
+            for (scale in listOf(1f, 1.15f, 1.3f, 1.5f, 2f)) {
+                assertTrue("$kind: Android allows 16 sizes", WidgetFits.of(kind, scale).size <= 16)
+                // Three cells wide and up, a tall widget never falls back to the layout for two.
+                for (w in listOf(240f, 276f, 340f)) for (h in 230..700 step 10) {
+                    assertFalse("$kind $w x $h at $scale", at(kind, w, h.toFloat(), scale).tight)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theOnePad_fillsAStripTooLowForABorder() {
+        assertTrue(at(WidgetKind.QUICK_START, 130f, 51f).fills)
+        assertFalse(at(WidgetKind.QUICK_START, 130f, 102f).fills)
     }
 
     @Test

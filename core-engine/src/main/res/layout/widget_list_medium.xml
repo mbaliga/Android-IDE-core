@@ -27,6 +27,15 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp" />
     </LinearLayout>
+    <!-- The time, where the name needs the whole line above. -->
+    <TextView
+        android:id="@+id/header_time"
+        style="@style/FonebrewWidgetText.Meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="-4dp"
+        android:layout_marginBottom="6dp"
+        android:visibility="gone" />
     <TextView
         android:id="@+id/empty_text"
         style="@style/FonebrewWidgetText"
@@ -47,13 +56,24 @@
             style="@style/FonebrewWidgetText.Glyph"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />
-        <TextView
-            android:id="@+id/row1_title"
-            style="@style/FonebrewWidgetText"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="6dp" />
+            android:layout_marginStart="6dp"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/row1_title"
+                style="@style/FonebrewWidgetText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+            <TextView
+                android:id="@+id/row1_note"
+                style="@style/FonebrewWidgetText.Meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+        </LinearLayout>
         <TextView
             android:id="@+id/row1_meta"
             style="@style/FonebrewWidgetText.Meta"
@@ -74,13 +94,24 @@
             style="@style/FonebrewWidgetText.Glyph"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />
-        <TextView
-            android:id="@+id/row2_title"
-            style="@style/FonebrewWidgetText"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="6dp" />
+            android:layout_marginStart="6dp"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/row2_title"
+                style="@style/FonebrewWidgetText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+            <TextView
+                android:id="@+id/row2_note"
+                style="@style/FonebrewWidgetText.Meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+        </LinearLayout>
         <TextView
             android:id="@+id/row2_meta"
             style="@style/FonebrewWidgetText.Meta"
@@ -101,13 +132,24 @@
             style="@style/FonebrewWidgetText.Glyph"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />
-        <TextView
-            android:id="@+id/row3_title"
-            style="@style/FonebrewWidgetText"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="6dp" />
+            android:layout_marginStart="6dp"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/row3_title"
+                style="@style/FonebrewWidgetText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+            <TextView
+                android:id="@+id/row3_note"
+                style="@style/FonebrewWidgetText.Meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+        </LinearLayout>
         <TextView
             android:id="@+id/row3_meta"
             style="@style/FonebrewWidgetText.Meta"
