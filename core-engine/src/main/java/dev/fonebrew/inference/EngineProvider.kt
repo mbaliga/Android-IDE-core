@@ -37,7 +37,7 @@ class EngineProvider(
     // ([CpuFeatureCheck]) — loading would SIGILL — and the reason says so. No cloud fallback.
     private val cpuSupport: CpuSupport by lazy { CpuFeatureCheck.ofThisDevice() }
 
-    private val llama: InferenceEngine? by lazy {
+    private val llama: LlamaCppEngine? by lazy {
         if (cpuSupport.blockReason != null) null else runCatching { LlamaCppEngine() }.getOrNull()
     }
 
@@ -57,7 +57,7 @@ class EngineProvider(
      */
     fun engineFor(spec: ModelSpec, webSearchEnabled: Boolean = false): InferenceEngine? = when (spec.runtime) {
         Runtime.ECHO_DEV -> echo
-        Runtime.LOCAL_GGUF -> if (spec.modelPath != null) llama else null
+        Runtime.LOCAL_GGUF -> spec.modelPath?.let { llama?.only(it, spec.contextWindow) }
         Runtime.AICORE_NANO -> aiCore
         Runtime.CLOUD -> {
             val pid = spec.providerId
@@ -77,6 +77,11 @@ class EngineProvider(
     suspend fun unloadLocalModel() {
         llama?.let { if (it.isLoaded) it.unload() }
     }
+
+    private val _putAway = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** While a picture is made here outside a chat: there is no room for a language model beside it. */
+    val putAway: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _putAway
+    fun makingPicture(on: Boolean) { _putAway.value = on }
 
     /** Why a spec is not runnable, for the UI. Null when it is runnable. */
     fun unavailableReason(spec: ModelSpec): String? = when {

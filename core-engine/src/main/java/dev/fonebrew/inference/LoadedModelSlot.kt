@@ -41,6 +41,9 @@ internal interface ModelNative {
  * [handle] and [path] are readable without the lock for cheap state queries only; do not use them
  * to decide whether to act.
  */
+/** An answer that was cut short because someone else needed this phone's one place for a model. */
+class ModelTakenException : IllegalStateException("Another model was needed, so this answer was stopped. Ask again.")
+
 internal class LoadedModelSlot(private val native: ModelNative) {
     private val mutex = Mutex()
     private val freeGuard = ReentrantReadWriteLock()
@@ -55,25 +58,43 @@ internal class LoadedModelSlot(private val native: ModelNative) {
 
     val isLoaded: Boolean get() = handle != 0L
 
-    suspend fun load(modelPath: String, contextSize: Int) {
+    /** Whether the answer being written was asked to stop for another model: what came of it isn't the whole of it. */
+    @Volatile
+    var taken: Boolean = false
+        private set
+
+    /** With [waits], a running answer is let finish first; without, it is asked to stop. */
+    suspend fun load(modelPath: String, contextSize: Int, waits: Boolean = false) {
         // A different model is wanted: stop any running decode so the lock frees up promptly.
         // Same path is the idempotent no-op below and must not interrupt a generation.
         val resident = handle
-        if (resident != 0L && path != modelPath) native.requestStop(resident)
-        mutex.withLock {
-            if (handle != 0L && path == modelPath) return
-            freeResident()
-            val fresh = native.load(modelPath, contextSize) // a throw leaves the slot unloaded
-            check(fresh != 0L) { "Failed to load model: $modelPath" }
-            handle = fresh
-            path = modelPath
-        }
+        if (!waits && resident != 0L && path != modelPath) { taken = true; native.requestStop(resident) }
+        mutex.withLock { swapTo(modelPath, contextSize) }
+    }
+
+    private fun swapTo(modelPath: String, contextSize: Int) {
+        if (handle != 0L && path == modelPath) return
+        freeResident()
+        val fresh = native.load(modelPath, contextSize) // a throw leaves the slot unloaded
+        check(fresh != 0L) { "Failed to load model: $modelPath" }
+        handle = fresh
+        path = modelPath
     }
 
     suspend fun unload() {
         val resident = handle
-        if (resident != 0L) native.requestStop(resident)
+        if (resident != 0L) { taken = true; native.requestStop(resident) }
         mutex.withLock { freeResident() }
+    }
+
+    /**
+     * [withHandle] for one model and no other. Someone may have loaded theirs since this one was, and an
+     * answer must never come from a model that wasn't asked.
+     */
+    suspend fun <T> withModel(modelPath: String, contextSize: Int, block: suspend (handle: Long) -> T): T = mutex.withLock {
+        swapTo(modelPath, contextSize)
+        taken = false
+        block(handle)
     }
 
     /**
@@ -83,6 +104,7 @@ internal class LoadedModelSlot(private val native: ModelNative) {
     suspend fun <T> withHandle(block: suspend (handle: Long) -> T): T = mutex.withLock {
         val h = handle
         check(h != 0L) { "No model loaded." }
+        taken = false
         block(h)
     }
 

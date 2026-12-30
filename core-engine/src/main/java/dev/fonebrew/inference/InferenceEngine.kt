@@ -29,6 +29,9 @@ interface InferenceEngine {
 
     suspend fun loadModel(modelPath: String, contextSize: Int = DEFAULT_CONTEXT)
 
+    /** The same for work nobody is watching: an answer someone else is getting is let finish first. */
+    suspend fun loadWhenFree(modelPath: String, contextSize: Int = DEFAULT_CONTEXT) = loadModel(modelPath, contextSize)
+
     suspend fun unload()
 
     /**

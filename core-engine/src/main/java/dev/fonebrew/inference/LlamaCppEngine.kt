@@ -38,6 +38,23 @@ class LlamaCppEngine : InferenceEngine {
         slot.load(modelPath, contextSize)
     }
 
+    override suspend fun loadWhenFree(modelPath: String, contextSize: Int) = withContext(Dispatchers.Default) {
+        slot.load(modelPath, contextSize, waits = true)
+    }
+
+    /**
+     * This engine for one model. Everyone shares the one place a phone has, so each brings its own model back
+     * before it asks, and never gets the words of whichever model happens to be there.
+     */
+    fun only(modelPath: String, contextSize: Int): InferenceEngine = One(modelPath, contextSize)
+
+    private inner class One(private val modelPath: String, private val contextSize: Int) : InferenceEngine by this@LlamaCppEngine {
+        override val tokenizerId: String get() = "llama.cpp:" + modelPath.substringAfterLast('/')
+        override val isLoaded: Boolean get() = slot.isLoaded && slot.path == modelPath
+        override fun generate(messages: List<MessageNode>, params: SamplingParams, sessionLoadPath: String?, sessionSavePath: String?) =
+            stream(messages, params, sessionLoadPath, sessionSavePath) { slot.withModel(modelPath, contextSize, it) }
+    }
+
     override suspend fun unload() = withContext(Dispatchers.Default) {
         slot.unload()
     }
@@ -54,10 +71,18 @@ class LlamaCppEngine : InferenceEngine {
         params: SamplingParams,
         sessionLoadPath: String?,
         sessionSavePath: String?,
+    ): Flow<GeneratedToken> = stream(messages, params, sessionLoadPath, sessionSavePath) { slot.withHandle(it) }
+
+    private fun stream(
+        messages: List<MessageNode>,
+        params: SamplingParams,
+        sessionLoadPath: String?,
+        sessionSavePath: String?,
+        holding: suspend (suspend (Long) -> Unit) -> Unit,
     ): Flow<GeneratedToken> = callbackFlow {
         // The slot lock is held for the whole stream so the model can't be freed or swapped
         // mid-decode; unload()/loadModel() ask the decode to stop, then take the lock.
-        slot.withHandle { handle ->
+        holding { handle ->
             val roles = messages.map { it.role.wire }.toTypedArray()
             // Text crosses the JNI boundary as real UTF-8 bytes in both directions:
             // jstrings carry Modified UTF-8, which garbles emoji on the way in and
@@ -75,7 +100,7 @@ class LlamaCppEngine : InferenceEngine {
                 }
 
                 override fun onDone() {
-                    close()
+                    close(if (slot.taken) ModelTakenException() else null)
                 }
 
                 override fun onError(message: String) {

@@ -36,11 +36,28 @@ class AgentEngineTurnSource(
     /** Whether the person set a price for this model. Without one the cost is unknown, never the stand-in price. */
     private val isPriced: (tokenizerId: String) -> Boolean = { true },
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
+    /** Returns when nobody else needs the phone's one place for a model. */
+    private val chatIsQuiet: suspend () -> Unit = {},
 ) : AgentTurnSource {
 
     private val till = dev.fonebrew.domain.cost.Till()
 
+    /** A chat with another model stops the answer in hand. Half an answer is no step, so once the chat is done the same one is asked again. */
     override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply {
+        repeat(ASKED_AGAIN) {
+            if (spec.isOnDevice) untilQuiet()
+            if (cancel.isCancelled) return TurnReply("", null)
+            try { return ask(messages, limits) } catch (e: dev.fonebrew.inference.ModelTakenException) { kotlinx.coroutines.delay(SETTLE_MS) }
+        }
+        return ask(messages, limits)
+    }
+
+    /** A person can still stop the run while it stands aside. */
+    private suspend fun untilQuiet() {
+        while (!cancel.isCancelled && kotlinx.coroutines.withTimeoutOrNull(SETTLE_MS) { chatIsQuiet(); true } == null) Unit
+    }
+
+    private suspend fun ask(messages: List<AgentMessage>, limits: TurnLimits): TurnReply {
         val startedAt = clock()
         val nodes = ArrayList<MessageNode>(messages.size)
         messages.forEachIndexed { i, m ->
@@ -102,5 +119,8 @@ class AgentEngineTurnSource(
 
     private companion object {
         const val LOOK_EVERY = 16
+        const val ASKED_AGAIN = 20
+        /** Between being stopped and looking whether the other is done, so that it has begun by then. */
+        const val SETTLE_MS = 1_500L
     }
 }

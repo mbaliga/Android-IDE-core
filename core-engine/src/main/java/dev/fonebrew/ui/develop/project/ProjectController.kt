@@ -57,6 +57,8 @@ class ProjectController(
     /** Told when a project has been deleted, so nothing goes on speaking of it. */
     private val whenGone: (ProjectRecord) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
+    /** Whether the agent is at work on this project, which would lose its place if the files moved under it. */
+    private val agentOn: (projectId: String) -> Boolean = { false },
 ) {
     val projects: StateFlow<List<ProjectRecord>> get() = registry.projects
 
@@ -314,7 +316,23 @@ class ProjectController(
         }
     }
 
+    /** What would go with [p] and is nowhere else, in a sentence. */
+    suspend fun onlyHere(p: ProjectRecord): String {
+        val s = runCatching { git.status(path(p)) }.getOrNull()
+        return when {
+            p.remoteUrl == null -> "It was never pushed, so this is the only copy."
+            s == null -> "What you pushed is still at your Git host."
+            s.upstream == null -> "The branch ${s.branch.orEmpty()} was never pushed, so it is only here."
+            s.ahead > 0 || !s.isClean -> listOfNotNull(
+                if (s.ahead == 0) null else if (s.ahead == 1) "1 commit on ${s.branch} isn't pushed." else "${s.ahead} commits on ${s.branch} aren't pushed.",
+                "Some changes aren't committed.".takeIf { !s.isClean },
+            ).joinToString(" ") + " The rest is at your Git host."
+            else -> "What you pushed is still at your Git host. Other branches may be only here."
+        }
+    }
+
     fun delete(p: ProjectRecord) {
+        if (agentOn(p.id)) { _message.value = "The agent is working on ${p.name}. Stop it first."; return }
         launch("Deleting ${p.name}") {
             if (_selected.value?.id == p.id) close()
             withContext(Dispatchers.IO) { registry.remove(p.id) }
@@ -325,20 +343,26 @@ class ProjectController(
 
     // ------------------------------------------------------------------ changes
 
-    fun stage(paths: List<String>) = act("Staging") { git.stage(it, paths) }
-    fun unstage(paths: List<String>) = act("Unstaging") { git.unstage(it, paths) }
-    fun discard(paths: List<String>) = act("Discarding") { git.discard(it, paths) }
+    fun stage(paths: List<String>) = move("Staging") { git.stage(it, paths) }
+    fun unstage(paths: List<String>) = move("Unstaging") { git.unstage(it, paths) }
+    fun discard(paths: List<String>) = move("Discarding") { git.discard(it, paths) }
+
+    /** For what would change the branch or its commits while the agent counts on them. */
+    private fun move(label: String, body: suspend (path: String) -> Unit) {
+        if (_selected.value?.let { agentOn(it.id) } == true) { _message.value = AGENT_HERE; return }
+        act(label, body)
+    }
 
     fun commit(message: String) {
         val who = identity
         if (who == null) { _message.value = "Set your name and email under Git access first. Each commit carries them."; return }
-        act("Committing") { _message.value = "Committed ${git.commit(it, message, who).take(10)}." }
+        move("Committing") { _message.value = "Committed ${git.commit(it, message, who).take(10)}." }
     }
 
     // ------------------------------------------------------------------ branches / network
 
-    fun checkout(branch: String) = act("Switching to $branch") { git.checkout(it, branch) }
-    fun createBranch(name: String) = act("Creating $name") { git.createBranch(it, name.trim()) }
+    fun checkout(branch: String) = move("Switching to $branch") { git.checkout(it, branch) }
+    fun createBranch(name: String) = move("Creating $name") { git.createBranch(it, name.trim()) }
     fun fetch() = act("Fetching") { git.fetch(it) { e -> _progress.value = transferText(e) }; _message.value = "Fetched." }
     fun push() = act("Pushing") { git.push(it, onEvent = { e -> _progress.value = transferText(e) }); _message.value = "Pushed." }
 
@@ -356,7 +380,7 @@ class ProjectController(
     }
 
     fun pull() {
-        act("Pulling") { p ->
+        move("Pulling") { p ->
             _message.value = when (val r = git.pull(p, identity = identity, onEvent = { e -> _progress.value = transferText(e) })) {
                 PullResult.UpToDate -> "Already up to date."
                 is PullResult.FastForwarded -> "Up to date with the newest, ${r.head.take(10)}."
@@ -406,6 +430,7 @@ class ProjectController(
     fun cancel() { job?.cancel() }
 
     companion object {
+        const val AGENT_HERE = "The agent is working here. Wait for it, or stop it under Agent first."
         /** A failure in plain words. Never includes URLs with userinfo, tokens or stack frames. */
         fun describe(t: Throwable): String = when (t) {
             is GitClientException -> t.failure.explanation

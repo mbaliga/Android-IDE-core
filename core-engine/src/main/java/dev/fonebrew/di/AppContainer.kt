@@ -27,6 +27,7 @@ import dev.fonebrew.inference.InferenceEngine
 import dev.fonebrew.inference.ModelRegistry
 import dev.fonebrew.inference.echoDevSpecs
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
@@ -494,6 +495,7 @@ class AppContainer(context: Context) {
             workScope, projectRegistry, projectGit, gitAccessStore, ::projectWorkspace, ::draftJournal,
             dev.fonebrew.data.project.ProjectPlaceStore(java.io.File(context.applicationContext.filesDir, "projects/place.json")),
             filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id); projectSuggestions.forget(p) },
+            agentOn = { id -> projectAgentWork.worksOn(id) },
         )
     }
     /** What a person may do by hand to a project's files. Its trash is beside the working trees, where no search or commit sees it. */
@@ -728,6 +730,7 @@ class AppContainer(context: Context) {
             gitTransport, gitHostStore, modelRegistry, engineProvider, repository,
             appendLedger = { ledgerStore.append(it) },
             mayGoOn = { backgroundTime.whenAllowed() },
+            chatIsQuiet = ::modelIsFree,
             priceFor = { pricingStore.book.value.priceFor(it) },
             isPriced = { pricingStore.book.value.isExplicit(it) },
             recordFreeTier = { providerId, tokensIn, tokensOut -> freeTierUsageStore.record(providerId, tokensIn, tokensOut) },
@@ -821,7 +824,7 @@ class AppContainer(context: Context) {
         if (spec.isOnDevice) return dev.fonebrew.data.OnPhoneJudge(spec.displayName, engine)
         val here = modelRegistry.allSpecs().firstOrNull { it.isOnDevice && engineProvider.isRunnable(it) && it.modelPath != null } ?: return null
         val local = engineProvider.engineFor(here) ?: return null
-        return try { local.loadModel(here.modelPath!!, here.contextWindow); dev.fonebrew.data.OnPhoneJudge(here.displayName, local) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        return try { local.loadWhenFree(here.modelPath!!, here.contextWindow); dev.fonebrew.data.OnPhoneJudge(here.displayName, local) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
     }
 
     /** Files a cloud model's use that belongs to no turn of a chat: amounts only, under [under]. */
@@ -838,6 +841,9 @@ class AppContainer(context: Context) {
             ),
         )
     }
+
+    /** Returns when neither a chat nor a picture needs this phone's one place for a model. */
+    suspend fun modelIsFree() { kotlinx.coroutines.flow.combine(chatBusy, engineProvider.putAway) { chat, picture -> !chat && !picture }.first { it } }
 
     private val chatBusy: kotlinx.coroutines.flow.Flow<Boolean>
         get() = generationStatus.state.map { it.phase != dev.fonebrew.data.GenerationStatus.Phase.IDLE }.distinctUntilChanged()

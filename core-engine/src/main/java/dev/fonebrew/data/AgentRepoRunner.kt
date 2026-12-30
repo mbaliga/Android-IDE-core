@@ -77,6 +77,8 @@ class AgentRepoRunner(
     private val appendLedger: suspend (LedgerEntry) -> Unit = {},
     /** Returns when the next step may begin: at once, unless Android has stopped work out of sight. */
     private val mayGoOn: suspend () -> Unit = {},
+    /** Returns when no chat is being answered: a person at the screen comes before a run they left going. */
+    private val chatIsQuiet: suspend () -> Unit = {},
     /** Price lookup by engine tokenizer id - the same book a chat turn prices through. */
     private val priceFor: (String) -> UsagePricing = { PricingBook().priceFor(it) },
     /** Whether that price is one the person set, by the same id. */
@@ -261,7 +263,8 @@ class AgentRepoRunner(
     ): Result<Proposal> = runCatching {
         val spec = registry.byId(modelId) ?: error("That model isn't here any more. Choose another.")
         val engine = engines.engineFor(spec) ?: error("That model can't run on this phone. Choose another.")
-        engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
+        if (spec.isOnDevice) chatIsQuiet()
+        engine.loadWhenFree(spec.modelPath ?: "(dev)", spec.contextWindow)
         val fitting = budgets.fitting(spec.contextWindow)
         val ws = AgentWorkspace(repo, fitting)
         val tools = toolsFor(ws)
@@ -282,7 +285,7 @@ class AgentRepoRunner(
             for ((path, text) in seed.files) record.record(RunEvent.ContextPart(part = "file", name = path, fate = Fate.INCLUDED, bytesAfter = text.toByteArray().size.toLong(), text = Words.of(text)))
             seed.notes.forEach { record.record(RunEvent.Note(Words.of(it))) }
             val model = AgentEngineTurnSource(
-                engine, spec, cancel, clock, idGen, appendLedger, priceFor, isPriced, recordFreeTier,
+                engine, spec, cancel, clock, idGen, appendLedger, priceFor, isPriced, recordFreeTier, chatIsQuiet,
             )
             val turns = dev.fonebrew.domain.agent.AgentTurnSource { messages, limits -> mayGoOn(); model.next(messages, limits) }
             val outcome = AgentSession(tools, turns, fitting, policy, gate, cancel, writing, mode, course?.invoke(spec, engine), clock, oneCall = spec.isOnDevice)

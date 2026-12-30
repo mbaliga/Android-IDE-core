@@ -48,7 +48,7 @@ class OnPhoneWriter(
         try {
             coroutineScope {
                 val work = launch {
-                    engine.loadModel(who.modelPath ?: "(dev)", who.contextWindow)
+                    engine.loadWhenFree(who.modelPath ?: "(dev)", who.contextWindow)
                     engine.generate(listOf(MessageNode("write-0", null, Role.USER, prompt, createdAt = 0)), SamplingParams(temperature = 0.2f, topK = 1, maxTokens = maxTokens + THINKING_ROOM))
                         .collect { said.append(it.text) }
                 }
