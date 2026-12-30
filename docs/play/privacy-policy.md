@@ -9,8 +9,18 @@ _Last updated: 2026-12-30_
 Fonebrew is a local-first AI app. **We do not collect, store, or share any of your
 data.** There is no Fonebrew server, and Fonebrew has no analytics of its own.
 
-- **Conversations and models stay on your device**, in app-private storage.
-  Uninstalling the app deletes them.
+- **Conversations and models are kept on your device**, in app-private storage, and
+  Fonebrew never sends them to us. Uninstalling the app deletes them. They leave
+  the device only when you ask for it, in the ways listed here.
+- **Copies you ask for (optional)**: you can send your chats and loops to a Git host
+  you connect, or save a copy of everything to a folder you pick. You do this by hand,
+  or you can turn on doing it by itself once a day or once a week. What you send to a
+  Git host can be read by anyone who can read that repository, so Fonebrew asks the
+  host who can read it before your chats go there. If the folder belongs to a cloud
+  drive, that app uploads the copy. Uninstalling Fonebrew does not delete these copies.
+- **Your watch (optional)**: if you use the watch app, your question, the answer, and the
+  lists of tasks and loops go to the watch paired with your phone, through Google
+  Play services.
 - **Model downloads**: when you tap download, the file is fetched directly from
   the source you chose (e.g., Hugging Face). That host sees a normal HTTP
   request from your device.
@@ -35,10 +45,15 @@ data.** There is no Fonebrew server, and Fonebrew has no analytics of its own.
   neither. No build includes an analytics or crash-reporting library. Text in pictures is read on
   the phone by Tesseract, which is open source and can't use the network.
 - **Hosts you connect**: if you add a Git host, an SSH host or your own AI server, the app talks to
-  it directly.
+  it directly. It sends your sign-in for that host, what you type or run there, and the files and
+  messages you push. If you pick a model on your own server, your message, the earlier messages and
+  the files the answer needs go to it.
+- **Loops**: a loop you start, or give a time to run by itself, uses the models, sites and commands in
+  its steps. A loop with a web step lists its sites before you start it, and reaches no others.
 - **API keys** are encrypted at rest with Android Keystore and are sent only to
   the provider they belong to.
-- **Reports you send**: "Report this answer" gets an email or a share ready that you
-  send yourself; nothing is transmitted automatically.
+- **Reports you send**: only the build from Google Play has "Report this answer". It gets an
+  email or a share ready that you look at and send yourself. Nothing is sent by itself. The other
+  builds don't have it.
 
 Contact: the contact page at `https://asystemofcells.com/contact`.
