@@ -59,6 +59,14 @@ fun sizeFacts(choice: SizedModel, device: DeviceSpec): String {
     }
 }
 
+/** Why some sizes are grey, or null when none is. */
+fun tooBig(choices: List<SizedModel>): String? {
+    val grey = choices.filterNot { it.downloadable }.map { it.size.label }
+    if (grey.isEmpty()) return null
+    val names = if (grey.size == 1) grey[0] else grey.dropLast(1).joinToString(", ") + " and " + grey.last()
+    return "$names ${if (grey.size == 1) "needs" else "need"} more memory than this phone can give."
+}
+
 /**
  * The shortcut to a real model, right where the conversation starts: four sizes as four cells, each
  * bigger than the last, one named model behind each, and one button. The download runs on while you
@@ -106,7 +114,10 @@ fun ModelSizes(
             HylePill("Add a model", onUseKey)
             return@Column
         }
-        SizeCells(choices, choice.size, locked = state != null) { picked = it }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SizeCells(choices, choice.size, locked = state != null) { picked = it }
+            if (state == null) tooBig(choices)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textMid) }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             Text(choice.model.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = c.textHigh)
             if (state == null) {
