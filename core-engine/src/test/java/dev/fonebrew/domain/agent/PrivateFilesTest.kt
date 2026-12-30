@@ -46,6 +46,16 @@ class PrivateFilesTest {
         override suspend fun read(path: String) = files[path]?.let { RepoOutcome.Ok(it) } ?: RepoOutcome.Missing
     }
 
+    @Test fun withoutAYesTheToolForgetsAndTheSummarySaysNothingOfIt() = runBlocking<Unit> {
+        val key = "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789"; var forgot = 0
+        val tools = PrivateFiles.guardPrinted(
+            ToolRegistry().register(ToolSpec("run_tests", SideEffect.WRITE_LOCAL, "", kind = dev.fonebrew.domain.drift.ActKind.TEST, forget = { forgot++ }) { ToolResult.error("did not run: words before\n$key", "did not run:\nwords before\n$key") }), "kept",
+        ) { _, printed -> "yes" in printed }
+        val args = (tools.validate(RawCall(0, "run_tests", emptyMap(), null)) as ToolRegistry.Validated.Ok).args
+        val r = tools.get("run_tests")!!.execute(args)
+        assertEquals(listOf("it ran", "kept", 1), listOf(r.summary, r.data, forgot))
+    }
+
     @Test fun aKeyThatACommandPrintsWaitsForAYes() = runBlocking<Unit> {
         fun says(name: String, kind: dev.fonebrew.domain.drift.ActKind, words: String) = ToolSpec(name, SideEffect.WRITE_LOCAL, "", kind = kind) { ToolResult.ok("ran: $name", words) }
         val key = "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789"

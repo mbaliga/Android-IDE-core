@@ -93,11 +93,14 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
     val term = container.terminalSession
 
     fun connect(host: RemoteHost, identity: Identity) {
-        error = null; output = ""
+        error = null; output = ""; ended = null
+        // Said from the first tap. A machine that doesn't answer takes a while, and the one before it is let go here.
+        phase = SessionState.Connecting
         driver?.let { old -> container.syncScope.launch { runCatching { old.close() } } }
         val d = RemoteSessionDriver(container.newSshTransport(), store.knownHosts.value)
         driver = d
         scope.launch {
+            var trusted = true
             runCatching {
                 d.open(host, identity) { verdict ->
                     val gate = CompletableDeferred<Boolean>()
@@ -110,9 +113,13 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
                             ?: (verdict as Trust.Changed).presented
                         store.pin(host.endpoint, key)
                     }
+                    trusted = ok
                     ok
                 }
-            }.onFailure { error = dev.fonebrew.domain.net.Trouble.of(it, "That didn't work. Check the address, the name and the password or key.") }
+            }.onFailure { if (driver === d) error = dev.fonebrew.domain.net.Trouble.of(it, "That didn't work. Check the address, the name and the password or key.") }
+            // Another machine may have been picked while this one was still being asked.
+            if (driver !== d) return@launch
+            if (!trusted) error = "You didn't trust the key ${host.alias} showed, so Fonebrew let go of it before signing in. Connect again to look at the key once more."
             phase = d.state
         }
     }
@@ -124,11 +131,11 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
             runCatching {
                 output = ""; ended = null
                 val code = d.exec(ExecRequest(command.trim())) { chunk ->
-                    output = (output + String(chunk.bytes)).takeLast(60_000)
+                    if (driver === d) output = (output + String(chunk.bytes)).takeLast(60_000)
                 }.exitCode
-                ended = if (code == 0) "It worked" else if (code < 0) "It ended without saying how" else "It didn't work. It ended with code $code"
-            }.onFailure { error = dev.fonebrew.domain.net.Trouble.of(it, "That didn't work. Check the address, the name and the password or key.") }
-            phase = d.state
+                if (driver === d) ended = if (code == 0) "It worked" else if (code < 0) "It ended without saying how" else "It didn't work. It ended with code $code"
+            }.onFailure { if (driver === d) error = dev.fonebrew.domain.net.Trouble.of(it, "That didn't work. Check the address, the name and the password or key.") }
+            if (driver === d) phase = d.state
         }
     }
 

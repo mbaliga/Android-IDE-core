@@ -70,7 +70,10 @@ object GitContentsApi {
         )
     }
 
-    /** PUT (create or, with [sha], update) a file. [content] is raw text; we base64 it. */
+    /**
+     * Create or, with [sha], update a file. [content] is raw text; we base64 it. GitHub takes a PUT for both. Gitea and
+     * Forgejo take a PUT only for a file that is there, by its [sha], and a POST for a new one.
+     */
     fun putFile(host: GitHost, path: String, content: String, message: String, sha: String?, token: String): GitRequest {
         val author = JSONObject().put("name", host.authorName).put("email", host.authorEmail)
         val body = JSONObject()
@@ -81,7 +84,7 @@ object GitContentsApi {
             .put("committer", author)
         if (sha != null) body.put("sha", sha)
         return GitRequest(
-            "PUT",
+            if (sha == null && host.kind == GitHostKind.GITEA) "POST" else "PUT",
             "${repoBase(host)}/contents/${encodePath(path)}",
             commonHeaders(host, token) + ("Content-Type" to "application/json"),
             body.toString(),

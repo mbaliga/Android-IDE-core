@@ -42,13 +42,37 @@ class AgentPublisher(
         val headSha: String? get() = commitIds.lastOrNull()?.takeIf { it.isNotBlank() }
     }
 
+    /**
+     * Publishing broke off partway. [arrived] is on [branch] already, as [commitIds], and only [left] still waits.
+     * [made] says that [branch] is a new one that is there now, so that the next try goes on with it.
+     */
+    class HalfSent(
+        val branch: String, val arrived: ChangeSet, val left: ChangeSet, val commitIds: List<String>,
+        val why: String, cause: Throwable?, val made: Boolean = false, message: String = parted(arrived, left, branch, why),
+    ) : IllegalStateException(message, cause) {
+        private companion object {
+            fun parted(arrived: ChangeSet, left: ChangeSet, branch: String, why: String): String {
+                fun of(c: ChangeSet, one: String, more: String) = c.effective.map { it.path }.let { p ->
+                    if (p.size == 1) "The change to ${p[0]} $one" else "The changes to ${p.dropLast(1).joinToString(", ")} and ${p.last()} $more"
+                }
+                return "${of(arrived, "is", "are")} on $branch now. ${of(left, "isn't", "aren't")}. $why Publish again to send only what is missing."
+            }
+        }
+    }
+
     /** One squashed commit (per-file fallback) on [host]'s branch, then the tree anchors. */
     suspend fun commitTo(host: GitHost, token: String, changeSet: ChangeSet, message: String): List<String> {
         if (host.kind.usesGitForFiles) return commitByGit(host, token, changeSet, message, host.branch)
-        val ids = AgentRepoRunner.squashedCommit(transport, host, token, changeSet, message)
-            .getOrElse { AgentRepoRunner.perFileCommit(transport, host, token, changeSet, message).getOrThrow() }
-        AgentRepoRunner.recordCommitAnchors(treeRepository, host, ids, message, clock, idGen)
-        return ids
+        suspend fun note(ids: List<String>) = AgentRepoRunner.recordCommitAnchors(treeRepository, host, ids, message, clock, idGen)
+        return AgentRepoRunner.squashedCommit(transport, host, token, changeSet, message).getOrElse { e ->
+            // Sent by itself it would be written over just the same.
+            if (e is GitTreeApi.NotAFile || e is kotlinx.coroutines.CancellationException) throw e
+            try {
+                AgentRepoRunner.perFileCommit(transport, host, token, changeSet, message).getOrThrow()
+            } catch (half: HalfSent) {
+                note(half.commitIds); throw half
+            }
+        }.also { note(it) }
     }
 
     /**
@@ -72,8 +96,10 @@ class AgentPublisher(
      *
      * The changes may have waited a while for their yes, so each file is looked at once more first, and
      * nothing at all is sent when one of them has changed.
+     *
+     * [madeBefore] is the branch that an earlier try made before it broke off ([HalfSent]). This one goes on with it.
      */
-    suspend fun publish(host: GitHost, token: String, plan: PublishPlan, message: String, engine: EngineBadge, summary: String?): Outcome {
+    suspend fun publish(host: GitHost, token: String, plan: PublishPlan, message: String, engine: EngineBadge, summary: String?, madeBefore: String? = null): Outcome {
         dev.fonebrew.domain.agent.StillAsRead.problem(agentRepoFor(transport, mirrors, host, token), plan.approved)?.let { error(it) }
         return when (plan.choice) {
             is PublishChoice.Direct -> Outcome(host.branch, commitTo(host, token, plan.approved, message), null, null)
@@ -84,18 +110,24 @@ class AgentPublisher(
                     val (pr, problem) = if (host.kind.mergeRequestName == null) null to null else openPullRequest(host, token, plan, name, message, engine, summary)
                     return Outcome(name, ids, pr, problem?.let { "The branch $name and its commit are there, but the ${host.kind.mergeRequestName} wasn't opened. $it" })
                 }
-                val head = AgentRepoRunner.parseRefSha(exec(host, GitTreeApi.getRef(host, token)))
-                val created = send(GitBranchApi.createBranch(host, name, head, token))
-                when (val r = GitBranchApi.parseCreated(host, created.code, created.body)) {
-                    is GitApiResult.Err -> error("The branch $name couldn't be made. " + said(host, r.error))
-                    is GitApiResult.Ok -> Unit
+                if (name != madeBefore) {
+                    val head = AgentRepoRunner.parseRefSha(exec(host, GitTreeApi.getRef(host, token)))
+                    val created = send(GitBranchApi.createBranch(host, name, head, token))
+                    when (val r = GitBranchApi.parseCreated(host, created.code, created.body)) {
+                        is GitApiResult.Err -> error("The branch $name couldn't be made. " + said(host, r.error))
+                        is GitApiResult.Ok -> Unit
+                    }
                 }
                 val ids = try {
                     commitTo(host.copy(branch = name), token, plan.approved, message)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
+                } catch (e: HalfSent) {
+                    throw HalfSent(name, e.arrived, e.left, e.commitIds, e.why, e, made = true)
                 } catch (e: Exception) {
-                    error("The branch $name was made on ${host.displayName}, but the commit didn't go through, so the branch is there with nothing new on it. " + Trouble.of(e, "Try again."))
+                    val why = Trouble.of(e, "Try again.")
+                    val stands = if (name == madeBefore) "Nothing more was added to the branch $name." else "The branch $name was made on ${host.displayName}, but the commit didn't go through, so the branch is there with nothing new on it."
+                    throw HalfSent(name, ChangeSet(emptyList()), plan.approved, emptyList(), why, e, made = true, message = "$stands $why")
                 }
                 val (pr, problem) = openPullRequest(host, token, plan, name, message, engine, summary)
                 Outcome(name, ids, pr, problem?.let { "The branch $name and its commit are there, but the pull request wasn't opened. $it" })

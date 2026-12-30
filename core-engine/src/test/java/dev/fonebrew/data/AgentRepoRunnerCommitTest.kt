@@ -57,6 +57,7 @@ class AgentRepoRunnerCommitTest {
         val transport = FakeTransport(
             GitTransport.Resp(200, JSONObject().put("object", JSONObject().put("sha", "head1")).toString()),
             GitTransport.Resp(200, JSONObject().put("tree", JSONObject().put("sha", "tree1")).toString()),
+            GitTransport.Resp(200, """{"tree":[{"path":"a.txt","mode":"100755","type":"blob","sha":"b1"}]}"""),
             GitTransport.Resp(200, JSONObject().put("sha", "tree2").toString()),
             GitTransport.Resp(200, JSONObject().put("sha", "commit1").toString()),
             GitTransport.Resp(200, "{}"),
@@ -64,7 +65,8 @@ class AgentRepoRunnerCommitTest {
         val changeSet = ChangeSet(listOf(FileChange(path = "a.txt", oldText = "old", newText = "new")))
         val ids = AgentRepoRunner.squashedCommit(transport, host, "tok", changeSet, "msg").getOrThrow()
         assertEquals(listOf("commit1"), ids)
-        assertEquals(5, transport.seen.size)
+        assertEquals(6, transport.seen.size)
+        assertTrue("a program stays one", transport.seen[3].body!!.contains("100755"))
         assertEquals("PATCH", transport.seen.last().method)
     }
 
@@ -76,6 +78,15 @@ class AgentRepoRunnerCommitTest {
         val ids = AgentRepoRunner.perFileCommit(transport, host, "tok", changeSet, "msg").getOrThrow()
         assertEquals(listOf("c1"), ids)
         assertEquals("PUT", transport.seen.single().method)
+    }
+
+    @Test fun `Gitea and Forgejo are asked to make a new file with POST, and to change one with PUT`() = runTest {
+        val made = GitTransport.Resp(201, """{"commit":{"sha":"c1"}}""")
+        val transport = FakeTransport(made, GitTransport.Resp(200, """{"sha":"b1","content":"${java.util.Base64.getEncoder().encodeToString("a".toByteArray())}"}"""), made)
+        val gitea = host.copy(kind = GitHostKind.GITEA, baseUrl = "https://g.example")
+        AgentRepoRunner.perFileCommit(transport, gitea, "tok", ChangeSet(listOf(FileChange("new.txt", "", "hello"), FileChange("a.txt", "a", "b"))), "msg").getOrThrow()
+        assertEquals(listOf("POST", "GET", "PUT"), transport.seen.map { it.method })
+        assertTrue(!JSONObject(transport.seen[0].body!!).has("sha") && JSONObject(transport.seen[2].body!!).getString("sha") == "b1")
     }
 
     // ---- recordCommitAnchors (the actual lane D deliverable) -----------------------------------

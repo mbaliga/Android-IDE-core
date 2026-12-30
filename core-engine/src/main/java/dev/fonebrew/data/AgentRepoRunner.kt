@@ -331,16 +331,19 @@ class AgentRepoRunner(
      * Apply an explicit [PublishPlan] (only [dev.fonebrew.domain.agent.PublishPlanner] builds one,
      * and only from a chosen option and a non-empty approved set). See [AgentPublisher.publish].
      */
-    suspend fun publish(plan: PublishPlan, message: String, engine: EngineBadge, summary: String?, recordId: String? = null): Result<AgentPublisher.Outcome> = runCatching {
+    suspend fun publish(plan: PublishPlan, message: String, engine: EngineBadge, summary: String?, recordId: String? = null, madeBefore: String? = null): Result<AgentPublisher.Outcome> = runCatching {
         val resolved = (target() as? AgentTarget.Resolution.Resolved)?.host
             ?: error("Choose which Git host to publish to first.")
         check(resolved.id == plan.host.id) { "Another Git host was chosen since you reviewed this. Start publishing again." }
         val token = signIn(resolved)
-        publisher.publish(resolved, token, plan, message, engine, summary).also { o ->
-            recordApplied(
-                recordId, plan.approved,
-                AgentRunRecording.written(plan.approved) + o.commitIds.filter { it.isNotBlank() }.map { RunEvent.CommitMade(it, o.branch, Words.of(message)) },
-            )
+        fun note(there: ChangeSet, ids: List<String>, branch: String) = recordApplied(
+            recordId, there, AgentRunRecording.written(there) + ids.filter { it.isNotBlank() }.map { RunEvent.CommitMade(it, branch, Words.of(message)) },
+        )
+        try {
+            publisher.publish(resolved, token, plan, message, engine, summary, madeBefore).also { note(plan.approved, it.commitIds, it.branch) }
+        } catch (e: AgentPublisher.HalfSent) {
+            if (!e.arrived.isEmpty) note(e.arrived, e.commitIds, e.branch)
+            throw e
         }
     }
 
@@ -405,38 +408,51 @@ class AgentRepoRunner(
             }
             val headSha = parseRefSha(exec(GitTreeApi.getRef(host, token)))
             val baseTree = JSONObject(exec(GitTreeApi.getCommit(host, headSha, token))).getJSONObject("tree").getString("sha")
-            val newTree = JSONObject(exec(GitTreeApi.createTree(host, baseTree, files, token, deletions))).getString("sha")
+            val modes = GitTreeApi.modes(baseTree, files.map { it.first }) { exec(GitTreeApi.getTree(host, it, token)) }
+            val newTree = JSONObject(exec(GitTreeApi.createTree(host, baseTree, files, token, deletions, modes))).getString("sha")
             val newCommit = JSONObject(exec(GitTreeApi.createCommit(host, message, newTree, headSha, token))).getString("sha")
             exec(GitTreeApi.updateRef(host, newCommit, token))
             listOf(newCommit)
         }
 
         /** Fallback: one Contents-API commit per file (CREATE/MODIFY via PUT, DELETE via the blob sha;
-         *  a delete that cannot be applied fails the whole call naming the file - never skipped).
+         *  a delete that cannot be applied fails the whole call naming the file - never skipped). It ends at the
+         *  first file that fails, and when others are there by then it says so with [AgentPublisher.HalfSent].
          *  See [squashedCommit]'s own KDoc for why this moved to the companion object in lane D. */
         internal suspend fun perFileCommit(transport: GitTransport, host: GitHost, token: String, changeSet: ChangeSet, message: String): Result<List<String>> = runCatching {
             val edit = GitEdit(transport)
             val ids = mutableListOf<String>()
-            for (fc in changeSet.effective) {
+            suspend fun send(req: dev.fonebrew.domain.git.GitRequest): String {
+                val r = transport.execute(req)
+                if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
+                return r.body
+            }
+            fun commitIn(body: String) = JSONObject(body).optJSONObject("commit")?.optString("sha").orEmpty()
+            // An earlier try may have put it there without its answer coming back. Then this is where the branch stands with it.
+            suspend fun landed(fc: FileChange): String? =
+                if (fc.op == ChangeOp.DELETE || edit.open(host, token, fc.path).getOrNull()?.text != fc.newText) null
+                else runCatching { parseRefSha(send(GitTreeApi.getRef(host, token))) }.getOrNull()
+            val all = changeSet.effective
+            for ((i, fc) in all.withIndex()) try {
                 when (fc.op) {
-                    ChangeOp.CREATE -> {
-                        val r = transport.execute(GitContentsApi.putFile(host, fc.path, fc.newText, message, null, token))
-                        if (r.code !in 200..299) error("${fc.path} couldn't be made. " + Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
-                        ids += JSONObject(r.body).optJSONObject("commit")?.optString("sha").orEmpty()
-                    }
+                    ChangeOp.CREATE -> ids += commitIn(send(GitContentsApi.putFile(host, fc.path, fc.newText, message, null, token)))
                     ChangeOp.MODIFY -> {
                         val state = edit.open(host, token, fc.path).getOrThrow()
                         ids += edit.commit(host, token, state, fc.newText, message).getOrThrow()
                     }
                     ChangeOp.DELETE -> {
-                        val g = transport.execute(GitContentsApi.getFile(host, fc.path, token))
-                        if (g.code !in 200..299) error("${fc.path} couldn't be deleted. " + Trouble.answered(host.displayName, g.code, Trouble.reasonIn(g.body)))
-                        val sha = JSONObject(g.body).optString("sha").ifBlank { error("${fc.path} couldn't be deleted. ${host.displayName} didn't say which version it has.") }
-                        val r = transport.execute(GitContentsApi.deleteFile(host, fc.path, message, sha, token))
-                        if (r.code !in 200..299) error("${fc.path} couldn't be deleted. " + Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
-                        ids += JSONObject(r.body).optJSONObject("commit")?.optString("sha").orEmpty()
+                        val sha = JSONObject(send(GitContentsApi.getFile(host, fc.path, token))).optString("sha").ifBlank { error("${host.displayName} didn't say which version it has.") }
+                        ids += commitIn(send(GitContentsApi.deleteFile(host, fc.path, message, sha, token)))
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val there = landed(fc)
+                if (there != null) { ids += there; continue }
+                val why = "${fc.path} couldn't be ${when (fc.op) { ChangeOp.CREATE -> "made"; ChangeOp.MODIFY -> "changed"; ChangeOp.DELETE -> "deleted" }}. " + Trouble.of(e, "Try again.")
+                if (i == 0) throw IllegalStateException(why, e)
+                throw AgentPublisher.HalfSent(host.branch, ChangeSet(all.take(i)), ChangeSet(all.drop(i)), ids, why, e)
             }
             ids
         }

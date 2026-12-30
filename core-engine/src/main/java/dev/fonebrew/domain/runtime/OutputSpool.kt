@@ -58,12 +58,33 @@ class OutputSpool(
     @Synchronized fun excerpt(maxChars: Int = 4096): String {
         val h = head.toByteArray()
         val t = ByteArray(tailLen) { tail[(tailStart + it) % tailLimit] }
-        val omitted = omittedBytes
-        val text = if (omitted == 0L) String(h + t.copyOfRange(0, maxOf(0, t.size - maxOf(0, h.size + t.size - totalBytes.toInt()).coerceAtLeast(0))), Charsets.UTF_8)
-        else String(h, Charsets.UTF_8) + "\n[… $omitted bytes omitted …]\n" + String(t, Charsets.UTF_8)
+        val text = if (omittedBytes == 0L) {
+            // What the tail begins with is in the head already.
+            val overlap = (h.size + t.size - totalBytes).toInt().coerceIn(0, t.size)
+            String(h + t.copyOfRange(overlap, t.size), Charsets.UTF_8)
+        } else {
+            // A letter of several bytes that the cut goes through is left out whole.
+            val end = wholeEnd(h); val start = wholeStart(t)
+            String(h, 0, end, Charsets.UTF_8) + "\n[… ${totalBytes - end - (t.size - start)} bytes omitted …]\n" + String(t, start, t.size - start, Charsets.UTF_8)
+        }
         if (text.length <= maxChars) return text
         // keep the start and the end: the cause of a failure is usually at the end
         val keep = (maxChars - 40).coerceAtLeast(2) / 2
-        return text.take(keep) + "\n[… ${text.length - 2 * keep} characters omitted …]\n" + text.takeLast(keep)
+        val first = text.take(keep).let { if (it.last().isHighSurrogate()) it.dropLast(1) else it }
+        val last = text.takeLast(keep).let { if (it.first().isLowSurrogate()) it.drop(1) else it }
+        return first + "\n[… ${text.length - first.length - last.length} characters omitted …]\n" + last
     }
+
+    /** Where the last whole letter of [b] ends. */
+    private fun wholeEnd(b: ByteArray): Int {
+        var i = b.size - 1
+        while (i > 0 && b.size - i < 4 && b[i].toInt() and 0xC0 == 0x80) i--
+        if (i < 0) return b.size
+        val lead = b[i].toInt() and 0xFF
+        val need = when { lead >= 0xF0 -> 4; lead >= 0xE0 -> 3; lead >= 0xC0 -> 2; else -> 1 }
+        return if (b.size - i < need) i else b.size
+    }
+
+    /** Where the first whole letter of [b] starts. */
+    private fun wholeStart(b: ByteArray): Int = b.indices.take(4).firstOrNull { b[it].toInt() and 0xC0 != 0x80 } ?: 0
 }

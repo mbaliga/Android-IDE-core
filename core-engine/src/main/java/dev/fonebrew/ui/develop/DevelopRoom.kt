@@ -470,6 +470,11 @@ private fun UsbFlashPanel() {
     val flasher = remember { dev.fonebrew.data.device.UsbFlasher(ctx) }
     var boards by remember { mutableStateOf(flasher.attached()) }
     var selected by remember { mutableStateOf(boards.firstOrNull { it.cdc }?.device?.deviceName ?: boards.firstOrNull()?.device?.deviceName) }
+    // Android gives a board another name each time it is plugged in, and what it said of the old one no longer opens anything.
+    fun lookAgain() {
+        boards = flasher.attached()
+        selected = dev.fonebrew.domain.device.usb.stillChosen(selected, boards.filter { it.cdc }.ifEmpty { boards }.map { it.device.deviceName }, boards.map { it.device.deviceName })
+    }
     // Defaults to the one board this path can actually flash, so the wrong-board preflight is armed
     // by default instead of opt-in; "Not sure" turns it off, explicitly and visibly.
     var expected by remember { mutableStateOf<dev.fonebrew.domain.device.usb.ArduinoBoard?>(dev.fonebrew.domain.device.usb.AvrParts.DEFAULT_BOARD) }
@@ -502,7 +507,12 @@ private fun UsbFlashPanel() {
     }
 
     fun runFlash(overrideBoardCheck: Boolean) {
-        val board = boards.firstOrNull { it.device.deviceName == selected }?.device ?: return
+        lookAgain()
+        val board = boards.firstOrNull { it.device.deviceName == selected }?.device ?: run {
+            mismatch = null
+            progress = if (boards.isEmpty()) "No board is plugged in now. Plug it in and try once more." else "More than one board is plugged in. Choose the one to write to above."
+            return
+        }
         busy = true; progress = "Asking for the USB cable"; mismatch = null
         // Not in this page's own scope: leaving it would stop the board halfway.
         (ctx.applicationContext as FonebrewApp).container.workScope.launch {
@@ -535,7 +545,7 @@ private fun UsbFlashPanel() {
     }
 
     dev.fonebrew.ui.rooms.SettingsSection(
-        "Over the cable", trailing = { WireButton("Look again", onClick = { boards = flasher.attached() }) },
+        "Over the cable", trailing = { WireButton("Look again", onClick = ::lookAgain) },
         info = "Writes a finished .hex file to a board plugged into this phone. It works with a genuine Uno R3 and other ATmega328 or 168 boards that run Optiboot and appear as USB-CDC. " +
             "It can't write to a Micro, Leonardo, Pro Micro or LilyPad USB (they speak AVR109), a Mega 2560 (STK500v2), or boards with a CH340, CP210x or FTDI chip, which need a driver Fonebrew doesn't have. " +
             "The phone doesn't compile; the file comes from a computer or a build. Nothing is written until the board has said what it is. This is experimental.",
@@ -602,7 +612,7 @@ private fun UsbFlashPanel() {
     Spacer(Modifier.height(8.dp))
     WireButton(
         if (busy) "Writing" else "Write to the board",
-        enabled = !busy && selected != null && (hexUri != null || hexPath.isNotBlank()),
+        enabled = !busy && (hexUri != null || hexPath.isNotBlank()),
         onClick = { runFlash(overrideBoardCheck = false) },
     )
     mismatch?.let { m ->

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.domain.agent
 
+import dev.fonebrew.domain.diff.ChangeOp
 import dev.fonebrew.domain.diff.ChangeSet
 
 /**
@@ -12,7 +13,8 @@ object StillAsRead {
     suspend fun problem(repo: AgentRepo, changes: ChangeSet): String? {
         val moved = ArrayList<String>()
         for (c in changes.effective) when (val now = repo.read(c.path)) {
-            is RepoOutcome.Ok -> if (now.value != c.oldText) moved += c.path
+            // One that already reads as it should was sent by a try whose answer got lost.
+            is RepoOutcome.Ok -> if (now.value != c.oldText && (c.op == ChangeOp.DELETE || now.value != c.newText)) moved += c.path
             is RepoOutcome.Missing -> if (c.oldText.isNotEmpty()) moved += c.path
             is RepoOutcome.Failed -> return "${c.path} couldn't be read to see whether it is still the same: ${now.reason}. Nothing was sent."
         }

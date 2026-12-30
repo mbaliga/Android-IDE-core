@@ -18,5 +18,8 @@ class PageWork<R : Any>(private val hold: (Boolean) -> Unit) {
     val heard = StringBuilder()
 }
 
-/** What became of sending [of], for whoever comes back to its page: where it went, or why it didn't. */
-class Published(val of: dev.fonebrew.domain.diff.ChangeSet, val outcome: dev.fonebrew.data.AgentPublisher.Outcome?, val error: String?)
+/**
+ * What became of sending [of], for whoever comes back to its page: where it went, or why it didn't. [branch] is a new
+ * one that was made before it broke off, for the next try to go on with.
+ */
+class Published(val of: dev.fonebrew.domain.diff.ChangeSet, val outcome: dev.fonebrew.data.AgentPublisher.Outcome?, val error: String?, val branch: String? = null)

@@ -45,6 +45,8 @@ fun AgentPublishSheet(
     recordId: String? = null,
     /** They are where they were sent, so they no longer wait for anybody. */
     onSent: () -> Unit,
+    /** Some of them are, and only these still wait. */
+    onSentPart: (ChangeSet) -> Unit,
     /** Nothing was sent, and the changes go on waiting. */
     onBack: () -> Unit,
     onDone: () -> Unit,
@@ -53,12 +55,12 @@ fun AgentPublishSheet(
     val app = (androidx.compose.ui.platform.LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container
     val model = remember(host, objective) { PublishPlanner.sheet(host, objective, java.util.UUID.randomUUID().toString().take(6)) }
     var choice by remember { mutableStateOf<PublishChoice?>(null) }
-    var branchName by remember { mutableStateOf(model.suggestedBranch) }
     // One at a time, also after this page was left and opened again.
     val work = app.publishWork
     var busy by work::busy
     val sent = work.result?.takeIf { it.of === approved }
     val error = sent?.error; val outcome = sent?.outcome
+    var branchName by remember { mutableStateOf(sent?.branch ?: model.suggestedBranch) }
     var ci by remember { mutableStateOf<CiState?>(null) }
     var ciNote by remember { mutableStateOf<String?>(null) }
     var workflow by remember { mutableStateOf("") }
@@ -90,12 +92,20 @@ fun AgentPublishSheet(
                     enabled = !busy && plan is PublishPlanner.PlanResult.Ready,
                     onClick = {
                         val p = (plan as PublishPlanner.PlanResult.Ready).plan
+                        val before = sent?.branch
                         busy = true; work.result = null
                         // Not this page's own: a branch without its commit is what leaving in the middle would make.
                         app.workScope.launch {
                             try {
-                                runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId).fold(
-                                    { work.result = Published(approved, it, null); onSent() }, { work.result = Published(approved, null, "It was not published. ${it.message}") },
+                                runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId, before).fold(
+                                    { work.result = Published(approved, it, null); onSent() },
+                                    { e ->
+                                        val half = e as? dev.fonebrew.data.AgentPublisher.HalfSent
+                                        val some = half?.arrived?.isEmpty == false
+                                        val left = if (some) half!!.left else approved
+                                        work.result = Published(left, null, "${if (some) "Only a part of it was published." else "It was not published."} ${e.message}", if (half?.made == true) half.branch else before)
+                                        if (some) onSentPart(left)
+                                    },
                                 )
                             } finally { busy = false }
                         }

@@ -33,6 +33,7 @@ class AgentRepoRunnerDeleteTest {
     private fun treeFlow(req: GitRequest): GitTransport.Resp = when {
         req.method == "GET" && req.url.contains("/git/ref/") -> ok(JSONObject().put("object", JSONObject().put("sha", "head1")))
         req.method == "GET" && req.url.contains("/git/commits/") -> ok(JSONObject().put("tree", JSONObject().put("sha", "tree1")))
+        req.method == "GET" && req.url.endsWith("/git/trees/tree1") -> GitTransport.Resp(200, """{"tree":[{"path":"edit.txt","mode":"100644","type":"blob","sha":"b1"}]}""")
         req.method == "POST" && req.url.endsWith("/git/trees") -> ok(JSONObject().put("sha", "tree2"))
         req.method == "POST" && req.url.endsWith("/git/commits") -> ok(JSONObject().put("sha", "commit1"))
         else -> GitTransport.Resp(200, "{}")

@@ -127,6 +127,7 @@ class ProjectWork(
 
     /** What this run had made of the files each time the tests failed, only to see the same thing coming back. */
     private val failedWith = HashSet<Int>()
+    /** Empty when the person keeps it on the phone: then nothing may quote it. */
     private var lastFailure = ""
     private var asked = ""
 
@@ -292,6 +293,7 @@ class ProjectWork(
         orders.testCommand?.let { "run the project's tests, which is always: ${it.take(200)}" } ?: "run the project's tests (the user hasn't said how; use $COMMAND)",
         kind = ActKind.TEST, askAgain = { coveredByYes() != saidYesTo },
         asking = { Asking(orders.testCommand?.let { "$it\n\n${place()}" }, listOfNotNull(whyAgain(), REACH.takeIf { onPhone }).joinToString(" ").ifEmpty { null }) },
+        forget = { lastFailure = "" },
     ) { _ ->
         val cmd = orders.testCommand ?: return@ToolSpec ToolResult.error("no test command is set for this run; use $COMMAND, or finish and say how the tests are run")
         val o = run(cmd, orders.testTarget, orders.waitSeconds, mine = false)
@@ -305,7 +307,8 @@ class ProjectWork(
                 next = if (uncommitted.isNotEmpty()) "The tests pass. Commit now." else if (_commits.isNotEmpty()) "The tests pass and your work is committed. Finish now." else null,
             )
             CommandOutcome.Kind.FAILED -> ToolResult(false, "the tests failed", o.text.ifBlank { "the tests failed and said nothing" }, next = "The tests fail. Work out the cause from what they say and from the code, then change the code.")
-            else -> ToolResult.error("the tests did not run: ${o.text}")
+            // On lines of its own, so that a key in it is still seen for one.
+            else -> ToolResult.error("the tests did not run: ${o.text}", "the tests did not run:\n${o.text}")
         }
     }
 

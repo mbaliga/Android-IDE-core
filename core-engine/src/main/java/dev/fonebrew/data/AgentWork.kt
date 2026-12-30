@@ -168,6 +168,14 @@ class AgentWork(
         kept?.clear()
     }
 
+    /** Some of what was approved is where it was sent. Only [left] goes on waiting, with the yes it has. */
+    fun sentPart(left: ChangeSet) {
+        val s = _state.value
+        val p = s.proposal?.copy(changeSet = left) ?: return
+        _state.value = s.copy(proposal = p, approved = left, status = "What wasn't sent still waits here.")
+        s.ask?.let { keep(it, p); review.offer(p, it.onDevice, clock()) }
+    }
+
     /** What was approved has been written, apart from [left], which goes on waiting. [said] tells how each file fared. */
     fun wrote(left: ChangeSet, said: List<String>) {
         val s = _state.value

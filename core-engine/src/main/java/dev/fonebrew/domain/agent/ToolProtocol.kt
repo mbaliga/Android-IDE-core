@@ -142,6 +142,8 @@ class ToolSpec(
     val askAgain: () -> Boolean = { false },
     /** What the person should see when a call to it is asked for, when the call itself doesn't show it. */
     val asking: suspend (ToolArgs) -> Asking? = { null },
+    /** Lets go of what the last call printed. Said when the person keeps it on the phone, so that no later answer can quote it. */
+    val forget: () -> Unit = {},
     val execute: suspend (ToolArgs) -> ToolResult,
 )
 
