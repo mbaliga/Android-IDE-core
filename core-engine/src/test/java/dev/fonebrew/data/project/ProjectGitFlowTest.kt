@@ -396,7 +396,9 @@ class ProjectGitFlowTest {
         // What is only here: a branch, a tag and another remote's branch, all of names the server doesn't have.
         val head = rev(dir, "HEAD")
         for (r in listOf("refs/heads/feature", "refs/heads/mine", "refs/tags/mine", "refs/remotes/second/gone", "refs/remotes/origin/two/gone")) GitTestSupport.git(dir, "update-ref", r, head)
-        GitTestSupport.git(dir, "remote", "add", "origin/two", "https://two.test/x.git")
+        // Git itself no longer lets one remote's name lie inside another's, but a project may have it from before.
+        GitTestSupport.git(dir, "config", "remote.origin/two.url", "https://two.test/x.git")
+        GitTestSupport.git(dir, "config", "remote.origin/two.fetch", "+refs/heads/*:refs/remotes/origin/two/*")
         val kept = { GitTestSupport.git(dir, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/tags", "refs/remotes/second", "refs/remotes/origin/two") }
         val before = kept()
 
