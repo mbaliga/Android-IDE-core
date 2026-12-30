@@ -46,6 +46,12 @@ class TroubleTest {
         assertEquals("That didn't work. Try again.", Trouble.words("council failed"))
     }
 
+    @Test fun aFullPhoneIsKnownByWhatSitsUnderneath() {
+        assertTrue(Trouble.isFull(RuntimeException(IOException("write failed: ENOSPC (No space left on device)"))))
+        assertTrue(Trouble.isFull(IllegalStateException("database or disk is full (code 13 SQLITE_FULL)")))
+        assertFalse(Trouble.isFull(IOException("timeout"))); assertFalse(Trouble.isFull(null))
+    }
+
     @Test fun wordsAlreadyMeantForAPersonStayAsTheyAre() {
         val s = "This chat has used what you allowed it."
         assertEquals(s, Trouble.of(IllegalStateException(s), "x"))

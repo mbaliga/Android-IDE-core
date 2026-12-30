@@ -237,10 +237,12 @@ private fun AddHostForm(taken: Set<String>, onAdd: (RemoteHost, String, Boolean,
         if (isKey) WireField("What unlocks the key, if it has a passphrase", passphrase, { passphrase = it }, secret = true)
         Spacer(Modifier.height(8.dp))
         val used = alias.trim().lowercase() in taken
+        val portOk = port.toIntOrNull() in 1..65535
+        if (port.isNotEmpty() && !portOk) Text("A port is a number from 1 to 65535. For SSH it is usually 22.", style = MaterialTheme.typography.bodySmall)
         if (used) Text("There is already a machine called ${alias.trim()}. Pick another name, or forget that one first.", style = MaterialTheme.typography.bodySmall)
         WireButton(
             "Save host",
-            enabled = !used && alias.isNotBlank() && hostname.isNotBlank() && username.isNotBlank(),
+            enabled = !used && portOk && alias.isNotBlank() && hostname.isNotBlank() && username.isNotBlank(),
             onClick = {
                 onAdd(
                     RemoteHost(alias.trim(), hostname.trim(), port.toIntOrNull() ?: 22, username.trim()),
@@ -255,12 +257,13 @@ private fun AddHostForm(taken: Set<String>, onAdd: (RemoteHost, String, Boolean,
 }
 
 @Composable
-internal fun TrustDialog(verdict: Trust, onAccept: () -> Unit, onReject: () -> Unit) {
+internal fun TrustDialog(verdict: Trust, machine: String? = null, onAccept: () -> Unit, onReject: () -> Unit) {
     // A security decision: dismissal must be an explicit Reject, never a stray tap,
     // so onDismiss stays null and the lens cannot be dismissed by touching the ground.
     HyleFocusLens(visible = true, onDismiss = null) {
         HyleLensHeading(if (verdict is Trust.Changed) "Host key CHANGED" else "Unknown host")
         Column {
+            machine?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
             when (verdict) {
                 is Trust.Unknown -> {
                     Text("First time connecting. Verify this fingerprint matches the server:")

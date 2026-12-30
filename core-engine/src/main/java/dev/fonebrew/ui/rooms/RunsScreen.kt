@@ -214,7 +214,7 @@ private fun RunPage(id: String, note: String?, onBack: () -> Unit, onOpenChat: (
         if (onOpenChat != null && record?.contentsLeftOut == false) SheetRow("Carry on as a chat", HyleGlyph.TREE, "Starts from what its model still knew", onClick = {
             more = false
             container.workScope.launch {
-                val root = container.chatRecords.carryOn(id)
+                val root = try { container.chatRecords.carryOn(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { said = dev.fonebrew.domain.net.Trouble.of(e, "The chat couldn't be made. Try again."); return@launch }
                 if (root == null) said = "There are no words in this one to carry on from." else onOpenChat(root)
             }
         })

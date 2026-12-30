@@ -119,13 +119,13 @@ fun RunPanel() {
         run.title = "${req.command.take(60)}, on ${t.label}"
         // Not in this page's own scope: leaving it would drop the run without a word.
         run.scope.launch {
-            val r: ProjectLaunch = if (usesProject && project != null) {
+            val r: ProjectLaunch = try { if (usesProject && project != null) {
                 container.projectRunner.run(ProjectRef(project.name, container.projectRegistry.directoryOf(project).absolutePath, container.projectWorkspace(project)), LaunchSource.RUN_PANEL, t, req.command, wallClockSeconds = req.wallClockSeconds, confirmation = confirmation)
             } else when (val l = driver.launch(req, confirmation)) {
                 is Launch.Started -> ProjectLaunch.Started(l, kotlinx.coroutines.flow.MutableStateFlow(WriteBackState.NotApplicable))
                 is Launch.Refused -> ProjectLaunch.Refused(l.why)
                 is Launch.Unavailable -> ProjectLaunch.Unavailable(l.reason)
-            }
+            } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { ProjectLaunch.Unavailable(dev.fonebrew.domain.net.Trouble.of(e, "It couldn't be started. Try again.")) }
             when (r) {
                 is ProjectLaunch.Started -> { run.leftOut = r.leftOut; run.follow(r.started, t, req.command, r.writeBack, r.missing) }
                 is ProjectLaunch.Refused -> { gate = r.why; busy = false }
@@ -142,7 +142,8 @@ fun RunPanel() {
         if (command.isBlank()) return
         busy = true; error = null
         run.scope.launch {
-            when (val g = driver.preflight(request(t))) {
+            val g = try { driver.preflight(request(t)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = dev.fonebrew.domain.net.Trouble.of(e, "It couldn't be started. Try again."); busy = false; return@launch }
+            when (g) {
                 Preflight.Allowed -> launch(t, null)
                 else -> { gate = g; busy = false }
             }
@@ -247,7 +248,7 @@ fun RunPanel() {
                         if (handle == null) { error = "That run can no longer be found."; return@launch }
                         run.clear(); gate = null; run.title = e.commandLabel.take(60)
                         status = handle.state.name.lowercase().replace('_', ' ') + (handle.stateReason?.let { ". $it" } ?: "")
-                        if (handle.state != ExecutionState.TARGET_STATE_UNKNOWN || e.targetId == RunTarget.Termux.targetId) run.follow(Launch.Started(handle, provider), null, e.commandLabel, container.projectRunner.filesOf(e.handleId))
+                        if (handle.state != ExecutionState.TARGET_STATE_UNKNOWN || e.targetId == RunTarget.Termux.targetId) run.follow(Launch.Started(handle, provider), if (e.targetId == RunTarget.Termux.targetId) RunTarget.Termux else RunTarget.Local, e.commandLabel, container.projectRunner.filesOf(e.handleId))
                     }
                 })
             }

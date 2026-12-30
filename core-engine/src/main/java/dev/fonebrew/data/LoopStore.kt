@@ -56,7 +56,7 @@ class LoopStore(context: Context) {
     private fun mutate(f: (List<Loop>) -> List<Loop>): Boolean {
         val next = f(_loops.value).sortedByDescending { it.updatedAt }
         val kept = prefs.edit().putString(KEY, encode(next)).commit()
-        _loops.value = next
+        if (kept) _loops.value = next
         return kept
     }
 

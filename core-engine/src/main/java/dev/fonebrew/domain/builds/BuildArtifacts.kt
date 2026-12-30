@@ -135,7 +135,7 @@ class BuildArtifactStore(private val directory: File) {
             publish(files, destination, manifest, checkCancelled)
             return StoredBuildArtifacts(manifest.map { StoredBuildArtifact(it, File(destination, it.name)) })
         } finally {
-            stage.deleteRecursively()
+            dev.fonebrew.domain.workspace.files.Trash.gone(stage)
         }
     }
 

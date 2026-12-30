@@ -120,7 +120,7 @@ class LocalProcessExecutionProvider(
         val spool = OutputSpool(spill = spillFile?.outputStream()?.buffered(), spillLimit = 8L * 1024 * 1024)
         val run = Run(handleId, request, process, "rt_" + IdGenerator.generate(), prepared.preparedAtUtc, startedAt, spool, (if (op.args.isEmpty()) op.command else op.command + " " + op.args.joinToString(" ")).take(200))
         runs[handleId] = run; byToken[run.token] = handleId
-        journal?.put(entry(run))
+        runCatching { journal?.put(entry(run)) } // the command runs already; only the note of it is lost
         startReader(run); startSupervisor(run)
         return handleOf(run, reconnected = false)
     }
@@ -216,13 +216,14 @@ class LocalProcessExecutionProvider(
 
     override suspend fun reconnect(token: ReconnectTokenHandle): ExecutionHandle? {
         byToken[token.token]?.let { runs[it] }?.let { return handleOf(it, reconnected = true) }
-        val e = journal?.byToken(token.token) ?: return null
+        val notes = journal ?: return null
+        val e = notes.byToken(token.token) ?: return null
         val at = Instant.ofEpochMilli(e.finishedAtMs ?: e.startedAtMs)
         val (state, reason) = when (val fs = e.finalState) {
             null -> ExecutionState.TARGET_STATE_UNKNOWN to "the app was restarted while this command was running; a command started from the app does not survive that, and its outcome was not recorded"
             else -> (runCatching { ExecutionState.valueOf(fs) }.getOrDefault(ExecutionState.TARGET_STATE_UNKNOWN)) to e.finalReason
         }
-        if (e.finalState == null) journal.put(e.copy(finalState = state.name, finalReason = reason, finishedAtMs = now().toEpochMilli()))
+        if (e.finalState == null) runCatching { notes.put(e.copy(finalState = state.name, finalReason = reason, finishedAtMs = now().toEpochMilli())) }
         return RunSupervision.handle(e.handleId, null, e.requestId, e.targetId, state, reason, at, at, e.reconnectToken, Instant.ofEpochMilli(e.startedAtMs), CancellationMode.COOPERATIVE, true, now())
     }
 

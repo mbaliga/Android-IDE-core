@@ -28,7 +28,8 @@ class OutputSpool(
         if (spill != null) {
             val room = (spillLimit - spilledBytes).coerceAtLeast(0)
             val w = minOf(room, n.toLong()).toInt()
-            if (w > 0) { spill.write(buf, off, w); spilledBytes += w }
+            // With no room for the file, what is shown and kept in short still goes on.
+            if (w > 0) try { spill.write(buf, off, w); spilledBytes += w } catch (_: java.io.IOException) { spillTruncated = true }
             if (w < n) spillTruncated = true
         }
         // head: the first headLimit bytes ever seen

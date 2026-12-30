@@ -174,6 +174,11 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
         onHighlightConsumed()
     }
 
+    /** Changes the list, and says so when that can't be kept. */
+    fun change(work: suspend () -> Unit) = scope.launch {
+        try { work() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { dragOrder = null; snackbarHost.showSnackbar(dev.fonebrew.domain.net.Trouble.of(e, "That couldn't be kept. Try again.")) }
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHost) { Snackbar(it) } },
@@ -190,8 +195,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
                         {
                             val title = composerText.trim()
                             if (title.isNotEmpty()) {
-                                scope.launch { store.create(title) }
-                                composerText = ""
+                                change { store.create(title); if (composerText.trim() == title) composerText = "" }
                             }
                         },
                         enabled = composerText.isNotBlank(), filled = composerText.isNotBlank(),
@@ -214,7 +218,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
                         task = task,
                         highlighted = task.id == highlightTaskId,
                         onToggle = {
-                            scope.launch {
+                            change {
                                 store.toggleDone(task)
                                 val result = snackbarHost.showSnackbar("Marked done", actionLabel = "Undo")
                                 if (result == SnackbarResult.ActionPerformed) store.setState(task, task.state)
@@ -238,7 +242,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
                             if (idx != -1) {
                                 val before = list.getOrNull(idx - 1)?.orderKey
                                 val after = list.getOrNull(idx + 1)?.orderKey
-                                if (list.map { it.id } == active.map { it.id }) dragOrder = null else scope.launch { store.reorder(task, before, after) }
+                                if (list.map { it.id } == active.map { it.id }) dragOrder = null else change { store.reorder(task, before, after) }
                             }
                         },
                         onDragCancel = { dragOrder = null },
@@ -268,7 +272,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
                             TaskRow(
                                 task = task,
                                 highlighted = task.id == highlightTaskId,
-                                onToggle = { scope.launch { store.toggleDone(task) } },
+                                onToggle = { change { store.toggleDone(task) } },
                                 onEdit = { editing = task },
                             )
                         }
@@ -281,11 +285,11 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
     editing?.let { task ->
         TaskSheet(
             task,
-            onRename = { name -> scope.launch { store.rename(task, name) }; editing = null },
-            onDue = { at -> scope.launch { store.setDueAt(task, at) }; editing = null },
+            onRename = { name -> change { store.rename(task, name) }; editing = null },
+            onDue = { at -> change { store.setDueAt(task, at) }; editing = null },
             onDelete = {
                 editing = null
-                scope.launch {
+                change {
                     val was = tasks.firstOrNull { it.id == task.id } ?: task
                     store.delete(was)
                     if (snackbarHost.showSnackbar("Deleted", actionLabel = "Undo") == SnackbarResult.ActionPerformed) store.putBack(was)

@@ -148,7 +148,7 @@ class ProjectController(
     fun openFile(spot: FileSpot) {
         val p = _selected.value ?: return
         leaveFile(tell = true)
-        file = OpenFile(spot, DocumentSession.open(workspace ?: return, spot.path, draftsOf(p)))
+        file = OpenFile(spot, try { DocumentSession.open(workspace ?: return, spot.path, draftsOf(p)) } catch (e: Exception) { _message.value = describe(e); return })
         _place.value?.let { moveTo(it.copy(file = spot.path)) }
     }
 
@@ -246,7 +246,8 @@ class ProjectController(
                 _message.value = "Cloned ${rec.name}." + if (missing.isEmpty()) "" else " " + notHere(missing)
             } catch (e: Throwable) {
                 // never leave a half clone behind (the engine already removes its staging dir; this covers submodules)
-                if (dir.exists()) dir.deleteRecursively()
+                // never through a link in it, which may lead to another project
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { dev.fonebrew.domain.workspace.files.Trash.gone(dir) }
                 throw e
             } finally { _progress.value = null }
         }
@@ -268,7 +269,7 @@ class ProjectController(
                 git.initWithCommit(dir.absolutePath, "Start ${rec.name}", who)
                 registry.commit(rec)
                 open(rec); opened()
-            } catch (e: Throwable) { dir.deleteRecursively(); throw e }
+            } catch (e: Throwable) { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { dev.fonebrew.domain.workspace.files.Trash.gone(dir) }; throw e }
         }
     }
 
@@ -317,7 +318,7 @@ class ProjectController(
                 registry.commit(rec)
                 open(rec)
                 _message.value = "$free is here."
-            } catch (e: Throwable) { dir.deleteRecursively(); throw e }
+            } catch (e: Throwable) { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { dev.fonebrew.domain.workspace.files.Trash.gone(dir) }; throw e }
         }
     }
 

@@ -77,7 +77,7 @@ class ChatViewModelVisionAndMediaTest {
         vm.send("what is this?"); settle()
 
         vm.switchModel(ECHO_A.id); settle()
-        vm.regenerate(); settle()
+        vm.tryAgain(h.nodes().ofRole(Role.ASSISTANT).single().id); settle()
 
         assertTrue(vm.uiState.value.error!!.contains("can't see pictures"))
         assertEquals(0, h.echoA.generateCalls)

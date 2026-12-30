@@ -65,6 +65,9 @@ object Trouble {
         return words(chain.firstNotNullOfOrNull { it.message?.takeIf(String::isNotBlank) }, otherwise)
     }
 
+    /** Whether [t] means that this phone has no room left, for a file or for the database. */
+    fun isFull(t: Throwable?): Boolean = generateSequence(t) { it.cause }.take(6).any { e -> FULL.any { it in e.message.orEmpty() } }
+
     /** The same for a message that has lost what threw it. */
     fun words(message: String?, otherwise: String = "That didn't work. Try again."): String {
         sentence(message)?.let { return it }
@@ -74,7 +77,7 @@ object Trouble {
             has("Unable to resolve host", "No address associated", "Network is unreachable") -> "It couldn't be reached. Check the connection and the address."
             has("Failed to connect", "Connection refused") -> "Nothing answered at that address. Check that it is right and switched on."
             has("CLEARTEXT") -> "That address isn't a safe one. It has to start with https."
-            has("ENOSPC", "No space left") -> "This phone is full. Make some room and try again."
+            FULL.any { it in m } -> "This phone is full. Make some room and try again."
             has("out of memory", "ENOMEM") -> NO_MEMORY
             has("timeout", "timed out") -> TOO_LONG
             has("unexpected end of stream", "connection abort", "Connection reset", "stream was reset", "Broken pipe", "Socket closed") -> CUT
@@ -90,6 +93,8 @@ object Trouble {
     private fun ended(s: String) = if (s.last() in ".!?") s else "$s."
 
     private val NOT_WORDS = listOf("Exception", "CLEARTEXT", "{", "</", "null object", "()")
+
+    private val FULL = listOf("ENOSPC", "No space left", "disk is full", "SQLITE_FULL")
 
     private const val NO_MEMORY = "This phone ran out of memory for that. Close other apps, or use a smaller model."
     private const val TOO_LONG = "No answer came in time. Check the connection and try again."

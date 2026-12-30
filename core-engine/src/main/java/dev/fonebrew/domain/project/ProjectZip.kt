@@ -95,7 +95,7 @@ object ProjectZip {
             onlyHistory(root, goOn)
             return top ?: throw IOException("That zip is empty, or isn't a zip.")
         } catch (e: Throwable) {
-            dir.deleteRecursively()
+            dev.fonebrew.domain.workspace.files.Trash.gone(dir)
             throw e
         }
     }
@@ -121,7 +121,7 @@ object ProjectZip {
             when {
                 !between && f.isDirectory && name in HISTORY -> insideHistory(f)
                 f.isDirectory && isGit(f) -> clean(f)
-                name == HOOKS || name == "config.worktree" -> f.deleteRecursively()
+                name == HOOKS || name == "config.worktree" -> dev.fonebrew.domain.workspace.files.Trash.gone(f)
                 name == "config" && f.isFile -> f.writeText(plainConfig(f.readText()))
                 f.isDirectory -> clean(f, between = true)
             }

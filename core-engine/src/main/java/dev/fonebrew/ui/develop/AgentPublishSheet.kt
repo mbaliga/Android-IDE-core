@@ -55,7 +55,9 @@ fun AgentPublishSheet(
     val model = remember(host, objective) { PublishPlanner.sheet(host, objective, java.util.UUID.randomUUID().toString().take(6)) }
     var choice by remember { mutableStateOf<PublishChoice?>(null) }
     var branchName by remember { mutableStateOf(model.suggestedBranch) }
-    var busy by remember { mutableStateOf(false) }
+    // One at a time, also after this page was left and opened again.
+    val work = app.publishWork
+    var busy by work::busy
     var error by remember { mutableStateOf<String?>(null) }
     var outcome by remember { mutableStateOf<AgentPublisher.Outcome?>(null) }
     var ci by remember { mutableStateOf<CiState?>(null) }
@@ -92,10 +94,11 @@ fun AgentPublishSheet(
                         busy = true; error = null
                         // Not this page's own: a branch without its commit is what leaving in the middle would make.
                         app.workScope.launch {
-                            runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId).fold(
-                                { outcome = it; onSent() }, { error = "It was not published. ${it.message}" },
-                            )
-                            busy = false
+                            try {
+                                runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId).fold(
+                                    { outcome = it; onSent() }, { error = "It was not published. ${it.message}" },
+                                )
+                            } finally { busy = false }
                         }
                     },
                 )
@@ -114,10 +117,11 @@ fun AgentPublishSheet(
                 val sha = o.headSha ?: return@WireButton
                 busy = true; ciNote = null
                 scope.launch {
-                    runner.checkCi(host, sha).fold(
-                        { ci = it }, { ciNote = "Its checks couldn't be read. ${it.message}" },
-                    )
-                    busy = false
+                    try {
+                        runner.checkCi(host, sha).fold(
+                            { ci = it }, { ciNote = "Its checks couldn't be read. ${it.message}" },
+                        )
+                    } finally { busy = false }
                 }
             })
             ci?.let { Hint("${it.glyph} ${it.label}" + if (it.failingNames.isNotEmpty()) ". Failing: " + it.failingNames.joinToString(", ") else "") }
@@ -137,11 +141,12 @@ fun AgentPublishSheet(
                     val req = pending ?: return@AskSheet
                     confirmText = null; pending = null; busy = true
                     scope.launch {
-                        runner.runWorkflow(req, confirmed = true).fold(
-                            { workflowNote = "${req.workflow} was asked to run on ${req.ref}. Look at its checks to follow it." },
-                            { workflowNote = "It was not started. ${it.message}" },
-                        )
-                        busy = false
+                        try {
+                            runner.runWorkflow(req, confirmed = true).fold(
+                                { workflowNote = "${req.workflow} was asked to run on ${req.ref}. Look at its checks to follow it." },
+                                { workflowNote = "It was not started. ${it.message}" },
+                            )
+                        } finally { busy = false }
                     }
                 }, { confirmText = null; pending = null })
             }

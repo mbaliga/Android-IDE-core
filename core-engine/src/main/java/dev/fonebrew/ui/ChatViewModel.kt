@@ -86,6 +86,7 @@ import dev.fonebrew.service.GenerationService
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -424,11 +425,12 @@ class ChatViewModel(
         pickUp?.place = if (nodeId == null || leaf == null) null else PickUpStore.Place(leaf, nodeId, offset)
     }
 
-    private suspend fun pickUpWhereItStopped(store: PickUpStore) {
-        val left = store.unfinished // now, before a new question can put its own here
-        kotlinx.coroutines.yield() // called from init: let the rest of this object be built first
-        left?.let { u ->
-            if (store.unfinished?.id == u.id) store.unfinished = null
+    /**
+     * What an answer had come to when the app was closed, or when it couldn't be written down. It leaves the store only
+     * once it stands in the chat: false when that didn't work, as on a full phone. Then it goes on waiting.
+     */
+    private suspend fun bringBack(store: PickUpStore, u: PickUpStore.Unfinished): Boolean {
+        try {
             val asked = repository.node(u.parentId)
             when {
                 asked == null || repository.node(u.id) != null -> Unit
@@ -443,7 +445,18 @@ class ChatViewModel(
                     if (activeLeafId.value == u.parentId) moveLeaf(u.id)
                 }
             }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            transient.value = transient.value.copy(error = if (Trouble.isFull(e)) ANSWER_WAITS else Trouble.of(e, ANSWER_WAITS))
+            return false
         }
+        if (store.unfinished?.id == u.id) store.unfinished = null
+        return true
+    }
+
+    private suspend fun pickUpWhereItStopped(store: PickUpStore) {
+        val left = store.unfinished // now, before a new question can put its own here
+        kotlinx.coroutines.yield() // called from init: let the rest of this object be built first
+        left?.let { bringBack(store, it) }
         val root = activeLeafId.value?.let { Conversations.rootOf(repository.tree(), it) } ?: PickUpStore.NEW
         _draftKey.value = root
         store.documents(root)?.let { transient.value = transient.value.copy(documents = it) }
@@ -1431,7 +1444,7 @@ class ChatViewModel(
         // user actually opens a chat (on-device only; nothing leaves the device).
         session.recordConversationOpen(rootId)
         carryDraft = false
-        transient.value = transient.value.copy(documents = null, webSearchOn = false)
+        transient.value = transient.value.copy(documents = null, webSearchOn = false, imageMode = transient.value.imageMode && transient.value.pictureMaker?.cloud != true)
         viewModelScope.launch {
             val tree = repository.tree()
             val leaf = tree.descendToLeaf(at) ?: return@launch
@@ -1682,6 +1695,11 @@ class ChatViewModel(
         verdict: dev.fonebrew.domain.choose.Verdict? = null,
     ) {
         if (limitReached(spec)) { sayLimitReached(); return }
+        // An answer that couldn't be written down is still here. It comes first, and nobody pays for it twice.
+        pickUp?.let { store ->
+            val waits = store.unfinished?.takeIf { it.text.isNotBlank() } ?: return@let
+            if (!bringBack(store, waits) || waits.parentId == userNode.id) return
+        }
         val isLocal = spec.runtime == Runtime.LOCAL_GGUF
         val loadPath = userNode.parentId
             ?.takeIf { isLocal && kvCache.exists(it) }
@@ -1859,11 +1877,12 @@ class ChatViewModel(
                 ).also { repository.insert(it) }
             }.onFailure { lost = true }.getOrNull()
             if (kept != null) moveLeaf(kept.id)
+            if (lost) keepSoFar(said)
             transient.value = transient.value.copy(
                 stream = StreamState(),
                 lastTurnTokens = if (kept != null) tokens.toList() else transient.value.lastTurnTokens,
                 // Said beside the answer when there is one, for as long as it is there.
-                error = why.takeIf { kept == null },
+                error = if (lost && pickUp != null) ANSWER_WAITS else why.takeIf { kept == null },
                 genPhase = GenPhase.IDLE,
             )
             recomputeStatusAsync() // also with nothing said: it may have been too long, and then there is a way on
@@ -2161,6 +2180,7 @@ class ChatViewModel(
             // Home-screen widget provenance: the image comes from on-device SD or a cloud provider,
             // never from the chat's text model.
             turnRunOnDevice.value = sdModel != null
+            var made = false
             try {
                 transient.value = transient.value.copy(genPhase = GenPhase.GENERATING)
                 val (path, producerId) = if (sdModel != null) {
@@ -2178,6 +2198,7 @@ class ChatViewModel(
                     val engine = ImageEngineFactory.create(cloud, key, imageStore)
                     dev.fonebrew.domain.net.paidFor(cloud.displayName) { engine.generate(prompt, ImageParams()) } to "cloud:image:${cloud.kind.name.lowercase()}"
                 }
+                made = true
                 val imageNode = Nodes.child(
                     parent = userNode,
                     role = Role.ASSISTANT,
@@ -2192,7 +2213,7 @@ class ChatViewModel(
             } catch (t: Throwable) {
                 transient.value = transient.value.copy(
                     genPhase = GenPhase.IDLE,
-                    error = Trouble.of(t, "The image wasn't made. Try again."),
+                    error = if (made && Trouble.isFull(t)) "The image was made, but this phone has no room to keep it in the chat. Make some room before you ask again." else Trouble.of(t, "The image wasn't made. Try again."),
                 )
                 if (again != null) backToAnswer(again, was)
             } finally {
@@ -2210,6 +2231,8 @@ class ChatViewModel(
         val source: Object3dSource,
         val provider: dev.fonebrew.domain.object3d.Object3dCloudProvider?,
         val producerId: String,
+        /** The service's own job, which is let go of once the object stands in the chat. */
+        val job: dev.fonebrew.data.Object3dProviderStore.Making? = null,
     )
 
     /**
@@ -2246,6 +2269,7 @@ class ChatViewModel(
                 }
                 val objectNode = objectNode(userNode, generated, prompt)
                 repository.insert(objectNode)
+                generated.job?.let(object3dProviders::doneMaking)
                 moveLeaf(objectNode.id)
                 transient.value = transient.value.copy(genPhase = GenPhase.IDLE, object3dMode = false)
             } catch (t: Throwable) {
@@ -2303,7 +2327,7 @@ class ChatViewModel(
             if (t !is dev.fonebrew.inference.object3d.StillBeingMade && t !is CancellationException) job?.let(object3dProviders::doneMaking)
             throw t
         }
-        return kept3d(bytes, config.kind).also { job?.let(object3dProviders::doneMaking) }
+        return kept3d(bytes, config.kind).copy(job = job)
     }
 
     private suspend fun kept3d(bytes: ByteArray, kind: dev.fonebrew.domain.object3d.Object3dCloudProvider): Object3dGeneration {
@@ -2346,7 +2370,8 @@ class ChatViewModel(
                         transient.value = transient.value.copy(error = "${config.displayName} still hadn't finished your 3D object after a day. Look at your account there.")
                     }
                 } catch (t: Throwable) {
-                    object3dProviders.doneMaking(m)
+                    // With no room to keep it, it waits there to be fetched again, which costs nothing.
+                    if (!Trouble.isFull(t)) object3dProviders.doneMaking(m)
                     transient.value = transient.value.copy(error = Trouble.of(t, "The 3D object wasn't made."))
                 }
             }
@@ -2687,7 +2712,7 @@ class ChatViewModel(
 
     /** Verdict-drag / chevron action: sets or replaces the verdict on [msgId] (annotation only — never moves, files, or archives the message; see the curation data-model KDoc for the patent-design-around this is deliberately shaped around). */
     /** A mark on a message, and the like: when it can't be kept that is said, and nothing else ends. */
-    private fun small(work: suspend () -> Unit) = viewModelScope.launch {
+    private fun small(work: suspend CoroutineScope.() -> Unit) = viewModelScope.launch {
         try { work() } catch (e: CancellationException) { throw e } catch (e: Exception) { transient.value = transient.value.copy(error = Trouble.of(e, "That couldn't be kept. Try again.")) }
     }
 
@@ -2727,7 +2752,7 @@ class ChatViewModel(
 
     /** Curation sheet: "Mark branch as Version." */
     fun markVersion(branchTipMsgId: String, name: String, note: String? = null) {
-        viewModelScope.launch {
+        small {
             curationStore.markVersion(branchTipMsgId, name, note)
             aarsoEventLog.record(
                 dev.fonebrew.domain.mirror.AarsoEventKind.VERSION,
@@ -2739,11 +2764,11 @@ class ChatViewModel(
 
     /** Curation sheet's fidelity dial: an explicit user choice, so it always wins outright — mustInclude preserves whatever was already set. */
     fun setCompactionDirective(msgId: String, mustInclude: Boolean, fidelity: dev.fonebrew.domain.curation.Fidelity) {
-        viewModelScope.launch { curationStore.setDirective(msgId, mustInclude, fidelity) }
+        small { curationStore.setDirective(msgId, mustInclude, fidelity) }
     }
 
     fun clearCompactionDirective(msgId: String) {
-        viewModelScope.launch { curationStore.clearDirective(msgId) }
+        small { curationStore.clearDirective(msgId) }
     }
 
     /**
@@ -2757,7 +2782,7 @@ class ChatViewModel(
      * inputs [dev.fonebrew.domain.curation.CompactionEngine] would use) and preserves exactly that.
      */
     fun toggleMustInclude(msgId: String) {
-        viewModelScope.launch {
+        small {
             val current = curationStore.directiveFor(msgId)
             val fidelity = current?.fidelity ?: resolveCurrentFidelity(msgId)
             curationStore.setDirective(msgId, mustInclude = current?.mustInclude != true, fidelity = fidelity)
@@ -2810,8 +2835,8 @@ class ChatViewModel(
 
     /** TurnActionsSheet: "Mark chapter here…" — same shape as [markVersion]: caller supplies the anchor + a name, the root is resolved from the tree, not passed in. */
     fun markChapter(anchorMsgId: String, label: String, note: String? = null) {
-        viewModelScope.launch {
-            val rootId = rootIdFor(anchorMsgId) ?: return@launch
+        small {
+            val rootId = rootIdFor(anchorMsgId) ?: return@small
             val marker = threadMarkerStore.markChapter(rootId, anchorMsgId, label, note)
             aarsoEventLog.record(
                 dev.fonebrew.domain.mirror.AarsoEventKind.CHAPTER_MARK,
@@ -2822,18 +2847,18 @@ class ChatViewModel(
     }
 
     fun renameChapter(marker: dev.fonebrew.domain.thread.ThreadMarker, label: String, note: String? = marker.note) {
-        viewModelScope.launch { threadMarkerStore.renameChapter(marker, label, note) }
+        small { threadMarkerStore.renameChapter(marker, label, note) }
     }
 
     fun removeChapter(marker: dev.fonebrew.domain.thread.ThreadMarker) {
-        viewModelScope.launch { threadMarkerStore.removeChapter(marker) }
+        small { threadMarkerStore.removeChapter(marker) }
     }
 
     /** TurnActionsSheet: "Start fresh session here" — [anchorMsgId] defaults to the currently active leaf when invoked without one. */
     fun markSessionStart(anchorMsgId: String? = activeLeafId.value) {
-        viewModelScope.launch {
-            val anchor = anchorMsgId ?: return@launch
-            val rootId = rootIdFor(anchor) ?: return@launch
+        small {
+            val anchor = anchorMsgId ?: return@small
+            val rootId = rootIdFor(anchor) ?: return@small
             val marker = threadMarkerStore.markSessionStart(rootId, anchor)
             aarsoEventLog.record(
                 dev.fonebrew.domain.mirror.AarsoEventKind.SESSION_START,
@@ -3094,14 +3119,17 @@ class ChatViewModel(
                 return@launch
             }
             moveLeaf(result.idMap.getValue(nodeId))
-            threadMarkerStore.markLineageSource(
-                newRootId = result.newRootId,
-                srcRootId = srcRootId,
-                srcNodeId = nodeId,
-                lineageKind = dev.fonebrew.domain.tree.TreeFork.LineageKind.FORK,
-                now = now,
-            )
-            recordLineageEvent(dev.fonebrew.domain.thread.ThreadEventKind.FORK_CREATED, srcRootId, nodeId, result.newRootId, now)
+            // The copy is there. Where it came from is only noted.
+            runCatching {
+                threadMarkerStore.markLineageSource(
+                    newRootId = result.newRootId,
+                    srcRootId = srcRootId,
+                    srcNodeId = nodeId,
+                    lineageKind = dev.fonebrew.domain.tree.TreeFork.LineageKind.FORK,
+                    now = now,
+                )
+                recordLineageEvent(dev.fonebrew.domain.thread.ThreadEventKind.FORK_CREATED, srcRootId, nodeId, result.newRootId, now)
+            }
             recomputeStatusAsync()
         }
     }
@@ -3244,7 +3272,7 @@ class ChatViewModel(
      */
     fun rewindFrom(nodeId: String) {
         if (transient.value.genPhase != GenPhase.IDLE) return
-        viewModelScope.launch {
+        small {
             val tree = repository.tree()
             val currentLeaf = activeLeafId.value
             if (currentLeaf != null) {
@@ -3477,6 +3505,7 @@ class ChatViewModel(
             "You improve user prompts. Output ONLY the rewritten prompt — clearer, " +
                 "specific, with role/format/constraints where useful. No preamble, no commentary."
 
+        private const val ANSWER_WAITS = "The answer came, but this phone has no room to keep it. Make some room and ask again: it comes back then, and isn't asked for a second time."
         private const val NO_ANSWER = "The model couldn't answer. Try again, or pick another one."
         private const val HALF_DONE = "The model stopped before it was done. Try again."
         private const val DAY_MS = 24 * 60 * 60_000L

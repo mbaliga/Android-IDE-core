@@ -276,19 +276,20 @@ class SearchViewModel(
         val text = queryText.value
         if (text.isBlank() || name.isBlank()) return
         viewModelScope.launch(Dispatchers.IO) {
-            database.searchQueries.insertSavedSearch(
+            // On a full phone it isn't kept, and doesn't show under Saved.
+            runCatching { database.searchQueries.insertSavedSearch(
                 id = UUID.randomUUID().toString(),
                 name = name,
                 query = text,
                 pinned = 0L,
                 created_at = System.currentTimeMillis(),
                 sort_key = null,
-            )
+            ) }
         }
     }
 
     fun deleteSavedSearch(id: String) {
-        viewModelScope.launch(Dispatchers.IO) { database.searchQueries.deleteSavedSearch(id) }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { database.searchQueries.deleteSavedSearch(id) } }
     }
 
     /** A result was opened — the strongest signal that this search was the one the user meant. */

@@ -83,7 +83,7 @@ class DocumentStore(
     /** Copies [input] in, reads it, and keeps both. Nothing is kept when it can't be read. */
     suspend fun add(input: java.io.InputStream, name: String): AddResult = withContext(io) {
         cache.mkdirs()
-        val temp = File.createTempFile("adding", null, cache)
+        val temp = try { File.createTempFile("adding", null, cache) } catch (e: java.io.IOException) { input.close(); return@withContext AddResult.Failed(noRoom(e) ?: "It couldn't be kept on this phone. Try again.") }
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             var size = 0L

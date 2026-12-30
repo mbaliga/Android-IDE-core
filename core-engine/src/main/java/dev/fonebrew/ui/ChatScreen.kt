@@ -281,7 +281,8 @@ fun ChatScreen(
     val findResult = remember(state.steps, findQuery, findOptions) {
         InChatFindPresenter.find(state.steps.map { it.node.id to it.node.content }, findQuery, findOptions)
     }
-    LaunchedEffect(findQuery, findOptions) { findIndex = if (findResult.hits.isEmpty()) -1 else 0 }
+    // Also when another chat has come up under the same words, or its messages have only now arrived.
+    LaunchedEffect(findQuery, findOptions, state.steps.firstOrNull()?.node?.id, findResult.hits.isEmpty()) { findIndex = if (findResult.hits.isEmpty()) -1 else 0 }
     // S9 continuity: a search result was opened — carry its text into this chat's find bar.
     LaunchedEffect(findRequest) {
         val incoming = findRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
@@ -784,7 +785,10 @@ fun ChatScreen(
                     open.plus = false
                 },
                 onCamera = {
-                    cameraLauncher.launch(viewModel.newCameraCaptureUri())
+                    try { cameraLauncher.launch(viewModel.newCameraCaptureUri()) } catch (_: android.content.ActivityNotFoundException) {
+                        viewModel.onCameraCaptureResult(false)
+                        scope.launch { snackbar.showSnackbar("There is no camera app on this phone. Add a photo instead.") }
+                    }
                     open.plus = false
                 },
                 onMakeImage = { open.plus = false; if (!viewModel.startImage()) open.makingImage = true },
@@ -878,7 +882,10 @@ fun ChatScreen(
                 onReply = { input = ComposerQuote.reply(input, step.node.content); close() },
                 onConvertToTask = {
                     scope.launch {
-                        val created = viewModel.convertToTask(step.node.id, step.node.content)
+                        val created = try { viewModel.convertToTask(step.node.id, step.node.content) } catch (e: java.lang.RuntimeException) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            close(); snackbar.showSnackbar(dev.fonebrew.domain.net.Trouble.of(e, "It couldn't be added to your to-dos. Try again.")); return@launch
+                        }
                         close()
                         val result = snackbar.showSnackbar(message = "Added to your to-dos", actionLabel = "Open")
                         if (result == SnackbarResult.ActionPerformed) onOpenProjects(created.id)

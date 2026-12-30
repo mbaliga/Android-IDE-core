@@ -146,6 +146,7 @@ fun LoopRoom(
     val loggedNote = work.note.takeIf { mine }
     val askToNotify = dev.fonebrew.ui.notice.rememberAskToNotify()
     var savedNote by remember { mutableStateOf<String?>(null) }
+    var notKept by remember { mutableStateOf<String?>(null) }
     // P3: run sheet (params + budget) + live streaming step list + a cancellable run job.
     var showRunSheet by remember { mutableStateOf(false) }
     /** What the loop was told, while a trial of it is on screen. */
@@ -441,7 +442,7 @@ fun LoopRoom(
                 initialDocId = making.docId,
                 onBack = { makingFrom = null },
                 onMade = { made ->
-                    made.forEach(store::save)
+                    notKept = NOT_KEPT.takeIf { !made.map(store::save).all { it } }
                     makingFrom = null
                     if (made.size == 1) loadLoop(made.first()) else inLibrary = true
                 },
@@ -452,7 +453,7 @@ fun LoopRoom(
             DescribeMethodScreen(
                 runnable = runnable,
                 onBack = { describing = false; makingFrom = MakingFrom(null) },
-                onMade = { store.save(it); describing = false; loadLoop(it) },
+                onMade = { notKept = NOT_KEPT.takeIf { _ -> !store.save(it) }; describing = false; loadLoop(it) },
             )
         } else if (trying != null) {
             LoopTrialScreen(loopName, remember { currentGraph() }, objective, trying.orEmpty(), onBack = { trying = null })
@@ -523,7 +524,7 @@ fun LoopRoom(
                 val start = nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.provenanceExt.orEmpty()
                 val signed = if ("importedLoopId" in start) LoopProvenance.signed(toBpmnGraph("", "", nodes.toList(), edges.toList()), objective) else null
                 val notes = listOfNotNull(
-                    savedNote.takeIf { here == asSaved }, packageNote,
+                    notKept, savedNote.takeIf { here == asSaved }, packageNote,
                     signed?.let { LoopWords.fromFile(start, it) { key -> container.loopKeys.known.value[key] ?: "key " + dev.fonebrew.domain.loop.LoopSigning.short(key) } },
                     LoopWords.madeFrom(start),
                     "Your changes are still here. Undo goes back to the saved loop.".takeIf { loopId != null && cameBack == here },
@@ -763,7 +764,8 @@ fun LoopRoom(
                     ),
                 )
                 // The draft stays when the loop couldn't be kept.
-                if (!kept) { savedNote = "This phone is full, so it isn't saved yet. Make some room and save it again"; showSave = false; return@SaveLoopSheet }
+                notKept = NOT_KEPT.takeIf { !kept }
+                if (!kept) { showSave = false; return@SaveLoopSheet }
                 drafts.letGo(loopId ?: draftToken)
                 if (work.owner == draftToken) work.owner = id // the run follows its draft into the name it was saved under
                 loopId = id; loopName = name; asSaved = draft(); base = printOf(xml); showSave = false
@@ -838,3 +840,4 @@ fun LoopRoom(
     }
 }
 
+private const val NOT_KEPT = "This phone couldn't keep it, so it isn't saved yet. Make some room and save it again"

@@ -323,6 +323,7 @@ fun TerminalFacet() {
     pendingTrust?.let { verdict ->
         TrustDialog(
             verdict = verdict,
+            machine = term.remoteAlias.value,
             onAccept = { term.resolveTrust(true) },
             onReject = { term.resolveTrust(false) },
         )

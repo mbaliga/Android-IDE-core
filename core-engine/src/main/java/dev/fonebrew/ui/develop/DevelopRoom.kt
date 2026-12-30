@@ -311,10 +311,12 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
     var mode by remember(hasHosts) { mutableStateOf(HardwareModes.default(hasHosts, usbAvailable)) }
     // Bounded: a long compile streams thousands of chunks; a String `+=` per chunk is quadratic.
     // Append into a StringBuilder and publish the text only (same text shown as before).
-    val outputBuf = remember { StringBuilder() }
-    var output by remember { mutableStateOf("") }
-    var summary by remember { mutableStateOf<String?>(null) }
-    var running by remember { mutableStateOf(false) }
+    // It lives with the app, so whoever comes back to this page finds it as it is.
+    val work = container.boardWork
+    val outputBuf = work.heard
+    var output by work::output
+    var summary by work::said
+    var running by work::busy
     var fqbn by remember { mutableStateOf("arduino:avr:uno") }
     var port by remember { mutableStateOf("/dev/ttyACM0") }
     var sketch by remember { mutableStateOf("~/sketches/blink") }
@@ -327,11 +329,10 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
         running = true; outputBuf.setLength(0); output = ""; summary = null
         // Not in this page's own scope: leaving it would stop the board halfway.
         container.workScope.launch {
-            repo.exec(host, identityFor(host), store.knownHosts.value, recipe, { outputBuf.append(it); output = outputBuf.toString() }).fold(
+            try { repo.exec(host, identityFor(host), store.knownHosts.value, recipe, { outputBuf.append(it); output = outputBuf.toString() }).fold(
                 { code -> summary = parse?.invoke(outputBuf.toString(), code) ?: if (code == 0) "Done" else "It ended with code $code" },
                 { summary = "That didn't work. " + dev.fonebrew.domain.net.Trouble.of(it, "The machine didn't do it.") + " If you have never connected to this machine, do it once in Settings, Dev." },
-            )
-            running = false
+            ) } finally { running = false }
         }
     }
     val host = hosts.firstOrNull { it.alias == selected }
@@ -476,9 +477,10 @@ private fun UsbFlashPanel() {
     var hexName by remember { mutableStateOf<String?>(null) }
     var hexPath by remember { mutableStateOf("") }
     var showPathField by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<String?>(null) }
+    val work = (ctx.applicationContext as FonebrewApp).container.cableWork
+    var progress by work::said
     var mismatch by remember { mutableStateOf<dev.fonebrew.data.device.UsbFlasher.BoardMismatch?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by work::busy
 
     // The picker is the primary way in. This panel's only input used to be a typed absolute path
     // read with java.io.File — and the app declares no storage permission in any manifest, so on

@@ -132,6 +132,25 @@ class ProjectFilesTest {
         assertTrue(f.delete("door") is FileAnswer.Done); assertTrue(File(root, ".git/config").isFile)
     }
 
+    @Test fun `emptying the trash leaves what a link in it leads to`() {
+        val out = File(base, "out").apply { mkdirs() }; File(out, "work").writeText("w")
+        put("lib/a.txt", "a"); Files.createSymbolicLink(File(root, "lib/there").toPath(), out.toPath())
+        val f = files(); f.delete("lib").done()
+        Trash(File(base, "trash"), { now }, maxBytes = 1_000).let { t -> t.empty() }
+        assertEquals("w", File(out, "work").readText())
+        // The same for a whole folder that goes, as when a download is stopped.
+        put("clone/a.txt", "a"); Files.createSymbolicLink(File(root, "clone/there").toPath(), out.toPath())
+        assertTrue(Trash.gone(File(root, "clone"))); assertFalse(File(root, "clone").exists())
+        assertEquals("w", File(out, "work").readText())
+        assertTrue("nothing there is fine too", Trash.gone(File(root, "clone")))
+    }
+
+    @Test fun `a name the editor or Git couldn't have is refused`() {
+        put("a.txt", "a"); val f = files()
+        for (n in listOf("a\\b.txt", "a\nb", "tab\there")) { assertTrue(f.newFile("", n) is FileAnswer.No); assertTrue(f.newFolder("", n) is FileAnswer.No); assertTrue(f.rename("a.txt", n) is FileAnswer.No) }
+        assertEquals(listOf("a.txt"), root.list()!!.toList())
+    }
+
     @Test fun `a link that leads out of the project is not followed`() {
         val out = File(base, "out").apply { mkdirs() }; File(out, "secret").writeText("s")
         Files.createSymbolicLink(File(root, "away").toPath(), out.toPath())

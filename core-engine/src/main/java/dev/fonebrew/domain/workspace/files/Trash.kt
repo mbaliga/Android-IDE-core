@@ -67,7 +67,7 @@ class Trash(
                 JSONObject().put("rootId", rootId).put("rel", rel).put("isDir", isDir).put("bytes", bytes).put("at", now).toString()
             )
         } catch (e: IOException) {
-            slot.deleteRecursively()
+            gone(slot)
             return TrashPut.Failed(e.javaClass.simpleName)
         }
         purgeLocked(now)
@@ -90,7 +90,7 @@ class Trash(
         try {
             target.parent?.let { Files.createDirectories(it) }
             moveTree(File(slot, "payload").toPath(), target)
-            slot.deleteRecursively()
+            gone(slot)
         } catch (e: IOException) {
             return TrashRestore.Failed(e.javaClass.simpleName)
         }
@@ -108,12 +108,12 @@ class Trash(
     private fun purgeLocked(now: Long): Int {
         var removed = 0
         var all = items().sortedBy { it.deletedAtMs }.toMutableList()
-        fun drop(i: TrashItem) { File(dir, i.token.id).deleteRecursively(); all.remove(i); removed++ }
+        fun drop(i: TrashItem) { gone(File(dir, i.token.id)); all.remove(i); removed++ }
         all.filter { now - it.deletedAtMs > maxAgeMs }.forEach { drop(it) }
         while (all.size > maxItems) drop(all.first())
         while (all.size > 1 && all.sumOf { it.bytes } > maxBytes) drop(all.first())
         // slots whose metadata is unreadable are debris from an interrupted put/restore
-        dir.listFiles()?.filter { it.isDirectory && readMeta(it) == null && now - it.lastModified() > maxAgeMs }?.forEach { it.deleteRecursively(); removed++ }
+        dir.listFiles()?.filter { it.isDirectory && readMeta(it) == null && now - it.lastModified() > maxAgeMs }?.forEach { gone(it); removed++ }
         return removed
     }
 
@@ -171,6 +171,9 @@ class Trash(
             })
             deleteTree(from)
         }
+
+        /** [deleteTree] for what may be gone already or half there; false when some of it stays. */
+        fun gone(f: File): Boolean = try { if (Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)) deleteTree(f.toPath()); true } catch (_: IOException) { false }
 
         /** Deletes a tree without following symlinks (a link is removed, its target untouched). */
         fun deleteTree(p: Path) {

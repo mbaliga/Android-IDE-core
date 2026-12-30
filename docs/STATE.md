@@ -740,4 +740,13 @@ a loop that ran by itself says why it stopped; a loop that couldn't be kept keep
 page is left. Left as they are: a loop's spending is entered when the run ends, so one that Android cuts off is missing from the
 totals, and a scheduled loop that reads a page asks for its yes each time.
 
+A fifteenth reading found nothing critical and five serious faults, fixed. Four of them came from a full phone or a stopped job: an
+answer that arrives when there is no room to keep it waits, comes back once there is, and isn't asked for or paid for twice; whatever
+else can't be written down on a full phone is said and no longer closes the app; a run that can't be written down doesn't start, and
+says so; and deleting a half-made copy of a project, or emptying the trash, never follows a link out of it. A 3D object that is made
+but can't be kept is fetched again from its service for nothing. Also: a loop that couldn't be kept says so on its page; flashing a
+board and publishing changes show how they stand when their page is opened again; a machine's door number is checked before it is
+kept; the question about a machine's key names the machine, and belongs only to the connection that asked it; a name with a backslash
+is refused; and finding in a chat starts again when another chat comes up.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

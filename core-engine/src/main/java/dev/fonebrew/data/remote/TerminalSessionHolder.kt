@@ -301,8 +301,10 @@ class TerminalSessionHolder(
     }
 
     private fun remoteLauncher(host: RemoteHost) = SessionLauncher { size, io ->
+        val mine = turn
         val driver = RemoteSessionDriver(newTransport(), hostStore.knownHosts.value)
         driver.open(host, identityFor(host)) { verdict ->
+            if (mine != turn) return@open false // given up for another one meanwhile
             val gate = CompletableDeferred<Boolean>()
             _pendingTrust.value = verdict; trustGate = gate
             val ok = gate.await()

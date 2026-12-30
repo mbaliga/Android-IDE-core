@@ -133,7 +133,8 @@ fun ChatsRoom(
     /** Not null while several chats are being chosen. */
     var several by remember { mutableStateOf<BulkSelection?>(null) }
     var runOpen by rememberSaveable { mutableStateOf<String?>(null) }
-    val container = (LocalContext.current.applicationContext as FonebrewApp).container
+    val phone = LocalContext.current.applicationContext
+    val container = (phone as FonebrewApp).container
 
     runOpen?.let { run ->
         RunsScreen(onBack = { runOpen = null }, openAt = run, onOpenChat = { root -> runOpen = null; viewModel.openConversation(root); onClose() })
@@ -319,7 +320,10 @@ fun ChatsRoom(
                         "loop" -> container.workScope.launch {
                             val tree = container.repository.tree()
                             val path = tree.descendToLeaf(id)?.let(tree::pathToRoot).orEmpty()
-                            (container.documentStore.add(chatAsDocument((p as Picked.Chat).summary.title, path)) as? AddResult.Added)?.let { onLoopFromDocument?.invoke(it.record.id) }
+                            when (val r = container.documentStore.add(chatAsDocument((p as Picked.Chat).summary.title, path))) {
+                                is AddResult.Added -> onLoopFromDocument?.invoke(r.record.id)
+                                is AddResult.Failed -> android.widget.Toast.makeText(phone, r.reason, android.widget.Toast.LENGTH_LONG).show()
+                            }
                         }
                         "archive" -> session.toggleArchived(id)
                     }
