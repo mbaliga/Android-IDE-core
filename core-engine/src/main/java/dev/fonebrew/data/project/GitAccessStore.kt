@@ -49,8 +49,8 @@ class GitAccessStore(context: Context) {
 
     fun saveLogin(host: String, username: String, secret: String) {
         val h = host.trim().lowercase()
-        require(h.isNotEmpty() && !h.contains('/') && !h.contains(' ')) { "host must be a bare host name like github.com" }
-        require(secret.isNotBlank()) { "empty token" }
+        require(h.isNotEmpty() && !h.contains('/') && !h.contains(' ')) { "Give only the name of the host, like github.com." }
+        require(secret.isNotBlank()) { "There is no token in there yet." }
         val next = _logins.value.filter { !it.host.equals(h, true) } + SavedHttpsLogin(h, username.trim())
         prefs.edit().putString("login_$h", KeystoreSecret.encrypt(secret)).putString(KEY_LOGINS, loginsJson(next)).apply()
         _logins.value = next.sortedBy { it.host }
@@ -69,7 +69,7 @@ class GitAccessStore(context: Context) {
 
     /** Saves a private key (PEM). [hosts] empty = the default key for every host. Returns the new key id. */
     fun saveKey(label: String, pem: String, passphrase: String?, hosts: List<String>, fingerprint: String?): String {
-        require(pem.contains("PRIVATE KEY")) { "that does not look like a private key" }
+        require(pem.contains("PRIVATE KEY")) { "That doesn't look like a private key." }
         val id = "key_" + UUID.randomUUID().toString()
         val e = prefs.edit().putString("pem_$id", KeystoreSecret.encrypt(pem))
         if (!passphrase.isNullOrEmpty()) e.putString("pass_$id", KeystoreSecret.encrypt(passphrase))

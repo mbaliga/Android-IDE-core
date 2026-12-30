@@ -4,10 +4,9 @@ import dev.fonebrew.data.project.GitAccessStore
 import dev.fonebrew.data.project.ProjectPlaceStore
 import dev.fonebrew.data.project.ProjectRecord
 import dev.fonebrew.data.project.ProjectRegistry
-import dev.fonebrew.domain.gitcore.GitException
 import dev.fonebrew.domain.gitcore.Identity
 import dev.fonebrew.domain.gitcore.client.CloneOptions
-import dev.fonebrew.domain.gitcore.client.GitClientException
+import dev.fonebrew.domain.net.ProjectTrouble
 import dev.fonebrew.domain.gitcore.client.TransferEvent
 import dev.fonebrew.domain.project.BranchList
 import dev.fonebrew.domain.project.ConflictSnapshot
@@ -25,7 +24,6 @@ import dev.fonebrew.domain.project.ProjectWorkspace
 import dev.fonebrew.domain.project.PullResult
 import dev.fonebrew.domain.project.ResolveChoice
 import dev.fonebrew.domain.project.Trashed
-import dev.fonebrew.domain.project.WorkspaceException
 import dev.fonebrew.domain.workspace.files.UndoToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -432,17 +430,7 @@ class ProjectController(
     companion object {
         const val AGENT_HERE = "The agent is working here. Wait for it, or stop it under Agent first."
         /** A failure in plain words. Never includes URLs with userinfo, tokens or stack frames. */
-        fun describe(t: Throwable): String = when (t) {
-            is GitClientException -> t.failure.explanation
-            is GitException -> t.message ?: "Git could not complete that."
-            is WorkspaceException -> t.message ?: "The file operation failed."
-            // Zip and stream errors say what is wrong with the file. Anything deeper down may name a path.
-            is java.util.zip.ZipException -> "That file isn't a zip, or it is damaged."
-            is java.io.IOException -> t.message?.takeIf { it.startsWith("That ") } ?: "The file couldn't be read or written. There may be no room left."
-            is IllegalArgumentException -> t.message ?: "That can't be used."
-            is dev.fonebrew.domain.gitcore.merge.SessionException -> t.message ?: "That conflict could not be resolved."
-            else -> "That did not work (${t.javaClass.simpleName})."
-        }
+        fun describe(t: Throwable): String = ProjectTrouble.of(t)
 
         fun transferText(e: TransferEvent): String = e.toString().substringBefore('(').ifBlank { "working" } + when (e) {
             is TransferEvent.Receiving -> " ${e.bytes / 1024} KB"
