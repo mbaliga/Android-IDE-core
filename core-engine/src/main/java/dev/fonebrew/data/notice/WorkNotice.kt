@@ -1,6 +1,7 @@
 package dev.fonebrew.data.notice
 
 import dev.fonebrew.data.BackgroundJobs
+import dev.fonebrew.domain.backup.ChatReaders
 
 /**
  * What to say when something finishes while Fonebrew isn't on screen. [quiet] is what a locked phone
@@ -71,6 +72,11 @@ object WorkNotices {
     fun copyFailed(before: String?, after: String?): WorkNotice? =
         if (before != null || after == null) null
         else WorkNotice("Your copy wasn't saved", after.replaceFirstChar { it.uppercase() }, "Something needs you", WorkNotice.Opens.SETTINGS)
+
+    /** Chats that go to a Git host by themselves were held back until the person decides. Once, and not at every try. */
+    fun chatsHeld(before: String?, after: String?): WorkNotice? =
+        if (!ChatReaders.waitsForPerson(after) || ChatReaders.waitsForPerson(before)) null
+        else WorkNotice("Your chats weren't sent", after!!.substringAfter(". "), "Something needs you", WorkNotice.Opens.SETTINGS)
 
     val ANSWER = WorkNotice("Back to your chat", "The model has finished.", "Work has finished", WorkNotice.Opens.CHAT)
 }

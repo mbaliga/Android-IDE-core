@@ -115,6 +115,79 @@ class ProjectRunnerTest {
         assertTrue("the run's copy is kept when there was a conflict", File(root, "home/.fonebrew/work").listFiles().orEmpty().isNotEmpty())
     }
 
+    private fun termux(cmd: String): Pair<ProjectLaunch.Started, ExecutionReceipt> = runBlocking {
+        val l = runner.run(project(), LaunchSource.RUN_PANEL, RunTarget.Termux, cmd) as ProjectLaunch.Started
+        val r = finish(l); settled(l); l to r
+    }
+    private fun ok(cmd: String) = termux(cmd).second.let { assertEquals("$cmd: ${it.logs.excerpt}", ExecutionExitState.SUCCEEDED_UNVERIFIED, it.exitState) }
+    private fun failed(cmd: String) = termux(cmd).let { (l, r) -> assertEquals("$cmd: ${r.logs.excerpt}", ExecutionExitState.FAILED_SAFE, r.exitState); l.missing(r.logs.excerpt.orEmpty()) }
+
+    @Test fun `a script like gradlew runs, and one that a run makes runnable stays so`() {
+        ws.write("gradlew", "#!/bin/sh\necho \"ran \$1\" > ran.txt\n".toByteArray()); ws.setExecutable("gradlew", true)
+        ws.write("later.sh", "#!/bin/sh\ntrue\n".toByteArray()); allow(RunTarget.Termux)
+        ok("./gradlew test"); assertEquals("ran test\n", File(projectDir, "ran.txt").readText())
+        assertEquals("not runnable yet", null, failed("./later.sh"))
+        ok("chmod +x later.sh; printf '#!/bin/sh\\n' > made.sh; chmod +x made.sh")
+        assertTrue(ws.stat("later.sh")!!.executable); assertTrue(ws.stat("made.sh")!!.executable); assertFalse(ws.stat("ran.txt")!!.executable)
+        ok("./later.sh && ./made.sh")
+        ok("chmod a-x later.sh"); assertFalse(ws.stat("later.sh")!!.executable)
+    }
+
+    @Test fun `packages that one run installs are there in the next, and go when the lock file changes`() {
+        val node = "#!/bin/sh\n"        // stands in for npm: install makes the folder, test needs a program from it
+        ws.write("package.json", """{"scripts":{"test":"jest"},"devDependencies":{"jest":"1"}}""".toByteArray())
+        ws.write("package-lock.json", "v1".toByteArray()); ws.write("web/package.json", "{}".toByteArray())
+        File(root, "bin").mkdirs()
+        File(root, "bin/npm").apply {
+            writeText(node + """
+                if [ "$1" = install ]; then mkdir -p node_modules/.bin node_modules/pkg web/node_modules/x
+                  printf '#!/bin/sh\necho fine\n' > node_modules/pkg/jest.js; chmod +x node_modules/pkg/jest.js; ln -s ../pkg/jest.js node_modules/.bin/jest
+                  [ -z "$2" ] || printf "%s" "$2" > package-lock.json; exit 0; fi
+                PATH="${'$'}PWD/node_modules/.bin:${'$'}PATH" sh -c jest
+            """.trimIndent()); setExecutable(true)
+        }
+        val npm = "PATH='${File(root, "bin").path}':\"${'$'}PATH\" npm"; allow(RunTarget.Termux)
+        val before = failed("$npm test")!!
+        assertTrue("told what to do, not that the tests failed: ${before.words}", before.inProject && "npm install" in before.words)
+        ok("$npm install"); assertFalse("they stay out of the project itself", File(projectDir, "node_modules").exists())
+        ok("$npm test"); ok("$npm test && test -d web/node_modules/x")
+        // Changing the code or the scripts keeps them; a failing run does too.
+        ws.write("package.json", """{"scripts":{"test":"jest"},"devDependencies":{"jest":"1"},"x":1}""".toByteArray())
+        assertEquals(null, failed("$npm test && exit 3")); ok("$npm test")
+        // Somebody brings in another lock file: the old packages don't belong to it.
+        ws.write("package-lock.json", "v2".toByteArray()); assertTrue(failed("$npm test")!!.inProject)
+        // An install that writes its own lock file, followed by tests that fail: the lock doesn't come back, the packages stay.
+        assertEquals(null, failed("$npm install v3 && exit 1")); assertEquals("v2", File(projectDir, "package-lock.json").readText()); ok("$npm test")
+        // And one whose lock file does come back.
+        ok("$npm install v4"); assertEquals("v4", File(projectDir, "package-lock.json").readText()); ok("$npm test")
+    }
+
+    @Test fun `a second run at the same time has the packages too`() {
+        ws.write("package.json", "{}".toByteArray()); allow(RunTarget.Termux)
+        ok("mkdir -p node_modules/a")
+        val slow = runBlocking { runner.run(project(), LaunchSource.RUN_PANEL, RunTarget.Termux, "sleep 2; test -d node_modules/a") as ProjectLaunch.Started }
+        ok("test -d node_modules/a")
+        assertEquals(ExecutionExitState.SUCCEEDED_UNVERIFIED, finish(slow).exitState); settled(slow)
+        ok("test -d node_modules/a")
+    }
+
+    @Test fun `a project's own Python environment is used and still works after it moved`() {
+        assumeTrue(File("/usr/bin/python3").canExecute())
+        ws.write("app.py", "".toByteArray()); allow(RunTarget.Termux)
+        // A stand-in for what pip writes: a script that names the environment's python by its whole path.
+        ok("mkdir -p .venv/bin && ln -s /usr/bin/python3 .venv/bin/python && printf '#!%s/.venv/bin/python\\nprint(1)\\n' \"${'$'}PWD\" > .venv/bin/tool && chmod +x .venv/bin/tool")
+        ok("tool && test \"${'$'}VIRTUAL_ENV\" = \"${'$'}PWD/.venv\"")
+        val gone = failed("python -m pytest_that_is_not_there")
+        assertTrue(gone.toString(), gone!!.inProject)
+    }
+
+    @Test fun `a program that isn't installed is said to be missing, with the line that brings it`() {
+        ws.write("a.go", "x".toByteArray()); allow(RunTarget.Termux)
+        val m = failed("PATH=/nowhere cargo test")!!
+        assertEquals("cargo isn't installed. Paste this in Termux: pkg install -y rust", m.words)
+        assertEquals(null, failed("echo 1 test failed; exit 1"))
+    }
+
     @Test fun `ssh and ci targets are not file-backed runs`() = runBlocking<Unit> {
         val host = dev.fonebrew.domain.remote.RemoteHost("h", "h.test", 22, "u")
         assertTrue(runner.run(project(), LaunchSource.RUN_PANEL, RunTarget.Ssh(host), "true") is ProjectLaunch.Unavailable)

@@ -14,7 +14,8 @@ object RunCommandPresets {
     private val MANIFEST_COMMANDS: List<Pair<String, String>> = listOf(
         "gradlew" to "./gradlew test",
         "package.json" to "npm test",
-        "pyproject.toml" to "pytest",
+        // Asked for through python, so it is found wherever pip put it: in Termux itself or in the project's own environment.
+        "pyproject.toml" to "python -m pytest",
         "Cargo.toml" to "cargo test",
         "go.mod" to "go test ./...",
         "Makefile" to "make test",

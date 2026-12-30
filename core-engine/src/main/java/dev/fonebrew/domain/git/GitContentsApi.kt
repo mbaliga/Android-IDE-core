@@ -34,6 +34,17 @@ object GitContentsApi {
         GitHostKind.PLAIN -> error("a plain Git address has no web API")
     }
 
+    /** GET what the host says about the repository itself, which includes who can read it. */
+    fun repository(host: GitHost, token: String): GitRequest = GitRequest(
+        "GET",
+        when (host.kind) {
+            GitHostKind.GITLAB -> "${apiBase(host)}/projects/${enc("${host.owner}/${host.repo}")}"
+            GitHostKind.BITBUCKET -> "${apiBase(host)}/repositories/${host.owner}/${host.repo}"
+            else -> repoBase(host)
+        },
+        commonHeaders(host, token), null,
+    )
+
     /** GET the repo's branches — also the cheapest "does my token/URL work?" probe. */
     fun listBranches(host: GitHost, token: String): GitRequest =
         GitRequest("GET", "${repoBase(host)}/branches", commonHeaders(host, token), null)

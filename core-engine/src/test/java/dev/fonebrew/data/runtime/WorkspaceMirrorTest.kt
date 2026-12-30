@@ -127,6 +127,23 @@ class WorkspaceMirrorTest {
         assertTrue(runBlocking { mirror.discard(live.runId) }); assertFalse(File(live.scratchDir).exists())
     }
 
+    @Test fun `what an abandoned run had installed goes back to its project before its copy is removed`() {
+        put("package.json", "{}")
+        val m = up(); File(m.scratchDir, "node_modules/a").mkdirs()
+        File(m.scratchDir, ".lease").setLastModified(System.currentTimeMillis() - 3 * 3600_000L)
+        assertTrue(runBlocking { mirror.collectGarbage(60) }); assertFalse(File(m.scratchDir).exists())
+        val next = up()
+        assertEquals(setOf("node_modules"), next.brought); assertTrue(File(next.scratchDir, "node_modules/a").isDirectory)
+    }
+
+    @Test fun `nothing people read speaks of mirrors or directories`() {
+        for (i in 1..3) put("f$i.txt", "x")
+        for (l in listOf(WorkspaceMirror.Limits(maxFiles = 2), WorkspaceMirror.Limits(maxTotalBytes = 1))) {
+            val e = org.junit.Assert.assertThrows(WorkspaceMirror.MirrorException::class.java) { runBlocking { WorkspaceMirror(transport, home = home.path, limits = l).upload(ws) } }
+            assertFalse(e.message, Regex("mirror|director|dependenc|exclude").containsMatchIn(e.message!!))
+        }
+    }
+
     @Test fun `unreachable Termux is a clear error not a partial mirror`() {
         put("a.txt", "a"); transport.unreachable = "Termux not installed"
         try { up(); fail() } catch (e: WorkspaceMirror.MirrorException) { assertTrue(e.message!!.contains("could not be reached")) }

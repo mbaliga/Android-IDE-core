@@ -34,6 +34,8 @@ class WorkNoticePoster(
     private val review: AgentReviewHolder,
     private val chat: GenerationStatus,
     private val copies: StateFlow<CopiesKept>,
+    /** Chats sent to a Git host by themselves. */
+    private val chatCopies: StateFlow<CopiesKept>,
     private val usedUp: StateFlow<Boolean>,
     /** Whether a download was stopped with it. */
     private val downloadHeld: () -> Boolean,
@@ -79,6 +81,13 @@ class WorkNoticePoster(
                 before = now.failure
             }
         }
+        scope.launch {
+            var before = chatCopies.value.failure
+            chatCopies.collect { now ->
+                WorkNotices.chatsHeld(before, now.failure)?.let { post(CHATS_ID, it) }
+                before = now.failure
+            }
+        }
     }
 
     private fun post(id: Int, notice: WorkNotice) {
@@ -111,6 +120,7 @@ class WorkNoticePoster(
         private const val ANSWER_ID = 1005
         private const val COPY_ID = 1006
         private const val PAUSED_ID = 1007
+        private const val CHATS_ID = 1008
 
         /** Android 13 and up asks the owner first; before that there is nothing to ask. */
         fun allowed(context: android.content.Context): Boolean =

@@ -74,6 +74,7 @@ import dev.fonebrew.inference.EngineGenerator
 import dev.fonebrew.domain.cloud.KnownProvider
 import dev.fonebrew.domain.cloud.OfferedModel
 import dev.fonebrew.domain.cloud.ProviderKind
+import dev.fonebrew.domain.cloud.ServerAddress
 import dev.fonebrew.domain.image.ImageProviderKind
 import dev.fonebrew.domain.object3d.Object3dCloudProvider
 import dev.fonebrew.flavor.InvocationFeatures
@@ -523,7 +524,7 @@ private fun TextSettings(viewModel: SettingsViewModel) {
     SettingsSection("Your providers", info = "A cloud model runs only when you choose it. Keys are encrypted on this phone and sent only to the provider you use.") {
         for (p in providers) {
             ProviderLine(
-                p.displayName, p.model, viewModel.hasKey(p.id),
+                p.displayName, p.model, viewModel.hasKey(p),
                 onEdit = { editing = p; adding = false },
                 onRemove = { if (editing?.id == p.id) editing = null; viewModel.remove(p.id) },
             )
@@ -824,6 +825,8 @@ private fun GitConnect() {
         generatorSpec?.let { s -> container.engineProvider.engineFor(s)?.let { engine -> EngineGenerator(engine, s.modelPath) } }
     }
     val generatorWatched = codeLensWatched(generatorSpec)
+    val gate = rememberChatSendGate()
+    gate.Sheet()
 
     for (h in hosts) {
         var status by remember(h.id) { mutableStateOf<String?>(null) }
@@ -846,7 +849,11 @@ private fun GitConnect() {
                 byItself = byItself.every.takeIf { byItself.folder == h.id },
                 onByItself = { every ->
                     showActions = false
-                    if (every != null && !store.canSignIn(h)) status = "Add a token first." else container.gitCopiesByItself.set(h.id, h.displayName, every)
+                    when {
+                        every == null -> container.gitCopiesByItself.set(h.id, h.displayName, null)
+                        !store.canSignIn(h) -> status = "Add a token first."
+                        else -> gate.before(h, { status = it }) { container.gitCopiesByItself.set(h.id, h.displayName, every) }
+                    }
                 },
                 onTest = {
                     showActions = false
@@ -866,7 +873,7 @@ private fun GitConnect() {
                     val token = store.token(h.id).orEmpty()
                     if (!store.canSignIn(h)) {
                         status = "Add a token first."
-                    } else {
+                    } else gate.before(h, { status = it }) {
                         status = "Saving your chats and loops there"
                         // Goes on when this screen closes. If the app does, the next time carries on from there.
                         container.syncScope.launch {
@@ -1560,7 +1567,7 @@ private fun GitConnectForm(
                             ) {
                                 Text(r.fullName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                                 Text(
-                                    r.defaultBranch + if (r.isPrivate) " · private" else "",
+                                    r.defaultBranch + if (r.isPrivate) " · private" else " · public",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1701,6 +1708,13 @@ private fun ProviderLine(name: String, detail: String, hasKey: Boolean, onEdit: 
     }
 }
 
+/** What to know about an address before anything goes there. Says nothing while the address is still being typed. */
+@Composable
+private fun AddressNote(address: String) {
+    if ("://" !in address || address.trim().substringAfter("://").isEmpty()) return
+    (ServerAddress.refusal(address) ?: ServerAddress.caution(address))?.let { SettingsNote(it) }
+}
+
 @Composable
 private fun ProviderForm(
     editing: CloudProvider?,
@@ -1737,10 +1751,13 @@ private fun ProviderForm(
         if (who == KnownProvider.OTHER) {
             DesktopHyleField(baseUrl, { baseUrl = it }, label = "Address", placeholder = "http://192.168.1.4:11434/v1", mandatory = true, modifier = Modifier.fillMaxWidth())
         }
+        AddressNote(baseUrl)
+        val usable = baseUrl.isNotBlank() && ServerAddress.refusal(baseUrl) == null
+        val keyOptional = keepsKey || ServerAddress.keyOptional(baseUrl)
         DesktopHyleField(
             apiKey, { apiKey = it; trouble = null },
-            label = if (keepsKey) "Your key (empty keeps the one you have)" else "Your key",
-            mandatory = !keepsKey,
+            label = if (keepsKey) "Your key (empty keeps the one you have)" else if (keyOptional) "Your key, if it has one" else "Your key",
+            mandatory = !keyOptional,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1754,7 +1771,7 @@ private fun ProviderForm(
                     asking = false
                 }
             },
-            enabled = !asking && apiKey.isNotBlank() && baseUrl.isNotBlank(), secondary = true,
+            enabled = !asking && usable && (apiKey.isNotBlank() || ServerAddress.keyOptional(baseUrl)), secondary = true,
         )
         trouble?.let { SettingsNote(it) }
         SettingsLink("Details", { details = !details }, if (details) "Hide" else "Name, memory, pictures")
@@ -1783,7 +1800,7 @@ private fun ProviderForm(
                     )
                     known = null; name = ""; model = ""; apiKey = ""; contextWindow = "8192"; supportsVision = true; offered = null
                 },
-                enabled = model.isNotBlank() && baseUrl.isNotBlank() && (apiKey.isNotBlank() || keepsKey),
+                enabled = model.isNotBlank() && usable && (apiKey.isNotBlank() || keyOptional),
             )
             if (editing != null) HylePill("Leave it", onCancelEdit, tone = HylePillTone.TEXT)
         }

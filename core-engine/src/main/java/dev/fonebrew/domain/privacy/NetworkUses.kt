@@ -38,6 +38,13 @@ object NetworkUses {
             Reach.INTERNET,
         ),
         NetworkUse(
+            "own-server", "A model server of your own",
+            "You add one under Settings, Models, then see its models, send it a message, or start a loop or the agent with it picked.",
+            "The address you typed, on this phone or on your own network. Fonebrew uses an address that starts with http:// for nothing else.",
+            "Your message, the earlier messages and files the answer needs, and a key if you gave one. At an address that starts with http://, anyone on that network could read them.",
+            Reach.NEARBY,
+        ),
+        NetworkUse(
             "cloud-picture", "A cloud model makes a picture",
             "You ask for a picture with a cloud picture model picked.",
             "The picture provider you added.",
@@ -88,7 +95,7 @@ object NetworkUses {
         ),
         NetworkUse(
             "git", "Your Git host",
-            "You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. Backing up can also run by itself once a day or week, if you turn that on for the host. The agent asks you before it pulls or pushes.",
+            "You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. Backing up can also run by itself once a day or week, if you turn that on for the host. Before your chats go there, Fonebrew asks the host who can read the repository. The agent asks you before it pulls or pushes.",
             "The host you added.",
             "Your sign-in for that host, and the files and messages you push.",
             Reach.INTERNET,

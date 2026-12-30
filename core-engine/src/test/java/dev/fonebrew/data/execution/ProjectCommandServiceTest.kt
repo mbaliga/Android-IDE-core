@@ -112,6 +112,13 @@ class ProjectCommandServiceTest {
         assertEquals(CommandOutcome.Kind.STILL_RUNNING, still.kind); assertTrue(still.text.contains("Do not start it again"))
     }
 
+    @Test fun `a program that isn't there is not told as tests that failed`() {
+        allow("agent.local")
+        val r = run(LaunchSource.AGENT, "PATH=/nowhere cargo test")
+        assertEquals(r.text, CommandOutcome.Kind.UNAVAILABLE, r.kind)
+        assertTrue(r.text, "pkg install -y rust" in r.text && "not a fault in the code" in r.text)
+    }
+
     @Test fun `people do not use this door`() {
         try { run(LaunchSource.RUN_PANEL, "true"); org.junit.Assert.fail() } catch (_: IllegalArgumentException) {}
     }
