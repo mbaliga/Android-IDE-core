@@ -131,13 +131,13 @@ object ProjectRunTools {
             "run_command", SideEffect.WRITE_LOCAL,
             "run a shell command in the project (target 'phone' = this phone's shell, 'termux' = the user's Termux); the command line is the body, optional wait in seconds",
             params = listOf(ParamSpec("target", required = false), ParamSpec("project", required = false), ParamSpec("wait", dev.fonebrew.domain.agent.ParamType.INT, required = false)),
-            takesBody = true,
+            takesBody = true, kind = dev.fonebrew.domain.drift.ActKind.COMMAND,
         ) { a ->
             val cmd = a.body.orEmpty().trim()
             if (cmd.isEmpty()) return@ToolSpec ToolResult.error("run_command: empty command")
             if (cmd.length > 4096) return@ToolSpec ToolResult.error("run_command: command too long")
             val o = commands.run(dev.fonebrew.domain.execution.LaunchSource.AGENT, cmd, a.text("target").ifBlank { "phone" }, a.text("project").ifBlank { null }, (a.int("wait") ?: 120).coerceIn(1, 600))
-            if (o.ok) ToolResult.ok("ran: ${cmd.take(60)}", o.text) else ToolResult.error("${o.kind.name.lowercase().replace('_', ' ')}: ${o.text}")
+            if (o.ok) ToolResult.ok("ran: ${cmd.take(60)}", o.text) else o.kind.name.lowercase().replace('_', ' ').let { ToolResult.error("$it: ${o.text}", "$it:\n${o.text}") }
         },
     )
 }

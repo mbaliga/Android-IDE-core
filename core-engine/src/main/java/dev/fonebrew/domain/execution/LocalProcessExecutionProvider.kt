@@ -60,7 +60,6 @@ class LocalProcessExecutionProvider(
     private val shell: String = defaultShell(),
     private val allowedRoots: List<File> = emptyList(),
     private val journal: RunJournal? = null,
-    private val spillDir: File? = null,
 ) : ExecutionProvider {
 
     override val descriptor = ExecutionProviderDescriptor(
@@ -116,8 +115,7 @@ class LocalProcessExecutionProvider(
         val process = pb.start()
         process.outputStream.close()          // no stdin: a command that reads input sees EOF instead of hanging
         val handleId = idGenerator()
-        val spillFile = spillDir?.let { it.mkdirs(); File(it, "$handleId.log") }
-        val spool = OutputSpool(spill = spillFile?.outputStream()?.buffered(), spillLimit = 8L * 1024 * 1024)
+        val spool = OutputSpool()
         val run = Run(handleId, request, process, "rt_" + IdGenerator.generate(), prepared.preparedAtUtc, startedAt, spool, (if (op.args.isEmpty()) op.command else op.command + " " + op.args.joinToString(" ")).take(200))
         runs[handleId] = run; byToken[run.token] = handleId
         runCatching { journal?.put(entry(run)) } // the command runs already; only the note of it is lost

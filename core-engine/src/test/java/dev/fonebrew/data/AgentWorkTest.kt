@@ -72,6 +72,17 @@ class AgentWorkTest {
         assertNull(reopened(file).state.value.ask)
     }
 
+    @Test fun `when only a part was sent the rest goes on waiting with its yes, on disk too`() {
+        val file = java.io.File.createTempFile("suggestion", ".json").apply { delete(); deleteOnExit() }
+        val a = dev.fonebrew.domain.diff.FileChange("a.txt", "a", "b"); val c = dev.fonebrew.domain.diff.FileChange("c.txt", "", "new")
+        val w = reopened(file)
+        w.start(ask()); answer.complete(Result.success(AgentRepoRunner.Proposal(ChangeSet(listOf(a, c)), emptyList(), "raw", null, "rec")))
+        w.approve(ChangeSet(listOf(a, c)))
+        val left = ChangeSet(listOf(c)); w.sentPart(left)
+        assertTrue("the page of the next try shows just these", w.state.value.approved === left && w.state.value.waiting)
+        assertEquals(left, reopened(file).state.value.proposal?.changeSet)
+    }
+
     @Test fun `a second ask waits its turn, and a run in hand can't be put away`() {
         work.start(ask())
         assertFalse(work.start(ask("Something else")))

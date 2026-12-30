@@ -179,7 +179,7 @@ fun AgentFacet() {
             proposal?.log?.engine ?: badge ?: EngineBadge("unknown", cloud = false),
             proposal?.rawModelOutput,
             recordId = proposal?.recordId,
-            onSent = { sentNow = true; work.sent() }, onBack = work::unapprove, onDone = { sentNow = false; work.clear() },
+            onSent = { sentNow = true; work.sent() }, onSentPart = work::sentPart, onBack = work::unapprove, onDone = { sentNow = false; work.clear() },
         )
     }
 

@@ -14,6 +14,7 @@ import dev.fonebrew.domain.agent.ConsentRequest
 import dev.fonebrew.domain.agent.SessionOutcome
 import dev.fonebrew.domain.agent.StopReason
 import dev.fonebrew.domain.agent.Opening
+import dev.fonebrew.domain.agent.PrivateFiles
 import dev.fonebrew.domain.agent.TurnLimits
 import dev.fonebrew.domain.agent.TurnReply
 import dev.fonebrew.domain.agent.TurnUsage
@@ -97,22 +98,25 @@ class ProjectWorkTest {
         objective: String = PracticeProject.OBJECTIVE,
         onAsk: (TurnLimits) -> Unit = {},
         done: RunChanges = RunChanges(),
+        /** A model in the cloud: whether what [tool] printed may go to it. */
+        mayGo: (suspend (tool: String) -> Boolean)? = null,
     ): SessionOutcome = runBlocking {
         val files = PrivateProjectWorkspace("p", dir)
         val view = AgentWorkspace(ProjectAgentRepo(files), budgets)
         work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, shell, { me }, orders, notMine, { drafts.get(it) != null }, done, CommandTraces(git, dir.path, files), git.status(dir.path).branch)
         var i = 0
         val turns = object : AgentTurnSource {
-            override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply { told = messages.map { it.text }; asked = limits; onAsk(limits); return TurnReply(replies[minOf(i++, replies.size - 1)], usage) }
+            override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply { told = messages.map { it.text }; everTold += told; asked = limits; onAsk(limits); return TurnReply(replies[minOf(i++, replies.size - 1)], usage) }
         }
         AgentSession(
-            work.registry(), turns, budgets, ConsentPolicy(allowedForRun = orders.allowedTools), gate,
+            work.registry().let { all -> mayGo?.let { may -> PrivateFiles.guardPrinted(all, "kept on the phone") { tool, _ -> may(tool) } } ?: all }, turns, budgets, ConsentPolicy(allowedForRun = orders.allowedTools), gate,
             observer = object : AgentObserver { override fun onEvent(event: RunEvent) { events += event } },
             mode = AgentMode.WORK, course = CourseWatch(RunWatcher(objective = objective)), oneCall = phone,
         ).run(objective, emptyMap(), view, work.opening(objective).takeIf { phone } ?: Opening.NONE)
     }
 
     private var told: List<String> = emptyList()
+    private val everTold = LinkedHashSet<String>()
     private var asked: TurnLimits? = null
 
     @Test fun `a phone's model starts with the files and the failing tests in hand, and makes one call a turn`() {
@@ -312,6 +316,45 @@ class ProjectWorkTest {
         val said = told.joinToString("\n")
         assertTrue(said.contains("already has exactly this content; nothing changed. The tests still fail, and they say:"))
         assertTrue(said.contains("You had price.sh exactly like this before"))
+    }
+
+    private val key = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+    /** Tests that fail and print a key on the way, which stands in no file of the project. */
+    private fun leakyTests() {
+        File(dir.parentFile, "said").writeText("first words\nGITHUB_TOKEN=$key\nlast words\n")
+        File(dir, "test.sh").writeText("cat ../said\nexit 1\n")
+        runBlocking { git.stage(dir.path, listOf("test.sh")); git.commit(dir.path, "Tests", me) }
+    }
+    private fun price(sum: String) = tool("write_file", "path" to "price.sh", body = "price=\$1\noff=\$2\necho \$(($sum))")
+    private val end = tool("finish", "summary" to "x")
+
+    @Test fun `what the person keeps on the phone doesn't reach the model by any later answer or note`() {
+        leakyTests()
+        val swap = tool("replace_in_file", "path" to "price.sh", body = "echo \$((price))\n=======\necho \$((price))")
+        val asked = ArrayList<String>()
+        for (phone in listOf(false, true)) {
+            val out = go(price("price"), tool("run_tests"), price("price"), swap, tool("run_command", body = "sh test.sh"), price("price"), end, end, phone = phone, gate = { true }, mayGo = { asked += it; false })
+            val all = everTold.joinToString("\n") + out.steps.joinToString { s -> s.calls.joinToString { it.summary } } + events.joinToString()
+            for (w in listOf(key, "first words", "last words")) assertFalse(w, all.contains(w))
+            assertTrue(all.contains("kept on the phone") && all.contains("already has exactly this content; nothing changed"))
+        }
+        assertEquals(setOf("run_tests", "run_command"), asked.toSet())
+    }
+
+    @Test fun `a question that breaks off counts as a no, and a yes lets it be quoted`() {
+        leakyTests()
+        go(price("price"), tool("run_tests"), price("price"), end, end, mayGo = { error("the question went away") })
+        assertFalse(everTold.any { it.contains(key) || it.contains("last words") })
+        go(price("price"), tool("run_tests"), price("price"), end, end, mayGo = { true })
+        assertTrue(told.any { it.contains("The tests still fail, and they say:") && it.contains(key) })
+    }
+
+    @Test fun `after a no the next failure that holds no key is quoted, and not the one before it`() {
+        leakyTests()
+        val clean = tool("write_file", "path" to "test.sh", body = "echo another failure\nexit 1")
+        go(price("price"), tool("run_tests"), clean, clean, tool("run_tests"), price("price"), end, end, gate = { true }, mayGo = { false })
+        assertTrue(everTold.any { it.contains("they say:\nanother failure") })
+        assertFalse(everTold.any { it.contains(key) })
     }
 
     @Test fun `the dashes or the fence that some models close a file with don't end up in it`() {

@@ -42,6 +42,7 @@ class GitContentsApiTest {
 
     @Test fun `putFile without sha omits it (a create)`() {
         val r = GitContentsApi.putFile(gh, "f.txt", "x", "msg", sha = null, token = "tok")
+        assertEquals("GitHub takes a PUT for a new file too", "PUT", r.method)
         assertTrue(!JSONObject(r.body!!).has("sha"))
     }
 

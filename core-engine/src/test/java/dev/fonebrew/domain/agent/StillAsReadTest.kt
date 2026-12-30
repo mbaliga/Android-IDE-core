@@ -26,6 +26,9 @@ class StillAsReadTest {
         assertTrue(problem(repo("new.txt" to "x"))!!.startsWith("a.txt, gone.txt and new.txt changed"))
     }
 
+    @Test fun `one that already reads as it should is no reason to stop`() =
+        assertNull(problem(repo("a.txt" to "b", "gone.txt" to "bye", "new.txt" to "hello")))
+
     @Test fun `not knowing is not a yes`() {
         assertTrue(problem(repo("gone.txt" to "bye", broken = setOf("a.txt")))!!.contains("couldn't be read"))
     }

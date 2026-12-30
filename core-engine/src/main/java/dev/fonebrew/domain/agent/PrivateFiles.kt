@@ -40,13 +40,20 @@ object PrivateFiles {
         v.any(Char::isDigit) && v.any(Char::isLetter) && SHOWN.none { it in v.lowercase() } && "your" !in v.lowercase()
     }
 
-    /** What [tools] that run commands print, as a model in the cloud may see it. [ask] is put for each print that looks like it holds a key; a file's guard can't see one that comes out this way. */
+    /**
+     * What [tools] that run commands print, as a model in the cloud may see it. [ask] is put for each print that looks like it holds a key; a file's guard can't see one that comes out this way.
+     * Without a yes the tool forgets it too, or it would come back in its next answer.
+     */
     fun guardPrinted(tools: ToolRegistry, refusal: String, ask: suspend (tool: String, printed: String) -> Boolean): ToolRegistry = ToolRegistry().also { out ->
         tools.all.forEach { t ->
-            out.register(if (t.kind != ActKind.COMMAND && t.kind != ActKind.TEST) t else ToolSpec(t.name, t.effect, t.doc, t.params, t.takesBody, t.terminal, t.kind, t.sample, t.bodySplit, t.askAgain, t.asking) { a ->
+            out.register(if (t.kind != ActKind.COMMAND && t.kind != ActKind.TEST) t else ToolSpec(t.name, t.effect, t.doc, t.params, t.takesBody, t.terminal, t.kind, t.sample, t.bodySplit, t.askAgain, t.asking, t.forget) { a ->
                 val r = t.execute(a)
-                if (!byText(r.data) && !byText(r.summary) || ask(t.name, r.data)) r
-                else r.copy(summary = if (byText(r.summary)) "it ran" else r.summary, data = refusal)
+                if (!byText(r.data) && !byText(r.summary)) return@ToolSpec r
+                var yes = false
+                try { yes = ask(t.name, r.data) } finally { if (!yes) t.forget() }
+                // A summary may quote what was printed as well.
+                val quotes = byText(r.summary) || r.data.lineSequence().any { it.trim().length >= 8 && it.trim() in r.summary }
+                if (yes) r else r.copy(summary = if (quotes) "it ran" else r.summary, data = refusal)
             })
         }
     }

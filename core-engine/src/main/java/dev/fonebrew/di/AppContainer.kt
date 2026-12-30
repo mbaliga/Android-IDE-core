@@ -190,12 +190,13 @@ class AppContainer(context: Context) {
             // commands from the app may only run inside project trees and the terminal home (canonical-path checked)
             allowedRoots = listOf(java.io.File(context.applicationContext.filesDir, "projects/trees"), java.io.File(context.applicationContext.filesDir, "terminal/home")),
             journal = runJournal,
-            spillDir = java.io.File(context.applicationContext.filesDir, "runs/logs"),
         )
     }
 
     /** Durable memory of started runs: what lets a relaunched app say what a job is REALLY doing. */
     val runJournal: dev.fonebrew.data.execution.FileRunJournal by lazy {
+        // Every command used to leave all it printed here, up to 8 MB, and nothing ever read it.
+        java.io.File(context.applicationContext.filesDir, "runs/logs").deleteRecursively()
         dev.fonebrew.data.execution.FileRunJournal(java.io.File(context.applicationContext.filesDir, "runs/journal"))
     }
 
