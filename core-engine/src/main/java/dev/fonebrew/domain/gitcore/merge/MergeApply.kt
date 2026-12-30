@@ -133,6 +133,14 @@ internal fun Repository.currentWorkId(wt: WorkTreeFs, p: String): ObjectId? {
     return wt.hash(p, st, algorithm)
 }
 
+/** The folder of a project inside this one has no blob id to compare, and going back leaves what is in it alone. One that was no such folder before has to be empty. */
+private fun Repository.isInnerFolder(wt: WorkTreeFs, e: JournalEntry): Boolean {
+    val before = e.priorMode?.let(FileMode::isGitlink) == true
+    if (!before && !e.idxNow.endsWith(":" + Integer.toOctalString(FileMode.GITLINK))) return false
+    val st = wt.lstat(e.path) ?: return true
+    return st.kind == FileKind.DIRECTORY && (before || fs.list(wt.abs(e.path)).isEmpty())
+}
+
 class AbortResult(val restored: List<String>)
 
 /**
@@ -168,7 +176,7 @@ internal fun Repository.abortOperation(discardLocalChanges: Boolean, stateFiles:
             val indexMtime = indexMtimeSeconds()
             for (e in journal.entries) {
                 val now = currentWorkId(wt, e.path)
-                val workOk = now == e.workId || now == e.priorId
+                val workOk = now == e.workId || now == e.priorId || isInnerFolder(wt, e)
                 val idxNow = idxState(ix, e.path)
                 val idxOk = idxNow == e.idxNow || idxNow == e.idxPrior
                 // an entry whose stat says unchanged is accepted without hashing only via the id compare above

@@ -44,6 +44,10 @@ sealed class GitFailure {
         override val explanation get() = "The remote $ref has commits you do not have, so the push was refused. Fetch and integrate them first." +
             (remoteReason?.let { " The server said: \"$it\"." } ?: "")
     }
+    /** A project that was started here goes somewhere for the first time, and something else is there already. */
+    data class NotEmpty(val ref: String) : GitFailure() {
+        override val explanation get() = "That repository isn't empty, so nothing was pushed. Make an empty one for this project, or clone that one and put these files in it."
+    }
     /** `force-with-lease`: the remote ref is not what the caller expected. */
     data class LeaseStale(val ref: String) : GitFailure() {
         override val explanation get() = "The remote $ref changed since you last looked at it, so the forced push was refused. Fetch, review, and try again."

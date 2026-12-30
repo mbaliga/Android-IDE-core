@@ -22,6 +22,7 @@ class GitFileCommit(
             is RepoOutcome.Missing -> error("${path.substringAfterLast('/')} isn't on ${host.displayName} any more, so nothing was committed.")
             is RepoOutcome.Failed -> error("${now.reason} Nothing was committed.")
         }
-        commitTo(host, token, ChangeSet(listOf(FileChange(path, opened, written, leavesEmpty = true))), message).last()
+        commitTo(host, token, ChangeSet(listOf(FileChange(path, opened, written, leavesEmpty = true))), message).lastOrNull()
+            ?: error("${path.substringAfterLast('/')} reads that way on ${host.displayName} already, so nothing was committed.")
     }
 }

@@ -46,7 +46,8 @@ fun Repository.add(specs: List<String>, includeIgnored: Boolean = false): AddRes
     fun stage(rel: String, st: FileStat) {
         PathSafety.check(rel, limits)
         val prev = ix.get(rel)
-        val existingTracked = prev != null
+        // Any stage counts: a file that clashes has no entry at 0, and is followed all the same.
+        val existingTracked = ix.contains(rel)
         if (!existingTracked && ignore.isIgnored(rel, false) && !includeIgnored) { skipped.add(rel); return }
         val e = entryFor(wt, rel, st, prev)
         if (prev == null || prev.id != e.id || prev.mode != e.mode || prev.stage != 0) staged.add(rel)

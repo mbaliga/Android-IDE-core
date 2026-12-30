@@ -142,7 +142,7 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
         private const val MARK = 6
 
         /** In the name of the folder a project is written into until all of it is there, also by the Git client while it clones. */
-        private const val CLONING = ".fonebrew-clone-"
+        private const val CLONING = dev.fonebrew.domain.gitcore.client.GitClient.HALF_MADE
 
         /** An address is kept in the open, so it can't carry a password. */
         fun checkAddress(url: String?) {
