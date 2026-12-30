@@ -30,7 +30,8 @@ class IncognitoChat(
     private val keepAlive: (Boolean) -> Unit,
     private val count: suspend (ModelSpec, InferenceEngine) -> Unit,
 ) {
-    data class Turn(val mine: Boolean, val text: String, val stopped: Boolean = false)
+    /** [model] is the name of what wrote it, for a report the person may want to send. */
+    data class Turn(val mine: Boolean, val text: String, val stopped: Boolean = false, val model: String? = null)
 
     data class State(
         val modelId: String?,
@@ -82,22 +83,23 @@ class IncognitoChat(
             try {
                 engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
                 // No session paths: the engine may otherwise save its reading of the chat to a file.
-                engine.generate(asked(s.turns), SamplingParams()).collect { t -> said.append(t.text); change(mine) { it.copy(writing = said.toString()) } }
+                engine.generate(asked(s.turns), SamplingParams()).collect { t -> t.cut?.let { problem = it }; said.append(t.text); change(mine) { it.copy(writing = said.toString()) } }
+                if (said.isBlank() && problem == null) problem = "It gave no answer. Try again."
             } catch (_: CancellationException) {
-                stopped(said, mine)
+                stopped(said, mine, spec.displayName)
                 return@launch
             } catch (t: Throwable) {
-                problem = t.message ?: "It couldn't answer."
+                problem = dev.fonebrew.domain.net.Trouble.of(t, "It couldn't answer. Try again.")
             } finally {
                 keepAlive(false)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { count(spec, engine) } }
             }
-            change(mine) { it.copy(writing = null, problem = problem, turns = it.turns + answer(said, cut = problem != null)) }
+            change(mine) { it.copy(writing = null, problem = problem, turns = it.turns + answer(said, cut = problem != null, spec.displayName)) }
         }
     }
 
-    private fun stopped(said: StringBuilder, mine: Int) = change(mine) { it.copy(writing = null, turns = it.turns + answer(said, cut = true)) }
-    private fun answer(said: StringBuilder, cut: Boolean): List<Turn> = said.trim().toString().let { if (it.isEmpty()) emptyList() else listOf(Turn(false, it, cut)) }
+    private fun stopped(said: StringBuilder, mine: Int, by: String) = change(mine) { it.copy(writing = null, turns = it.turns + answer(said, cut = true, by)) }
+    private fun answer(said: StringBuilder, cut: Boolean, by: String): List<Turn> = said.trim().toString().let { if (it.isEmpty()) emptyList() else listOf(Turn(false, it, cut, by)) }
 
     fun stop() { job?.cancel() }
 

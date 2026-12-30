@@ -42,6 +42,7 @@ import dev.fonebrew.domain.loop.Distiller
 import dev.fonebrew.domain.loop.DocumentExtract
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.model.ModelSpec
+import dev.fonebrew.domain.net.Trouble
 import dev.fonebrew.inference.EngineGenerator
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.SheetHeading
@@ -180,7 +181,7 @@ private suspend fun makeFrom(container: AppContainer, source: MethodSource, with
                 part.text
             }
             source.address -> {
-                val page = DocumentFetcher().fetch(source.typed).getOrNull() ?: return no("That page couldn't be reached.")
+                val page = DocumentFetcher().fetch(source.typed).getOrElse { return no(Trouble.of(it, "That page couldn't be reached.")) }
                 say("Reading it")
                 DocumentExcerpt.cut(DocumentExtract.plainText(page), room)
             }
@@ -188,7 +189,7 @@ private suspend fun makeFrom(container: AppContainer, source: MethodSource, with
         }
         if (text.isBlank()) return no("There are no words in it to read.")
         val engine = container.engineProvider.engineFor(with) ?: return no("${with.displayName} can't run right now.")
-        val made = Distiller(EngineGenerator(engine, with.modelPath, with.contextWindow)).distill(
+        val made = Distiller(EngineGenerator(engine, with.modelPath, with.contextWindow, counted = { container.countCloud(with, engine, "reading") })).distill(
             source = text, sourceLabel = source.name, distilledBy = with.displayName,
             distilledOn = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()), id = UUID.randomUUID().toString(), now = System.currentTimeMillis(),
         )
@@ -200,7 +201,7 @@ private suspend fun makeFrom(container: AppContainer, source: MethodSource, with
         done = true
         throw e
     } catch (e: Exception) {
-        return no(e.message ?: "The model stopped before it finished.")
+        return no(Trouble.of(e, "The model stopped before it finished."))
     } finally {
         container.backgroundJobs.finish(jobId, failed = !done)
     }

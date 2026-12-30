@@ -1,9 +1,10 @@
 package dev.fonebrew.data.remote
 
+import dev.fonebrew.domain.execution.ProcessTree
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -15,36 +16,49 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 object LocalExec {
     private const val MAX_OUTPUT_CHARS = 20_000
+    private const val SYSTEM_SHELL = "/system/bin/sh"
 
     /**
-     * Runs [command] to completion (or until [timeoutSeconds] elapses) and returns its output.
-     * The read happens on its own [Dispatchers.IO] job so a command that never closes stdout
-     * (`!tail -f`, `!ping host`, …) can't block this call past the timeout: cancellation can't
-     * preempt a plain blocking [java.io.InputStream.read], so timing out instead forcibly kills
-     * the process — which closes its end of the pipe and unblocks the read with EOF — then waits
-     * a short grace period to collect whatever output arrived before the kill.
+     * Runs [command] until it ends, [timeoutSeconds] go by, or the caller is cancelled, and returns what it
+     * printed. In the last two cases the command and everything it started are ended first. The output is read
+     * on a thread of its own, because a blocking read can't be cancelled and a command that never closes its
+     * output (`tail -f`) would hold the caller for good.
      */
-    suspend fun run(command: String, workingDir: File, timeoutSeconds: Long = 30): String = coroutineScope {
+    suspend fun run(command: String, workingDir: File, timeoutSeconds: Long = 30, shell: String = SYSTEM_SHELL): String {
+        val mark = "FONEBREW_RUN=${java.util.UUID.randomUUID()}"
         val process = withContext(Dispatchers.IO) {
-            ProcessBuilder("/system/bin/sh", "-c", command)
-                .directory(workingDir)
-                .redirectErrorStream(true)
-                .start()
+            // It says its own number first and then becomes the command, so all that comes from it can be found.
+            ProcessBuilder(shell, "-c", "echo \"\$\$\"; exec \"\$0\" -c \"\$1\"", shell, command).directory(workingDir).redirectErrorStream(true)
+                .apply { environment()[mark.substringBefore('=')] = mark.substringAfter('=') }.start()
         }
-        val readJob = async(Dispatchers.IO) {
-            runCatching { process.inputStream.bufferedReader().readText() }.getOrDefault("")
-        }
-        val finished = withTimeoutOrNull(timeoutSeconds * 1000) { readJob.join() } != null
-        if (finished) {
-            process.waitFor()
-            cap(readJob.await())
-        } else {
-            process.destroyForcibly()
-            val partial = withTimeoutOrNull(2_000) { readJob.await() } ?: ""
-            "${cap(partial)}\n[stopped after ${timeoutSeconds}s]"
-        }
-    }
+        val said = StringBuilder()
+        var length = 0L
+        val all = CompletableDeferred<ProcessTree?>()
+        val ended = CompletableDeferred<Unit>()
+        Thread({
+            try {
+                process.inputStream.bufferedReader().use { r ->
+                    all.complete(ProcessTree(r.readLine()?.trim()?.toIntOrNull(), shell, mark))
+                    val buf = CharArray(4096)
+                    while (true) {
+                        val n = r.read(buf); if (n < 0) break
+                        synchronized(said) { length += n; if (said.length < MAX_OUTPUT_CHARS) said.append(buf, 0, minOf(n, MAX_OUTPUT_CHARS - said.length)) }
+                    }
+                }
+            } catch (_: java.io.IOException) { /* it was ended */ } finally { all.complete(null); ended.complete(Unit) }
+        }, "one-command").apply { isDaemon = true }.start()
 
-    private fun cap(output: String): String =
-        if (output.length > MAX_OUTPUT_CHARS) "${output.take(MAX_OUTPUT_CHARS)}\n[truncated, ${output.length} chars total]" else output
+        fun printed() = synchronized(said) { said.toString() + if (length > said.length) "\n[truncated, $length chars total]" else "" }
+        var finished = false
+        try {
+            finished = withTimeoutOrNull(timeoutSeconds * 1000) { ended.await() } != null
+        } finally {
+            if (!finished) withContext(NonCancellable + Dispatchers.IO) {
+                withTimeoutOrNull(500) { all.await() }?.end()
+                process.destroyForcibly()
+                withTimeoutOrNull(2_000) { ended.await() }
+            }
+        }
+        return if (finished) printed() else "${printed()}\n[stopped after ${timeoutSeconds}s]"
+    }
 }

@@ -1,18 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.ui.video
 
-import android.content.ContentValues
-import android.content.Context
-import android.content.Intent
-import android.os.Environment
-import android.provider.MediaStore
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -25,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,14 +28,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.FileProvider
 import com.asystemofcells.hyle.cells.HyleGlyph
 import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.theme.LocalHyleColors
+import dev.fonebrew.ui.components.KeepOrShare
 import dev.fonebrew.domain.video.VideoJob
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -75,7 +67,6 @@ fun VideoTurnCard(job: VideoJob?, file: File?, onStop: () -> Unit, onLookAgain: 
 @Composable
 private fun Player(file: File) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val c = LocalHyleColors.current
     var playing by remember(file) { mutableStateOf(false) }
     var said by remember(file) { mutableStateOf<String?>(null) }
@@ -110,36 +101,6 @@ private fun Player(file: File) {
             HylePill("Play", { said = null; playing = true }, glyph = HyleGlyph.PLAY)
         }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HylePill("Save to gallery", { scope.launch { said = toGallery(context, file) } }, secondary = true)
-        HylePill("Share", { share(context, file) }, secondary = true)
-    }
+    KeepOrShare(file)
     said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textMid) }
-}
-
-/** Copies it where the phone keeps videos. Needs no permission: the app only adds its own file. */
-suspend fun toGallery(context: Context, file: File): String = withContext(Dispatchers.IO) {
-    val into = context.contentResolver
-    val row = ContentValues().apply {
-        put(MediaStore.Video.Media.DISPLAY_NAME, "Fonebrew ${file.nameWithoutExtension.take(8)}.mp4")
-        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-        put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Fonebrew")
-        put(MediaStore.Video.Media.IS_PENDING, 1)
-    }
-    val uri = runCatching { into.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), row) }.getOrNull() ?: return@withContext "The gallery didn't take it."
-    try {
-        into.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-        into.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-        "Saved in Movies, Fonebrew."
-    } catch (e: Exception) {
-        runCatching { into.delete(uri, null, null) }
-        "It wasn't saved. Is there room on the phone?"
-    }
-}
-
-private fun share(context: Context, file: File) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val send = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    send.clipData = android.content.ClipData.newRawUri(null, uri)
-    context.startActivity(Intent.createChooser(send, null))
 }

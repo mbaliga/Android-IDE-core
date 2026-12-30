@@ -18,7 +18,12 @@ data class KeptDraft(
     /** Whether anything in it is not in the saved loop. */
     val changed: Boolean,
     val at: Long = 0,
+    /** [printOf] the saved loop it was opened from, to tell when that one has changed since. */
+    val base: String? = null,
 )
+
+/** Tells one version of a loop from another. */
+fun printOf(bpmnXml: String?): String? = bpmnXml?.let { dev.fonebrew.domain.contracts.Digest.ofUtf8(it).digestHex }
 
 /**
  * What the loop editor has in hand: the loop that is [open], and the ones put [aside] with changes
@@ -59,13 +64,13 @@ data class LoopDraftShelf(val open: KeptDraft? = null, val aside: List<KeptDraft
         }
 
         private fun toJson(d: KeptDraft) = JSONObject().put("key", d.key).put("loop", d.loopId.orEmpty()).put("name", d.name)
-            .put("objective", d.objective).put("bpmn", d.bpmnXml).put("changed", d.changed).put("at", d.at)
+            .put("objective", d.objective).put("bpmn", d.bpmnXml).put("changed", d.changed).put("at", d.at).put("base", d.base.orEmpty())
 
         private fun fromJson(o: JSONObject): KeptDraft? {
             val key = o.optString("key")
             val xml = o.optString("bpmn")
             if (key.isEmpty() || xml.isEmpty()) return null
-            return KeptDraft(key, o.optString("loop").ifEmpty { null }, o.optString("name"), o.optString("objective"), xml, o.optBoolean("changed"), o.optLong("at"))
+            return KeptDraft(key, o.optString("loop").ifEmpty { null }, o.optString("name"), o.optString("objective"), xml, o.optBoolean("changed"), o.optLong("at"), o.optString("base").ifEmpty { null })
         }
 
         /** The one draft earlier versions kept, which sat among the saved loops under this id. */

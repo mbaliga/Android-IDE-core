@@ -53,6 +53,8 @@ internal fun TidyScreen(titles: Map<String, String>, onClose: () -> Unit) {
         Text(
             when {
                 work.reading > 0 -> "Reading your chats, ${work.reading} to go."
+                work.problem != null -> work.problem.orEmpty()
+                list.isEmpty() && here == null -> "Nothing to suggest. With a model on this phone it could read them too."
                 list.isEmpty() -> "Your chats are tidy."
                 else -> "Nothing changes until you keep it."
             },
@@ -65,7 +67,7 @@ internal fun TidyScreen(titles: Map<String, String>, onClose: () -> Unit) {
         }
         filing.forEach { t -> Suggestion(t, titles[t.rootId].orEmpty(), { organiser.keep(listOf(t)) }, { organiser.refuse(t) }) }
         val onlyOld = old - filing.toSet()
-        if (onlyOld.isNotEmpty()) SettingsSection("Not opened in two months", info = "Archiving hides a chat from the list. It is still there, still found by search, and comes back from the Archived tab.") {
+        if (onlyOld.isNotEmpty()) SettingsSection("Not opened in two months", info = "Archiving hides a chat from the list. It is still on this phone, still found by search and still in the copies you save, and comes back from the Archived tab.") {
             onlyOld.forEach { t -> Suggestion(t, titles[t.rootId].orEmpty(), { organiser.keep(listOf(t)) }, { organiser.refuse(t) }) }
         }
         SettingsSection("Who reads them") {

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.fonebrew.domain.loop.GraphRunResult
 import dev.fonebrew.domain.loop.GraphStep
+import dev.fonebrew.domain.loop.KeyLeaves
 import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.RunView
 import dev.fonebrew.domain.drift.DriftSign
@@ -16,8 +17,12 @@ import kotlinx.coroutines.Job
 sealed interface LoopQuestion {
     /** It looks as if it has left its course: let it go on? */
     data class Course(val sign: DriftSign) : LoopQuestion
+    /** This phone chose a cloud model for steps that name none, and the person wants to be asked first. */
+    data class Cloud(val model: String, val steps: List<String>, val why: String) : LoopQuestion
     /** A step that reaches further than a model: may it? */
     data class Step(val use: ToolUse) : LoopQuestion
+    /** What a step gave back looks like it holds a key, and a cloud model is next to read it: may it? */
+    data class Key(val found: KeyLeaves) : LoopQuestion
 }
 
 /**

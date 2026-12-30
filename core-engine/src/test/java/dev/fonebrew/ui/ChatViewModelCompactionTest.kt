@@ -27,11 +27,31 @@ import org.junit.Test
 class ChatViewModelCompactionTest {
     @get:Rule val main = MainDispatcherRule()
 
+    /** Long enough that something of it may be shortened: the last four messages never are. */
+    private fun kotlinx.coroutines.test.TestScope.talk(h: ChatHarness, vm: ChatViewModel) {
+        for ((q, a) in listOf("question one" to "reply one", "question two" to "reply two", "question 3" to "reply 3")) { h.echoA.script = toks(a); vm.send(q); settle() }
+    }
+
+    @Test fun `it can be stopped, and nothing is kept of it`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel(); observe(vm); settle()
+        talk(h, vm)
+        vm.openCompactionPreview(); settle()
+        vm.runCompaction()
+        assertTrue(vm.compactionRunning.value)
+        vm.stopCompaction(); settle()
+
+        assertFalse(vm.compactionRunning.value)
+        assertNull(vm.compactionDone.value)
+        assertTrue(h.receipts.all().first().isEmpty())
+        assertNull("stopping is no fault", vm.uiState.value.error)
+        assertNotNull("the preview is still there to try again from", vm.compactionPreview.value)
+    }
+
     @Test fun `a successful run persists one receipt and one boundary marker anchored at the leaf, and adds no message`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         val vm = h.newViewModel(); observe(vm); settle()
-        h.echoA.script = toks("reply one"); vm.send("question one"); settle()
-        h.echoA.script = toks("reply two"); vm.send("question two"); settle()
+        talk(h, vm)
         val before = h.nodes()
         val leaf = h.session.activeLeafId.value!!
         h.echoA.script = toks("squeezed")
@@ -54,7 +74,7 @@ class ChatViewModelCompactionTest {
     @Test fun `the model is really called for the compacted messages and never loaded through a different engine`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         val vm = h.newViewModel(); observe(vm); settle()
-        h.echoA.script = toks("reply one"); vm.send("question one"); settle()
+        talk(h, vm)
         val callsBefore = h.echoA.generateCalls
         h.echoA.script = toks("squeezed")
 
@@ -70,8 +90,7 @@ class ChatViewModelCompactionTest {
     @Test fun `after a run the next turn is prompted through the compacted boundary, not the verbatim history`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         val vm = h.newViewModel(); observe(vm); settle()
-        h.echoA.script = toks("reply one"); vm.send("question one"); settle()
-        h.echoA.script = toks("reply two"); vm.send("question two"); settle()
+        talk(h, vm)
         h.echoA.script = toks("squeezed")
         vm.openCompactionPreview(); settle()
         vm.runCompaction(); settle()
@@ -82,10 +101,10 @@ class ChatViewModelCompactionTest {
 
         val prompt = h.echoA.prompts[priorCalls].map { it.content }
         assertEquals("the newest turn is always present, verbatim", "question three", prompt.last())
-        assertTrue("older messages were routed through their receipt entries", prompt != listOf("question one", "reply one", "question two", "reply two", "question three"))
+        assertEquals("the older ones shorter, the last two questions as they were", listOf("squeezed", "squeezed", "question two", "reply two", "question 3", "reply 3", "question three"), prompt)
         // The persisted tree still holds every original, verbatim.
         assertEquals(
-            listOf("question one", "reply one", "question two", "reply two", "question three", "reply three"),
+            listOf("question one", "reply one", "question two", "reply two", "question 3", "reply 3", "question three", "reply three"),
             h.nodes().map { it.content },
         )
     }
@@ -93,13 +112,13 @@ class ChatViewModelCompactionTest {
     @Test fun `a model that cannot load fails the run loudly - no receipt, no marker, running flag cleared`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         val vm = h.newViewModel(); observe(vm); settle()
-        h.echoA.script = toks("reply one"); vm.send("question one"); settle()
+        talk(h, vm)
         h.echoA.failLoad = java.io.IOException("out of memory")
 
         vm.openCompactionPreview(); settle()
         vm.runCompaction(); settle()
 
-        assertEquals("out of memory", vm.uiState.value.error)
+        assertEquals("This phone ran out of memory for that. Close other apps, or use a smaller model.", vm.uiState.value.error)
         assertTrue(h.receipts.all().first().isEmpty())
         assertTrue(h.markerStore.forRoot(h.nodes().first().id).isEmpty())
         assertFalse(vm.compactionRunning.value)

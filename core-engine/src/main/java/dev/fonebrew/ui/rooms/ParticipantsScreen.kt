@@ -41,6 +41,7 @@ import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.Participant
 import dev.fonebrew.domain.MessageNode
+import dev.fonebrew.domain.council.SeveralModels
 import dev.fonebrew.domain.council.WhoAnswers
 import dev.fonebrew.domain.docs.DocMetadata
 import dev.fonebrew.domain.docs.DocRef
@@ -87,13 +88,16 @@ fun ParticipantsScreen(
     // model shows them all as out, whoever was asked elsewhere.
     var inHere by remember { mutableStateOf(if (currentMode == ComposerMode.PERSONAS) voices.filter { it.on }.map { it.id }.toSet() else emptySet()) }
     var everyModel by remember { mutableStateOf(currentMode == ComposerMode.MODELS) }
+    var added by remember { mutableStateOf(store.cloudModels.value) }
     var editing by remember { mutableStateOf<Participant?>(null) }
 
     val on = voices.filter { it.id in inHere }
-    val way = WhoAnswers.from(on.size, everyModel, specs.size)
+    val asked = remember(specs, active, added) { SeveralModels.asked(specs, active, added) }
+    val way = WhoAnswers.from(on.size, everyModel, asked.size)
     val before = remember { way }
     fun leave() {
         if (way == WhoAnswers.VOICES) store.turnOn(on.map { it.id }.toSet())
+        if (added != store.cloudModels.value) store.askCloudModels(added)
         if (way != before) {
             onModeChange(
                 when (way) {
@@ -123,35 +127,71 @@ fun ParticipantsScreen(
     }
 
     OverRoomPage("Who answers", ::leave) {
+        val cloud = SeveralModels.cloudNames(
+            when (way) {
+                WhoAnswers.ONE -> emptyList()
+                WhoAnswers.VOICES -> on.mapNotNull { v -> v.modelId?.let { container.modelRegistry.byId(it) } ?: active }.filter { container.engineProvider.isRunnable(it) }
+                WhoAnswers.MODELS -> asked
+            },
+        )
         Text(
-            WhoAnswers.line(on.map { it.name }, everyModel, specs.size, active?.displayName),
+            listOfNotNull(WhoAnswers.line(on.map { it.name }, everyModel, asked.size, active?.let(SeveralModels::name)), SeveralModels.whereItGoes(cloud)).joinToString(" "),
             style = MaterialTheme.typography.bodyLarge, color = LocalHyleColors.current.textMid,
             modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
         )
-        AnswerCostSection(way, on, specs, active)
+        AnswerCostSection(way, on, specs, asked, active)
         SettingsSection(
             "Voices",
             info = "Each voice answers every message in its own way, with its own model if you give it one. Start a message with @ and a name to ask just that one.",
         ) {
             voices.forEach { v ->
                 VoiceRow(
-                    v, spec = specs.firstOrNull { it.id == v.modelId } ?: active.takeIf { v.modelId == null }, on = v.id in inHere, enabled = !everyModel || specs.size < 2,
+                    v, spec = specs.firstOrNull { it.id == v.modelId } ?: active.takeIf { v.modelId == null }, on = v.id in inHere, enabled = !everyModel || asked.size < 2,
                     onOpen = { editing = v }, onTurn = { inHere = if (it) inHere + v.id else inHere - v.id },
                 )
             }
             HylePill("Add a voice", { editing = Participant(UUID.randomUUID().toString(), "", "") }, secondary = true, glyph = HyleGlyph.ADD, modifier = Modifier.padding(top = 8.dp))
         }
-        SettingsSection("Models") {
-            if (specs.size >= 2) {
-                SettingsSwitch(
-                    "Every model answers", everyModel, { everyModel = it },
-                    info = "The same message goes to each of these, with no voice of its own, so you can compare them: " + specs.joinToString(", ") { it.displayName } + ".",
-                )
-            } else {
-                SettingsNote("With two models or more, they can all answer the same message.")
-            }
-        }
+        ModelsThatAnswer(specs, asked, active, everyModel, { everyModel = it }) { id, yes -> added = if (yes) added + id else added - id }
         if (conversationId != null) SharedHere(tree, conversationId)
+    }
+}
+
+/** Every model on this phone answers the same message, and a cloud model only when it is turned on here. */
+@Composable
+private fun ModelsThatAnswer(
+    specs: List<ModelSpec>, asked: List<ModelSpec>, active: ModelSpec?, everyModel: Boolean,
+    onEveryModel: (Boolean) -> Unit, onCloud: (id: String, on: Boolean) -> Unit,
+) {
+    val (here, cloud) = specs.partition { it.isOnDevice }
+    SettingsSection("Models") {
+        if (specs.size < 2) SettingsNote("With two models or more, they can all answer the same message.")
+        else SettingsSwitch(
+            "Several models answer", everyModel, onEveryModel,
+            info = "The same message goes to each of them, with no voice of its own, so you can compare the answers. " +
+                "A cloud model joins only when you turn it on here, or when it is the chat's own model.",
+        )
+        if (specs.size >= 2 && everyModel) {
+            if (here.isNotEmpty()) SettingsNote("On this phone: " + here.joinToString(", ") { it.displayName } + ".")
+            cloud.forEach { m ->
+                val own = m.id == active?.id
+                CloudModelRow(SeveralModels.name(m), own, on = m in asked) { onCloud(m.id, it) }
+            }
+            if (asked.size < 2) SettingsNote("It takes one more model for several to answer.")
+        }
+    }
+}
+
+@Composable
+private fun CloudModelRow(name: String, own: Boolean, on: Boolean, onTurn: (Boolean) -> Unit) {
+    val c = LocalHyleColors.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ModelMark(cloud = true)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = c.textHigh, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (own) "In the cloud, and the chat's own model" else "In the cloud", style = MaterialTheme.typography.bodySmall, color = c.textMid)
+        }
+        HyleOnOffToggle(checked = on, onCheckedChange = onTurn, enabled = !own, description = "$name answers")
     }
 }
 

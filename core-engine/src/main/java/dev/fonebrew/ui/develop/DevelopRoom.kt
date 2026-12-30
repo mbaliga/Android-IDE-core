@@ -112,11 +112,17 @@ fun DevelopRoom(
                             Spacer(Modifier.height(20.dp))
                             dev.fonebrew.ui.rooms.SettingsLink("Past runs", { runs = true })
                         }
-                        DEVELOP_TAB_AUDIT -> AuditFacet(onRunPrompt = { prompt ->
-                            // Audit is a to-do list: "Run" fires the check as a prompt in Chat (§7.4).
-                            container.sharedIntake.offer(dev.fonebrew.data.Intake(text = prompt, source = "audit"))
-                            onClose()
-                        })
+                        DEVELOP_TAB_AUDIT -> AuditFacet(
+                            onRunPrompt = { prompt ->
+                                container.sharedIntake.offer(dev.fonebrew.data.Intake(text = prompt, source = "audit"))
+                                onClose()
+                            },
+                            onGiveAgent = { project, words ->
+                                container.forTheAgent.value = project.id to words
+                                container.projectDesk.open(project, dev.fonebrew.domain.project.ProjectPart.AGENT)
+                                tab = DEVELOP_TAB_PROJECT
+                            },
+                        )
                         else -> studioTabs[tab - DEVELOP_CORE_TABS].content()
                     }
                 }
@@ -146,18 +152,24 @@ internal fun developTabs(wide: Boolean): List<Pair<Int, String>> = buildList {
 internal fun BuildsFacet() {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val hosts by container.gitHostStore.hosts.collectAsState()
-    val host = hosts.firstOrNull()
+    var hostId by remember { mutableStateOf<String?>(null) }
+    val host = hosts.firstOrNull { it.id == hostId } ?: hosts.firstOrNull()
     if (host == null) {
         Hint("No Git host connected. Add one in Settings, Dev, to see your builds.")
         return
     }
     val scope = rememberCoroutineScope()
     var builds by remember(host.id) { mutableStateOf<List<dev.fonebrew.domain.builds.Build>?>(null) }
-    LaunchedEffect(host.id) { builds = runCatching { container.buildsRepo.listBuilds(host) }.getOrNull() }
+    var why by remember(host.id) { mutableStateOf<String?>(null) }
+    var tries by remember(host.id) { mutableStateOf(0) }
+    LaunchedEffect(host.id, tries) { builds = null; container.buildsRepo.look(host).let { (all, trouble) -> builds = all; why = trouble } }
+    if (hosts.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        hosts.forEach { h -> WireButton(h.displayName, selected = h.id == host.id, onClick = { hostId = h.id }) }
+    }
 
     Text("${host.owner}/${host.repo}", style = MaterialTheme.typography.titleSmall)
     Text(
-        "What your Git host has built, ready to install on this phone.",
+        if (dev.fonebrew.flavor.InvocationFeatures.INSTALLS_BUILDS) "What your Git host has built, ready to install on this phone." else "What your Git host has built. This version of Fonebrew can't install them. Open them on your Git host.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -165,13 +177,17 @@ internal fun BuildsFacet() {
 
     when (val list = builds) {
         null -> Hint("Asking your Git host")
-        else -> if (list.isEmpty()) {
+        else -> if (why != null) {
+            Hint(why.orEmpty())
+            WireButton("Try again", onClick = { tries++ })
+        } else if (list.isEmpty()) {
             Hint("None yet. A release, or a branch called apk-dist with an APK in it, shows up here.")
         } else {
             for (build in list.take(8)) {
                 var checks by remember(build.id) { mutableStateOf<dev.fonebrew.domain.builds.ChecksSummary?>(null) }
                 LaunchedEffect(build.id) { checks = runCatching { container.buildsRepo.checks(host, build) }.getOrNull() }
                 var prog by remember(build.id) { mutableStateOf<Float?>(null) }
+                var failed by remember(build.id) { mutableStateOf<String?>(null) }
                 WireBox {
                     Text(build.name, style = MaterialTheme.typography.bodyMedium)
                     Text(
@@ -190,18 +206,20 @@ internal fun BuildsFacet() {
                     val url = container.buildsRepo.findApkUrl(build)
                     val p = prog
                     when {
+                        !dev.fonebrew.flavor.InvocationFeatures.INSTALLS_BUILDS -> {}
                         url == null -> Hint("There is no file to install")
                         p == null -> WireButton("Install") {
-                            prog = 0f
+                            prog = 0f; failed = null
                             scope.launch {
-                                container.apkInstaller.downloadAndInstall(url, build.name) { pr ->
-                                    prog = if (pr.error != null) -1f else if (pr.done) null else pr.fraction
+                                container.apkInstaller.downloadAndInstall(url, build.name, container.buildsRepo.headersFor(host, url), build.id) { pr ->
+                                    failed = pr.error
+                                    prog = if (pr.error != null || pr.done) null else pr.fraction
                                 }
                             }
                         }
-                        p < 0f -> Text("It could not be installed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                         else -> Text("${(p * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
                     }
+                    failed?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
@@ -293,33 +311,28 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
     var mode by remember(hasHosts) { mutableStateOf(HardwareModes.default(hasHosts, usbAvailable)) }
     // Bounded: a long compile streams thousands of chunks; a String `+=` per chunk is quadratic.
     // Append into a StringBuilder and publish the text only (same text shown as before).
-    val outputBuf = remember { StringBuilder() }
-    var output by remember { mutableStateOf("") }
-    var summary by remember { mutableStateOf<String?>(null) }
-    var running by remember { mutableStateOf(false) }
+    // It lives with the app, so whoever comes back to this page finds it as it is.
+    val work = container.boardWork
+    val outputBuf = work.heard
+    var output by work::output
+    var summary by work::said
+    var running by work::busy
     var fqbn by remember { mutableStateOf("arduino:avr:uno") }
     var port by remember { mutableStateOf("/dev/ttyACM0") }
     var sketch by remember { mutableStateOf("~/sketches/blink") }
     var espIp by remember { mutableStateOf("") }
     var espBin by remember { mutableStateOf("") }
 
-    fun identityFor(host: dev.fonebrew.domain.remote.RemoteHost): dev.fonebrew.domain.remote.Identity {
-        val ref = store.hostSecret(host.alias)
-        return when {
-            ref == null -> dev.fonebrew.domain.remote.Identity.Agent
-            ref.isKey -> dev.fonebrew.domain.remote.Identity.PublicKey(ref.id)
-            else -> dev.fonebrew.domain.remote.Identity.Password(ref.id)
-        }
-    }
+    fun identityFor(host: dev.fonebrew.domain.remote.RemoteHost) = store.identityOf(host.alias)
     fun runRecipe(recipe: dev.fonebrew.domain.remote.ExecRequest, parse: ((String, Int) -> String)?) {
         val host = hosts.firstOrNull { it.alias == selected } ?: return
         running = true; outputBuf.setLength(0); output = ""; summary = null
-        scope.launch {
-            repo.exec(host, identityFor(host), store.knownHosts.value, recipe, { outputBuf.append(it); output = outputBuf.toString() }).fold(
+        // Not in this page's own scope: leaving it would stop the board halfway.
+        container.workScope.launch {
+            try { repo.exec(host, identityFor(host), store.knownHosts.value, recipe, { outputBuf.append(it); output = outputBuf.toString() }).fold(
                 { code -> summary = parse?.invoke(outputBuf.toString(), code) ?: if (code == 0) "Done" else "It ended with code $code" },
-                { summary = "That failed. ${it.message}. If you have never connected to this machine, do it once in Settings, Dev." },
-            )
-            running = false
+                { summary = "That didn't work. " + dev.fonebrew.domain.net.Trouble.of(it, "The machine didn't do it.") + " If you have never connected to this machine, do it once in Settings, Dev." },
+            ) } finally { running = false }
         }
     }
     val host = hosts.firstOrNull { it.alias == selected }
@@ -329,7 +342,7 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
             fqbn = dev.fonebrew.domain.device.Fqbn(fqbn.trim()),
             port = dev.fonebrew.domain.device.SerialPort(port.trim()),
         )
-    }.getOrElse { summary = "The board or the port isn't written right. ${it.message}"; null }
+    }.getOrElse { summary = "The board or the port isn't written right. " + dev.fonebrew.domain.net.Trouble.of(it, "Look at the example in the box."); null }
 
     if (hasHosts) {
         Text("Host", style = MaterialTheme.typography.labelMedium)
@@ -381,17 +394,17 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
                 })
                 WireButton("Compile", enabled = !running, onClick = {
                     arduinoTarget()?.let { t ->
-                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.compile(t, sketch.trim())) { o, _ -> compileSummary(o) }
+                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.compile(t, sketch.trim()), dev.fonebrew.domain.device.ArduinoCli::compiled)
                     }
                 })
                 WireButton("Upload", enabled = !running, onClick = {
                     arduinoTarget()?.let { t ->
-                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.upload(t, sketch.trim())) { o, _ -> uploadSummary(o) }
+                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.upload(t, sketch.trim()), dev.fonebrew.domain.device.ArduinoCli::uploaded)
                     }
                 })
                 WireButton("Compile and upload", enabled = !running, onClick = {
                     arduinoTarget()?.let { t ->
-                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.compileAndUpload(t, sketch.trim())) { o, _ -> uploadSummary(o) }
+                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.compileAndUpload(t, sketch.trim()), dev.fonebrew.domain.device.ArduinoCli::uploaded)
                     }
                 })
             }
@@ -457,6 +470,11 @@ private fun UsbFlashPanel() {
     val flasher = remember { dev.fonebrew.data.device.UsbFlasher(ctx) }
     var boards by remember { mutableStateOf(flasher.attached()) }
     var selected by remember { mutableStateOf(boards.firstOrNull { it.cdc }?.device?.deviceName ?: boards.firstOrNull()?.device?.deviceName) }
+    // Android gives a board another name each time it is plugged in, and what it said of the old one no longer opens anything.
+    fun lookAgain() {
+        boards = flasher.attached()
+        selected = dev.fonebrew.domain.device.usb.stillChosen(selected, boards.filter { it.cdc }.ifEmpty { boards }.map { it.device.deviceName }, boards.map { it.device.deviceName })
+    }
     // Defaults to the one board this path can actually flash, so the wrong-board preflight is armed
     // by default instead of opt-in; "Not sure" turns it off, explicitly and visibly.
     var expected by remember { mutableStateOf<dev.fonebrew.domain.device.usb.ArduinoBoard?>(dev.fonebrew.domain.device.usb.AvrParts.DEFAULT_BOARD) }
@@ -464,9 +482,10 @@ private fun UsbFlashPanel() {
     var hexName by remember { mutableStateOf<String?>(null) }
     var hexPath by remember { mutableStateOf("") }
     var showPathField by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<String?>(null) }
+    val work = (ctx.applicationContext as FonebrewApp).container.cableWork
+    var progress by work::said
     var mismatch by remember { mutableStateOf<dev.fonebrew.data.device.UsbFlasher.BoardMismatch?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by work::busy
 
     // The picker is the primary way in. This panel's only input used to be a typed absolute path
     // read with java.io.File — and the app declares no storage permission in any manifest, so on
@@ -488,17 +507,23 @@ private fun UsbFlashPanel() {
     }
 
     fun runFlash(overrideBoardCheck: Boolean) {
-        val board = boards.firstOrNull { it.device.deviceName == selected }?.device ?: return
+        lookAgain()
+        val board = boards.firstOrNull { it.device.deviceName == selected }?.device ?: run {
+            mismatch = null
+            progress = if (boards.isEmpty()) "No board is plugged in now. Plug it in and try once more." else "More than one board is plugged in. Choose the one to write to above."
+            return
+        }
         busy = true; progress = "Asking for the USB cable"; mismatch = null
-        scope.launch {
+        // Not in this page's own scope: leaving it would stop the board halfway.
+        (ctx.applicationContext as FonebrewApp).container.workScope.launch {
             try {
                 if (!flasher.requestPermission(board)) { progress = "Android didn't let the app use the cable."; return@launch }
                 val uri = hexUri
                 val hex = if (uri != null) {
-                    flasher.readHex(uri).getOrElse { progress = "That file can't be read. ${it.message}"; return@launch }
+                    flasher.readHex(uri).getOrElse { progress = "That file can't be read. " + dev.fonebrew.domain.net.Trouble.of(it, "It should be a .hex file for this board."); return@launch }
                 } else {
                     runCatching { java.io.File(hexPath.trim()).readText() }.getOrElse {
-                        progress = "${hexPath.trim()} can't be read. ${it.message}. Choose the file instead."
+                        progress = "${hexPath.trim()} can't be read. Choose the file instead."
                         return@launch
                     }
                 }
@@ -511,7 +536,7 @@ private fun UsbFlashPanel() {
                     // A wrong-board refusal is recoverable and gets its own confirm affordance; every
                     // other failure is just a message. Nothing was written in either case.
                     if (e is dev.fonebrew.data.device.UsbFlasher.BoardMismatch) mismatch = e
-                    progress = if (e is dev.fonebrew.data.device.UsbFlasher.BoardMismatch) e.message else "That failed. ${e.message}"
+                    progress = if (e is dev.fonebrew.data.device.UsbFlasher.BoardMismatch) e.message else "That didn't work. " + dev.fonebrew.domain.net.Trouble.of(e, "Unplug the board, plug it in again and try once more.")
                 }
             } finally {
                 busy = false
@@ -520,7 +545,7 @@ private fun UsbFlashPanel() {
     }
 
     dev.fonebrew.ui.rooms.SettingsSection(
-        "Over the cable", trailing = { WireButton("Look again", onClick = { boards = flasher.attached() }) },
+        "Over the cable", trailing = { WireButton("Look again", onClick = ::lookAgain) },
         info = "Writes a finished .hex file to a board plugged into this phone. It works with a genuine Uno R3 and other ATmega328 or 168 boards that run Optiboot and appear as USB-CDC. " +
             "It can't write to a Micro, Leonardo, Pro Micro or LilyPad USB (they speak AVR109), a Mega 2560 (STK500v2), or boards with a CH340, CP210x or FTDI chip, which need a driver Fonebrew doesn't have. " +
             "The phone doesn't compile; the file comes from a computer or a build. Nothing is written until the board has said what it is. This is experimental.",
@@ -587,7 +612,7 @@ private fun UsbFlashPanel() {
     Spacer(Modifier.height(8.dp))
     WireButton(
         if (busy) "Writing" else "Write to the board",
-        enabled = !busy && selected != null && (hexUri != null || hexPath.isNotBlank()),
+        enabled = !busy && (hexUri != null || hexPath.isNotBlank()),
         onClick = { runFlash(overrideBoardCheck = false) },
     )
     mismatch?.let { m ->
@@ -607,18 +632,3 @@ private fun hexDisplayName(context: android.content.Context, uri: android.net.Ur
             if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
         }
     }.getOrNull() ?: uri.lastPathSegment
-
-private fun compileSummary(out: String): String {
-    val r = dev.fonebrew.domain.device.ArduinoCli.parseCompile(out)
-    return if (r.ok) {
-        "Compiled" + (r.size?.programBytes?.let { ", $it bytes" } ?: "")
-    } else {
-        val first = r.errors.firstOrNull()
-        "It did not compile" + (first?.let { ". ${it.file}, line ${it.line}: ${it.message}" } ?: "")
-    }
-}
-
-private fun uploadSummary(out: String): String {
-    val r = dev.fonebrew.domain.device.ArduinoCli.parseUpload(out)
-    return if (r.ok) "Uploaded" else "The upload failed"
-}

@@ -27,8 +27,10 @@ class FetchOutcome(
     val tagsNotUpdated: List<String>,
     val bytesReceived: Long,
     val shallowNow: Boolean,
+    /** Remote-tracking refs that went, because the server has no such branch any more. */
+    val gone: List<String> = emptyList(),
 ) {
-    val upToDate: Boolean get() = updates.isEmpty()
+    val upToDate: Boolean get() = updates.isEmpty() && gone.isEmpty()
 }
 
 /** Which refs a fetch selects. */
@@ -41,11 +43,20 @@ class FetchSelection(
     val depth: Int?,
 )
 
+/** What was last seen of [remote]'s branches, by the ref that keeps it here. Another remote can be called origin/two, and its branches lie under this one's. */
+internal fun Repository.branchesKeptOf(remote: String): Map<String, ObjectId> {
+    val own = "refs/remotes/$remote/"
+    val others = config.remoteNames().filter { it.startsWith("$remote/") }.map { "refs/remotes/$it/" }
+    return refs.list(own).filterKeys { r -> r != "${own}HEAD" && others.none(r::startsWith) }
+}
+
 /**
  * The shared fetch pipeline for clone / fetch / pull. The ORDER is the safety property:
  * receive and index the pack (refused on bad checksum, truncation or a missing base) -> verify
  * connectivity from every tip -> write the shallow marker -> only then move refs, each with
  * compare-and-swap. A failure anywhere before the last step leaves every ref exactly as it was.
+ * That last step begins by deleting what the server no longer has: once its `feature` has made way for
+ * `feature/x`, the new one could never be written beside the old.
  */
 internal class FetchEngine(
     private val repo: Repository,
@@ -110,6 +121,9 @@ internal class FetchEngine(
         // The only place refs move.
         val updates = ArrayList<RefUpdate>()
         val ident = repo.reflogIdentity()
+        cancel.check()
+        val gone = stale(conn, remote, sel)
+        for ((ref, id) in gone) repo.refs.delete(ref, Expect.Id(id))
         for ((dst, id) in planned) {
             cancel.check()
             val cur = repo.refs.resolve(dst)
@@ -126,7 +140,19 @@ internal class FetchEngine(
                 else -> tagConflicts.add(name)
             }
         }
-        return FetchOutcome(updates, tagConflicts, bytes, shallowAfter.isNotEmpty())
+        return FetchOutcome(updates, tagConflicts, bytes, shallowAfter.isNotEmpty(), gone.keys.toList())
+    }
+
+    /**
+     * What is kept of [remote]'s branches here and isn't among those it has now. Only a fetch of every branch knows that,
+     * and only its own `refs/remotes/<name>/` is looked at. A server that lists nothing at all is not taken at its word.
+     */
+    private fun stale(conn: UploadPackConnection, remote: String, sel: FetchSelection): Map<String, ObjectId> {
+        val spec = sel.spec
+        val heads = conn.refs.filter { it.name.startsWith("refs/heads/") }
+        if (sel.branch != null || !spec.wildcard || !spec.src.startsWith("refs/heads/") || heads.isEmpty()) return emptyMap()
+        val there = heads.mapNotNullTo(HashSet()) { spec.map(it.name) }
+        return repo.branchesKeptOf(remote).filterKeys { it.startsWith(spec.dst.removeSuffix("*")) && it !in there }
     }
 
     private val stageRe = Regex("^(Enumerating|Counting|Compressing) objects:\\s*(?:(\\d+)%)?")

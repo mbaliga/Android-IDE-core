@@ -14,6 +14,7 @@ import dev.fonebrew.domain.agent.ConsentRequest
 import dev.fonebrew.domain.agent.SessionOutcome
 import dev.fonebrew.domain.agent.StopReason
 import dev.fonebrew.domain.agent.Opening
+import dev.fonebrew.domain.agent.PrivateFiles
 import dev.fonebrew.domain.agent.TurnLimits
 import dev.fonebrew.domain.agent.TurnReply
 import dev.fonebrew.domain.agent.TurnUsage
@@ -27,11 +28,15 @@ import dev.fonebrew.domain.gitcore.JvmFileSystem
 import dev.fonebrew.domain.gitcore.client.GitClient
 import dev.fonebrew.domain.project.Draft
 import dev.fonebrew.domain.project.DraftJournal
+import dev.fonebrew.domain.project.CommandTraces
 import dev.fonebrew.domain.project.PracticeProject
 import dev.fonebrew.domain.project.ProjectAgentRepo
 import dev.fonebrew.domain.project.ProjectEditApplier
 import dev.fonebrew.domain.project.ProjectGit
 import dev.fonebrew.domain.project.ProjectWork
+import dev.fonebrew.domain.project.PullResult
+import dev.fonebrew.domain.project.ResolveChoice
+import dev.fonebrew.domain.project.RunChanges
 import dev.fonebrew.domain.project.WorkOrders
 import dev.fonebrew.domain.record.ApprovalDecision
 import dev.fonebrew.domain.record.FileAct
@@ -84,7 +89,7 @@ class ProjectWorkTest {
 
     private fun go(
         vararg replies: String,
-        orders: WorkOrders = WorkOrders(true, PracticeProject.TEST_COMMAND, "phone", true, true),
+        orders: WorkOrders = WorkOrders(true, PracticeProject.TEST_COMMAND, "termux", true, true),
         gate: ConsentGate = ConsentGate.DENY_ALL,
         notMine: Set<String> = emptySet(),
         budgets: AgentBudgets = AgentBudgets(),
@@ -92,22 +97,26 @@ class ProjectWorkTest {
         phone: Boolean = false,
         objective: String = PracticeProject.OBJECTIVE,
         onAsk: (TurnLimits) -> Unit = {},
+        done: RunChanges = RunChanges(),
+        /** A model in the cloud: whether what [tool] printed may go to it. */
+        mayGo: (suspend (tool: String) -> Boolean)? = null,
     ): SessionOutcome = runBlocking {
         val files = PrivateProjectWorkspace("p", dir)
         val view = AgentWorkspace(ProjectAgentRepo(files), budgets)
-        work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, shell, { me }, orders, notMine, { drafts.get(it) != null })
+        work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, drafts, saveOpenBuffers = true), git, shell, { me }, orders, notMine, { drafts.get(it) != null }, done, CommandTraces(git, dir.path, files), git.status(dir.path).branch)
         var i = 0
         val turns = object : AgentTurnSource {
-            override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply { told = messages.map { it.text }; asked = limits; onAsk(limits); return TurnReply(replies[minOf(i++, replies.size - 1)], usage) }
+            override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply { told = messages.map { it.text }; everTold += told; asked = limits; onAsk(limits); return TurnReply(replies[minOf(i++, replies.size - 1)], usage) }
         }
         AgentSession(
-            work.registry(), turns, budgets, ConsentPolicy(allowedForRun = orders.allowedTools), gate,
+            work.registry().let { all -> mayGo?.let { may -> PrivateFiles.guardPrinted(all, "kept on the phone") { tool, _ -> may(tool) } } ?: all }, turns, budgets, ConsentPolicy(allowedForRun = orders.allowedTools), gate,
             observer = object : AgentObserver { override fun onEvent(event: RunEvent) { events += event } },
             mode = AgentMode.WORK, course = CourseWatch(RunWatcher(objective = objective)), oneCall = phone,
         ).run(objective, emptyMap(), view, work.opening(objective).takeIf { phone } ?: Opening.NONE)
     }
 
     private var told: List<String> = emptyList()
+    private val everTold = LinkedHashSet<String>()
     private var asked: TurnLimits? = null
 
     @Test fun `a phone's model starts with the files and the failing tests in hand, and makes one call a turn`() {
@@ -216,6 +225,25 @@ class ProjectWorkTest {
         assertTrue(runBlocking { git.status(dir.path) }.files.isEmpty())
     }
 
+    @Test fun `a file it made and took away again doesn't stand in the way of the commit`() {
+        val scratch = arrayOf(tool("write_file", "path" to "try.sh", body = "echo hi"), tool("delete_file", "path" to "try.sh"))
+        go(*scratch, fix, tool("run_tests"), tool("commit", body = "fix"), finish)
+        assertEquals(1, work.commits.size)
+        go(tool("write_file", "path" to "NOTE.md", body = "a"), tool("run_tests"), tool("commit", body = "note"), *scratch,
+            tool("replace_in_file", "path" to "NOTE.md", body = "a\n=======\nb"), tool("run_tests"), tool("commit", body = "again"), finish)
+        assertEquals("a commit in between changes nothing about that", 2, work.commits.size)
+        assertTrue(runBlocking { git.status(dir.path) }.files.isEmpty())
+    }
+
+    @Test fun `it says which files Git ignores, and counts only what is in the commit`() {
+        File(dir, ".gitignore").writeText("*.log\n"); runBlocking { git.stage(dir.path, listOf(".gitignore")); git.commit(dir.path, "Ignore", me) }
+        val orders = WorkOrders(true, commitsAllowed = true)
+        go(tool("write_file", "path" to "a.log", body = "x"), tool("commit", body = "Add it"), "Done.", orders = orders)
+        assertTrue(told.last(), told.any { "keeps a.log out of Git" in it })
+        go(tool("write_file", "path" to "b.log", body = "x"), tool("write_file", "path" to "b.txt", body = "x"), tool("commit", body = "Add both"), "Done.", orders = orders)
+        assertTrue(told.last(), told.any { "with 1 file. Git ignores b.log, so it isn't in it" in it })
+    }
+
     @Test fun `text that isn't there exactly once is not replaced`() {
         val out = go(tool("replace_in_file", "path" to "test.sh", body = "check\n=======\nskip"), tool("replace_in_file", "path" to "test.sh", body = "nowhere\n=======\nx"), finish)
         assertTrue(out.steps[0].calls.single().summary.contains("more than once"))
@@ -290,6 +318,45 @@ class ProjectWorkTest {
         assertTrue(said.contains("You had price.sh exactly like this before"))
     }
 
+    private val key = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+    /** Tests that fail and print a key on the way, which stands in no file of the project. */
+    private fun leakyTests() {
+        File(dir.parentFile, "said").writeText("first words\nGITHUB_TOKEN=$key\nlast words\n")
+        File(dir, "test.sh").writeText("cat ../said\nexit 1\n")
+        runBlocking { git.stage(dir.path, listOf("test.sh")); git.commit(dir.path, "Tests", me) }
+    }
+    private fun price(sum: String) = tool("write_file", "path" to "price.sh", body = "price=\$1\noff=\$2\necho \$(($sum))")
+    private val end = tool("finish", "summary" to "x")
+
+    @Test fun `what the person keeps on the phone doesn't reach the model by any later answer or note`() {
+        leakyTests()
+        val swap = tool("replace_in_file", "path" to "price.sh", body = "echo \$((price))\n=======\necho \$((price))")
+        val asked = ArrayList<String>()
+        for (phone in listOf(false, true)) {
+            val out = go(price("price"), tool("run_tests"), price("price"), swap, tool("run_command", body = "sh test.sh"), price("price"), end, end, phone = phone, gate = { true }, mayGo = { asked += it; false })
+            val all = everTold.joinToString("\n") + out.steps.joinToString { s -> s.calls.joinToString { it.summary } } + events.joinToString()
+            for (w in listOf(key, "first words", "last words")) assertFalse(w, all.contains(w))
+            assertTrue(all.contains("kept on the phone") && all.contains("already has exactly this content; nothing changed"))
+        }
+        assertEquals(setOf("run_tests", "run_command"), asked.toSet())
+    }
+
+    @Test fun `a question that breaks off counts as a no, and a yes lets it be quoted`() {
+        leakyTests()
+        go(price("price"), tool("run_tests"), price("price"), end, end, mayGo = { error("the question went away") })
+        assertFalse(everTold.any { it.contains(key) || it.contains("last words") })
+        go(price("price"), tool("run_tests"), price("price"), end, end, mayGo = { true })
+        assertTrue(told.any { it.contains("The tests still fail, and they say:") && it.contains(key) })
+    }
+
+    @Test fun `after a no the next failure that holds no key is quoted, and not the one before it`() {
+        leakyTests()
+        val clean = tool("write_file", "path" to "test.sh", body = "echo another failure\nexit 1")
+        go(price("price"), tool("run_tests"), clean, clean, tool("run_tests"), price("price"), end, end, gate = { true }, mayGo = { false })
+        assertTrue(everTold.any { it.contains("they say:\nanother failure") })
+        assertFalse(everTold.any { it.contains(key) })
+    }
+
     @Test fun `the dashes or the fence that some models close a file with don't end up in it`() {
         go(tool("write_file", "path" to "price.sh", body = "echo one\n---"), tool("finish", "summary" to "x"))
         assertEquals("echo one\n", File(dir, "price.sh").readText())
@@ -325,5 +392,187 @@ class ProjectWorkTest {
         val o = go(tool("replace_in_file", "path" to "price.sh", body = "$old\n---\n$old\n=======\necho \$((price * (100 - off) / 100))"), tool("run_tests"), tool("finish", "summary" to "x"))
         assertEquals(CallStatus.OK, o.steps[0].calls.single().status)
         assertEquals(true, work.lastTestPassed)
+    }
+
+    private val here = WorkOrders(true, PracticeProject.TEST_COMMAND, "phone", true, true)
+
+    @Test fun `on this phone the tests are asked for again after every change, and the question says what they can reach`() {
+        val asked = ArrayList<ConsentRequest>()
+        fun change(n: Int) = tool("write_file", "path" to "notes$n.txt", body = "note $n")
+        go(tool("run_tests"), change(1), tool("run_tests"), change(2), tool("run_tests"), tool("finish", "summary" to "x"),
+            orders = here, gate = { asked += it; true }, budgets = AgentBudgets(maxSteps = 6))
+        assertEquals(listOf("run_tests", "run_tests"), asked.map { it.tool })
+        val q = asked.first().asking!!
+        assertTrue(q.what!!.contains(PracticeProject.TEST_COMMAND) && q.what!!.contains("On this phone"))
+        assertTrue(q.why!!, q.why!!.contains("just written") && q.why!!.contains("your chats included"))
+    }
+
+    @Test fun `on this phone a no to the tests means they don't run`() {
+        go(tool("write_file", "path" to "a.txt", body = "x"), tool("run_tests"), tool("finish", "summary" to "x"), orders = here)
+        assertTrue(ran.isEmpty())
+    }
+
+    @Test fun `a command may have brought other code in, so the next tests are asked for`() {
+        val asked = ArrayList<String>()
+        go(tool("run_command", body = "echo hi"), tool("run_tests"), tool("run_tests"), tool("finish", "summary" to "x"), orders = here, gate = { asked += it.tool; true }, budgets = AgentBudgets(maxSteps = 4))
+        assertEquals(listOf("run_command", "run_tests"), asked)
+    }
+
+    @Test fun `what a command changed is in the review too, and can be put back`() {
+        val files = PrivateProjectWorkspace("p", dir)
+        File(dir, "mine.txt").writeText("mine\n")
+        File(dir, "pic.bin").writeBytes(ByteArray(64) { (it * 7).toByte() })
+        val was = File(dir, "price.sh").readText()
+        val c = RunChanges()
+        go(
+            tool("run_command", body = "sed -i 's/price/cost/g' price.sh; mkdir -p made/here; echo new > made/here/x.txt; echo more >> mine.txt; rm README.md; printf '\\001\\000\\002' > pic.bin; printf 'made\\nignored\\n' > .gitignore; mkdir ignored; echo x > ignored/y"),
+            tool("finish", "summary" to "x"), gate = { true }, budgets = AgentBudgets(maxSteps = 2), done = c,
+        )
+        val seen = c.all().effective.associate { it.path to (it.oldText to it.newText) }
+        assertEquals(setOf(".gitignore", "README.md", "mine.txt", "price.sh"), seen.keys)
+        assertEquals("mine\n" to "mine\nmore\n", seen["mine.txt"])
+        assertEquals(was, seen.getValue("price.sh").first)
+        assertEquals(setOf("pic.bin"), c.unseen)
+        assertTrue(told.last(), told.last().contains("price.sh"))
+        assertTrue(work.undo().all { it is ProjectEditApplier.Result.Applied })
+        assertEquals(was, File(dir, "price.sh").readText())
+        assertEquals("mine\n", File(dir, "mine.txt").readText())
+        assertTrue(File(dir, "README.md").exists())
+        assertTrue(files.revisionOf(".gitignore") == null)
+    }
+
+    @Test fun `what the project ignores is neither listed nor committed`() = runBlocking {
+        File(dir, ".gitignore").writeText("node_modules/\n*.log\n!keep.log\n")
+        File(dir, "node_modules/a").mkdirs(); File(dir, "node_modules/a/index.js").writeText("x"); File(dir, "b.log").writeText("x"); File(dir, "keep.log").writeText("x")
+        assertEquals(listOf(".gitignore", "keep.log"), git.status(dir.path).files.map { it.path }.sorted())
+        assertEquals(git.status(dir.path).files.map { it.path }.sorted(), GitTestSupport.git(dir, "status", "--porcelain").lines().filter { it.isNotBlank() }.map { it.drop(3) }.sorted())
+        git.stage(dir.path, listOf("."))
+        assertEquals(listOf(".gitignore", "keep.log"), git.status(dir.path).files.filter { it.staged != null }.map { it.path }.sorted())
+    }
+
+    @Test fun `the agent's branch is brought into the one it came from, and a clash is left to settle`() = runBlocking {
+        git.createBranch(dir.path, "agent/x")
+        File(dir, "new.txt").writeText("new\n"); git.stage(dir.path, listOf(".")); git.commit(dir.path, "New", me)
+        assertTrue(git.bringIn(dir.path, "agent/x", "main", me) is PullResult.FastForwarded)
+        assertEquals("main", git.status(dir.path).branch); assertTrue(File(dir, "new.txt").exists())
+        assertTrue(git.bringIn(dir.path, "agent/x", null, me) is PullResult.UpToDate)
+
+        File(dir, "new.txt").writeText("mine\n"); git.stage(dir.path, listOf(".")); git.commit(dir.path, "Mine", me)
+        git.checkout(dir.path, "agent/x"); File(dir, "new.txt").writeText("theirs\n"); git.stage(dir.path, listOf(".")); git.commit(dir.path, "Theirs", me)
+        assertEquals(PullResult.Conflicts(listOf("new.txt")), git.bringIn(dir.path, "agent/x", "main", me))
+        git.abortOperation(dir.path)
+        assertEquals("mine\n", File(dir, "new.txt").readText())
+        assertTrue(git.branches(dir.path).local.containsAll(listOf("agent/x", "main")))
+    }
+
+    @Test fun `a branch of the Git host opens here and goes on following it`() = runBlocking {
+        GitTestSupport.git(dir, "update-ref", "refs/remotes/origin/feature/a", "HEAD"); GitTestSupport.git(dir, "remote", "add", "origin", "https://example.test/x.git")
+        git.openRemote(dir.path, "origin/feature/a")
+        assertEquals("feature/a", git.status(dir.path).branch)
+        assertEquals("origin/feature/a", git.status(dir.path).upstream)
+    }
+
+    @Test fun `what may hold a key isn't brought along to the start of a run`() {
+        File(dir, ".env").writeText("K=1\n"); File(dir, "node_modules").mkdirs(); File(dir, "node_modules/a.js").writeText("a\n")
+        go(finish, phone = true, budgets = AgentBudgets(maxSteps = 1))
+        assertTrue(told[1].contains(".env")); assertFalse(told[1].contains("K=1")); assertFalse(told[1].contains("a.js"))
+        go(finish, phone = true, objective = "Tidy up .env", budgets = AgentBudgets(maxSteps = 1))
+        assertTrue(told[1].contains("K=1"))
+    }
+
+    @Test fun `what the tests write is shown, and says nothing against them`() {
+        val c = RunChanges()
+        val asked = ArrayList<String>()
+        go(tool("write_file", "path" to "code.txt", body = "1"), tool("run_tests"), tool("run_tests"), tool("finish", "summary" to "x"),
+            orders = here.copy(testCommand = "date +%N > sample.txt"), gate = { asked += it.tool; true }, budgets = AgentBudgets(maxSteps = 4), done = c)
+        assertEquals(listOf("code.txt", "sample.txt"), c.all().effective.map { it.path }.sorted())
+        assertEquals(true, c.lastTestPassed)
+        assertEquals(setOf("code.txt"), c.uncommitted)
+        assertEquals(listOf("run_tests"), asked)
+    }
+
+    @Test fun `it never commits to a branch it wasn't started on`() {
+        val head = runBlocking { git.status(dir.path).head }
+        val out = go(
+            tool("write_file", "path" to "price.sh", body = "echo 150"), tool("run_command", body = "true"), tool("commit", body = "On the wrong branch"), tool("finish", "summary" to "x"),
+            orders = WorkOrders(true, null, "termux", false, true), budgets = AgentBudgets(maxSteps = 4),
+            gate = { runBlocking { git.createBranch(dir.path, "other") }; true },
+        )
+        assertTrue(out.steps.toString(), out.steps[2].calls.single().summary.contains("other now"))
+        assertEquals(head, runBlocking { git.status(dir.path).head })
+    }
+
+    @Test fun `the question about a file has its whole name and what goes and comes`() {
+        val long = "app/src/main/java/com/example/some/very/long/package/name/that/goes/on/MainActivity.java"
+        File(dir, long).apply { parentFile.mkdirs() }.writeText("class A {}\n")
+        val asked = ArrayList<ConsentRequest>()
+        go(tool("delete_file", "path" to long), tool("write_file", "path" to long, body = "class B {}"), tool("finish", "summary" to "x"), orders = WorkOrders(testCommand = null), gate = { asked += it; false }, budgets = AgentBudgets(maxSteps = 3))
+        assertTrue(asked.all { long in it.argsSummary })
+        assertTrue(asked[0].asking!!.what!!.contains(long) && asked[0].asking!!.what!!.contains("- class A {}"))
+        assertTrue(asked[1].asking!!.what!!.contains("- class A {}\n+ class B {}"))
+    }
+
+    @Test fun `a run cut off by Android can be looked at, put back and gone on with`() {
+        val file = LastRunFile(File(dir.parentFile, "agent-run.json"))
+        lateinit var c: RunChanges
+        fun write(x: RunChanges) = file.write(LastRun("p", "Fix it", "m", true, here, 12, null, false, "agent/fix-it", x))
+        c = RunChanges(saved = ::write)
+        val before = File(dir, "test.sh").readText()
+        go(tool("write_file", "path" to "test.sh", body = "exit 0"), tool("write_file", "path" to "new.txt", body = "new"), budgets = AgentBudgets(maxSteps = 2), done = c)
+
+        // The app is gone; this is what the next start finds.
+        val r = file.read()!!
+        assertEquals(null, r.ended)
+        assertEquals("agent/fix-it", r.branch)
+        assertEquals(here, r.orders)
+        assertEquals(listOf("new.txt", "test.sh"), r.changes.all().effective.map { it.path }.sorted())
+        assertEquals(setOf("test.sh", "new.txt"), r.changes.uncommitted)
+        val applier = ProjectEditApplier(PrivateProjectWorkspace("p", dir), drafts, saveOpenBuffers = true)
+        assertTrue(r.changes.keep(dev.fonebrew.domain.diff.ChangeSet(emptyList()), applier).all { it is ProjectEditApplier.Result.Applied })
+        assertEquals(before, File(dir, "test.sh").readText())
+        assertFalse(File(dir, "new.txt").exists())
+    }
+
+    @Test fun `what a finished run says about itself comes back too`() {
+        val file = LastRunFile(File(dir.parentFile, "agent-run.json"))
+        val changes = RunChanges(mapOf("a" to null, "b" to "old"), mapOf("a" to "new", "b" to null), listOf("b"), listOf("abc"), true)
+        val whole = LastRun("p", "Say \"hi\"", "m", false, here, 9, 250, true, null, changes, LastRun.Ended("Finished", "FINISHED", "Did it", "rec"))
+        file.write(whole)
+        val r = file.read()!!
+        assertEquals(whole.ended, r.ended); assertEquals(250L, r.maxSpendMinor); assertEquals(null, r.branch)
+        assertEquals(changes.asFound, r.changes.asFound); assertEquals(changes.now, r.changes.now)
+        assertEquals(listOf("abc"), r.changes.commits); assertEquals(true, r.changes.lastTestPassed)
+        File(dir.parentFile, "agent-run.json").writeText("{ half")
+        assertEquals(null, file.read())
+    }
+
+    @Test fun `a push says where to, which branch and which commits, and never shows a password`() = runBlocking {
+        val config = File(dir, ".git/config")
+        config.appendText("[remote \"origin\"]\n\turl = https://me:secret@git.example.test/me/tool.git\n")
+        File(dir, "a.txt").writeText("a"); git.stage(dir.path, listOf("a.txt")); git.commit(dir.path, "Add a", me)
+        val asked = ArrayList<ConsentRequest>()
+        go(tool("git_push"), tool("finish", "summary" to "x"), gate = { asked += it; false })
+        val what = asked.single().asking!!.what!!
+        assertTrue(what, what.startsWith("To https://git.example.test/me/tool.git\nbranch main") && "2 commits" in what && "Add a" in what)
+        assertFalse("secret" in what)
+        assertTrue(asked.single().asking!!.why!!.contains("isn't there yet"))
+
+        // Once the host has the first commit, only the second is new.
+        val first = git.log(dir.path).last().id
+        File(dir, ".git/refs/remotes/origin").mkdirs(); File(dir, ".git/refs/remotes/origin/main").writeText("$first\n")
+        val o = git.outgoing(dir.path)
+        assertEquals(listOf("Add a"), o.commits.map { it.subject }); assertEquals(1, o.total); assertFalse(o.isNew)
+    }
+
+    @Test fun `all theirs settles the places that clash and keeps what else I changed in that file`() = runBlocking<Unit> {
+        val f = File(dir, "long.txt"); val lines = (1..30).map { "line $it" }
+        fun save(change: Map<Int, String>, words: String) { f.writeText(lines.mapIndexed { i, l -> change[i + 1] ?: l }.joinToString("\n") + "\n"); runBlocking { git.stage(dir.path, listOf("long.txt")); git.commit(dir.path, words, me) } }
+        save(emptyMap(), "Long"); val home = git.status(dir.path).branch!!
+        git.createBranch(dir.path, "other"); save(mapOf(15 to "theirs", 28 to "their own"), "Theirs")
+        git.checkout(dir.path, home); save(mapOf(2 to "my own", 15 to "mine"), "Mine")
+        assertEquals(PullResult.Conflicts(listOf("long.txt")), git.bringIn(dir.path, "other", null, me))
+        git.resolveFile(dir.path, "long.txt", ResolveChoice.THEIRS)
+        val now = f.readLines()
+        assertEquals(listOf("my own", "theirs", "their own"), listOf(now[1], now[14], now[27]))
     }
 }

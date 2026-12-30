@@ -84,7 +84,8 @@ class GuardedLauncher(
     suspend fun preflight(req: LaunchRequest): Preflight = classify(authority.evaluate(objectId(req), req.target, req.source)).first
 
     suspend fun launch(req: LaunchRequest, confirmation: Confirmation? = null): Launch {
-        val (pre, grantId) = classify(authority.evaluate(objectId(req), req.target, req.source))
+        // It is written down before anything runs. Where that can't be done, nothing runs.
+        val (pre, grantId) = try { classify(authority.evaluate(objectId(req), req.target, req.source)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return Launch.Unavailable(dev.fonebrew.domain.net.Trouble.of(e, "Your permission couldn't be looked up. Try again.")) }
         when (pre) {
             Preflight.Allowed -> Unit
             is Preflight.NeedsConfirmation -> if (confirmation?.promptRef != pre.promptRef) return Launch.Refused(pre)
@@ -101,12 +102,16 @@ class GuardedLauncher(
         return try {
             val handle = provider.start(provider.prepare(request))
             // the launcher records the receipt itself: a caller that stops listening cannot lose it
-            scope.launch { provider.observe(handle).collect { if (it is ExecutionEvent.ReceiptReady) receipts.persist(it.receipt) } }
+            scope.launch { provider.observe(handle).collect { if (it is ExecutionEvent.ReceiptReady) runCatching { receipts.persist(it.receipt) } } }
             Launch.Started(handle, provider)
         } catch (e: IllegalStateException) {
             Launch.Unavailable(e.message ?: "the runtime is not ready")
         } catch (e: IllegalArgumentException) {
             Launch.Unavailable(e.message ?: "the request was refused by the runtime")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) {
+            // A machine that is off, or doesn't let you in, is an answer and not the end of the app.
+            Launch.Unavailable(dev.fonebrew.domain.net.Trouble.of(e, "${req.target.label} can't be reached. Try again."))
         }
     }
 

@@ -535,7 +535,7 @@ evidence only; nothing here has been used on a phone.
   stage/unstage/discard, commit (never under an invented identity), branches, fetch/pull/push. A pull that
   **diverges merges**: clean → merge commit; conflicting → a conflict state in `.git` (ours/theirs/base per
   region, whole-file or per-region choices, continue, abort) that survives process death.
-- **Access** (`GitAccessStore`, Keystore-encrypted): HTTPS logins per exact host, SSH private keys (paste;
+- **Access** (`GitAccessStore`, Keystore-encrypted): HTTPS logins per exact host (and port, when one is given), SSH private keys (paste;
   optionally bound to hosts), commit identity. SSH host keys are trusted only when pinned in the existing
   known-hosts record; an unknown or **changed** key is refused and shown with its fingerprint(s) for the user
   to decide — no credential is sent before that.
@@ -568,8 +568,8 @@ Status of everything below: **implemented_unverified** (JVM with a real POSIX sh
 - **Termux layer** (`domain/runtime/termux`): paths normalised against the known Termux prefix (no `eval`, `$PREFIX`/`~` expanded by us), argv-safe job protocol, collision-proof correlation (128-bit ids + nonce, PendingIntent made unique by data URI and counter), the plugin's `err` channel (Activity.RESULT_OK == -1 means the plugin ran) kept separate from the command's exit status.
 - **Providers**: `TermuxExecutionProvider` (live output, confirmed cancel, unknown-not-failed, reattach after app restart via `RunJournal`) and a rewritten `LocalProcessExecutionProvider` (Android shell, drain-while-running, bounded spool, confirmed cancel).
 - **One guarded launch path** (`GuardedLauncher`): authority is evaluated at every dispatch under the caller's own principal; agent and Loops are separate from the user; watched targets start only with a confirmation for the exact prompt just issued; receipts are persisted by the launcher. A source-scan test keeps screens from starting Termux or providers directly.
-- **Develop → Audit → Run** (`RunPanel`): pick This phone / Termux / SSH / CI, pick a project, run in its files, live output, stop, write-back summary, reattach to recent runs. `Allow the agent here` / `Allow Loops here` are explicit and per target.
-- **Agent/Loop**: `run_command` as an agent tool (per-call consent + the agent's own grant) and as a Loop tool (`ToolSideEffect.EXECUTE`: listed on the run-start sheet, needs the Loops grant). Command output is delimited as untrusted data.
+- **Develop → Audit → Run** (`RunPanel`): pick This phone / Termux / SSH / CI, pick a project, run in its files, live output, stop, write-back summary, reattach to recent runs. `Allow the agent` is explicit and per target, and lasts a day. A Loop's commands are allowed one by one, where the Loop is started or given a time.
+- **Agent/Loop**: `run_command` as an agent tool (per-call consent + the agent's own grant) and as a Loop tool (`ToolSideEffect.EXECUTE`: listed whole on the run-start sheet; the yes is kept per loop and per exact command, project and place in `LoopCommandYes`, and checked before the first step). Command output is delimited as untrusted data.
 - **Recipes**: Python (venv + native package), TypeScript (build/test/serve + in-app loopback preview), C, Rust — with fixture projects under `assets/recipes/`; toolchain state lives in a per-project directory (`$FONEBREW_ENV`) that survives re-mirroring.
 - **Persisted state**: run journal, drafts and project list are versioned JSON files with tolerant readers; Room is unchanged (v11 on main and on the merge), so there is no migration in this wave.
 - **Ported compile-only** (no new work): Kindle setup, Workdeck. Dropped from the donor and recorded in PROGRESS: SAF mirror, workspace handoff/coordinator, Windows-compat bridge, browser harness.
@@ -620,3 +620,205 @@ Suggested names, tags and groups; incognito chats; a most-it-may-spend for one c
 owner's order; versions side by side with a note on what a branch came to; picking up after Android closes the app; and
 how sure a cloud model was, where it says. What each does and the defaults taken: `docs/design/chats-completion.md`.
 Checked on the JVM and the CI emulator with a stand-in model; a real phone, a real local model and real providers are owner-verified.
+
+## 21. After the strict review (2026-12-30)
+
+- **Android's limit on background work.** Android 15 gives an app about six hours a day of it. Running out now pauses
+  downloads, loops and the agent, says so, and goes on when the app is next open. Waiting for a yes lets go after ten minutes.
+- **The agent's run outlives the app.** Its last run, its changes and its record are in `projects/agent-run.json`, so
+  they can still be looked at and kept, and a run that was cut off can go on.
+- **What the agent only suggests outlives the page and the app** (`data/AgentWork.kt`, `data/ProjectSuggestions.kt`). It waits in
+  `agent/suggestion.json` and `projects/suggestions/`, and each file has to read as the agent read it before anything is written or sent.
+- **The Agent tab keeps the spending rule** of projects and loops: a cloud run needs a limit, or "No limit" said.
+- **An image is made by whoever the line above the box names.** A provider has to be picked, and its images carry the cloud mark.
+- **Questions show the whole answer.** A push shows the address, branch and commits, and a repeated question says why.
+- **Tests on this phone alone** run inside Fonebrew with its reach, so changed code is asked about before each run.
+- **A project saves to a file and opens from one** (`domain/project/ProjectZip.kt`), history included. Hooks, programs
+  named in settings and sign-ins never come in with it. The copy of everything else says which projects it left out.
+- **Setting up Termux** is led step by step (`domain/runtime/termux/TermuxSetup.kt`). Before this nothing asked for the permission.
+- **The two store texts are one text**, held together by `StoreTextTest`.
+
+A second strict reading found twelve more, all fixed: images say when they go to a provider and one is picked; the Agent tab
+keeps to a spending limit; suggestions are kept on disk; what a project had installed in Termux stays for the next run; a server
+at home works over http, and only there; chats aren't sent to a repository others can read without asking; a copy holds
+everything a person made (`CopyHoldsEverythingTest`); everything the agent changed can be put back at once, what commands
+changed is in the review (`CommandTraces`), and it commits only on its own branch; a chat no longer cuts the agent off or
+answers for it with another model (`LoadedModelSlot.withModel`). Projects now keep to their `.gitignore`.
+
+A third reading found nine more, fixed as well: no piece of an answer is lost when the screen is busy, and what had come stays when
+one breaks off; several models at once include a cloud one only when it was turned on, and say so; prices are for a million
+tokens with decimals and limits follow the currency; a model file can be added from the phone; one guard keeps every service's
+start and stop in order; a loop's commands are allowed one by one and the yes is kept; a cloud model gets a file that may hold a
+key only after a yes (`PrivateFiles`); the agent's branch can be brought into yours, and a branch of the Git host opened.
+
+A fourth reading, mostly of older parts, found eight. Fixed: SSH uses the app's own cryptography, because Android's lacks what
+today's servers ask for (`SshSecurity`); a copied chat opens at its end; words in the box survive a share, a refused send and a
+restart; a shared picture is attached; photos are turned upright before anything reads them; a remote terminal that ends says so
+and hangs up; search knows the names chats were given and opens the branch that holds the words. Left for the owner: whether a
+chat can be deleted. Archived chats now say what archiving doesn't do.
+
+A fifth reading found six, fixed: the check for keys knows the shapes services give out and settings without quotes, and says so when
+nobody can be asked (`KeyShapes`, `PrivateFiles`); Stop ends a summary; a 3D object a service is still making is looked for again
+instead of being given up (`Object3dProviderStore.Making`); builds on a Git host start any workflow that may be started by hand,
+not only one that takes the app's mark; the terminal has the keys a phone lacks; a paused download is over before it goes on, and
+what arrives is checked against the host's fingerprint where there is one.
+
+A sixth reading found four, fixed: a summary that fails leaves an excerpt again, while a stopped one still starts nothing
+(`SummaryRoom` keeps it to what the model can read); an answer that ended at its length, at the edge of what the model holds or
+under a provider's own rules is kept and says so (`GeneratedToken.cut`, `CutShort`), and one with no words is an error; deleting
+a project names the new files nobody committed (`OnlyHere`); and what changed in a file can be read before it is committed or
+dropped (`ProjectGit.changeOf`). With them: a question put differently has its documents back, reading done for loops and search
+is in the usage record, suggested loops outlive a look elsewhere, a refused commit keeps its message, and what a command prints
+is looked through for keys before a cloud model sees it.
+
+A seventh reading found seven, fixed: stopping a model on this phone never holds the screen up, ends inside a batch, and the next
+answer waits until the last one has let go (`LlamaCppEngine`, `llama_jni.cpp`); OpenAI's own models are asked in the words they
+take, and a server that refuses how it was asked is asked plainly (`AskingStyle`); a picture or object made in a chat no longer
+goes out as an empty message (`forModel`); trying again asks whoever answered, never the text model for a picture; only the
+newest three snapshots of what a model had read stay, and none when room is short (`KvCacheStore`); two voices never share a
+name; pictures and 3D objects have ways out of the app (`MadeFiles`).
+
+An eighth reading, by two readers with half the app each, found twelve, fixed: the lens in the Git host browser reads with a model
+on this phone or not at all, since it reads as it is moved; what is written there is committed on every kind of host, only over the
+version that was opened, and is asked about before it is lost (`GitFileCommit`); a prompt never starts from a snapshot's memory with
+the last run's words beside it (`llama_jni.cpp`); the next question is asked with what several voices said (`Voices`); a chat is
+shortened with its last four messages word for word, shows how far it is and can be stopped; a provider that doesn't say how much
+its models read isn't taken for a small one; what Gemini thinks first is counted; loops are sent when asked and say how it went;
+builds of a private repository are fetched with its token, which goes to that host alone; and a file a run made and took away again
+doesn't stand in the way of its commit. With them: a lock left by an app that was closed is taken away, keys with a passphrase work
+for SSH, a clone goes on in the background, half a saved file is removed, and deleting a model is asked about.
+
+A ninth reading found nothing critical and five serious faults, fixed: a cloud service that streams `"content":null` no longer puts
+the word null in an answer (`JsonWords`); somebody whose only model is in the cloud is offered it by name at every start, and "Use my
+own key" opens the place where a key goes in; a text too long for the model is called that, with a way on that works; a Termux run is
+remembered with what was copied for it, so its files come back also after Android closed the app (`AwayRuns`, `ProjectRunner.takeUp`);
+and switching or closing a terminal where something runs asks first. With them: loops changed on two phones both stay
+(`LoopSync.move`), one project inside another that can't be reached doesn't undo a clone, a list of builds says why it is empty,
+Stop also stops the command the agent is waiting for, a pull without a name set doesn't start, putting an agent's changes away is
+asked about, publishing goes on when its page is left, downloads that were under way show again after a restart, and the floating
+bubble carries Fonebrew's own mark.
+
+A tenth reading found nothing critical and six serious faults, fixed: a command on a machine reached over SSH runs once, however
+many look on, and a lost connection says that it isn't known how it ended (`SshExecutionProvider`); two phones that meet for the
+first time keep both versions of a loop, except where one has only what came with the app; a Termux run that ended by itself while
+the app was closed is not called timed out; what can't come back from Termux stays there for a day, and it is said where; and a
+chat that is too long is offered the way on that works, which goes away once it was taken. With them: "Ask again" asks all the
+voices again, stopped answers count towards a month's limit, a picture that may have been paid for isn't asked for twice without a
+word, commits name the files that Git ignores, and tests an agent runs have half an hour.
+
+An eleventh reading found nothing critical and six serious faults, fixed: a swipe or a drag no longer writes an older version of a
+to-do back (`TaskStore.change`); while a service still makes a 3D object, Fonebrew offers to look and not to ask, and pay, again; a
+machine that can't be reached over SSH is an answer and not the end of the app; a loop brought in from the Git host while it was
+open in the editor is saved beside, never over (`KeptDraft.base`); "All mine" and "All theirs" settle the places that clash and
+leave the rest of the file; and a project inside a project that couldn't be cloned keeps its empty folder, is named, and can be
+fetched later. With them: deleting a to-do can be undone, Tidy up doesn't call a chat tidy that nobody read, and a Termux run says
+which files it didn't have.
+
+A twelfth reading found nothing critical, nothing serious in the chats and two serious faults in the projects, fixed: what was
+changed or committed inside a project within a project (a Git submodule) is said wherever the project says how it stands, and before
+it is deleted (`ProjectStatus.inner`), and a pull or another branch brings such projects along, except one with work of its own
+(`ProjectGit.innerFollow`); a workflow run that can't start says which of the reasons it is, and Gitea, where every run was refused,
+isn't offered. Also: a run started from the Run panel goes on when its page is left; putting everything back leaves an empty file
+empty; a refused sign-in, an unknown machine and a machine whose key changed each say so; asking again about a photo needs a model
+that sees; a 3D object or a picture that the phone has no room for is said to be made and not kept, and never half kept; shortening
+reads a message that is too long by its beginning and end, and leaves one alone that no model shortened; a copy of a chat brings what
+several voices said; tidying up no longer pays twice for a chat and goes on past those it had nothing for.
+
+A thirteenth reading found nothing critical, one serious fault in the chats and three in the projects, fixed: a second try that comes
+to nothing (no network, a refused key, Stop) goes back to the first answer and no longer hides it; a terminal that is still
+connecting can be left for another without locking; a branch with a submodule can be left and opened again, or brought in, and a
+submodule's files can't be put in as the outer project's own; and what the Run panel started goes on, and stays to be seen, when its
+page is left (`PanelRun`). Also: a clash over a submodule's version can be settled; the agent hears which inner projects didn't
+follow; Stop in the middle of a switch shows the branch that is open; a copy of a shortened chat is short as well (`CopiedRun`); the
+3D service is named and can be picked; and a failed download says that Delete takes what arrived.
+
+A fourteenth reading found nothing critical and two serious faults, fixed: on a full phone the search index waits for the next change
+and no longer closes the app, and connecting a Git host, or opening its builds, without a connection or with a mistyped address says
+so and no longer closes it either. Also: a search for several words finds each of them in the chat it opens; "Try again" on a command
+asks first and stays in its chat; a video that isn't started leaves nothing behind; a run that can't be heard any more can be let go;
+a loop that ran by itself says why it stopped; a loop that couldn't be kept keeps its draft; and flashing a board goes on when its
+page is left. Left as they are: a loop's spending is entered when the run ends, so one that Android cuts off is missing from the
+totals, and a scheduled loop that reads a page asks for its yes each time.
+
+A fifteenth reading found nothing critical and five serious faults, fixed. Four of them came from a full phone or a stopped job: an
+answer that arrives when there is no room to keep it waits, comes back once there is, and isn't asked for or paid for twice; whatever
+else can't be written down on a full phone is said and no longer closes the app; a run that can't be written down doesn't start, and
+says so; and deleting a half-made copy of a project, or emptying the trash, never follows a link out of it. A 3D object that is made
+but can't be kept is fetched again from its service for nothing. Also: a loop that couldn't be kept says so on its page; flashing a
+board and publishing changes show how they stand when their page is opened again; a machine's door number is checked before it is
+kept; the question about a machine's key names the machine, and belongs only to the connection that asked it; a name with a backslash
+is refused; and finding in a chat starts again when another chat comes up.
+
+A sixteenth reading found nothing critical and four serious faults, all older than the last fixes, and fixed: a new chat is answered as
+Settings says at once, and a chat that is opened is answered as it was, so several models never carry over into another chat;
+"Compiled" and "Uploaded" are said only when the tool ended well, and `~/` works in a path on another machine; the address a Git host
+gives for SSH (`git@host:you/repo.git`) is taken; and after a run in Termux the panel says what became of the files. Also: a text file
+shared from another app is read in; opening a picture opens its chat afresh; loops that couldn't be kept say so where one looks; a full
+phone is no longer called a broken connection during a clone; a deleted project takes the agent's last run with it; where a change was
+published is still there after its page was left; a zip made on a Mac is one project; and saying no to a machine's key says that.
+
+A seventeenth reading found nothing critical and five serious faults, fixed: a loop that waits for a yes no longer holds up the times
+of the others; a project from one's own machine over SSH (`you@host:folder/repo`) can be pulled and pushed again after it was cloned;
+signing in by SSH key says what is wrong with the key and never asks for a token; a file on a Git host that isn't UTF-8 text, or is too
+large for the host to send its words, isn't opened, because saving it would have damaged it; and after "Close all" the terminal says
+that it was closed. Also: a chat answered by several stays so after their answers were put together; a paid service picked for an
+object isn't taken into another chat; a shared file is held to the same check as a shared picture; the sentence about locked screens
+says what the phone's own setting decides; a command on another machine can be started only once at a time; emptying a file on a Git
+host leaves it there, empty; and a wrong passphrase isn't blamed on the server.
+
+For the eighteenth reading there were five readers with one part each, who went deeper. They found two critical and eleven serious faults, all of
+them old, and all fixed. Critical: what the crash screen's Reset set aside was deleted at the second start after it; now it stays, is
+offered at the next start and under Settings, and goes only when somebody says so (`SetAside`). And the end of a test's output that
+somebody kept from the cloud could still reach the model by way of its next edit. Serious: a search with "or" in brackets closed the
+app; the four loops every install starts with didn't do what they say, because a fork ran one branch and rounds weren't counted; voice
+mode could listen while it showed that it was muted; built-in loops that somebody had changed didn't come back from a copy; the agent
+got the middle of a long log in place of its end; publishing to GitHub took a script's right to run; a change that arrived in part was
+called not published; words shared from another app were lost when the app had been closed; an SSH key that was saved again was never
+used; an expired token in Settings stood in the way of a good one under Git access; and an http address was called a connection fault.
+The smaller ones: pictures and objects no longer change who answers, a video can be asked for again, a paused download keeps saying
+how much is there, a commit message survives a look at the files, the trash writes its note before it takes a file, half-made projects
+are cleaned up, a merge settled by hand can be taken as it is, and command logs that nothing read are no longer kept.
+
+The nineteenth reading, again five readers, found one critical and thirteen serious faults, all of them fixed. Critical: after a reset,
+"Restore" on the crash screen put the old data back and deleted whatever had been made since. Everything a reset sets aside is now moved
+out of that screen's reach at the next start, a second reset no longer hides the first, and the screen's words say what happens. Serious,
+in loops: a new step was joined on after the end, the map could not be moved, a connection could not be removed, a loop could be timed with
+no purpose, and every step read the whole transcript, which outgrew models on the phone (`LoopTranscript`, `MapSight`). Serious, in runs and
+Git: Stop ended only the first process of a command (`ProcessTree`), a note that didn't fit on a full phone made a finished publish read as
+failed, a clash in an ignored but tracked file could not be settled, and a branch that became a folder stopped every fetch. Serious, in chats:
+what a model thought was missing from the chat's limit, "Let this phone choose" measured what would not be sent, and words that waited for that
+choice were lost when Android closed the app. The smaller ones: a stopped answer that had said nothing yet is entered with what it cost, a model
+that can't see is told that a photo was there, tool output is looked through for keys before a cloud step reads it, half-made clones are cleared,
+and a first push to a repository that isn't empty says so.
+
+The twentieth reading, one reader for what had just changed and one for the first week of an ordinary owner, found nothing critical, one
+serious fault and six small ones, all fixed. Serious: after one photo in a chat, "Let this phone choose" no longer offered the phone. The
+small ones: the line beside a clone or a pull showed names out of the code (`TransferWords`), a document picked and not sent was gone after a
+look at another chat, a sum-up wasn't kept going when the app was left, a photo was passed over without a word when a 3D object was made, a
+notice could stay up, and a branch that was merged and deleted at the host was called never pushed.
+
+A twenty-first, short reading looked at those fixes and at the pages the last one had left out. It found the fixes sound, and two serious and six
+small faults elsewhere, all fixed. Serious: the Agent page, opened again while a cloud model worked, named the model on the phone and a cost of
+nothing; and a loop with Hindi, Persian or a joined emoji in it was saved to a file that no phone would open, while a key in it went out
+unmentioned (`LoopPackageCodec.notToShare`). The small ones: a typed command was replaced by a guessed one, an incognito answer longer than the
+screen couldn't be read as it came, a theme on a full phone closed the app, every letter typed on the Agent page asked the Git host again, and two
+sentences about saving chats to a Git host said too little.
+
+A twenty-second reading looked at that change and at Settings, to-dos, the library and the builds page. It found the change sound, and two
+serious and six small faults, all fixed. Serious: a GitHub account that hides its address had its commits signed with the word null, because
+that is what Android makes of an empty answer (everything a Git host says is now read with `words`, and without an address the host signs with the
+token's owner); and a free allowance was told by a model's name, so a paid one could be booked as free and a free one be locked out
+(`FreeTierMatch` goes by the server alone). The small ones: a typed command stays with its project, a build that broke off can be fetched again,
+yesterday's count is gone in the morning, to-dos out of a copy can be moved, a repository picked with another token isn't kept, and a removed model
+isn't shown as a row of letters.
+
+A twenty-third reading found the change before it sound, and two serious faults in places it left alone: services that had moved on. OpenAI and Google have
+shut the picture models Fonebrew came with, so one added in Settings could only fail; both have a current one now, Google's asked through
+`generateContent`, and one added before is moved to it (`ImageProvider.brought`). Stability closed its picture service on 10 December 2026 and Comfy runs
+its models with a key of its own, so the old one says so and its key is never sent there. Tripo was asked at Meshy's paths; it has its own address and
+words now, and Meshy is asked in the shape that goes on after March 2027. Both make the shape without colours, and a text too long for them is
+refused before it is sent. Small ones: a quick model on this phone (SDXL-Turbo) draws in 4 steps without guidance, a half download the host no longer
+accepts starts again, a loop that failed says so on the watch, the speed test says that it ends an answer, and flashing a board says that nothing was
+read back. None of the services has been asked with a real key.
+
+Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

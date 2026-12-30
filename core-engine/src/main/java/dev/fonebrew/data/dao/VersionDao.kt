@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import dev.fonebrew.data.entity.VersionEntity
 import kotlinx.coroutines.flow.Flow
@@ -29,4 +30,8 @@ interface VersionDao {
 
     @Query("SELECT * FROM versions")
     fun observeAll(): Flow<List<VersionEntity>>
+
+    /** All of them or none, in one transaction. */
+    @Transaction
+    suspend fun insertAll(rows: List<VersionEntity>) = rows.forEach { insert(it) }
 }

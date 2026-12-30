@@ -112,10 +112,17 @@ class ImagesViewModel(
         _selected.update { it + SD_LOCAL_ID }
     }
 
-    fun downloadSdModel(url: String) {
+    fun downloadSdModel(url: String, sizeBytes: Long? = null) {
         val name = url.substringBefore('?').substringAfterLast('/').ifBlank { "sd-model.safetensors" }
-        downloadCenter.enqueue("sd:$name", url, name, sdDownloader)
+        downloadCenter.enqueue("sd:$name", url, name, sdDownloader, sizeBytes)
     }
+
+    fun downloadOwnSdModel(at: dev.fonebrew.domain.model.OwnModel.Address.Found) =
+        downloadCenter.enqueue(OWN + at.fileName, at.url, at.fileName, sdDownloader)
+
+    /** Brings in a file the person picked. Returns why it can't be, or null when it is on its way. */
+    suspend fun bringFile(uri: android.net.Uri): String? =
+        dev.fonebrew.data.PickedModels.bring(getApplication<Application>(), uri, OWN, downloadCenter, sdDownloader, sdModels.value.map { it.name })
 
     fun deleteSdModel(model: LocalModel) = sdModelStore.delete(model)
 
@@ -139,9 +146,9 @@ class ImagesViewModel(
             viewModelScope.launch {
                 val key = providerStore.apiKey(p.id) ?: return@launch
                 val engine = ImageEngineFactory.create(p, key, imageStore)
-                runCatching { engine.generate(text, ImageParams()) }
+                runCatching { dev.fonebrew.domain.net.paidFor(p.displayName) { engine.generate(text, ImageParams()) } }
                     .onSuccess { setTile(p.id) { t -> t.copy(generating = false, path = it) }; refreshGallery() }
-                    .onFailure { setTile(p.id) { t -> t.copy(generating = false, error = it.message ?: "failed") } }
+                    .onFailure { setTile(p.id) { t -> t.copy(generating = false, error = dev.fonebrew.domain.net.Trouble.of(it, "The picture couldn't be made. Try again.")) } }
             }
         }
 
@@ -149,12 +156,15 @@ class ImagesViewModel(
         if (sdSelected) {
             val modelPath = _selectedSdPath.value!!
             viewModelScope.launch {
+                engineProvider.makingPicture(true)
+                try {
                 engineProvider.unloadLocalModel()
                 val engine = SdImageEngine(modelPath, imageStore)
-                runCatching { engine.generate(text, ImageParams(size = 512, steps = 20)) }
+                runCatching { engine.generate(text, ImageParams.onPhone(modelPath)) }
                     .onSuccess { setTile(SD_LOCAL_ID) { t -> t.copy(generating = false, path = it) }; refreshGallery() }
-                    .onFailure { setTile(SD_LOCAL_ID) { t -> t.copy(generating = false, error = it.message ?: "failed") } }
+                    .onFailure { setTile(SD_LOCAL_ID) { t -> t.copy(generating = false, error = dev.fonebrew.domain.net.Trouble.of(it, "The picture couldn't be made. Try again.")) } }
                 engine.release()
+                } finally { engineProvider.makingPicture(false) }
             }
         }
     }
@@ -174,6 +184,9 @@ class ImagesViewModel(
     }
 
     companion object {
+        /** What the id of a model of one's own begins with, downloaded or copied. */
+        const val OWN = "sd-own:"
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as FonebrewApp

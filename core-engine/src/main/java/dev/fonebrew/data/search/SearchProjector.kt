@@ -92,6 +92,8 @@ object SearchProjector {
         projects: Map<String, String>,
         ledgerByConversation: Map<String, List<LedgerEntry>>,
         markersByRoot: Map<String, List<ThreadMarker>> = emptyMap(),
+        /** What people called their chats, by root. */
+        names: Map<String, String> = emptyMap(),
     ): List<Row> =
         Conversations.summarize(tree).map { summary ->
             projectOne(
@@ -102,6 +104,7 @@ object SearchProjector {
                 projectId = projects[summary.rootId],
                 ledgerEntries = ledgerByConversation[summary.rootId].orEmpty(),
                 markers = markersByRoot[summary.rootId].orEmpty(),
+                name = names[summary.rootId],
             )
         }
 
@@ -113,6 +116,7 @@ object SearchProjector {
         projectId: String?,
         ledgerEntries: List<LedgerEntry>,
         markers: List<ThreadMarker>,
+        name: String?,
     ): Row {
         // THREAD_TOPOLOGY_PLAN.md WP6: the same LINEAGE_SRC-payload parse ThreadChains uses for
         // mega-thread stitching, reused here rather than re-decoded — one JSON shape, one reader.
@@ -122,7 +126,7 @@ object SearchProjector {
         val bodyRaw = nodes.joinToString("\n\n") { it.content }.trim()
         val snippetRaw = (nodes.firstOrNull { it.role == Role.ASSISTANT } ?: nodes.firstOrNull { it.role == Role.USER })
             ?.content?.take(SNIPPET_CHARS).orEmpty()
-        val titleRaw = summary.title
+        val titleRaw = name?.takeIf { it.isNotBlank() } ?: summary.title
 
         return Row(
             convId = summary.rootId,

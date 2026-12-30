@@ -23,6 +23,9 @@ class DelegationStore(private val dao: DelegationEventDao) {
 
     val delegations: Flow<List<DelegationEvent>> = dao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
+    /** Adds what a copy brought. Only what isn't here yet may be in [list]. */
+    suspend fun bringIn(list: List<DelegationEvent>) = dao.insertAll(list.map { it.toEntity() })
+
     suspend fun forRoot(rootId: String): List<DelegationEvent> = dao.forRoot(rootId).map { it.toDomain() }
 
     /** Records a new delegation at the moment a "choose for me" surface acts. */

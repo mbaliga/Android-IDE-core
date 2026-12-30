@@ -2,17 +2,24 @@
 package dev.fonebrew.ui.loops
 
 import dev.fonebrew.contracts.loops.SideEffectClass
+import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.loop.ConditionSyntax
 import dev.fonebrew.domain.loop.GraphRunner
 import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.LoopCondition
 import dev.fonebrew.domain.loop.LoopProvenance
+import dev.fonebrew.domain.loop.RoundCount
 import dev.fonebrew.domain.loop.StepPricing
 import dev.fonebrew.domain.loop.ToolSideEffect
 import dev.fonebrew.domain.loop.ToolWords
 
+/** One way between two steps, as the sheet of either of them lists it. [canChange] is false where nothing decides when it is taken. */
+internal data class StepWay(val edge: LoopEdge, val words: String, val canChange: Boolean)
+
 /** What the loop pages say, kept apart from them so that it can be tested. */
 internal object LoopWords {
+    /** What a fork is, where a choice would say that it is one. */
+    const val ALL_OF_THESE = "All of these"
 
     /** Why a run ended, from the runner's own note. */
     fun ended(reason: String): String = when {
@@ -30,6 +37,7 @@ internal object LoopWords {
         reason.startsWith("missing params:") -> "Not run. It still needs ${reason.removePrefix("missing params:").trim()}"
         reason.startsWith(GraphRunner.OFF_COURSE) -> "Left its course: ${reason.removePrefix(GraphRunner.OFF_COURSE).trim()}"
         reason.startsWith(GraphRunner.REFUSED) -> "You said no to ${reason.removePrefix(GraphRunner.REFUSED).trim()}"
+        reason.startsWith(GraphRunner.KEPT_HERE) -> "Stopped. What ${reason.removePrefix(GraphRunner.KEPT_HERE).trim()} gave back may hold a key or a password, and nobody was there to say whether the cloud may read it"
         reason.startsWith("tool error") -> "A step failed" + reason.substringAfter(": ", "").let { if (it.isEmpty()) "" else ": $it" }
         else -> reason.replaceFirstChar { it.uppercase() }
     }
@@ -87,17 +95,28 @@ internal object LoopWords {
         else -> label.trim()
     }
 
-    /** When a way out of a choice is taken, by its name and its test. */
-    fun way(label: String?, condition: String?): String {
+    /** When a way out of a choice is taken, by its name and its test. [counts] is false where a run doesn't count by the test, whatever it looks like. */
+    fun way(label: String?, condition: String?, counts: Boolean = true): String {
         if (!condition.isNullOrBlank()) {
-            val c = ConditionSyntax.parse(condition) ?: return "when nothing else fits. Its own test, “$condition”, can't be checked"
+            if (counts) RoundCount.parse(condition)?.let { return counted(it) }
+            val c = ConditionSyntax.parse(condition) ?: return "${named(label)}. Its own test, “$condition”, can't be checked"
             return "when ${test(c)}"
         }
+        return named(label)
+    }
+
+    private fun named(label: String?): String {
         return when (label?.trim()?.lowercase()) {
             "approve", "approved", "yes" -> "when the answer is approved"
             "refine", "reject", "no" -> "when the answer isn't approved"
             else -> "when nothing else fits"
         }
+    }
+
+    /** A way out that goes by how often the loop has been round. */
+    private fun counted(c: RoundCount): String {
+        val times = when (val n = c.limit.toIntOrNull()) { null -> "as often as “${c.limit}” says"; 1 -> "once"; 2 -> "twice"; else -> "$n times" }
+        return if (c.again) "until it has gone round $times" else "when it has gone round $times"
     }
 
     /** Where a loop opened from a file came from, and what its signature is worth now. [who] names a key. */
@@ -116,11 +135,25 @@ internal object LoopWords {
         "Made from ${start["source"] ?: "a document"} by $by" + start["distilledOn"]?.let { " on $it" }.orEmpty() + ". Read the steps before you run it."
     }
 
-    /** What comes before and after a step, one line each. */
-    fun connections(id: String, edges: List<LoopEdge>, nameOf: (String) -> String): List<String> =
-        edges.filter { it.to == id }.map { "After ${nameOf(it.from)}" + whenOf(it) } + edges.filter { it.from == id }.map { "Then ${nameOf(it.to)}" + whenOf(it) }
+    /** What comes before and after a step, one line each. [given] is what the loop's start keeps, where a limit on rounds can be. */
+    fun ways(id: String, edges: List<LoopEdge>, given: Map<String, String>, kindOf: (String) -> BpmnNodeKind?, nameOf: (String) -> String): List<StepWay> {
+        fun line(e: LoopEdge, words: String): StepWay {
+            val beside = edges.filter { it.from == e.from }
+            // A fork takes all of its ways, so there is no when.
+            if (kindOf(e.from) == BpmnNodeKind.PARALLEL_GATEWAY) return StepWay(e, words, canChange = false)
+            val plain = e.label == null && e.condition == null
+            return StepWay(
+                e, if (plain) words else "$words, ${way(e.label, e.condition, RoundCount.counts(e.condition, beside.map { it.condition }, given))}",
+                canChange = !plain || beside.size > 1 || kindOf(e.from)?.name?.contains("GATEWAY") == true,
+            )
+        }
+        return edges.filter { it.to == id && it.from != id }.map { line(it, "After ${nameOf(it.from)}") } + edges.filter { it.from == id }.map { line(it, "Then ${nameOf(it.to)}") }
+    }
 
-    private fun whenOf(e: LoopEdge) = if (e.label == null && e.condition == null) "" else ", ${way(e.label, e.condition)}"
+    /** What a run does with several ways on that are all for when nothing else fits. */
+    fun neverTaken(from: String, taken: String, never: List<String>, opens: Boolean = true): String =
+        "$from leads to ${ToolWords.list(listOf(taken) + never)}, but a run only ever goes to $taken. " +
+            "Open ${if (opens) from else never.first()} to remove a way, or to say when ${if (never.size == 1) "each of the two" else "each of them"} is taken."
 
     /** What deleting a step takes with it, and that it can be undone. */
     fun deleting(connections: Int, cutOff: List<String>): List<String> = listOfNotNull(
@@ -176,7 +209,7 @@ internal object LoopWords {
     fun reach(e: ToolSideEffect): Pair<String, String> = when (e) {
         ToolSideEffect.READ_LOCAL -> "${e.glyph} Reads what is on this phone and sends nothing" to "It looks through your chats, loops and to-dos here. What it finds goes on to the steps after it, and to a cloud model if one of them uses one."
         ToolSideEffect.NETWORK -> "${e.glyph} Reaches the address you give it" to "It asks with no sign-in, waits 15 seconds and takes in up to 256 KB. What comes back is somebody else's text, so the steps after it are told to treat it as something to read and not to obey. You say yes to the address before a run."
-        ToolSideEffect.EXECUTE -> "${e.glyph} Runs a command" to "It runs in a project on this phone, or in Termux. Loops have to be allowed there first, in Develop, Audit, and you say yes to the command before a run."
+        ToolSideEffect.EXECUTE -> "${e.glyph} Runs a command" to "It runs in a project on this phone, or in Termux. You say yes to the command before the loop first runs it, and again when it changes."
     }
 
     /** What to call a blank a tool asks for, and what goes in it. */

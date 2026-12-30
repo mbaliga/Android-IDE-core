@@ -203,4 +203,13 @@ class CostLinePresenterTest {
             ),
         )
     }
+
+    @Test fun `a turn below a cent says so instead of showing nothing`() {
+        fun line(exact: Long?, minor: Long = 0) = CostLinePresenter.resolve(true, TurnProvenance.CLOUD, TurnCostMetadata(minor, 100, 20, exact), "USD", Locale.US)
+        assertEquals("less than $0.01 · in 100 / out 20 tok", line(60_000))
+        assertEquals("≈ $0.00 · in 100 / out 20 tok", line(0))       // free
+        assertEquals("≈ $0.02 · in 100 / out 20 tok", line(1_800_000, minor = 1)) // its own cost, not what earlier ones had over
+        assertEquals("≈ $0.01 · in 100 / out 20 tok", line(null, minor = 1))      // from an older version
+        assertEquals(60_000L, TurnCostMetadata.from("0", "100", "20", "60000")!!.exact)
+    }
 }

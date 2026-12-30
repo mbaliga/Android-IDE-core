@@ -42,6 +42,7 @@ import dev.fonebrew.domain.ledger.LedgerEntry
 import dev.fonebrew.domain.ledger.Tier
 import dev.fonebrew.domain.git.GitTreeApi
 import dev.fonebrew.domain.ide.CommitAnchor
+import dev.fonebrew.domain.net.Trouble
 import dev.fonebrew.inference.EngineProvider
 import dev.fonebrew.inference.ModelRegistry
 import org.json.JSONArray
@@ -74,10 +75,16 @@ class AgentRepoRunner(
     private val idGen: () -> String = { UUID.randomUUID().toString() },
     /** Usage-ledger sink ("Myself" record). Wired in AppContainer; the default drops rows. */
     private val appendLedger: suspend (LedgerEntry) -> Unit = {},
+    /** Returns when the next step may begin: at once, unless Android has stopped work out of sight. */
+    private val mayGoOn: suspend () -> Unit = {},
+    /** Returns when no chat is being answered: a person at the screen comes before a run they left going. */
+    private val chatIsQuiet: suspend () -> Unit = {},
     /** Price lookup by engine tokenizer id - the same book a chat turn prices through. */
     private val priceFor: (String) -> UsagePricing = { PricingBook().priceFor(it) },
     /** Whether that price is one the person set, by the same id. */
     private val isPriced: (String) -> Boolean = { true },
+    /** Keeps the parts of a cent from one step and one run to the next. */
+    private val till: () -> dev.fonebrew.domain.cost.Till = { dev.fonebrew.domain.cost.Till() },
     /** Counts a cloud call against the provider's free tier, as chat does. */
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
     /** Where a run is written down as it goes. The default keeps nothing. */
@@ -116,7 +123,7 @@ class AgentRepoRunner(
     }
 
     private fun signIn(host: GitHost): String {
-        if (!hostStore.canSignIn(host)) error("no token for ${host.displayName}")
+        if (!hostStore.canSignIn(host)) error("${host.displayName} needs a token. Add it in Settings, Dev.")
         return hostStore.token(host.id).orEmpty()
     }
 
@@ -138,8 +145,8 @@ class AgentRepoRunner(
 
     /** Ask [modelId] for a [ChangeSet] addressing [objective] over the read [context]. */
     suspend fun propose(objective: String, context: Map<String, String>, modelId: String): Result<Proposal> = runCatching {
-        val spec = registry.byId(modelId) ?: error("model not found")
-        val engine = engines.engineFor(spec) ?: error("model not runnable")
+        val spec = registry.byId(modelId) ?: error("That model isn't here any more. Choose another.")
+        val engine = engines.engineFor(spec) ?: error("That model can't run on this phone. Choose another.")
         engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
         val now = clock()
         val userMsg = buildString {
@@ -176,6 +183,7 @@ class AgentRepoRunner(
                 appendLedger = appendLedger,
                 priceFor = priceFor,
                 recordFreeTier = recordFreeTier,
+                till = till(),
             )
         }
         val changes = parseFileBlocks(raw).map { (path, newText) ->
@@ -201,7 +209,7 @@ class AgentRepoRunner(
      * is a no-op when it's null.
      */
     suspend fun commit(changeSet: ChangeSet, message: String): Result<List<String>> = runCatching {
-        val (host, token) = hostAndToken() ?: error("no Git host selected - choose which host to commit to")
+        val (host, token) = hostAndToken() ?: error("Choose which Git host to commit to first.")
         commitTo(host, token, changeSet, message)
     }
 
@@ -224,7 +232,7 @@ class AgentRepoRunner(
         observer: AgentObserver = object : AgentObserver {},
         gate: ConsentGate = ConsentGate.DENY_ALL,
     ): Result<Proposal> = runCatching {
-        val (host, token) = hostAndToken() ?: error("no Git host selected - choose which host the agent targets")
+        val (host, token) = hostAndToken() ?: error("Choose which Git host the agent works on first.")
         runAgentOn(
             agentRepoFor(transport, mirrors(), host, token), objective, picks, modelId, budgets, cancel, observer, gate,
             subject = Subject(host.title, host.branch),
@@ -256,12 +264,24 @@ class AgentRepoRunner(
         opening: suspend () -> dev.fonebrew.domain.agent.Opening = { dev.fonebrew.domain.agent.Opening.NONE },
         toolsFor: (AgentWorkspace) -> dev.fonebrew.domain.agent.ToolRegistry = BuiltinTools::registry,
     ): Result<Proposal> = runCatching {
-        val spec = registry.byId(modelId) ?: error("model not found")
-        val engine = engines.engineFor(spec) ?: error("model not runnable")
-        engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
+        val spec = registry.byId(modelId) ?: error("That model isn't here any more. Choose another.")
+        val engine = engines.engineFor(spec) ?: error("That model can't run on this phone. Choose another.")
+        if (spec.isOnDevice) chatIsQuiet()
+        engine.loadWhenFree(spec.modelPath ?: "(dev)", spec.contextWindow)
         val fitting = budgets.fitting(spec.contextWindow)
-        val ws = AgentWorkspace(repo, fitting)
-        val tools = toolsFor(ws)
+        val keptHere = LinkedHashSet<String>()
+        // What would leave this phone is asked about when it may hold a key; the files the person picked for the run are their own word.
+        val seen = if (spec.isOnDevice) repo else dev.fonebrew.domain.agent.PrivateFiles.guard(repo, picks.filter { !it.isDir }.mapTo(HashSet()) { it.path }, if (gate === ConsentGate.DENY_ALL) NOBODY_TO_ASK else NOT_GIVEN) { path, why ->
+            // Nobody is there to ask while it suggests changes, so the file stays here and the person reads how to let it be read.
+            if (gate === ConsentGate.DENY_ALL) { keptHere += path; false }
+            else gate.approve(dev.fonebrew.domain.agent.ConsentRequest(READ_PRIVATE, dev.fonebrew.domain.agent.SideEffect.NETWORK, "path=$path", null, dev.fonebrew.domain.agent.Asking(path, "$why ${spec.displayName.removePrefix("☁").trim()} runs in the cloud and would get all of it.")))
+        }
+        val ws = AgentWorkspace(seen, fitting)
+        val tools = toolsFor(ws).let { all ->
+            if (spec.isOnDevice) all else dev.fonebrew.domain.agent.PrivateFiles.guardPrinted(all, PRINTED_KEPT) { tool, printed ->
+                gate !== ConsentGate.DENY_ALL && gate.approve(dev.fonebrew.domain.agent.ConsentRequest(SHOW_PRINTED, dev.fonebrew.domain.agent.SideEffect.NETWORK, "from=$tool", null, dev.fonebrew.domain.agent.Asking(printed, "Something in it looks like a key or a password. ${spec.displayName.removePrefix("☁").trim()} runs in the cloud and would get all of it.")))
+            }
+        }
         val record = writeDown.begin(
             RunStart(
                 id = idGen(), kind = RunKind.AGENT, title = "Agent" + (subject?.let { " on ${it.project}" } ?: ""), objective = Words.of(objective),
@@ -278,13 +298,17 @@ class AgentRepoRunner(
             val seed = AgentSeed.build(ws, picks)
             for ((path, text) in seed.files) record.record(RunEvent.ContextPart(part = "file", name = path, fate = Fate.INCLUDED, bytesAfter = text.toByteArray().size.toLong(), text = Words.of(text)))
             seed.notes.forEach { record.record(RunEvent.Note(Words.of(it))) }
-            val turns = AgentEngineTurnSource(
-                engine, spec, cancel, clock, idGen, appendLedger, priceFor, isPriced, recordFreeTier,
+            val model = AgentEngineTurnSource(
+                engine, spec, cancel, clock, idGen, appendLedger, priceFor, isPriced, recordFreeTier, chatIsQuiet, till(),
             )
+            val turns = dev.fonebrew.domain.agent.AgentTurnSource { messages, limits -> mayGoOn(); model.next(messages, limits) }
             val outcome = AgentSession(tools, turns, fitting, policy, gate, cancel, writing, mode, course?.invoke(spec, engine), clock, oneCall = spec.isOnDevice)
                 .run(objective, seed.files, ws, opening())
             writing.finish(outcome, ws.fetchedFiles)
-            val log = AgentRunLog(EngineBadge(spec.displayName, cloud = !spec.isOnDevice), objective, seed.notes, outcome)
+            val log = AgentRunLog(
+                EngineBadge(spec.displayName, cloud = !spec.isOnDevice), objective,
+                seed.notes + keptHere.map { "Fonebrew kept $it on this phone, because it may hold a key or a password. To have it read, use a model on this phone${if (picks.isEmpty()) "" else ", or pick the file yourself before the run"}." }, outcome,
+            )
             Proposal(outcome.changeSet, outcome.filesRead, outcome.summary.orEmpty(), log, record.id)
         } catch (e: kotlinx.coroutines.CancellationException) {
             writing.stopped()
@@ -307,16 +331,20 @@ class AgentRepoRunner(
      * Apply an explicit [PublishPlan] (only [dev.fonebrew.domain.agent.PublishPlanner] builds one,
      * and only from a chosen option and a non-empty approved set). See [AgentPublisher.publish].
      */
-    suspend fun publish(plan: PublishPlan, message: String, engine: EngineBadge, summary: String?, recordId: String? = null): Result<AgentPublisher.Outcome> = runCatching {
+    suspend fun publish(plan: PublishPlan, message: String, engine: EngineBadge, summary: String?, recordId: String? = null, madeBefore: String? = null): Result<AgentPublisher.Outcome> = runCatching {
         val resolved = (target() as? AgentTarget.Resolution.Resolved)?.host
-            ?: error("no Git host selected - choose which host to publish to")
-        check(resolved.id == plan.host.id) { "the target host changed since review; start the publish again" }
+            ?: error("Choose which Git host to publish to first.")
+        check(resolved.id == plan.host.id) { "Another Git host was chosen since you reviewed this. Start publishing again." }
         val token = signIn(resolved)
-        publisher.publish(resolved, token, plan, message, engine, summary).also { o ->
-            recordApplied(
-                recordId, plan.approved,
-                AgentRunRecording.written(plan.approved) + o.commitIds.filter { it.isNotBlank() }.map { RunEvent.CommitMade(it, o.branch, Words.of(message)) },
-            )
+        // It is on the host by now, so a full phone loses this note and nothing else.
+        fun note(there: ChangeSet, ids: List<String>, branch: String) { runCatching {
+            recordApplied(recordId, there, AgentRunRecording.written(there) + ids.filter { it.isNotBlank() }.map { RunEvent.CommitMade(it, branch, Words.of(message)) })
+        } }
+        try {
+            publisher.publish(resolved, token, plan, message, engine, summary, madeBefore).also { note(plan.approved, it.commitIds, it.branch) }
+        } catch (e: AgentPublisher.HalfSent) {
+            if (!e.arrived.isEmpty) note(e.arrived, e.commitIds, e.branch)
+            throw e
         }
     }
 
@@ -334,6 +362,13 @@ class AgentRepoRunner(
     }
 
     companion object {
+        /** Not a tool: the question before a file that may hold a key goes to a model in the cloud. */
+        const val READ_PRIVATE = "read_private_file"
+        const val SHOW_PRINTED = "show_printed_words"
+        private const val PRINTED_KEPT = "the user keeps what this printed on the phone, because it may hold a key or a password; go on without it"
+        private const val NOT_GIVEN = "the user keeps this file on the phone, because it may hold a key or a password"
+        private const val NOBODY_TO_ASK = "Fonebrew kept this file on the phone, because it may hold a key or a password. Work without it and say so"
+
         private const val AGENT_SYSTEM =
             "You are a precise coding agent working on the user's own repository. You make the " +
                 "smallest change that fully meets the objective. You output complete file bodies " +
@@ -366,46 +401,61 @@ class AgentRepoRunner(
             val files = changeSet.effective.filter { it.op != ChangeOp.DELETE }.map { it.path to it.newText }
             // A reviewed deletion is a real change: a tree entry with sha null on the base tree.
             val deletions = changeSet.effective.filter { it.op == ChangeOp.DELETE }.map { it.path }
-            require(files.isNotEmpty() || deletions.isNotEmpty()) { "nothing to commit" }
+            require(files.isNotEmpty() || deletions.isNotEmpty()) { "There is nothing to commit." }
             suspend fun exec(req: dev.fonebrew.domain.git.GitRequest): String {
                 val r = transport.execute(req)
-                if (r.code !in 200..299) error("HTTP ${r.code}: ${r.body.take(180)}")
+                if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
                 return r.body
             }
             val headSha = parseRefSha(exec(GitTreeApi.getRef(host, token)))
             val baseTree = JSONObject(exec(GitTreeApi.getCommit(host, headSha, token))).getJSONObject("tree").getString("sha")
-            val newTree = JSONObject(exec(GitTreeApi.createTree(host, baseTree, files, token, deletions))).getString("sha")
+            val modes = GitTreeApi.modes(baseTree, files.map { it.first }) { exec(GitTreeApi.getTree(host, it, token)) }
+            val newTree = JSONObject(exec(GitTreeApi.createTree(host, baseTree, files, token, deletions, modes))).getString("sha")
+            // They read that way already: a commit would have nothing in it.
+            if (newTree == baseTree) return@runCatching emptyList()
             val newCommit = JSONObject(exec(GitTreeApi.createCommit(host, message, newTree, headSha, token))).getString("sha")
             exec(GitTreeApi.updateRef(host, newCommit, token))
             listOf(newCommit)
         }
 
         /** Fallback: one Contents-API commit per file (CREATE/MODIFY via PUT, DELETE via the blob sha;
-         *  a delete that cannot be applied fails the whole call naming the file - never skipped).
+         *  a delete that cannot be applied fails the whole call naming the file - never skipped). It ends at the
+         *  first file that fails, and when others are there by then it says so with [AgentPublisher.HalfSent].
          *  See [squashedCommit]'s own KDoc for why this moved to the companion object in lane D. */
         internal suspend fun perFileCommit(transport: GitTransport, host: GitHost, token: String, changeSet: ChangeSet, message: String): Result<List<String>> = runCatching {
             val edit = GitEdit(transport)
             val ids = mutableListOf<String>()
-            for (fc in changeSet.effective) {
+            suspend fun send(req: dev.fonebrew.domain.git.GitRequest): String {
+                val r = transport.execute(req)
+                if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
+                return r.body
+            }
+            fun commitIn(body: String) = JSONObject(body).optJSONObject("commit")?.optString("sha").orEmpty()
+            // An earlier try may have put it there without its answer coming back. Then this is where the branch stands with it.
+            suspend fun landed(fc: FileChange): String? =
+                if (fc.op == ChangeOp.DELETE || edit.open(host, token, fc.path).getOrNull()?.text != fc.newText) null
+                else runCatching { parseRefSha(send(GitTreeApi.getRef(host, token))) }.getOrNull()
+            val all = changeSet.effective
+            for ((i, fc) in all.withIndex()) try {
                 when (fc.op) {
-                    ChangeOp.CREATE -> {
-                        val r = transport.execute(GitContentsApi.putFile(host, fc.path, fc.newText, message, null, token))
-                        if (r.code !in 200..299) error("create ${fc.path}: HTTP ${r.code}")
-                        ids += JSONObject(r.body).optJSONObject("commit")?.optString("sha").orEmpty()
-                    }
+                    ChangeOp.CREATE -> ids += commitIn(send(GitContentsApi.putFile(host, fc.path, fc.newText, message, null, token)))
                     ChangeOp.MODIFY -> {
                         val state = edit.open(host, token, fc.path).getOrThrow()
                         ids += edit.commit(host, token, state, fc.newText, message).getOrThrow()
                     }
                     ChangeOp.DELETE -> {
-                        val g = transport.execute(GitContentsApi.getFile(host, fc.path, token))
-                        if (g.code !in 200..299) error("delete ${fc.path}: could not read it (HTTP ${g.code})")
-                        val sha = JSONObject(g.body).optString("sha").ifBlank { error("delete ${fc.path}: no blob sha") }
-                        val r = transport.execute(GitContentsApi.deleteFile(host, fc.path, message, sha, token))
-                        if (r.code !in 200..299) error("delete ${fc.path}: HTTP ${r.code}")
-                        ids += JSONObject(r.body).optJSONObject("commit")?.optString("sha").orEmpty()
+                        val sha = JSONObject(send(GitContentsApi.getFile(host, fc.path, token))).optString("sha").ifBlank { error("${host.displayName} didn't say which version it has.") }
+                        ids += commitIn(send(GitContentsApi.deleteFile(host, fc.path, message, sha, token)))
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val there = landed(fc)
+                if (there != null) { ids += there; continue }
+                val why = "${fc.path} couldn't be ${when (fc.op) { ChangeOp.CREATE -> "made"; ChangeOp.MODIFY -> "changed"; ChangeOp.DELETE -> "deleted" }}. " + Trouble.of(e, "Try again.")
+                if (i == 0) throw IllegalStateException(why, e)
+                throw AgentPublisher.HalfSent(host.branch, ChangeSet(all.take(i)), ChangeSet(all.drop(i)), ids, why, e)
             }
             ids
         }
@@ -474,6 +524,9 @@ class AgentRepoRunner(
          * (mints nothing, inserts nothing) when [treeRepository] is null — the default, and
          * exactly the pre-lane-D behavior for a caller that hasn't wired one.
          *
+         * The commit is on the host by now, so a note that can't be written (a full phone) is lost and nothing else:
+         * a throw from here would read as "it was not published".
+         *
          * `internal` + companion-object (not an instance method) for the same testability reason
          * [squashedCommit]/[perFileCommit] moved: a test can call this directly with a fake
          * [MessageTreeRepository] (real fake DAOs, no Room/Android — the same idiom
@@ -488,10 +541,12 @@ class AgentRepoRunner(
             idGen: () -> String,
         ) {
             val repo = treeRepository ?: return
-            val repoRef = CommitAnchor.repoRef(host)
-            for (sha in ids) {
-                repo.insert(CommitAnchor.node(id = idGen(), sha = sha, repoRef = repoRef, createdAt = clock(), label = message))
-            }
+            try {
+                val repoRef = CommitAnchor.repoRef(host)
+                for (sha in ids) {
+                    repo.insert(CommitAnchor.node(id = idGen(), sha = sha, repoRef = repoRef, createdAt = clock(), label = message))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
         }
     }
 }

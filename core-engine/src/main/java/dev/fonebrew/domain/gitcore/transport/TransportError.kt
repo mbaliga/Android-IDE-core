@@ -1,5 +1,8 @@
 package dev.fonebrew.domain.gitcore.transport
 
+import dev.fonebrew.domain.net.Trouble
+import java.io.IOException
+
 /** Why a network operation failed, as a closed set the facade maps to plain-language failures. */
 enum class TransportErrorKind {
     /** The server asked for credentials and we sent none (none available, or the user declined). */
@@ -26,6 +29,9 @@ enum class TransportErrorKind {
     UNSUPPORTED,
 }
 
+/** What was wrong with signing in by SSH key. */
+enum class SshKeyTrouble { MISSING, REFUSED, LOCKED }
+
 /**
  * The one exception transports and protocol codecs throw. Messages are built from host/path and
  * server text only: NEVER a credential, a key, an Authorization header or a URL userinfo.
@@ -36,7 +42,21 @@ class TransportException(
     /** The `host` the failure concerns, for credential retry and for display; never a secret. */
     val host: String? = null,
     cause: Throwable? = null,
+    /** Set when the sign-in was by SSH key: a token is no help there. */
+    val key: SshKeyTrouble? = null,
+    /** Where the sign-in that was refused last is saved, when one was. */
+    val signIn: SignInPlace? = null,
 ) : RuntimeException(message, cause)
+
+/** What is said of a connection that failed in a way nobody foresaw. */
+internal const val NO_CONNECTION = "The connection failed. Check it and the address, then try again."
+
+/** [e] on the way to a server or back, in words for a person. Its own stay in the cause, and [serverSaid] is quoted. */
+fun connectionLost(e: IOException, host: String? = null, serverSaid: String? = null): TransportException {
+    val own = generateSequence<Throwable>(e) { it.cause }.take(6).mapNotNull { it.message?.trim() }.toSet()
+    val words = Trouble.of(e, NO_CONNECTION).takeIf { it !in own } ?: NO_CONNECTION
+    return TransportException(TransportErrorKind.NETWORK, words + serverSaid?.takeIf { it.isNotBlank() }?.let { " The server said: \"$it\"." }.orEmpty(), host, e)
+}
 
 internal fun protocol(msg: String): Nothing = throw TransportException(TransportErrorKind.PROTOCOL, msg)
 

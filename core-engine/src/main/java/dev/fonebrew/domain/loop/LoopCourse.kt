@@ -30,7 +30,8 @@ class LoopCourse(
     suspend fun after(step: GraphStep, name: String): String? {
         val n = step.index + 1
         lately += "$name: ${step.output.replace('\n', ' ').take(140)}"
-        val signs = listOfNotNull(watcher.see(n, step.nodeId, name, step.output), if (lately.size % judgeEvery == 0) offTask(n) else null)
+        // Several asked the same thing side by side, or for a set number of rounds, are meant to end up saying the same.
+        val signs = listOfNotNull(if (step.planned) null else watcher.see(n, step.nodeId, name, step.output), if (lately.size % judgeEvery == 0) offTask(n) else null)
         for (sign in signs) {
             val goOn = gate.mayGoOn(sign)
             note(RunEvent.Check("course", if (goOn) CheckResult.WARNING else CheckResult.STOPPED, Words.of("${sign.kind.label}. ${sign.detail}"), step = n))

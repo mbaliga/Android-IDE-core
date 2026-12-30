@@ -376,9 +376,9 @@ class Editor(
     }
 
     /** Replace `[start, end)` outright (programmatic edit; one undo step). */
-    fun replaceRange(start: Int, end: Int, text: String, nowMs: Long = 0): CommandResult =
+    fun replaceRange(start: Int, end: Int, text: String, nowMs: Long = 0, kind: EditKind = EditKind.REPLACE): CommandResult =
         applyTransaction(
-            Transaction(listOf(TextEdit(start, end, text))), EditKind.REPLACE,
+            Transaction(listOf(TextEdit(start, end, text))), kind,
             SelectionSet.caret(start + text.length), nowMs,
         )
 

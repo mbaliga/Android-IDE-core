@@ -6,6 +6,7 @@ import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNode
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.cost.PricingBook
+import dev.fonebrew.domain.cost.Till
 import dev.fonebrew.domain.cost.UsageReport
 import dev.fonebrew.domain.docs.DocLoopKeys
 import dev.fonebrew.domain.docs.roughTokens
@@ -62,13 +63,15 @@ data class LoopTrial(
             /** Tokens of a document a step reads besides what it is given. */
             readsBesides: (BpmnNode) -> Int = { 0 },
             maxSteps: Int? = null,
+            /** How much of the run so far a step's model can be given; null for all of it. */
+            reads: (BpmnNode) -> Int? = { null },
         ): LoopTrial {
             val cap = minOf(maxSteps ?: HARD_CAP, HARD_CAP)
             // What isn't filled in yet is shown by its name, so a trial can come before the answers.
             val params = LoopParams.missing(graph, objective, filled).associateWith { it } + filled
             val plan = RunPlan.of(graph, tools, params)
             val told = HashMap<Int, Pair<String, String>>()
-            val good = walk(graph, objective, params, tools, plan, Ways(graph, longest = false), cap, { "APPROVE\n[what ${it.name.ifBlank { it.id }} answers]" }) { i, _, s, u -> told[i] = s to u }
+            val good = walk(graph, objective, params, tools, plan, Ways(graph, longest = false), cap, reads, { "APPROVE\n[what ${it.name.ifBlank { it.id }} answers]" }) { i, _, s, u -> told[i] = s to u }
             val steps = good.steps.map { s ->
                 val node = graph.node(s.nodeId)
                 Step(
@@ -82,23 +85,26 @@ data class LoopTrial(
 
             var cloud = 0
             var cost: Long? = 0
+            val till = Till()
             val filler = "x".repeat((ANSWER_TOKENS * 3.6).toInt())
-            val long = walk(graph, objective, params, tools, plan, Ways(graph, longest = true), cap, { filler }) { _, node, s, u ->
+            val long = walk(graph, objective, params, tools, plan, Ways(graph, longest = true), cap, reads, { filler }) { _, node, s, u ->
                 val m = modelOf(node)
                 if (m != null && !m.onDevice) {
                     cloud++
                     val id = m.tokenizerId
                     cost = cost?.let { sum ->
                         if (id == null || !prices.isExplicit(id)) null
-                        else sum + UsageReport((roughTokens(s) + roughTokens(u) + readsBesides(node)).toLong(), ANSWER_TOKENS.toLong()).toAdviceCost(prices.priceFor(id)).moneyMinor
+                        else sum + till.take(UsageReport((roughTokens(s) + roughTokens(u) + readsBesides(node)).toLong(), ANSWER_TOKENS.toLong()), prices.priceFor(id))
                     }
                 }
             }
+            // It is the most it can cost, so a part of a cent counts as a whole one.
+            if (till.hasOver) cost = cost?.plus(1)
             return LoopTrial(steps, good.stoppedBecause, good.reachedEnd, Worst(long.steps.size, cloud, cost, !long.reachedEnd && long.steps.size >= cap))
         }
 
         private suspend fun walk(
-            graph: BpmnGraph, objective: String, params: Map<String, String>, tools: LoopToolRegistry, plan: RunPlan, ways: GatewayPolicy, cap: Int,
+            graph: BpmnGraph, objective: String, params: Map<String, String>, tools: LoopToolRegistry, plan: RunPlan, ways: GatewayPolicy, cap: Int, reads: (BpmnNode) -> Int?,
             answer: (BpmnNode) -> String, told: (Int, BpmnNode, String, String) -> Unit,
         ): GraphRunResult {
             var n = 0
@@ -106,6 +112,7 @@ data class LoopTrial(
                 generatorFor = { node -> Generator { system, user -> told(n, node, system, user); answer(node) } },
                 gatewayPolicy = ways,
                 tools = LoopToolRegistry(tools.all.map(::StandIn)),
+                reads = reads,
             ).run(graph, objective, hardCap = cap, params = params, onStep = { n++ }, confirmation = RunConfirmation.accepting(plan))
         }
     }

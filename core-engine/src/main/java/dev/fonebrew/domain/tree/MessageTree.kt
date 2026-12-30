@@ -86,6 +86,18 @@ class MessageTree(nodes: Collection<MessageNode>) {
      * lands on that branch's current tip rather than its fork point. Returns
      * [nodeId] itself if it is already a leaf, or null if unknown.
      */
+    /** The end of the branch to open for something said in the chat of [rootId]: [leaf] when it was said on that way, else the newest place that holds it. */
+    fun leafSaying(rootId: String, leaf: String, said: (MessageNode) -> Boolean): String {
+        if (pathToRoot(leaf).any(said)) return leaf
+        val all = ArrayDeque(listOfNotNull(node(rootId))); var found: MessageNode? = null
+        while (all.isNotEmpty()) {
+            val n = all.removeFirst()
+            if (n.createdAt > (found?.createdAt ?: Long.MIN_VALUE) && said(n)) found = n
+            all.addAll(childrenOf(n.id))
+        }
+        return found?.let { descendToLeaf(it.id) } ?: leaf
+    }
+
     fun descendToLeaf(nodeId: String): String? {
         if (!byId.containsKey(nodeId)) return null
         var current = nodeId

@@ -57,6 +57,21 @@ model's claim, with its own advice-cost and advice-error counted). Consistent wi
 "don't default measurement methodology" rule (Issue #2): decision theory (expected value)
 is standard, but the parameters are the user's.
 
+## Prices, limits and the currency
+
+- A price is what providers publish: an amount for a million tokens, with decimals, in the person's currency.
+  `TokenPrice` keeps it as a whole number of millionths of the smallest unit, so nothing typed is rounded and no
+  floating point is involved. Prices from before December 2026 (whole cents for a thousand tokens) are read by
+  `PricingCodec` and written once in today's form, on the phone and out of an old copy.
+- A blank is no price. A zero is not a price either: that a model is free is said with its own choice
+  (`UsagePricing.FREE`), or a limit would look kept while it counted nothing.
+- `Till` carries the parts of a cent. Every path that writes money goes through one, and what it has over is kept
+  for each chat, for the agent and for loops (`PricingStore.till`), so many small requests add up.
+- Money is typed and kept with the currency's own number of decimals (`MoneyText`): none for yen, three for dinars.
+- Another currency takes off every price and limit typed in the old one, and says so first. No rate is looked up,
+  and an amount is never relabelled. What was spent before stays in the ledger but is no longer added up
+  (`LedgerMoney`), because rows don't name their currency.
+
 ## Where it connects
 
 - **Loops / Escalation.** `Escalation` already gates a step by its `Cost`/`Budget`. The

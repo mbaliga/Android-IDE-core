@@ -9,6 +9,7 @@ import dev.fonebrew.domain.docs.DocSection
 import dev.fonebrew.domain.docs.ReadDocument
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.tree.Conversations
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.ui.chatharness.CLOUD_SPEC
 import dev.fonebrew.ui.chatharness.ChatHarness
 import dev.fonebrew.ui.chatharness.ECHO_A
@@ -59,6 +60,35 @@ class ChatViewModelCouncilTest {
         assertTrue(listOf(first, second).all { it.metadata["council"] == user.id })
         assertEquals(1, h.echoA.generateCalls)
         assertEquals(1, h.echoB.generateCalls)
+    }
+
+    @Test fun `asking again asks the voices that didn't answer, not the chat's own model`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.personas(ada, bo)
+        h.echoA.script = emptyList(); h.echoB.script = emptyList()
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.setComposerMode(ComposerMode.PERSONAS)
+        vm.send("what now?"); settle()
+        assertEquals(listOf(Role.USER), h.nodes().map { it.role })
+
+        h.echoA.script = toks("from ", "A"); h.echoB.script = toks("from ", "B")
+        vm.regenerate(); settle()
+
+        assertEquals(listOf(Role.USER, Role.ASSISTANT, Role.ASSISTANT), h.nodes().map { it.role })
+        assertEquals(listOf("Ada", "Bo"), h.nodes().drop(1).map { it.metadata["agent"] })
+    }
+
+    @Test fun `the next question is asked with what all of them said`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.personas(ada, bo)
+        h.echoA.script = toks("tea"); h.echoB.script = toks("coffee")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.setComposerMode(ComposerMode.PERSONAS)
+        vm.send("what to drink?"); settle()
+
+        vm.send("and why?"); settle()
+
+        assertEquals(listOf("what to drink?", "Ada: tea\n\nBo: coffee", "and why?"), h.echoB.prompts.last().filter { it.role != Role.SYSTEM }.map { it.content })
     }
 
     @Test fun `the roster order decides the reply order, not the model order`() = runTest(main.dispatcher) {
@@ -180,7 +210,7 @@ class ChatViewModelCouncilTest {
         assertEquals(GenPhase.IDLE, vm.uiState.value.genPhase)
     }
 
-    @Test fun `a member that fails after earlier members answered keeps their replies and writes none for itself`() = runTest(main.dispatcher) {
+    @Test fun `a member that fails after earlier members answered keeps their replies, and what it had said itself`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         h.personas(ada, bo)
         h.echoA.script = toks("fine")
@@ -191,8 +221,10 @@ class ChatViewModelCouncilTest {
         vm.send("q"); settle()
 
         val replies = h.nodes().ofRole(Role.ASSISTANT)
-        assertEquals(listOf("Ada"), replies.map { it.metadata["agent"] })
-        assertEquals("Bo didn't answer: model B exploded", vm.uiState.value.error)
+        assertEquals(listOf("fine", "partial"), replies.map { it.content })
+        assertNull(CutShort.line(replies[0].metadata))
+        assertEquals("It broke off here. The model stopped before it was done. Try again.", vm.uiState.value.councilCards.last().cut)
+        assertNull(vm.uiState.value.error)
         assertEquals(GenPhase.IDLE, vm.uiState.value.genPhase)
         assertNull("no streaming panel is left behind", vm.uiState.value.councilCards.firstOrNull { !it.done })
     }
@@ -200,7 +232,7 @@ class ChatViewModelCouncilTest {
     @Test fun `a failing member does not stop the members after it`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         h.personas(ada, bo)
-        h.echoA.script = toks("x"); h.echoA.failAfterScript = IllegalStateException("A exploded")
+        h.echoA.script = emptyList(); h.echoA.failAfterScript = IllegalStateException("A exploded")
         h.echoB.script = toks("Bo still answers")
         val vm = h.newViewModel(); observe(vm); settle()
         vm.setComposerMode(ComposerMode.PERSONAS)
@@ -208,7 +240,7 @@ class ChatViewModelCouncilTest {
         vm.send("q"); settle()
 
         assertEquals(listOf("Bo"), h.nodes().ofRole(Role.ASSISTANT).map { it.metadata["agent"] })
-        assertEquals("Ada didn't answer: A exploded", vm.uiState.value.error)
+        assertEquals("Ada didn't answer. The model couldn't answer. Try again, or pick another one.", vm.uiState.value.error)
     }
 
     @Test fun `a member that is turned off is kept and not asked`() = runTest(main.dispatcher) {
@@ -300,6 +332,8 @@ class ChatViewModelCouncilTest {
         h.cloud.script = toks("cloud says")
         val vm = h.newViewModel(); observe(vm); settle()
         vm.setComposerMode(ComposerMode.MODELS)
+        h.councilStore.askCloudModels(setOf(CLOUD_SPEC.id)); settle()
+        assertEquals(listOf(CloudVoice(CLOUD_SPEC.id, "Acme big-model (cloud)")), vm.uiState.value.cloudVoices)
 
         vm.send("compare"); settle()
 
@@ -310,6 +344,37 @@ class ChatViewModelCouncilTest {
         assertTrue("no persona prompt in model-diversity mode", h.cloud.prompts.single().none { it.role == Role.SYSTEM })
     }
 
+    @Test fun `several models never reach a cloud model the person didn't put there`() = runTest(main.dispatcher) {
+        val h = ChatHarness(specs = listOf(LOCAL_SPEC, CLOUD_SPEC))
+        h.extraEngines.getValue(LOCAL_SPEC.id).script = toks("local says"); h.cloud.script = toks("cloud says")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.setComposerMode(ComposerMode.MODELS); settle()
+        assertTrue(vm.uiState.value.cloudVoices.isEmpty())
+        vm.send("compare"); settle()
+        assertEquals(0, h.cloud.generateCalls)
+        assertEquals(listOf("local says"), h.nodes().ofRole(Role.ASSISTANT).map { it.content })
+
+        vm.switchModel(CLOUD_SPEC.id); settle()
+        assertEquals("the chat's own model is one of them", listOf(CLOUD_SPEC.id), vm.uiState.value.cloudVoices.map { it.modelId })
+        vm.send("and now"); settle()
+        assertEquals(1, h.cloud.generateCalls)
+    }
+
+    @Test fun `each voice is held against the chat's limit`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.personas(Participant("p1", "One", "", modelId = CLOUD_SPEC.id), Participant("p2", "Two", "", modelId = CLOUD_SPEC.id), bo)
+        h.cloud.script = toks("a long enough answer"); h.echoB.script = toks("B")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.setComposerMode(ComposerMode.PERSONAS)
+        vm.setChatLimit(dev.fonebrew.domain.cost.ChatLimit(tokens = 2), everyChat = true); settle()
+
+        vm.send("q"); settle()
+
+        assertEquals("the second one isn't asked any more", 1, h.cloud.generateCalls)
+        assertEquals(listOf("One", "Bo"), h.nodes().ofRole(Role.ASSISTANT).map { it.metadata["agent"] })
+        assertTrue(vm.uiState.value.error!!.startsWith("Two wasn't asked"))
+    }
+
     @Test fun `a model-diversity council with only Echo available says so and inserts nothing`() = runTest(main.dispatcher) {
         val h = ChatHarness(specs = listOf(ECHO_A, ECHO_B))
         val vm = h.newViewModel(); observe(vm); settle()
@@ -317,7 +382,7 @@ class ChatViewModelCouncilTest {
 
         vm.send("compare"); settle()
 
-        assertEquals("There are no models to ask yet. Add two in Settings, Models.", vm.uiState.value.error)
+        assertEquals("There is no model on this phone to ask. Get one, or turn on a cloud model under Who answers.", vm.uiState.value.error)
         assertTrue(h.nodes().isEmpty())
         assertEquals(0, h.service.starts)
     }
@@ -353,5 +418,40 @@ class ChatViewModelCouncilTest {
         assertNotNull(user.metadata[Conversations.ATTACHMENTS_KEY])
         assertTrue(vm.pendingAttachments.value.isEmpty())
         assertEquals("seen", h.nodes().ofRole(Role.ASSISTANT).single().content)
+    }
+
+    @Test fun `a new chat is answered as Settings says, and a chat that is opened as it was`() = runTest(main.dispatcher) {
+        val h = ChatHarness(specs = listOf(LOCAL_SPEC, CLOUD_SPEC))
+        h.extraEngines.getValue(LOCAL_SPEC.id).script = toks("local says"); h.cloud.script = toks("cloud says")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.switchModel(LOCAL_SPEC.id); settle()
+        vm.send("just one"); settle()
+        val one = h.nodes().first().id
+        h.session.setCouncilDefault("MODELS"); vm.newChat(); settle()
+        assertEquals(ComposerMode.MODELS, vm.uiState.value.composerMode)
+        vm.send("several"); settle()
+        val several = h.nodes().last { it.role == Role.USER }.id
+
+        vm.openConversation(one); settle()
+        assertEquals(ComposerMode.SINGLE, vm.uiState.value.composerMode)
+        vm.openConversation(several); settle()
+        assertEquals(ComposerMode.MODELS, vm.uiState.value.composerMode)
+        h.session.setCouncilDefault("SINGLE")
+        val back = h.newViewModel(); observe(back); settle()
+        assertEquals("the same after a restart", ComposerMode.MODELS, back.uiState.value.composerMode)
+        back.newChat(); settle()
+        assertEquals(ComposerMode.SINGLE, back.uiState.value.composerMode)
+    }
+
+    @Test fun `making a picture or an object doesn't change who answers afterwards`() = runTest(main.dispatcher) {
+        val h = ChatHarness(); val vm = h.newViewModel(); observe(vm); settle()
+        vm.setComposerMode(ComposerMode.MODELS); settle()
+        vm.setComposerMode(ComposerMode.IMAGE); settle()
+        assertEquals(ComposerMode.IMAGE, vm.uiState.value.composerMode)
+        vm.enterObject3dMode(Object3dGenScope.ON_DEVICE); settle()
+        vm.leaveMaking(); settle()
+        assertEquals(ComposerMode.MODELS, vm.uiState.value.composerMode)
+        vm.setComposerMode(ComposerMode.IMAGE); vm.setComposerMode(ComposerMode.SINGLE); settle()
+        assertEquals("picked on purpose", ComposerMode.SINGLE, vm.uiState.value.composerMode)
     }
 }

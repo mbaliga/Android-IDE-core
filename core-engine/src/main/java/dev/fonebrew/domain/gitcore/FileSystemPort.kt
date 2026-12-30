@@ -276,3 +276,16 @@ class JvmFileSystem : FileSystemPort {
         }
     }
 }
+
+/**
+ * Takes a lock file and says whether it got it. Ours are empty and held for the moment of one write, so an
+ * empty one that is a minute old was left by an app that Android closed in between, and nobody would ever
+ * take it away. Git itself writes into its own, so one of those is never touched.
+ */
+internal fun FileSystemPort.lock(path: String, now: () -> Long = System::currentTimeMillis): Boolean {
+    if (createExclusive(path, ByteArray(0))) return true
+    val left = stat(path) ?: return createExclusive(path, ByteArray(0))
+    if (left.kind != FileKind.FILE || left.size != 0L || now() / 1000 - left.mtimeSeconds < 60) return false
+    delete(path)
+    return createExclusive(path, ByteArray(0))
+}

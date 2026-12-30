@@ -52,7 +52,9 @@ import dev.fonebrew.ui.develop.ModelPick
 import dev.fonebrew.ui.develop.SpendLimitField
 import dev.fonebrew.ui.develop.WholePage
 import dev.fonebrew.ui.develop.WireButton
+import dev.fonebrew.domain.runtime.termux.TermuxStep
 import dev.fonebrew.ui.rooms.SettingsChoice
+import dev.fonebrew.ui.rooms.SettingsLink
 import dev.fonebrew.ui.rooms.SettingsNote
 import dev.fonebrew.ui.rooms.SettingsSwitch
 import kotlinx.coroutines.launch
@@ -90,9 +92,13 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     val askToNotify = dev.fonebrew.ui.notice.rememberAskToNotify()
     val practice = project.name == PracticeProject.NAME
     val root = remember(project.id) { runCatching { ws.list("") }.getOrDefault(emptyList()).map { it.name } }
-    val termux = remember { container.termuxTransport.isInstalled() }
+    val termuxState = dev.fonebrew.ui.develop.rememberTermux()
+    val termux = termuxState.value.installed
+    var settingUp by rememberSaveable { mutableStateOf(false) }
 
     var objective by rememberSaveable(project.id) { mutableStateOf(if (practice) PracticeProject.OBJECTIVE else "") }
+    val handed by container.forTheAgent.collectAsState()
+    LaunchedEffect(handed) { handed?.takeIf { it.first == project.id }?.let { objective = it.second; container.forTheAgent.value = null } }
     var modelId by rememberSaveable(project.id) { mutableStateOf(AgentModelDefault.defaultModelId(runnable, ::bytesOf)) }
     var test by rememberSaveable(project.id) { mutableStateOf(RunCommandPresets.detect(root).orEmpty()) }
     var target by rememberSaveable(project.id) { mutableStateOf(if (termux && !test.startsWith("sh ")) "termux" else "phone") }
@@ -128,14 +134,20 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
 
     HyleField(test, { test = it }, label = "How are the tests run?", placeholder = "pytest", modifier = Modifier.fillMaxWidth())
     if (termux) SettingsChoice(null, listOf("phone" to "On this phone", "termux" to "In Termux"), target, { target = it })
-    else if (test.isNotBlank() && !test.trim().startsWith("sh ")) SettingsNote("This phone alone has a basic shell. Python, Node and compilers need Termux.")
+    val basic = test.isBlank() || test.trim().startsWith("sh ")
+    if (target == "termux") { if (termuxState.value.step != TermuxStep.READY) SettingsLink("Finish setting up Termux", { settingUp = true }, "Needed first") }
+    else {
+        if (!basic) SettingsLink("Set up Termux", { settingUp = true }, "For Python, Node and compilers")
+        if (test.isNotBlank()) SettingsNote("Tests here run inside Fonebrew. They can read your chats and use the network, so you're asked before each run on changed code.")
+    }
+    if (settingUp) dev.fonebrew.ui.develop.TermuxSetupSheet(termuxState, test, { target = "termux" }) { settingUp = false }
     SettingsSwitch(
         "Work without asking each time", choices.withoutAsking, { container.agentChoices.set(choices.copy(withoutAsking = it)) },
-        info = "It may change files, run the test command above and commit. The tests run the code it has just written. It asks again when it has changed how the tests are run, before any other command, and before it pulls or pushes.",
+        info = "It may change files, run the test command above, for up to half an hour, and commit. The tests run the code it has just written, so on this phone alone it still asks before it tests changed code. It always asks when it has changed how the tests are run, before any other command, and before it pulls or pushes.",
     )
     SettingsSwitch(
         "Keep to its own branch", choices.ownBranch, { container.agentChoices.set(choices.copy(ownBranch = it)) },
-        info = "Your branch stays as it is, and you join the two when you're happy with the work.",
+        info = "Your branch stays as it is, and you bring the work into it when you're happy with it.",
     )
     SettingsSwitch(
         "Check that it stays on the task", choices.askJudge, { container.agentChoices.set(choices.copy(askJudge = it)) },
@@ -159,15 +171,25 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
                 project, objective.trim(), id, cloud.isEmpty(),
                 WorkOrders(choices.withoutAsking, test.trim().ifEmpty { null }, target, choices.withoutAsking, choices.withoutAsking),
                 choices.ownBranch,
-                AgentBudgets(maxSteps = steps, maxContextBytes = 2_000_000, maxSpendMinor = if (cloud.isEmpty()) null else choices.spendLimitMinor),
+                AgentBudgets(maxSteps = steps, maxContextBytes = ProjectAgentWork.MAX_CONTEXT_BYTES, maxSpendMinor = if (cloud.isEmpty()) null else choices.spendLimitMinor),
                 askJudge = choices.askJudge,
             ),
         )
     }
+    var lettingGo by remember { mutableStateOf(false) }
+    val before by container.projectAgentWork.state.collectAsState()
     val spendingOk = cloud.isEmpty() || (choices.spendingSettled && (priced || choices.noSpendLimit))
-    HylePill("Start", onClick = { if (c.identity == null) needsName = true else go() }, enabled = objective.isNotBlank() && (spec != null || phoneChooses) && spendingOk)
+    HylePill("Start", onClick = { if (before.outcome?.waits == true) lettingGo = true else if (c.identity == null) needsName = true else go() }, enabled = objective.isNotBlank() && (spec != null || phoneChooses) && spendingOk)
+    if (lettingGo) LetGo(before.ask?.project?.name, { lettingGo = false; if (c.identity == null) needsName = true else go() }) { lettingGo = false }
     if (needsName) { Spacer(Modifier.height(8.dp)); CommitName { needsName = false; go() } }
 }
+
+/** Asked before a run whose changes nobody has gone through is put away. */
+@Composable
+private fun LetGo(project: String?, onYes: () -> Unit, onBack: () -> Unit) = dev.fonebrew.ui.develop.AskSheet(
+    "Leave the last run as it is?", "You haven't chosen what to keep from the agent's last work${project?.let { " on $it" }.orEmpty()}. Everything it changed stays, and you can't put it back from here any more.",
+    "Leave it all in", onYes, onBack,
+)
 
 private fun badgeOf(s: dev.fonebrew.domain.model.ModelSpec) = EngineBadge(s.displayName.removePrefix("☁").trim(), cloud = !s.isOnDevice)
 
@@ -209,12 +231,16 @@ private fun AllowPanel(r: ConsentRequest, orders: WorkOrders?, onAnswer: (Boolea
         ProjectWork.TEST -> "May it run the tests?"
         ProjectWork.COMMAND -> "May it run this command?"
         ProjectWork.COMMIT -> "May it commit?"
+        dev.fonebrew.data.AgentRepoRunner.READ_PRIVATE -> "May this file go to the cloud?"
+        dev.fonebrew.data.AgentRepoRunner.SHOW_PRINTED -> "May what it printed go to the cloud?"
+        ProjectAgentWork.CLOUD_MODEL -> "May a cloud model do this?"
         "git_push" -> "May it push to your Git host?"
         "git_pull" -> "May it pull from your Git host?"
         else -> "May it use ${r.tool}?"
     }
     Text(what, style = MaterialTheme.typography.titleSmall)
-    val said = when (r.tool) {
+    r.asking?.why?.let { Hint(it) }
+    val said = r.asking?.what ?: when (r.tool) {
         ProjectWork.TEST -> orders?.testCommand
         ProjectWork.WRITE, ProjectWork.REPLACE, ProjectWork.DELETE -> null
         else -> r.detail
@@ -249,6 +275,9 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     val scope = rememberCoroutineScope()
     var looking by remember { mutableStateOf(false) }
     var steps by remember { mutableStateOf(false) }
+    var undoing by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    var joining by remember { mutableStateOf(false) }
     val files = o.changes.effective.size
     Text(now.ask?.objective.orEmpty(), style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(4.dp))
@@ -271,16 +300,43 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
             else -> "Committed ${o.commits.joinToString { it.take(10) }}" + (now.branch?.let { " on $it" } ?: "")
         },
     )
+    if (o.unseen.isNotEmpty()) SettingsNote("Also changed, with nothing to show or put back: ${o.unseen.take(6).joinToString()}${if (o.unseen.size > 6) " and ${o.unseen.size - 6} more" else ""}")
+    if (o.pulled) SettingsNote("It pulled from your Git host too. What came in that way isn't counted here.")
     Spacer(Modifier.height(8.dp))
-    if (files > 0) { WireButton("Look at the changes", onClick = { looking = true }); Spacer(Modifier.height(8.dp)) }
+    if (files > 0) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WireButton("Look at the changes", onClick = { looking = true })
+            WireButton("Put everything back", onClick = { undoing = true })
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+    if (undoing) dev.fonebrew.ui.develop.AskSheet(
+        "Put everything back?", "Every file goes back to how it was before the run." + if (o.commits.isEmpty()) "" else " The agent's commits stay in the history, and undoing them shows as a new change for you to commit.",
+        "Put it back", { undoing = false; scope.launch { work.keep(dev.fonebrew.domain.diff.ChangeSet(emptyList())); c.refresh() } }, { undoing = false },
+    )
     WireButton(if (steps) "Hide the steps" else "Show the steps", onClick = { steps = !steps })
     if (steps) AgentRunLogView(engineOf(now), emptyList(), now.steps, now.totals, o.words, money())
+    if (files > 0 || !o.summary.isNullOrBlank()) dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.ofChanges(o.summary, o.changes, now.ask?.modelId) })
     Spacer(Modifier.height(8.dp))
-    HylePill("Ask for something else", secondary = true, onClick = { work.clear(); c.refresh() })
+    if (o.stop != dev.fonebrew.domain.agent.StopReason.FINISHED && !o.undone) { HylePill("Go on from here", onClick = { work.goOn() })
+        now.ask?.budgets?.maxSpendMinor?.takeIf { it > 0 }?.let { SettingsNote("That may spend up to ${money()(it)} more.") }
+        Spacer(Modifier.height(8.dp))
+    }
+    val home = now.home; val made = now.branch
+    if (home != null && made != null && o.commits.isNotEmpty()) {
+        HylePill("Bring it into $home", onClick = { joining = true })
+        Spacer(Modifier.height(8.dp))
+        if (joining) dev.fonebrew.ui.develop.AskSheet(
+            "Bring this into $home?", "The agent's commits on $made become part of $home, and $home opens. If both changed the same lines, you choose which to keep.",
+            "Bring it in", { joining = false; c.bringIn(made, home) }, { joining = false },
+        )
+    }
+    HylePill("Ask for something else", secondary = true, onClick = { if (o.waits) leaving = true else { work.clear(); c.refresh() } })
+    if (leaving) LetGo(null, { leaving = false; work.clear(); c.refresh() }) { leaving = false }
 
     if (looking) WholePage({ looking = false }) {
         dev.fonebrew.ui.ide.ReviewSheet(
-            changeSet = o.changes, title = "What the agent changed", commitLabel = "Keep what's on", busy = false,
+            changeSet = o.changes, title = "What the agent changed", commitLabel = "Keep what's on", noneLabel = "Put everything back", busy = false,
             onCancel = { looking = false },
             onCommit = { kept -> looking = false; scope.launch { work.keep(kept); c.refresh() } },
         )

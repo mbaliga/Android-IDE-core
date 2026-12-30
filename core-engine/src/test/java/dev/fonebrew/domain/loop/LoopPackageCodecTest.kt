@@ -187,6 +187,20 @@ class LoopPackageCodecTest {
         }
     }
 
+    @Test
+    fun `joiners that belong to the writing go through, and hidden ones are said before the file is made`() {
+        fun named(name: String) = sampleRequest().copy(graph = sampleGraph().let { g -> g.copy(nodes = g.nodes.map { if (it.id == "critic") it.copy(name = name) else it }) })
+        // Hindi, Kannada, Persian, and an emoji joined out of two, one of them with a skin tone.
+        for (name in listOf("\u0930\u094D\u200D\u092F", "\u0CB0\u0CCD\u200C\u0C95", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", "\uD83D\uDC69\u200D\uD83D\uDCBB", "\uD83D\uDC69\uD83C\uDFFD\u200D\uD83D\uDCBB")) {
+            val r = named(name)
+            org.junit.Assert.assertNull(name, LoopPackageCodec.notToShare(r))
+            assertEquals(name, LoopPackageCodec.decode(LoopPackageCodec.encode(r)).graph.node("critic")!!.name)
+        }
+        for (name in listOf("Cri\u200Dtic", "\u0930\u094D\u200D\u200D", "Critic\u202E")) assertTrue(name, "hidden characters" in LoopPackageCodec.notToShare(named(name))!!)
+        val key = sampleRequest().copy(graph = sampleGraph().let { g -> g.copy(nodes = g.nodes.map { if (it.id == "critic") it.copy(ext = it.ext + ("systemPrompt" to "Use AKIAABCDEFGHIJKLMNOP")) else it }) })
+        assertEquals("There is something like a key or a password in the step \"Critic\". Take it out before you share this loop.", LoopPackageCodec.notToShare(key))
+    }
+
     // ── Adversarial: content safety (LOOP-PKG-001 secret, LOOP-PKG-006 invisible unicode) ──
 
     @Test

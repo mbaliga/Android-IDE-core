@@ -75,6 +75,14 @@ class ProjectAgentTest {
         assertEquals(ProjectEditApplier.Result.Stale("a.txt"), applier.apply(ChangeSet(listOf(FileChange("a.txt", "", "x\n"))))[0])
     }
 
+    @Test fun `putting everything back empties a file that was empty, and takes away only what wasn't there`() {
+        ws.write("empty.txt", "said\n".toByteArray()); ws.write("new.txt", "said\n".toByteArray())
+        val c = dev.fonebrew.domain.project.RunChanges(mapOf("empty.txt" to "", "new.txt" to null), mapOf("empty.txt" to "said\n", "new.txt" to "said\n"))
+        assertTrue(c.keep(ChangeSet(emptyList()), ProjectEditApplier(ws, journal)).all { it is ProjectEditApplier.Result.Applied })
+        assertEquals("", File(base, "p/empty.txt").readText()); assertFalse(File(base, "p/new.txt").exists())
+        assertTrue(c.all().effective.isEmpty())
+    }
+
     @Test fun `an approved hunk enters the editor's OPEN buffer as an undoable unsaved edit`() {
         ws.write("a.txt", "x\ny\n".toByteArray())
         val open = (DocumentSession.open(ws, "a.txt", journal) as DocumentSession.Companion.Opened.Ok).session

@@ -214,4 +214,20 @@ class OpenAiCompatEngineTest {
         assertTrue(m.get("content") is String)
         assertEquals("Hello", m.getString("content"))
     }
+
+    @Test fun `OpenAI's own models are asked in the words they take`() {
+        val body = buildOpenAiCompatRequestBody(
+            listOf(MessageNode("a", null, Role.USER, "hi", createdAt = 0L)), SamplingParams(), model = "m", supportsSampling = true, style = dev.fonebrew.domain.cloud.AskingStyle.OPENAI,
+        )
+        assertEquals(16_384, body.getInt("max_completion_tokens"))
+        assertFalse(body.has("max_tokens") || body.has("temperature") || body.has("top_p"))
+    }
+
+    @Test fun `a picture made in the chat is not sent as an empty message`() {
+        val made = MessageNode("b", "a", Role.ASSISTANT, "", createdAt = 1L, metadata = mapOf(dev.fonebrew.domain.tree.Conversations.IMAGE_KEY to "/x.png"))
+        val path = listOf(MessageNode("a", null, Role.USER, "a fox", createdAt = 0L), made)
+        assertEquals("(A picture was made here.)", buildOpenAiCompatRequestBody(path, SamplingParams(), model = "m", supportsSampling = true).getJSONArray("messages").getJSONObject(1).getString("content"))
+        assertEquals("(A picture was made here.)", buildAnthropicRequestBody(path, SamplingParams(), "m").getJSONArray("messages").getJSONObject(1).getString("content"))
+        assertEquals("(A picture was made here.)", buildGeminiRequestBody(path, SamplingParams(), supportsSampling = true).getJSONArray("contents").getJSONObject(1).getJSONArray("parts").getJSONObject(0).getString("text"))
+    }
 }

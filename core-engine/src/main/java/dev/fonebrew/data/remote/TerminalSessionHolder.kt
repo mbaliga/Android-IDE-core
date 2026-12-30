@@ -31,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -178,6 +179,14 @@ class TerminalSessionHolder(
                 // not - it keeps the retry-on-next-open behaviour with its error shown.
                 if (!launchFailed) _closedByUser.value = true
             }
+            // It was closed from outside, as by "Close all" in the notification.
+            null -> {
+                current = null
+                _connecting.value = false
+                _shell.value = null
+                trustGate?.complete(false)
+                if (!launchFailed) _closedByUser.value = true
+            }
             else -> {}
         }
     }
@@ -221,46 +230,55 @@ class TerminalSessionHolder(
         val s = current
         current = null
         _shell.value = null
+        // One that was still connecting is given up, and its question with it.
+        _connecting.value = false
+        trustGate?.complete(false)
         if (s != null) manager.close(s.id, confirmed = true)
     }
 
     private fun closeShell() { dropCurrent() }
 
+    private val _ending = MutableStateFlow<(() -> Unit)?>(null)
+    /** Set while something runs in the shell that switching or closing would end: the screen asks, and [answerEnding] goes on or doesn't. */
+    val ending: StateFlow<(() -> Unit)?> = _ending.asStateFlow()
+
+    fun answerEnding(yes: Boolean) { val then = _ending.value; _ending.value = null; if (yes) then?.invoke() }
+
+    private fun unlessBusy(then: () -> Unit) { if (current?.let { manager.needsYes(it.id) } == true) _ending.value = then else then() }
+
     /** The Close button's action: close, and say so - see [closedByUser]. */
-    fun userCloseShell() {
+    fun userCloseShell() = unlessBusy {
         closeShell()
         _closedByUser.value = true
     }
 
     // Same identity resolution as DevicesFacet: a pinned key/password secret if present, else
     // the ssh-agent - the host's trust decision belongs to the Remote screen, not this action.
-    private fun identityFor(h: RemoteHost): Identity {
-        val ref = hostStore.hostSecret(h.alias)
-        return when {
-            ref == null -> Identity.Agent
-            ref.isKey -> Identity.PublicKey(ref.id)
-            else -> Identity.Password(ref.id)
-        }
-    }
+    private fun identityFor(h: RemoteHost): Identity = hostStore.identityOf(h.alias)
 
     /** Records a launch failure for the screens, then lets the manager report it in the transcript. */
     private fun reporting(launcher: SessionLauncher, fallback: String) = SessionLauncher { size, io ->
+        val mine = turn
         try {
             launcher.launch(size, io)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            launchFailed = true
-            _connectError.value = e.message ?: fallback
+            // One given up for another has nothing to say any more.
+            if (mine == turn) { launchFailed = true; _connectError.value = dev.fonebrew.domain.net.Trouble.of(e, fallback) }
             throw e
         }
     }
+
+    /** Counts the shells that were started, so an older one can tell that it isn't meant. */
+    @Volatile private var turn = 0
 
     private fun start(title: String, launcher: SessionLauncher, fallback: String) {
         dropCurrent()
         _connecting.value = true
         _connectError.value = null
         launchFailed = false
+        turn++
         current = manager.create(
             defaultTitle = title,
             launcher = reporting(launcher, fallback),
@@ -270,7 +288,7 @@ class TerminalSessionHolder(
     }
 
     private fun openPhone() =
-        start("This phone", PhoneShellLauncher(files) { platform.processEnvironment() }, "couldn't open a shell")
+        start("This phone", PhoneShellLauncher(files) { platform.processEnvironment() }, "The terminal couldn't be opened. Try again.")
 
     private fun openFlipper() {
         val launcher = flipperLauncher
@@ -278,36 +296,42 @@ class TerminalSessionHolder(
             _connectError.value = "No USB host is available for the Flipper console."
             return
         }
-        start("Flipper", launcher, "couldn't open the Flipper console - is it plugged in, unlocked and permitted?")
+        start("Flipper", launcher, "The Flipper couldn't be opened. Check that it is plugged in and unlocked, and that you allowed it.")
     }
 
     private fun openRemote(alias: String) {
         val host = hostStore.hosts.value.firstOrNull { it.alias == alias }
         if (host == null) {
-            _connectError.value = "no saved host named \"$alias\""
+            _connectError.value = "There is no saved machine called $alias."
             return
         }
-        start(alias, remoteLauncher(host), "couldn't connect - is it trusted yet in Settings, Dev?")
+        start(alias, remoteLauncher(host), "It didn't connect. Check that the machine is on and its address is right, and try again.")
     }
 
     private fun remoteLauncher(host: RemoteHost) = SessionLauncher { size, io ->
+        val mine = turn
         val driver = RemoteSessionDriver(newTransport(), hostStore.knownHosts.value)
         driver.open(host, identityFor(host)) { verdict ->
+            if (mine != turn) return@open false // given up for another one meanwhile
             val gate = CompletableDeferred<Boolean>()
             _pendingTrust.value = verdict; trustGate = gate
             val ok = gate.await()
-            _pendingTrust.value = null; trustGate = null
+            if (trustGate === gate) { _pendingTrust.value = null; trustGate = null }
             if (ok && verdict !is Trust.Vetted) {
                 val key = (verdict as? Trust.Unknown)?.presented ?: (verdict as Trust.Changed).presented
                 hostStore.pin(host.endpoint, key)
             }
             ok
         }
-        val shell = driver.shell { chunk: ExecChunk -> io.onOutput(chunk.bytes, chunk.bytes.size) }
+        if (driver.state == dev.fonebrew.domain.remote.SessionState.Closed) throw IllegalStateException("You didn't trust this machine's key, so nothing was connected.")
+        fun hangUp() { scope.launch { runCatching { driver.close() } } }
+        val shell = try {
+            driver.shell({ chunk: ExecChunk -> io.onOutput(chunk.bytes, chunk.bytes.size) }, onEnd = { hangUp(); io.onExit(null) })
+        } catch (e: Throwable) { hangUp(); throw e }
         // sshj's allocateDefaultPTY() is a fixed 80x24; tell the channel the size the phone is
         // actually rendering so the first prompt does not paint against the wrong width.
         runCatching { shell.resize(size.rows, size.cols) }
-        ShellSessionBackend(shell) { s -> scope.launch { runCatching { s.close() } } }
+        ShellSessionBackend(shell) { s -> scope.launch { runCatching { s.close() }; runCatching { driver.close() } } }
     }
 
     /** The trust dialog's verdict lands here. */
@@ -324,7 +348,7 @@ class TerminalSessionHolder(
         }
     }
 
-    fun switchTo(newMode: String, alias: String? = null) {
+    fun switchTo(newMode: String, alias: String? = null) = if (_mode.value == newMode && _remoteAlias.value == alias && _shell.value != null) Unit else unlessBusy {
         closeShell()
         pty.reset()
         _mode.value = newMode
@@ -333,6 +357,7 @@ class TerminalSessionHolder(
         // Switching target reconnects immediately (ensureOpen) - never show the "closed"
         // interstitial for that path, only for an explicit Close.
         _closedByUser.value = false
+        ensureOpen()
     }
 
     /** Entering Remote with no alias picked and exactly one saved host: use it, no extra pick. */

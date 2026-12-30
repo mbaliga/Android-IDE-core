@@ -58,6 +58,32 @@ class Object3dProviderStore(context: Context) {
 
     fun hasApiKey(id: String): Boolean = prefs.contains("key_$id")
 
+    /** One the service is still making: where it was asked for, and since when. The words stay in the chat. */
+    data class Making(val providerId: String, val jobId: String, val nodeId: String, val startedAt: Long)
+
+    private val _waiting by lazy(LazyThreadSafetyMode.PUBLICATION) { MutableStateFlow(making().mapTo(HashSet<String>()) { it.nodeId } as Set<String>) }
+    /** The questions whose object is still being made at the service, and paid for already. */
+    val waiting: StateFlow<Set<String>> get() = _waiting
+
+    @Synchronized
+    fun making(): List<Making> = runCatching {
+        val a = JSONArray(prefs.getString("making", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Making(it.getString("provider"), it.getString("job"), it.getString("node"), it.getLong("since")) }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    fun keepMaking(m: Making) = write(making().filter { it.jobId != m.jobId } + m)
+
+    @Synchronized
+    fun doneMaking(m: Making) = write(making().filter { it.jobId != m.jobId })
+
+    private fun write(all: List<Making>) {
+        val a = JSONArray()
+        all.forEach { a.put(JSONObject().put("provider", it.providerId).put("job", it.jobId).put("node", it.nodeId).put("since", it.startedAt)) }
+        prefs.edit().putString("making", a.toString()).apply()
+        _waiting.value = all.mapTo(HashSet()) { it.nodeId }
+    }
+
     fun newId(): String = UUID.randomUUID().toString()
 
     private fun persist(list: List<Object3dProviderConfig>) {
@@ -84,7 +110,7 @@ class Object3dProviderStore(context: Context) {
                 id = o.getString("id"),
                 displayName = o.getString("displayName"),
                 kind = kind,
-                baseUrl = o.optString("baseUrl").ifBlank { kind.apiBaseUrl },
+                baseUrl = kind.address(o.optString("baseUrl")),
             )
         }
         return out.sortedBy { it.displayName.lowercase() }

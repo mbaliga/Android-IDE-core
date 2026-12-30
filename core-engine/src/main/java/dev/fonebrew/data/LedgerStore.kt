@@ -2,9 +2,11 @@ package dev.fonebrew.data
 
 import dev.fonebrew.data.dao.LedgerDao
 import dev.fonebrew.domain.ledger.LedgerEntry
+import dev.fonebrew.domain.ledger.LedgerMoney
 import dev.fonebrew.ui.state.LedgerSource
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Room-backed implementation of the [LedgerSource] seam.
@@ -21,12 +23,19 @@ import kotlinx.coroutines.flow.map
  * thin, side-effect-free adapter over it. On-thesis: an **on-device** read/write only — no
  * telemetry, no server rollup.
  */
-class LedgerStore(private val dao: LedgerDao) : LedgerSource {
+class LedgerStore(
+    private val dao: LedgerDao,
+    /** When the person's currency last changed. */
+    private val moneySince: () -> Flow<Long> = { flowOf(0L) },
+) : LedgerSource {
 
-    /** The full ledger as domain entries, re-emitted on every append. */
+    /** The full ledger as domain entries, re-emitted on every append. Money from before the currency changed is left out of it. */
     override fun entries(): Flow<List<LedgerEntry>> =
-        dao.all().map { rows -> rows.map(LedgerMapper::toDomain) }
+        combine(dao.all(), moneySince()) { rows, since -> LedgerMoney.countedFrom(rows.map(LedgerMapper::toDomain), since) }
 
     /** Append one ledger entry (mapped to its persistable row). */
     suspend fun append(entry: LedgerEntry) = dao.insert(LedgerMapper.toEntity(entry))
+
+    /** Adds what a copy brought. Only what isn't here yet may be in [list]. */
+    suspend fun bringIn(list: List<LedgerEntry>) = dao.insertAll(list.map(LedgerMapper::toEntity))
 }

@@ -7,20 +7,13 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-
-private const val SHOWN_MS = 6_000L
 
 /**
- * Build-identity signal, visible for the first seconds of every launch (CI never launches the app — see
+ * Build-identity signal, visible while the app opens (CI never launches the app — see
  * CLAUDE.md's "CI caveat" — so this on-device text is the one thing that proves
  * which build actually reached the phone). Lives in shared code so it renders in
  * every flavor of this app, not just one dist variant.
@@ -34,11 +27,7 @@ private const val SHOWN_MS = 6_000L
 fun VersionBadge(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val label = remember(context) { appVersion(context) }
-    // Long enough to read as the app opens, then out of the way: it sat on top of the bottom tabs and
-    // the composer. Settings, About keeps the same text for good.
-    var shown by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { delay(SHOWN_MS); shown = false }
-    if (!shown) return
+    // Settings, About has the same text for good.
     Text(
         label,
         style = MaterialTheme.typography.labelSmall,

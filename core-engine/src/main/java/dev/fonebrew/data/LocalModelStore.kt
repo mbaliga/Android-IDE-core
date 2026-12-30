@@ -21,7 +21,7 @@ data class LocalModel(val file: File) {
  */
 class LocalModelStore(context: Context) {
 
-    val dir: File = File(context.filesDir, "models").apply { mkdirs() }
+    val dir: File = File(context.filesDir, "models").apply { mkdirs(); ModelDownloader.clearHalfCopies(this) }
 
     private val _models = MutableStateFlow(scan())
     val models: StateFlow<List<LocalModel>> = _models.asStateFlow()

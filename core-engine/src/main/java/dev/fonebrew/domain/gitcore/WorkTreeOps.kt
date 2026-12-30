@@ -46,7 +46,8 @@ fun Repository.add(specs: List<String>, includeIgnored: Boolean = false): AddRes
     fun stage(rel: String, st: FileStat) {
         PathSafety.check(rel, limits)
         val prev = ix.get(rel)
-        val existingTracked = prev != null
+        // Any stage counts: a file that clashes has no entry at 0, and is followed all the same.
+        val existingTracked = ix.contains(rel)
         if (!existingTracked && ignore.isIgnored(rel, false) && !includeIgnored) { skipped.add(rel); return }
         val e = entryFor(wt, rel, st, prev)
         if (prev == null || prev.id != e.id || prev.mode != e.mode || prev.stage != 0) staged.add(rel)
@@ -84,6 +85,8 @@ fun Repository.add(specs: List<String>, includeIgnored: Boolean = false): AddRes
             }
             st.kind == FileKind.DIRECTORY -> {
                 if (spec.isNotEmpty() && ix.get(spec) != null && FileMode.isGitlink(ix.get(spec)!!.mode)) continue
+                // A project of its own, named by hand: its files are never this one's.
+                if (spec.isNotEmpty() && trackedMatches.isEmpty() && holdsProject(wt, spec)) { skipped.add("$spec/"); continue }
                 walk(spec)
                 for (e in trackedMatches) {
                     if (FileMode.isGitlink(e.mode)) continue
@@ -252,6 +255,9 @@ internal fun Repository.statEntry(wt: WorkTreeFs, p: String, t: FlatEntry): Inde
 }
 
 /** Materialises one tree entry into the work tree safely. */
+/** Whether the folder [path] has a repository of its own in it. */
+internal fun Repository.holdsProject(wt: WorkTreeFs, path: String): Boolean = fs.stat("${wt.abs(path)}/.git") != null
+
 internal fun Repository.writeEntry(wt: WorkTreeFs, path: String, t: FlatEntry) {
     when {
         FileMode.isGitlink(t.mode) -> { PathSafety.check(path, limits); wt.ensureParents(path); fs.mkdirs(wt.abs(path)) }

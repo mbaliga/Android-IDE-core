@@ -32,10 +32,17 @@ object NetworkUses {
     val ALL: List<NetworkUse> = listOf(
         NetworkUse(
             "cloud-model", "A cloud model answers",
-            "You send a message, or start a loop or the agent, with a cloud model picked. A loop you gave a time and a spending limit starts by itself.",
+            "You send a message, or start a loop or the agent, with a cloud model picked. Rewording what you wrote, shortening or summing up a chat, and an answer from Search go to it too, when it is the one picked for that. So does the start of up to 40 chats when you tidy up with it. A loop you gave a time and a spending limit starts by itself.",
             "The provider you added, at its address in Settings, Models.",
             "Your message, the earlier messages and files the answer needs, and your key for that provider.",
             Reach.INTERNET,
+        ),
+        NetworkUse(
+            "own-server", "A model server of your own",
+            "You add one under Settings, Models, then see its models, send it a message, or start a loop or the agent with it picked.",
+            "The address you typed, on this phone or on your own network. Fonebrew uses an address that starts with http:// for nothing else.",
+            "Your message, the earlier messages and files the answer needs, and a key if you gave one. At an address that starts with http://, anyone on that network could read them.",
+            Reach.NEARBY,
         ),
         NetworkUse(
             "cloud-picture", "A cloud model makes a picture",
@@ -46,7 +53,7 @@ object NetworkUses {
         ),
         NetworkUse(
             "cloud-3d", "A cloud model makes a 3D object",
-            "You ask for an object with a cloud 3D provider picked.",
+            "You ask for an object with a cloud 3D provider picked. Fonebrew then asks how it is going until it is done, also after you reopen the app.",
             "The 3D provider you added. The finished file is only taken from that provider's own address.",
             "What you asked for, and your key for that provider.",
             Reach.INTERNET,
@@ -67,9 +74,9 @@ object NetworkUses {
         ),
         NetworkUse(
             "model-download", "A model downloads",
-            "You tap Download or Resume.",
+            "You tap Download or Resume. On a connection that counts how much you use, Fonebrew says how big it is and asks first.",
             "The address shown for that model, mostly huggingface.co and the file servers it points to, or an address you typed.",
-            "The name of the file. Nothing about you.",
+            "The name of the file, and when a download goes on, where it stopped and which version of the file that was. Nothing about you.",
             Reach.INTERNET,
         ),
         NetworkUse(
@@ -88,7 +95,7 @@ object NetworkUses {
         ),
         NetworkUse(
             "git", "Your Git host",
-            "You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. Backing up can also run by itself once a day or week, if you turn that on for the host. The agent asks you before it pulls or pushes.",
+            "You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. Backing up can also run by itself once a day or week, if you turn that on for the host. Before your chats go there, Fonebrew asks the host who can read the repository. The agent asks you before it pulls or pushes.",
             "The host you added.",
             "Your sign-in for that host, and the files and messages you push.",
             Reach.INTERNET,
@@ -137,9 +144,9 @@ object NetworkUses {
         ),
         NetworkUse(
             "commands", "Commands that run on this phone",
-            "You, the agent or a loop runs one. The agent asks you first.",
+            "You, the agent or a loop runs one. The agent asks you first, except for one thing: if you let it work without asking, it runs the test command you gave it by itself.",
             "Whatever that command itself connects to.",
-            "Whatever that command itself sends.",
+            "Whatever that command itself sends. One that runs inside Fonebrew can read what Fonebrew keeps, so there the agent always asks before it tests code that has changed.",
             Reach.OTHERS,
         ),
         NetworkUse(

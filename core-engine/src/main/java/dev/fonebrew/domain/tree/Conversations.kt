@@ -56,6 +56,12 @@ object Conversations {
     /** Metadata key marking a turn whose payload is a generated image file. */
     const val IMAGE_KEY = "image"
 
+    /** On a question that wasn't for the chat's model: what was asked to answer it, one of the ASKS_ values. */
+    const val ASKS_KEY = "asks"
+    const val ASKS_IMAGE = "image"
+    const val ASKS_OBJECT = "object3d"
+    const val ASKS_VIDEO = "video"
+
     /** Metadata key a conversation's ROOT may carry to name itself. Minted once at insert, like every
      *  node key (the tree is append-only, so a title is never added or changed afterward). Absent on
      *  every ordinary chat, whose title stays "the first words of its opening ask"; the relayed

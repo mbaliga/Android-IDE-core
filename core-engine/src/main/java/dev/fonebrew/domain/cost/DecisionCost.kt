@@ -139,16 +139,16 @@ object DecisionCost {
 fun Cost.toCostVector(): CostVector =
     CostVector(moneyMinor = moneyCents, minutes = seconds / 60, tokens = tokens)
 
-/** Price token I/O into a [CostVector] — the model's own cost, money + the tokens. */
+/** Price token I/O into a [CostVector] — the model's own cost, money + the tokens. One request on its own;
+ *  several that belong together go through one [Till], or the parts of a cent are lost each time. */
 object LlmAdvice {
     fun cost(
         tokensIn: Long,
         tokensOut: Long,
-        moneyPer1kIn: Long,
-        moneyPer1kOut: Long,
+        pricing: UsagePricing,
         readingMinutes: Long = 0,
     ): CostVector = CostVector(
-        moneyMinor = tokensIn * moneyPer1kIn / 1000 + tokensOut * moneyPer1kOut / 1000,
+        moneyMinor = Till().take(UsageReport(tokensIn, tokensOut), pricing),
         minutes = readingMinutes,
         tokens = tokensIn + tokensOut,
     )

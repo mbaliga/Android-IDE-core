@@ -20,6 +20,36 @@ class GitTreeApiTest {
         assertTrue(GitTreeApi.getRef(gitea, "t").url.endsWith("/api/v1/repos/me/proj/git/refs/heads/main"))
     }
 
+    private val folders = mapOf(
+        "ROOT" to """{"tree":[{"path":"gradlew","mode":"100755","type":"blob","sha":"1"},{"path":"a.txt","mode":"100644","type":"blob","sha":"2"},{"path":"tools","mode":"040000","type":"tree","sha":"T"},{"path":"link","mode":"120000","type":"blob","sha":"3"},{"path":"inner","mode":"160000","type":"commit","sha":"4"}]}""",
+        "T" to """{"tree":[{"path":"deploy.sh","mode":"100755","type":"blob","sha":"5"},{"path":"old.sh","mode":"100664","type":"blob","sha":"6"}]}""",
+        "CUT" to """{"tree":[{"path":"a.txt","mode":"100644","type":"blob","sha":"2"}],"truncated":true}""",
+    )
+    private fun modes(vararg paths: String, root: String = "ROOT", read: MutableList<String> = ArrayList()) =
+        kotlinx.coroutines.runBlocking { GitTreeApi.modes(root, paths.toList()) { read += it; folders.getValue(it) } }
+
+    @Test fun `a program stays one, a new file is plain, and each folder is read once`() {
+        val read = ArrayList<String>()
+        val m = modes("gradlew", "a.txt", "tools/deploy.sh", "tools/old.sh", "tools/new.sh", "fresh/x/y.sh", read = read)
+        assertEquals(mapOf("gradlew" to "100755", "a.txt" to "100644", "tools/deploy.sh" to "100755", "tools/old.sh" to "100644"), m)
+        assertEquals(listOf("ROOT", "T"), read)
+        val tree = JSONObject(GitTreeApi.createTree(gh, "ROOT", listOf("tools/deploy.sh" to "x", "tools/new.sh" to "y"), "t", modes = m).body!!).getJSONArray("tree")
+        assertEquals(listOf("100755", "100644"), (0..1).map { tree.getJSONObject(it).getString("mode") })
+        assertTrue(GitTreeApi.getTree(gh, "ROOT", "t").url.endsWith("/repos/me/proj/git/trees/ROOT"))
+    }
+
+    @Test fun `a link, a project inside and a folder are never turned into a file`() {
+        for ((p, why) in listOf("link" to "a link to another file", "inner" to "a project inside this one", "tools" to "a folder there")) {
+            val e = runCatching { modes("a.txt", p) }.exceptionOrNull() as GitTreeApi.NotAFile
+            assertEquals("$p is $why, so it can't be written as a file. Leave it out.", e.message)
+        }
+    }
+
+    @Test fun `a folder that comes cut short is not taken as the whole of it`() {
+        assertEquals(mapOf("a.txt" to "100644"), modes("a.txt", root = "CUT"))
+        assertTrue(runCatching { modes("z.txt", root = "CUT") }.isFailure)
+    }
+
     @Test fun `createTree carries base_tree and one blob entry per file`() {
         val req = GitTreeApi.createTree(gh, "BASE", listOf("a.txt" to "hello", "dir/b.kt" to "fun x()"), "t")
         assertEquals("POST", req.method)

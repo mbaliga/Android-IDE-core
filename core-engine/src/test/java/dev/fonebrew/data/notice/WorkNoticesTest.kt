@@ -10,6 +10,13 @@ class WorkNoticesTest {
     private fun job(id: String, kind: String = "loop", done: Boolean = false, failed: Boolean = false, label: String = "Weekly scaffold check") =
         BackgroundJobs.Job(id, label, kind, startedAt = 1, finishedAt = if (done) 2 else null, failed = failed)
 
+    @Test fun `chats that were held back are told once, even after a try that failed for another reason`() {
+        val held = (dev.fonebrew.domain.backup.ChatReaders.byItself("me/notes", dev.fonebrew.domain.backup.Readers.EVERYONE, null) as dev.fonebrew.domain.backup.ChatReaders.Answer.Hold).why
+        val n = WorkNotices.chatsHeld("it couldn't be reached.", held)!!
+        assertEquals("Your chats weren't sent", n.title); assertEquals(true, n.text.startsWith("Anyone can read me/notes now")); assertEquals(false, "notes" in n.quiet)
+        assertEquals(null, WorkNotices.chatsHeld(held, held)); assertEquals(null, WorkNotices.chatsHeld(null, "it couldn't be reached.")); assertEquals(null, WorkNotices.chatsHeld(held, null))
+    }
+
     @Test
     fun `a copy that keeps failing says so once`() {
         assertEquals("Your copy wasn't saved", WorkNotices.copyFailed(null, "that folder can't be reached.")?.title)
@@ -35,11 +42,24 @@ class WorkNoticesTest {
         assertEquals("The agent stopped", WorkNotices.of(job("a", "agent", done = true, failed = true)).title)
     }
 
+    @Test fun `suggestions for a project lead back to the projects`() {
+        assertEquals(WorkNotice.Opens.PROJECTS, WorkNotices.of(job("a", "agent-suggest", done = true)).opens)
+        assertEquals("The agent stopped", WorkNotices.of(job("a", "agent-suggest", done = true, failed = true)).title)
+        assertEquals(WorkNotice.Opens.PROJECTS, WorkNotices.paused(listOf(job("a", "agent-suggest")), answering = false, downloading = false)?.opens)
+    }
+
     @Test fun `a locked phone never shows the name`() {
         for (failed in listOf(true, false)) {
             val n = WorkNotices.of(job("a", done = true, failed = failed))
             assertEquals("Weekly scaffold check", n.title)
             assertFalse(n.quiet.contains("scaffold"))
         }
+    }
+
+    @Test fun `when Android's hours run out only someone with work under way is told`() {
+        assertEquals(null, WorkNotices.paused(listOf(job("a", done = true)), answering = false, downloading = false))
+        assertEquals(null, WorkNotices.paused(listOf(job("a").copy(waiting = true)), answering = false, downloading = false))
+        assertEquals(WorkNotice.Opens.PROJECTS, WorkNotices.paused(listOf(job("a", "agent-project")), answering = false, downloading = false)?.opens)
+        assertEquals(WorkNotice.Opens.CHAT, WorkNotices.paused(emptyList(), answering = false, downloading = true)?.opens)
     }
 }

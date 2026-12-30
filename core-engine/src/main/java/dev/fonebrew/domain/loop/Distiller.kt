@@ -108,11 +108,12 @@ class Distiller(private val extractor: Generator) {
         if (!recognised && roles.isEmpty() && map["title"] == null) return Parse.Unparseable
         val effective = kind ?: TopologyKind.PIPELINE
 
+        val agents = (map["agents"]?.toIntOrNull() ?: defaultAgents(effective)).coerceIn(1, 6)
         val spec = DistilledSpec(
             title = map["title"]?.let(::clean)?.ifEmpty { null } ?: "Distilled loop",
             pattern = effective,
-            agents = (map["agents"]?.toIntOrNull() ?: defaultAgents(effective)).coerceIn(1, 6),
-            rounds = (map["rounds"]?.toIntOrNull() ?: 1).coerceIn(1, 5),
+            agents = agents,
+            rounds = (map["rounds"]?.toIntOrNull() ?: 1).coerceIn(1, mostRounds(effective, agents)),
             aggregation = map["aggregation"]?.lowercase()?.takeIf { it.isNotBlank() && it != "none" },
             stop = map["stop"]?.let(::clean)?.ifEmpty { null } ?: "rounds",
             roles = roles.ifEmpty { defaultRoles(effective) },
@@ -163,6 +164,13 @@ class Distiller(private val extractor: Generator) {
             TopologyKind.FAN_OUT_AGGREGATE, TopologyKind.DEBATE -> 3
             else -> 1
         }
+
+        /** No more rounds than a run has steps for, or it would stop before its end. */
+        fun mostRounds(k: TopologyKind, agents: Int) = when (k) {
+            TopologyKind.FAN_OUT_AGGREGATE -> LoopTrial.HARD_CAP / (agents + 1)
+            TopologyKind.DEBATE -> (LoopTrial.HARD_CAP - 1) / agents
+            else -> 5
+        }.coerceAtMost(5)
 
         fun defaultRoles(k: TopologyKind): List<DistilledSpec.Role> = when (k) {
             TopologyKind.FAN_OUT_AGGREGATE -> listOf(
@@ -242,6 +250,11 @@ private object TopologyBuilder {
     private fun tk(x: Double, row: Int = 0) = Bounds(x, 110.0 + row * 90.0, 130.0, 64.0)
     private const val COL = 160.0
 
+    /** The one sign that a choice goes by, so whoever judges has to be told of it whatever else it was told. */
+    private const val APPROVE_FIRST = "If it is good enough, begin your answer with APPROVE. If it isn't, say what is wrong with it."
+
+    private fun sentence(s: String) = s.trim().let { if (it.isEmpty() || it.last() in ".!?") it else "$it." }
+
     private fun start(ext: Map<String, String>) =
         BpmnNode("start", BpmnNodeKind.START_EVENT, "Objective", ev(40.0), ext)
 
@@ -302,7 +315,10 @@ private object TopologyBuilder {
         nodes += BpmnNode("join", BpmnNodeKind.PARALLEL_GATEWAY, "Gather", gw(COL * 3))
         nodes += BpmnNode(
             "vote", BpmnNodeKind.BUSINESS_RULE_TASK, "Vote", tk(COL * 3.7),
-            linkedMapOf("aggregation" to (s.aggregation ?: "majority")),
+            linkedMapOf(
+                "systemPrompt" to "Look only at the final answer of each ${solver.name}. Give the one that most of them reached, and say how many did.",
+                "aggregation" to (s.aggregation ?: "majority"),
+            ),
         )
         nodes += BpmnNode("end", BpmnNodeKind.END_EVENT, "Answer", ev(COL * 4.7))
         edges += BpmnEdge("e_vote", "join", "vote")
@@ -319,7 +335,7 @@ private object TopologyBuilder {
             BpmnNode("actor", BpmnNodeKind.SERVICE_TASK, actor.name, tk(COL),
                 linkedMapOf("role" to actor.name, "systemPrompt" to actor.instruction)),
             BpmnNode("eval", BpmnNodeKind.SERVICE_TASK, evalr.name, tk(COL * 2),
-                linkedMapOf("role" to evalr.name, "systemPrompt" to evalr.instruction, "diversity" to "encouraged")),
+                linkedMapOf("role" to evalr.name, "systemPrompt" to "${sentence(evalr.instruction)} $APPROVE_FIRST", "diversity" to "encouraged")),
             BpmnNode("gw", BpmnNodeKind.EXCLUSIVE_GATEWAY, "Succeeded?", gw(COL * 3)),
             BpmnNode("reflect", BpmnNodeKind.SERVICE_TASK, refl.name, tk(COL * 2, 1),
                 linkedMapOf("role" to refl.name, "systemPrompt" to refl.instruction, "memory" to "verbal")),
@@ -329,9 +345,10 @@ private object TopologyBuilder {
             BpmnEdge("e_in", "start", "actor"),
             BpmnEdge("e_ev", "actor", "eval"),
             BpmnEdge("e_gw", "eval", "gw"),
-            BpmnEdge("e_yes", "gw", "end", name = "yes", condition = "evaluation == success"),
-            BpmnEdge("e_no", "gw", "reflect", name = "no", condition = "evaluation == fail"),
-            BpmnEdge("e_loop", "reflect", "actor", name = "retry", condition = "trials < ${s.rounds.coerceAtLeast(2)}"),
+            BpmnEdge("e_yes", "gw", "end", name = "yes", condition = "approved"),
+            // With no tries left this way is gone, and the only one there is leads to the end.
+            BpmnEdge("e_no", "gw", "reflect", name = "no", condition = "trial < ${s.rounds.coerceAtLeast(2)}"),
+            BpmnEdge("e_loop", "reflect", "actor", name = "retry"),
         )
         return BpmnGraph(id, s.title, nodes, edges)
     }

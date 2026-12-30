@@ -77,6 +77,7 @@ import dev.fonebrew.domain.voice.VoiceSession
 import dev.fonebrew.domain.voice.VoiceState
 import dev.fonebrew.service.PhoneEars
 import dev.fonebrew.service.PhoneMouth
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.ui.ChatViewModel
 import dev.fonebrew.ui.GenPhase
 import dev.fonebrew.ui.theme.ModelMark
@@ -101,9 +102,7 @@ fun voiceLine(phase: VoicePhase, loading: Boolean): String = when {
 /** Why it can't go on, in words that say what to do about it. */
 internal fun problemText(problem: VoiceProblem, canFetchLanguage: Boolean): String = when (problem) {
     VoiceProblem.NO_EARS -> "This phone can't turn speech into text by itself. Fonebrew won't send your voice anywhere, so voice mode needs an app like Speech Services by Google, with its offline language installed."
-    VoiceProblem.LANGUAGE_MISSING ->
-        if (canFetchLanguage) "This phone hasn't got its offline language for speech yet. Get it once and voice mode works without a connection."
-        else "This phone hasn't got its offline language for speech yet. Add it in the phone's settings, under voice input."
+    VoiceProblem.LANGUAGE_MISSING -> dev.fonebrew.ui.chat.noLanguageText(canFetchLanguage, "Get it once and voice mode works without a connection.")
     VoiceProblem.NO_MICROPHONE -> "Fonebrew needs the microphone for this. It listens only while this screen is open."
     VoiceProblem.HEARING -> "It couldn't hear you just then."
     VoiceProblem.REPLY -> "The model didn't answer."
@@ -157,7 +156,8 @@ fun VoiceScreen(viewModel: ChatViewModel, onClose: () -> Unit) {
                 s.isGenerating -> session.reply(s.streamingText.orEmpty(), finished = false)
                 s.genPhase == GenPhase.IDLE && last?.role == TurnRole.ASSISTANT && last.id != wait.before -> {
                     wait.on = false
-                    session.reply(last.content, finished = true)
+                    // The part that came is in the chat. That the rest isn't coming has to be said here.
+                    if (last.metadata[CutShort.WHY_KEY] != null) session.replyFailed() else session.reply(last.content, finished = true)
                 }
             }
         }
@@ -183,12 +183,17 @@ fun VoiceScreen(viewModel: ChatViewModel, onClose: () -> Unit) {
         }
     }
 
+    val from = dev.fonebrew.ui.chat.modelLine(chat)
     val problem = if (refused) VoiceProblem.NO_MICROPHONE else state.problem
     val phase = if (refused) VoicePhase.PROBLEM else state.phase
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         VoiceFace(
-            model = chat.activeModelLabel, cloud = chat.activeIsCloud, phase = phase,
-            words = problem?.let { problemText(it, PhoneEars.canFetchLanguage) } ?: state.words,
+            model = from.text, cloud = from.cloud == true || chat.answeringInCloud == true, phase = phase,
+            words = problem?.let {
+                // Why it didn't answer is said in the chat, and the chat is behind this screen.
+                val why = if (it != VoiceProblem.REPLY) null else chat.error ?: chat.steps.lastOrNull()?.node?.metadata?.let(CutShort::line)
+                why ?: problemText(it, PhoneEars.canFetchLanguage)
+            } ?: state.words,
             line = if (fetching) "Android is getting it. Tap to talk when it is done" else voiceLine(phase, chat.genPhase == GenPhase.LOADING),
             level = level, silent = !hasVoice,
             action = when (problem) {
@@ -235,7 +240,7 @@ fun VoiceFace(
     ) {
         Row(Modifier.padding(top = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ModelMark(cloud = cloud)
-            Text(if (cloud) "$model, in the cloud" else "$model, on this phone", style = MaterialTheme.typography.bodyMedium, color = c.textMid)
+            Text(model, style = MaterialTheme.typography.bodyMedium, color = c.textMid)
         }
         // Your voice never leaves either way, but the words do when the model is in the cloud.
         if (cloud) Text("Your words go to it as text. Your voice stays here", style = MaterialTheme.typography.bodySmall, color = c.textMid, modifier = Modifier.padding(top = 4.dp))

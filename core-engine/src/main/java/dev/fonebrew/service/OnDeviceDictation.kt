@@ -25,6 +25,8 @@ class OnDeviceDictation(private val context: Context) {
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,
         onError: (String) -> Unit,
+        /** The phone can hear offline, but hasn't got its language for it yet. */
+        onNoLanguage: () -> Unit,
     ): Boolean {
         if (!isAvailable(context)) {
             onError("On-device voice recognition isn't available on this phone.")
@@ -43,7 +45,7 @@ class OnDeviceDictation(private val context: Context) {
                 }
 
                 override fun onError(error: Int) {
-                    onError(errorMessage(error))
+                    if (error in PhoneEars.NO_LANGUAGE) onNoLanguage() else onError(errorMessage(error))
                 }
 
                 override fun onReadyForSpeech(params: Bundle?) {}

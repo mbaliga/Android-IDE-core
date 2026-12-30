@@ -47,7 +47,7 @@ class ChatViewModelLocalTurnTest {
         assertEquals("hi", h.nodes().ofRole(Role.ASSISTANT).single().content)
     }
 
-    @Test fun `an engine failure mid-stream still stops the service and surfaces an error`() = runTest(main.dispatcher) {
+    @Test fun `an engine failure mid-stream still stops the service and keeps what had come`() = runTest(main.dispatcher) {
         val h = localHarness(); val local = h.local()
         local.script = toks("par"); local.failAfterScript = IllegalStateException("native crash")
         val vm = h.newViewModel(); observe(vm); settle()
@@ -56,8 +56,7 @@ class ChatViewModelLocalTurnTest {
 
         assertEquals(1, h.service.starts)
         assertEquals(1, h.service.stops)
-        assertEquals("native crash", vm.uiState.value.error)
-        assertTrue(h.nodes().ofRole(Role.ASSISTANT).isEmpty())
+        assertEquals("par", h.nodes().ofRole(Role.ASSISTANT).single().content)
     }
 
     @Test fun `a model load failure still stops the service`() = runTest(main.dispatcher) {
@@ -68,7 +67,7 @@ class ChatViewModelLocalTurnTest {
         vm.send("hello"); settle()
 
         assertEquals(listOf("service:start", "local:load", "service:stop"), h.service.log)
-        assertEquals("cannot mmap model", vm.uiState.value.error)
+        assertEquals("The model couldn't answer. Try again, or pick another one.", vm.uiState.value.error)
         assertEquals(0, local.generateCalls)
     }
 
@@ -100,19 +99,19 @@ class ChatViewModelLocalTurnTest {
         assertEquals("recovered", h.nodes().ofRole(Role.ASSISTANT).single().content)
     }
 
-    @Test fun `Echo and cloud turns never start the foreground service`() = runTest(main.dispatcher) {
+    @Test fun `a cloud turn holds the service too, and the test stand-in never does`() = runTest(main.dispatcher) {
         val h = localHarness()
         h.echoA.script = toks("e"); h.cloud.script = toks("c")
         val vm = h.newViewModel(); observe(vm); settle()
 
         vm.switchModel(ECHO_A.id); settle()
         vm.send("echo turn"); settle()
+        assertEquals(0 to 0, h.service.starts to h.service.stops)
         vm.switchModel(CLOUD_SPEC.id); settle()
         vm.send("cloud turn"); settle()
 
         assertEquals(2, h.nodes().ofRole(Role.ASSISTANT).size)
-        assertEquals(0, h.service.starts)
-        assertEquals(0, h.service.stops)
+        assertEquals(1 to 1, h.service.starts to h.service.stops)
     }
 
     @Test fun `clearing the view-model releases the service`() = runTest(main.dispatcher) {

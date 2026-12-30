@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,8 @@ import dev.fonebrew.flavor.GeminiNano
 import dev.fonebrew.flavor.InvocationFeatures
 import dev.fonebrew.ui.chat.ModelSizes
 import dev.fonebrew.ui.mode.InteractionModeOptions
+import dev.fonebrew.widget.WidgetDestination
+import dev.fonebrew.widget.WidgetRoute
 import kotlinx.coroutines.launch
 
 /**
@@ -61,6 +64,10 @@ fun OnboardingScreen(onDone: () -> Unit) {
     val downloads by container.downloadCenter.active.collectAsState()
     val c = LocalHyleColors.current
     val last = pager.currentPage == ONBOARDING_PAGES - 1
+    // Asked for a key or a model of their own: the first run ends where those are added, unless a download was started after all.
+    var ownModel by rememberSaveable { mutableStateOf(false) }
+    var ownKey by rememberSaveable { mutableStateOf(false) }
+    val toModels = ownModel && downloads.isEmpty()
     BackHandler(enabled = pager.currentPage > 0) { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }
 
     Column(Modifier.fillMaxSize().background(c.ink).systemBarsPadding()) {
@@ -71,7 +78,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
             ) {
                 when (page) {
                     0 -> WelcomePage()
-                    1 -> ModelPage(onUseKey = { scope.launch { pager.animateScrollToPage(2) } })
+                    1 -> ModelPage(onOwn = { key -> ownModel = true; ownKey = key; scope.launch { pager.animateScrollToPage(2) } })
                     else -> LayoutPage()
                 }
             }
@@ -87,11 +94,12 @@ fun OnboardingScreen(onDone: () -> Unit) {
             )
             HylePill(
                 when {
+                    last && toModels -> "Add my model"
                     last -> "Start chatting"
                     pager.currentPage == 1 && downloads.isEmpty() -> "Not now"
                     else -> "Next"
                 },
-                { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+                { if (last) { if (toModels) container.ownKeyWanted.value = ownKey; if (toModels) container.widgetRoutes.offer(WidgetRoute(WidgetDestination.MODELS)); onDone() } else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
                 secondary = pager.currentPage == 1 && downloads.isEmpty(),
                 height = 56.dp,
             )
@@ -128,7 +136,7 @@ private fun WelcomePage() {
 
 /** The same size picker a new chat shows, plus the phone's own model where it has one. */
 @Composable
-private fun ModelPage(onUseKey: () -> Unit) {
+private fun ModelPage(onOwn: (key: Boolean) -> Unit) {
     val context = LocalContext.current
     val container = (context.applicationContext as FonebrewApp).container
     val c = LocalHyleColors.current
@@ -159,11 +167,11 @@ private fun ModelPage(onUseKey: () -> Unit) {
         preselected = ModelSizing.preselect(sizes, device),
         device = device,
         downloads = downloads,
-        onDownload = { m -> m.downloadUrl?.let { container.downloadCenter.enqueue(m.id, it, m.fileName, container.modelDownloader) } },
+        onDownload = { m -> m.downloadUrl?.let { container.downloadCenter.enqueue(m.id, it, m.fileName, container.modelDownloader, m.sizeBytes) } },
         onPause = container.downloadCenter::pause,
         onResume = container.downloadCenter::retry,
         onCancel = container.downloadCenter::cancel,
-        onUseKey = onUseKey,
+        onUseKey = { onOwn(true) }, onAddFile = { onOwn(false) },
         title = if (builtIn == true) "Or download a stronger one" else "Pick a model to talk to",
     )
     if (GeminiNano.IN_THIS_BUILD && builtIn != true) {

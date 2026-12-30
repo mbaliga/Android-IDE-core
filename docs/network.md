@@ -8,7 +8,7 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### A cloud model answers
 
-- When: You send a message, or start a loop or the agent, with a cloud model picked. A loop you gave a time and a spending limit starts by itself.
+- When: You send a message, or start a loop or the agent, with a cloud model picked. Rewording what you wrote, shortening or summing up a chat, and an answer from Search go to it too, when it is the one picked for that. So does the start of up to 40 chats when you tidy up with it. A loop you gave a time and a spending limit starts by itself.
 - To: The provider you added, at its address in Settings, Models.
 - What: Your message, the earlier messages and files the answer needs, and your key for that provider.
 
@@ -20,7 +20,7 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### A cloud model makes a 3D object
 
-- When: You ask for an object with a cloud 3D provider picked.
+- When: You ask for an object with a cloud 3D provider picked. Fonebrew then asks how it is going until it is done, also after you reopen the app.
 - To: The 3D provider you added. The finished file is only taken from that provider's own address.
 - What: What you asked for, and your key for that provider.
 
@@ -38,9 +38,9 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### A model downloads
 
-- When: You tap Download or Resume.
+- When: You tap Download or Resume. On a connection that counts how much you use, Fonebrew says how big it is and asks first.
 - To: The address shown for that model, mostly huggingface.co and the file servers it points to, or an address you typed.
-- What: The name of the file. Nothing about you.
+- What: The name of the file, and when a download goes on, where it stopped and which version of the file that was. Nothing about you.
 
 ### A newer list of models
 
@@ -56,7 +56,7 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### Your Git host
 
-- When: You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. Backing up can also run by itself once a day or week, if you turn that on for the host. The agent asks you before it pulls or pushes.
+- When: You connect one, then browse, clone, pull, push, publish, back up, bring your chats and loops back, run its builds or get a build from it. Backing up can also run by itself once a day or week, if you turn that on for the host. Before your chats go there, Fonebrew asks the host who can read the repository. The agent asks you before it pulls or pushes.
 - To: The host you added.
 - What: Your sign-in for that host, and the files and messages you push.
 
@@ -79,6 +79,12 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 - What: What that step says it sends. Never a key or a cookie.
 
 ## To your own devices
+
+### A model server of your own
+
+- When: You add one under Settings, Models, then see its models, send it a message, or start a loop or the agent with it picked.
+- To: The address you typed, on this phone or on your own network. Fonebrew uses an address that starts with http:// for nothing else.
+- What: Your message, the earlier messages and files the answer needs, and a key if you gave one. At an address that starts with http://, anyone on that network could read them.
 
 ### A paired Kindle
 
@@ -104,9 +110,9 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### Commands that run on this phone
 
-- When: You, the agent or a loop runs one. The agent asks you first.
+- When: You, the agent or a loop runs one. The agent asks you first, except for one thing: if you let it work without asking, it runs the test command you gave it by itself.
 - To: Whatever that command itself connects to.
-- What: Whatever that command itself sends.
+- What: Whatever that command itself sends. One that runs inside Fonebrew can read what Fonebrew keeps, so there the agent always asks before it tests code that has changed.
 
 ### Copies kept in a folder
 

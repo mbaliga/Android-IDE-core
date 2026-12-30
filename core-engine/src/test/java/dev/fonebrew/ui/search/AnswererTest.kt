@@ -58,7 +58,7 @@ class AnswererTest {
         assertEquals("Choose a model in Chat first, then ask again.", (run(answerer(spec = null)).single() as AskState.Failed).reason)
         assertTrue((run(answerer(busy = true)).single() as AskState.Failed).reason.startsWith("Your model is still answering"))
         val broken = object : StreamingGenerator { override suspend fun stream(system: String, user: String, onDelta: suspend (String) -> Unit): String = throw IllegalStateException("out of memory") }
-        assertEquals("out of memory", (run(answerer(writer = broken)).last() as AskState.Failed).reason)
+        assertEquals("This phone ran out of memory for that. Close other apps, or use a smaller model.", (run(answerer(writer = broken)).last() as AskState.Failed).reason)
         assertTrue((run(answerer(writer = Writes(" "))).last() as AskState.Failed).reason.endsWith("stopped without an answer."))
     }
 }

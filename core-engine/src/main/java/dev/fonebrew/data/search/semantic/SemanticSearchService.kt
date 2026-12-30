@@ -118,7 +118,7 @@ class SemanticSearchService(
         val docs = corpus.docs()
         docsById = docs.associateBy { it.id }
         val indexer = SemanticIndexer(store, e)
-        val plan = indexer.plan(docs)
+        val plan = try { indexer.plan(docs) } catch (t: kotlinx.coroutines.CancellationException) { throw t } catch (t: Exception) { publish(d, dev.fonebrew.domain.net.Trouble.of(t, "The index couldn't be read.")); return@withContext }
         counts = Counts(plan.total, plan.upToDate, plan.stale)
         if (d.paused) { publish(d); return@withContext }
         running = true
@@ -132,6 +132,10 @@ class SemanticSearchService(
             counts = Counts(after.total, after.upToDate, after.stale)
             running = false
             publish(d, (out as? SemanticIndexer.Outcome.Failed)?.message)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            // On a full phone what is there stays, and the next message tries again.
+            running = false
+            publish(d, dev.fonebrew.domain.net.Trouble.of(e, "The rest couldn't be read in. It is tried again."))
         } finally {
             running = false
         }
@@ -163,7 +167,7 @@ class SemanticSearchService(
 
     /** Drop every vector and re-embed from scratch. */
     fun rebuild() {
-        store.clear()
+        runCatching { store.clear() }
         settings.setPaused(false)
         tick.update { it + 1 }
     }
@@ -171,7 +175,7 @@ class SemanticSearchService(
     /** Drop every vector. Indexing is left paused so it does not silently refill; resume or disable. */
     fun clear() {
         settings.setPaused(true)
-        store.clear()
+        runCatching { store.clear() }
         counts = null
         tick.update { it + 1 }
     }

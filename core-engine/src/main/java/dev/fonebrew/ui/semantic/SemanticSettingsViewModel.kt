@@ -41,7 +41,8 @@ class SemanticSettingsViewModel(app: Application, private val container: dev.fon
         settings.enabled, settings.modelFile, settings.paused, models.models, service.status,
     ) { _, _, _, _, _ -> Unit }
         .combine(container.downloadCenter.active) { _, active ->
-            val downloads = active.filterKeys { it.startsWith(DL_PREFIX) }
+            active.filterKeys { it.startsWith(DL_PREFIX) }.values.firstNotNullOfOrNull { it.progress.error }?.let { message.value = it }
+            val downloads = active.filterKeys { it.startsWith(DL_PREFIX) }.filterValues { !it.failed }
                 .mapKeys { it.key.removePrefix(DL_PREFIX) }
                 .mapValues { it.value.progress.fraction }
             current(downloads)
@@ -74,14 +75,14 @@ class SemanticSettingsViewModel(app: Application, private val container: dev.fon
     fun importPicked(uri: Uri) {
         viewModelScope.launch {
             val cr = getApplication<Application>().contentResolver
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) { try {
                 val name = cr.query(uri, null, null, null, null)?.use { c ->
                     val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     if (i >= 0 && c.moveToFirst()) c.getString(i) else null
                 } ?: uri.lastPathSegment.orEmpty()
                 val stream = cr.openInputStream(uri) ?: return@withContext ImportResult.Rejected("Could not open the file")
                 models.importFrom(name, stream)
-            }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; ImportResult.Rejected(dev.fonebrew.domain.net.Trouble.of(e, "That file couldn't be opened.")) } }
             when (result) {
                 is ImportResult.Imported -> message.update { "Added ${result.model.name}. Choose it to use it." }
                 is ImportResult.Rejected -> message.update { result.reason }
@@ -93,7 +94,7 @@ class SemanticSettingsViewModel(app: Application, private val container: dev.fon
     fun download(entryId: String) {
         val e = EmbeddingModelCatalog.entries.firstOrNull { it.id == entryId } ?: return
         models.expectVerification(e.fileName, e.sha256)
-        container.downloadCenter.enqueue(DL_PREFIX + e.id, e.url, e.fileName, container.embeddingModelDownloader)
+        container.downloadCenter.enqueue(DL_PREFIX + e.id, e.url, e.fileName, container.embeddingModelDownloader, e.sizeBytes)
     }
 
     fun cancelDownload(entryId: String) = container.downloadCenter.cancel(DL_PREFIX + entryId)

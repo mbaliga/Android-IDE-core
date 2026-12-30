@@ -46,7 +46,7 @@ class WhoAnswersTest {
             assertTrue(w, WhoAnswers.holdsSecret(w))
             assertFalse(WhoAnswers.choose(ToAnswer(w), all, says(1)).seat!!.cloud)
         }
-        for (w in listOf("how do I reset a password?", "what is a token in a language model", "the secret: is it safe")) assertFalse(w, WhoAnswers.holdsSecret(w))
+        for (w in listOf("how do I reset a password?", "what is a token in a language model", "the secret: is it safe", "why does skip_serializing_if not work", "center .sk-loading-dots-animation")) assertFalse(w, WhoAnswers.holdsSecret(w))
         val v = WhoAnswers.choose(ToAnswer("x", stayHere = "the limit is used"), listOf(small, far), never)
         assertEquals(small, v.seat)
         assertTrue(v.line, v.line.contains("Far, the limit is used"))

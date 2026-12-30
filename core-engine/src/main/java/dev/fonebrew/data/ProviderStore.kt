@@ -3,6 +3,7 @@ package dev.fonebrew.data
 import android.content.Context
 import dev.fonebrew.domain.cloud.CloudProvider
 import dev.fonebrew.domain.cloud.ProviderKind
+import dev.fonebrew.domain.cloud.ServerAddress
 import dev.fonebrew.security.KeystoreSecret
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +27,11 @@ class ProviderStore(context: Context) {
     val providers: StateFlow<List<CloudProvider>> = _providers.asStateFlow()
 
     fun upsert(provider: CloudProvider, apiKey: String?) {
+        // A key belongs to the server it was given for. At a new address the old one goes, or it would be sent there.
+        val before = byId(provider.id)
+        if (before != null && apiKey.isNullOrBlank() && !(before.kind == provider.kind && ServerAddress.sameServer(before.baseUrl, provider.baseUrl))) {
+            prefs.edit().remove(keyEntry(provider.id)).apply()
+        }
         val list = _providers.value.filter { it.id != provider.id } + provider
         persist(list)
         if (apiKey != null && apiKey.isNotBlank()) {
@@ -45,6 +51,12 @@ class ProviderStore(context: Context) {
         prefs.getString(keyEntry(id), null)?.let {
             runCatching { KeystoreSecret.decrypt(it) }.getOrNull()
         }
+
+    /** Whether [apiKey] would have one. Remembered for each stored key, because taking one out of the Keystore is slow and this is asked all the time. */
+    fun canReadKey(id: String): Boolean = prefs.getString(keyEntry(id), null)?.let { kept ->
+        readable.getOrPut(kept) { !runCatching { KeystoreSecret.decrypt(kept) }.getOrNull().isNullOrBlank() }
+    } ?: false
+    private val readable = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     fun hasApiKey(id: String): Boolean = prefs.contains(keyEntry(id))
 
@@ -77,16 +89,16 @@ class ProviderStore(context: Context) {
         val out = ArrayList<CloudProvider>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            out += CloudProvider(
+            out += dev.fonebrew.domain.cloud.KnownProvider.withWindow(CloudProvider(
                 id = o.getString("id"),
                 displayName = o.getString("displayName"),
                 kind = runCatching { ProviderKind.valueOf(o.getString("kind")) }
                     .getOrDefault(ProviderKind.OPENAI_COMPATIBLE),
                 baseUrl = o.getString("baseUrl"),
                 model = o.getString("model"),
-                contextWindow = o.optInt("contextWindow", 8192),
+                contextWindow = o.optInt("contextWindow", CloudProvider.SMALL_WINDOW),
                 supportsVision = o.optBoolean("supportsVision", true),
-            )
+            ))
         }
         return out.sortedBy { it.displayName.lowercase() }
     }

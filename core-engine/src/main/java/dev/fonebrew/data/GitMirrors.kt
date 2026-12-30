@@ -42,7 +42,7 @@ class GitMirrors(
 
     /** Forgets a host that was taken out, and its copy with it. */
     suspend fun remove(hostId: String) {
-        made.remove(hostId)?.second?.clear() ?: File(root, hostId).deleteRecursively()
+        made.remove(hostId)?.second?.clear() ?: dev.fonebrew.domain.workspace.files.Trash.gone(File(root, hostId))
     }
 }
 

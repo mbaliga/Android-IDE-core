@@ -1,5 +1,7 @@
 package dev.fonebrew.domain.git
 
+import dev.fonebrew.domain.backup.Readers
+import dev.fonebrew.domain.cloud.words
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,19 +49,19 @@ object GitLookupApi {
         val o = JSONObject(json)
         return when (kind) {
             GitHostKind.GITHUB -> UserInfo(
-                login = o.optString("login"),
-                name  = o.optString("name"),
-                email = o.optString("email"),
+                login = o.words("login"),
+                name  = o.words("name"),
+                email = o.words("email"),
             )
             GitHostKind.GITEA -> UserInfo(
-                login = o.optString("login"),
-                name  = o.optString("full_name"),
-                email = o.optString("email"),
+                login = o.words("login"),
+                name  = o.words("full_name"),
+                email = o.words("email"),
             )
             else -> UserInfo(
-                login = o.optString("username"),
-                name  = o.optString("name"),
-                email = o.optString("commit_email").ifEmpty { o.optString("email") },
+                login = o.words("username"),
+                name  = o.words("name"),
+                email = o.words("commit_email").ifEmpty { o.words("email") },
             )
         }
     }
@@ -73,17 +75,43 @@ object GitLookupApi {
             val r = arr.getJSONObject(i)
             if (kind == GitHostKind.GITLAB) {
                 // group/sub/project: everything before the last piece is where it lives.
-                val path = r.optString("path_with_namespace")
-                return@map RepoInfo(path.substringBeforeLast('/'), path.substringAfterLast('/'), r.optString("default_branch", "main").ifEmpty { "main" }, r.optString("visibility", "private") != "public")
+                val path = r.words("path_with_namespace")
+                return@map RepoInfo(path.substringBeforeLast('/'), path.substringAfterLast('/'), r.words("default_branch", "main").ifEmpty { "main" }, r.words("visibility", "private") != "public")
             }
-            val ownerLogin = r.optJSONObject("owner")?.optString("login") ?: ""
+            val ownerLogin = r.optJSONObject("owner")?.words("login") ?: ""
             RepoInfo(
                 owner         = ownerLogin,
-                name          = r.optString("name"),
-                defaultBranch = r.optString("default_branch", "main"),
+                name          = r.words("name"),
+                defaultBranch = r.words("default_branch", "main"),
                 isPrivate     = r.optBoolean("private", false),
             )
         }
+    }
+
+    /**
+     * Who can read a repository, from the host's own answer to [GitContentsApi.repository]. Anything it doesn't
+     * plainly say is [Readers.UNKNOWN], never private.
+     */
+    fun parseReaders(json: String, kind: GitHostKind): Readers {
+        val o = try { JSONObject(json) } catch (_: org.json.JSONException) { return Readers.UNKNOWN }
+        return when (kind) {
+            GitHostKind.GITLAB, GitHostKind.GITHUB -> when (o.words("visibility")) {
+                "public" -> Readers.EVERYONE
+                "internal" -> Readers.SIGNED_IN
+                "private" -> Readers.CHOSEN
+                else -> if (kind == GitHostKind.GITHUB) flag(o, "private") else Readers.UNKNOWN
+            }
+            // Gitea calls it internal when everyone with an account there can read it, and may say private as well.
+            GitHostKind.GITEA -> if (o.opt("internal") == true) Readers.SIGNED_IN else flag(o, "private")
+            GitHostKind.BITBUCKET -> flag(o, "is_private")
+            GitHostKind.PLAIN -> Readers.UNKNOWN
+        }
+    }
+
+    private fun flag(o: JSONObject, name: String): Readers = when (o.opt(name)) {
+        true -> Readers.CHOSEN
+        false -> Readers.EVERYONE
+        else -> Readers.UNKNOWN
     }
 
     private fun base(kind: GitHostKind, baseUrl: String): String = when (kind) {

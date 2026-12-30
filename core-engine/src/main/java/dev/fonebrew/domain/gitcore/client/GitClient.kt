@@ -137,6 +137,11 @@ class GitClient(
     private val clock: () -> Long = { System.currentTimeMillis() / 1000 },
     private val tzMinutes: Int = 0,
 ) {
+    companion object {
+        /** In the name of the folder a clone is written into until all of it is there; a number follows. One that is left was cut off. */
+        const val HALF_MADE = ".fonebrew-clone-"
+    }
+
     // ------------------------------------------------------------------ clone
 
     fun clone(url: String, directory: String, options: CloneOptions = CloneOptions()): Flow<CloneEvent> = channelFlow {
@@ -163,7 +168,7 @@ class GitClient(
         }
         val parent = target.substringBeforeLast('/', "")
         if (parent.isNotEmpty()) fs.mkdirs(parent)
-        val staging = "$target.fonebrew-clone-${java.lang.Long.toHexString(System.nanoTime())}"
+        val staging = "$target$HALF_MADE${java.lang.Long.toHexString(System.nanoTime())}"
         var repo: Repository? = null
         var ok = false
         try {
@@ -371,13 +376,24 @@ class GitClient(
                 }
                 // Remote-tracking bookkeeping for what the server accepted.
                 val ident = repo.reflogIdentity()
+                fun track(tracking: String, id: ObjectId) {
+                    // The server has this branch, so it has none that would have to be its folder or lie in it. What is still kept of one is old.
+                    for ((r, was) in repo.branchesKeptOf(remote)) if (r.startsWith("$tracking/") || tracking.startsWith("$r/")) repo.refs.delete(r, Expect.Id(was))
+                    repo.refs.update(tracking, id, Expect.Any, ident, "push: $remote")
+                }
+                // A ref the server had already counts too: it may have come there from elsewhere, and "to push" is counted from here.
+                for (ref in noop.keys) if (ref.startsWith("refs/heads/")) {
+                    val tracking = "refs/remotes/$remote/${ref.removePrefix("refs/heads/")}"
+                    val there = advertised.getValue(ref)
+                    if (repo.refs.resolve(tracking) != there) track(tracking, there)
+                }
                 for ((_, out) in results) {
                     val ref = out.ref
                     if (!ref.startsWith("refs/heads/")) continue
                     val tracking = "refs/remotes/$remote/${ref.removePrefix("refs/heads/")}"
                     when (out) {
-                        is RefPushOutcome.Created -> repo.refs.update(tracking, out.new, Expect.Any, ident, "push: $remote")
-                        is RefPushOutcome.Updated -> repo.refs.update(tracking, out.new, Expect.Any, ident, "push: $remote")
+                        is RefPushOutcome.Created -> track(tracking, out.new)
+                        is RefPushOutcome.Updated -> track(tracking, out.new)
                         is RefPushOutcome.Deleted -> if (repo.refs.read(tracking) != null) repo.refs.delete(tracking)
                         else -> {}
                     }

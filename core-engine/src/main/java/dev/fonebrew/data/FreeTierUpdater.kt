@@ -2,6 +2,8 @@ package dev.fonebrew.data
 
 import android.content.Context
 import dev.fonebrew.domain.cost.FreeTierCodec
+import dev.fonebrew.domain.net.Trouble
+import dev.fonebrew.domain.net.reaching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -24,12 +26,12 @@ class FreeTierUpdater(
     /** Fetch + validate + persist. Returns the new catalog's lastUpdated string. */
     suspend fun update(url: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val resp = client.newCall(Request.Builder().url(url).build()).execute()
+            val resp = reaching { client.newCall(Request.Builder().url(url).build()).execute() }
             resp.use { r ->
-                if (!r.isSuccessful) error("HTTP ${r.code}")
-                val body = r.body?.string()?.takeIf { it.isNotBlank() } ?: error("empty response")
+                if (!r.isSuccessful) error(Trouble.answered("That site", r.code))
+                val body = r.body?.string()?.takeIf { it.isNotBlank() } ?: error("The list came back empty.")
                 val catalog = FreeTierCodec.decode(body) // parse = validation
-                require(catalog.providers.isNotEmpty()) { "no providers in the fetched list" }
+                require(catalog.providers.isNotEmpty()) { "There are no services in it." }
                 File(appContext.filesDir, "free_tiers.json").writeText(body)
                 catalog.lastUpdated.ifBlank { "updated" }
             }

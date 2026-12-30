@@ -31,6 +31,14 @@ class PictureWordsOnAndroidTest {
         }
     }
 
+    @Test fun aPhotoStoredSidewaysIsTurnedBeforeItIsUsed() {
+        val lying = page(Color.BLACK, Color.WHITE).let { p -> Bitmap.createBitmap(p, 0, 0, p.width, p.height, android.graphics.Matrix().apply { postRotate(270f) }, true) }
+        val file = File(context.cacheDir, "lying.jpg").apply { outputStream().use { lying.compress(Bitmap.CompressFormat.JPEG, 95, it) } }
+        android.media.ExifInterface(file.path).apply { setAttribute(android.media.ExifInterface.TAG_ORIENTATION, "6"); saveAttributes() }
+        val words = PhotoPages().read(file)
+        assertTrue(words, words.contains("Site safety plan"))
+    }
+
     @Test fun darkOnLightAndLightOnDarkAreBothRead() {
         val read = PictureText.reader
         assertNotNull("this build has no way to read a picture", read)

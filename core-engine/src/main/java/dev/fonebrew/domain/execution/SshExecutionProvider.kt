@@ -40,10 +40,15 @@ import dev.fonebrew.domain.remote.RemoteHost
 import dev.fonebrew.domain.remote.RemoteSessionDriver
 import dev.fonebrew.domain.remote.RemoteTransport
 import dev.fonebrew.domain.remote.Trust
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
@@ -75,6 +80,7 @@ class SshExecutionProvider(
     private val approveTrust: suspend (Trust) -> Boolean = { false },
     private val idGenerator: () -> String = { "exec_" + IdGenerator.generate() },
     private val now: () -> Instant = Instant::now,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : ExecutionProvider {
 
     @Volatile var knownHosts: KnownHosts = initialKnownHosts
@@ -96,7 +102,10 @@ class SshExecutionProvider(
         val reconnectToken: String, val stdout: StringBuilder = StringBuilder(),
         @Volatile var state: ExecutionState = ExecutionState.RUNNING,
         @Volatile var lastHeartbeatUtc: Instant = Instant.EPOCH,
-    )
+    ) {
+        val events = MutableSharedFlow<ExecutionEvent>(replay = 1024, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        @Volatile var receipt: ExecutionReceipt? = null
+    }
 
     private val preparedRequests = ConcurrentHashMap<String, ExecutionRequest>()
     private val runsByHandle = ConcurrentHashMap<String, Run>()
@@ -125,7 +134,8 @@ class SshExecutionProvider(
 
         val host = hostResolver(request.targetId)
         val identity = identityResolver(request.targetId)
-        driver.open(host, identity, approveTrust)
+        var met: Trust? = null
+        driver.open(host, identity) { met = it; approveTrust(it) }
         knownHosts = driver.knownHosts // pick up any newly-pinned/re-pinned key from this open()
 
         // RemoteSessionDriver.open() throws on a real connect/auth failure (propagates naturally),
@@ -134,10 +144,11 @@ class SshExecutionProvider(
         if (driver.state !is dev.fonebrew.domain.remote.SessionState.Ready) {
             runsByHandle.remove(handleId)
             handleByReconnectToken.remove(reconnectTok)
-            error("SshExecutionProvider.start: session did not reach Ready (state=${driver.state}) -- " +
-                "the user's trust decision rejected this host, or the session otherwise failed to authenticate.")
+            if (met is Trust.Changed) error("This machine shows another key than the one you trusted, so nothing was sent. Connect to it from the terminal and read the warning there before you go on.")
+            error("Fonebrew doesn't know this machine's key yet. Connect to it once from the terminal, check the key, and then run it here.")
         }
 
+        follow(run, request)
         return ExecutionHandle(
             handleId = handleId, requestId = request.id, targetId = request.targetId, state = ExecutionState.RUNNING,
             enteredStateAtUtc = startedAt,
@@ -147,50 +158,47 @@ class SshExecutionProvider(
         )
     }
 
-    /**
-     * Drives the actual `driver.exec(...)` call (which streams chunks and returns the exit code
-     * on completion) on a background coroutine, emitting [ExecutionEvent.OutputChunk] as chunks
-     * arrive and [ExecutionEvent.ReceiptReady] once the command finishes -- mirroring
-     * [LocalProcessExecutionProvider.observe]'s shape for the same reason: a real background
-     * worker driving a blocking-until-done call, not a busy-poll.
-     */
-    override fun observe(handle: ExecutionHandle): Flow<ExecutionEvent> = callbackFlow {
-        val run = runsByHandle[handle.handleId] ?: run { close(); return@callbackFlow }
-        val request = preparedRequests[run.requestId]
-
-        val job = launch(Dispatchers.IO) {
-            try {
-                val execResult = run.driver.exec(
-                    ExecRequest(command = request?.operation?.command ?: "", env = request?.environment?.envVars ?: emptyMap())
-                ) { chunk: ExecChunk ->
-                    val text = String(chunk.bytes)
-                    run.stdout.append(text)
-                    trySend(ExecutionEvent.OutputChunk(handle.handleId, now(), text))
-                }
-                val finishedAt = now()
-                val exitState = if (execResult.ok) ExecutionExitState.SUCCEEDED_UNVERIFIED else ExecutionExitState.FAILED_SAFE
-                run.state = if (execResult.ok) ExecutionState.SUCCEEDED_UNVERIFIED else ExecutionState.FAILED_SAFE
-                trySend(ExecutionEvent.StateChanged(handle.handleId, finishedAt, run.state, "exec exited with code ${execResult.exitCode}"))
-                trySend(ExecutionEvent.ReceiptReady(handle.handleId, finishedAt, buildReceipt(run, exitState, finishedAt)))
-                run.driver.close()
-                close()
-            } catch (t: Throwable) {
-                val finishedAt = now()
-                run.state = ExecutionState.FAILED_SAFE
-                trySend(ExecutionEvent.StateChanged(handle.handleId, finishedAt, run.state, t.message ?: "ssh exec failed"))
-                trySend(ExecutionEvent.ReceiptReady(handle.handleId, finishedAt, buildReceipt(run, ExecutionExitState.FAILED_SAFE, finishedAt)))
-                close()
-            }
+    /** The command runs once, from [start], however many look on. Each of them gets what was said before it came, too. */
+    private fun follow(run: Run, request: ExecutionRequest) = scope.launch {
+        fun finish(exit: ExecutionExitState, state: ExecutionState, why: String) {
+            val at = now()
+            run.state = state
+            val receipt = buildReceipt(run, exit, at)
+            run.receipt = receipt
+            run.events.tryEmit(ExecutionEvent.StateChanged(run.handleId, at, state, why))
+            run.events.tryEmit(ExecutionEvent.ReceiptReady(run.handleId, at, receipt))
         }
-        awaitClose { job.cancel() }
+        try {
+            val said = run.driver.exec(ExecRequest(command = request.operation.command, env = request.environment.envVars)) { chunk: ExecChunk ->
+                val text = String(chunk.bytes)
+                synchronized(run.stdout) { if (run.stdout.length < KEPT) run.stdout.append(text) }
+                run.events.tryEmit(ExecutionEvent.OutputChunk(run.handleId, now(), text))
+            }
+            runCatching { run.driver.close() }
+            when {
+                said.ok -> finish(ExecutionExitState.SUCCEEDED_UNVERIFIED, ExecutionState.SUCCEEDED_UNVERIFIED, "exec exited with code 0")
+                said.exitCode < 0 -> finish(ExecutionExitState.TARGET_STATE_UNKNOWN, ExecutionState.TARGET_STATE_UNKNOWN, UNSEEN)
+                else -> finish(ExecutionExitState.FAILED_SAFE, ExecutionState.FAILED_SAFE, "exec exited with code ${said.exitCode}")
+            }
+        } catch (t: Throwable) {
+            // The connection is gone, not the command: it may well go on there.
+            finish(ExecutionExitState.TARGET_STATE_UNKNOWN, ExecutionState.TARGET_STATE_UNKNOWN, UNSEEN)
+            runCatching { run.driver.close() }
+            if (t is kotlinx.coroutines.CancellationException) throw t
+        }
+    }
+
+    override fun observe(handle: ExecutionHandle): Flow<ExecutionEvent> = flow {
+        val run = runsByHandle[handle.handleId] ?: return@flow
+        emitAll(run.events.transformWhile { emit(it); it !is ExecutionEvent.ReceiptReady })
     }
 
     override suspend fun cancel(handle: ExecutionHandle, mode: CancelMode): CancelResult {
         val run = runsByHandle[handle.handleId]
             ?: return CancelResult(accepted = false, knownStoppedDescription = "no such handle", resultingState = ExecutionState.TARGET_STATE_UNKNOWN)
+        run.receipt?.let { return CancelResult(accepted = false, knownStoppedDescription = "It had ended already", resultingState = run.state) }
         run.driver.close()
-        run.state = ExecutionState.CANCELLED
-        return CancelResult(accepted = true, knownStoppedDescription = "SSH session closed (mode=$mode)", resultingState = ExecutionState.CANCELLED)
+        return CancelResult(accepted = true, knownStoppedDescription = "The connection is closed. Whether the command stopped there isn't known", resultingState = ExecutionState.TARGET_STATE_UNKNOWN)
     }
 
     /**
@@ -237,7 +245,12 @@ class SshExecutionProvider(
             resourceSummary = ResourceSummary(), outputs = emptyList(), sideEffects = emptyList(),
             verification = ReceiptVerification(state = VerificationState.NOT_PERFORMED),
             provenance = ExecutionProvenance(sourceLocation = "ssh-execution-provider", projectRevision = request?.workingRevision ?: "unknown", initiatingPrincipal = request?.authorityGrant?.grantId ?: "unknown"),
-            terminationCause = TerminationCause.NORMAL
+            terminationCause = if (exitState == ExecutionExitState.TARGET_STATE_UNKNOWN) TerminationCause.RECONNECT_UNKNOWN else TerminationCause.NORMAL
         )
+    }
+
+    private companion object {
+        const val KEPT = 200_000
+        const val UNSEEN = "The connection ended before the command did, so it may still be going there"
     }
 }

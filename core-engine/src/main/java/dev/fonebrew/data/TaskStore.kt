@@ -19,6 +19,12 @@ class TaskStore(private val dao: TaskDao) {
 
     val tasks: Flow<List<TaskEntity>> = dao.observeAll()
 
+    /**
+     * Writes a change over the row as it is now. The caller's [task] can be from before another change, held by a
+     * swipe or a drag that began earlier, and writing that back whole would undo the other one.
+     */
+    private suspend fun change(task: TaskEntity, how: (TaskEntity) -> TaskEntity) { dao.getById(task.id)?.let { dao.update(how(it)) } }
+
     /** New task, appended to the end of manual order. */
     suspend fun create(
         title: String,
@@ -39,48 +45,39 @@ class TaskStore(private val dao: TaskDao) {
         return task
     }
 
-    /** Adds the ones whose id isn't here yet, keeping their order; says how many that was. */
+    /** Adds the ones whose id isn't here yet after what is here, keeping their order; says how many that was. Every phone counts from nothing, so their places are given anew. */
     suspend fun addMissing(list: List<TaskEntity>): Int {
         val here = tasks.first().map { it.id }.toSet()
-        val new = list.filter { it.id !in here }.distinctBy { it.id }
-        new.forEach { dao.insert(it) }
+        val new = list.filter { it.id !in here }.distinctBy { it.id }.sortedWith(compareBy({ it.orderKey }, { it.createdAt }))
+        var last = dao.maxOrderKey()
+        new.forEach { t -> val at = TaskOrdering.keyForAppend(last); last = at; dao.insert(t.copy(orderKey = at)) }
         return new.size
     }
 
     suspend fun rename(
         task: TaskEntity,
         title: String,
-        notes: String = task.notes,
+        notes: String? = null,
         now: Long = System.currentTimeMillis(),
     ) {
-        dao.update(task.copy(title = title, notes = notes, updatedAt = now))
+        change(task) { it.copy(title = title, notes = notes ?: it.notes, updatedAt = now) }
     }
 
     suspend fun setDueAt(task: TaskEntity, dueAt: Long?, now: Long = System.currentTimeMillis()) {
-        dao.update(task.copy(dueAt = dueAt, updatedAt = now))
+        change(task) { it.copy(dueAt = dueAt, updatedAt = now) }
     }
 
     /** The free floor's only state transition: TODO ↔ DONE (swipe/checkbox). Paid Board
      *  lens writes DOING/BLOCKED directly — [setState] handles any of the four. */
     suspend fun toggleDone(task: TaskEntity, now: Long = System.currentTimeMillis()) {
-        val done = task.state != TaskState.DONE
-        dao.update(
-            task.copy(
-                state = if (done) TaskState.DONE else TaskState.TODO,
-                doneAt = if (done) now else null,
-                updatedAt = now,
-            ),
-        )
+        change(task) {
+            val done = it.state != TaskState.DONE
+            it.copy(state = if (done) TaskState.DONE else TaskState.TODO, doneAt = if (done) now else null, updatedAt = now)
+        }
     }
 
     suspend fun setState(task: TaskEntity, state: TaskState, now: Long = System.currentTimeMillis()) {
-        dao.update(
-            task.copy(
-                state = state,
-                doneAt = if (state == TaskState.DONE) now else null,
-                updatedAt = now,
-            ),
-        )
+        change(task) { it.copy(state = state, doneAt = if (state == TaskState.DONE) now else null, updatedAt = now) }
     }
 
     /** Drag-reorder: [before]/[after] are the new neighbours' current [TaskEntity.orderKey]. */
@@ -90,7 +87,7 @@ class TaskStore(private val dao: TaskDao) {
         after: Double?,
         now: Long = System.currentTimeMillis(),
     ) {
-        dao.update(task.copy(orderKey = TaskOrdering.keyBetween(before, after), updatedAt = now))
+        change(task) { it.copy(orderKey = TaskOrdering.keyBetween(before, after), updatedAt = now) }
     }
 
     /** Waterfall span writer (Studio's Waterfall lens, journey J8 — `docs/P5_INVENTORY.md` §2
@@ -110,7 +107,7 @@ class TaskStore(private val dao: TaskDao) {
                 "task span start ($startAt) must be on or before its end ($endAt)"
             }
         }
-        dao.update(task.copy(startAt = startAt, endAt = endAt, updatedAt = now))
+        change(task) { it.copy(startAt = startAt, endAt = endAt, updatedAt = now) }
     }
 
     /** Waterfall dependency-edge writer (same follow-up as [setSpan]). Replaces [task]'s whole
@@ -152,10 +149,13 @@ class TaskStore(private val dao: TaskDao) {
             }
         }
 
-        dao.update(task.copy(dependsOn = dependsOn, updatedAt = now))
+        change(task) { it.copy(dependsOn = dependsOn, updatedAt = now) }
     }
 
     suspend fun delete(task: TaskEntity) = dao.delete(task)
+
+    /** Undoes [delete]. */
+    suspend fun putBack(task: TaskEntity) { if (dao.getById(task.id) == null) dao.insert(task) }
 
     /** Seed insert carrying explicit [TaskSource]/[sourceRef] provenance — task templates,
      *  audit/incident promotion (§5.3/§8.4), and, since lane A3, the free floor's own

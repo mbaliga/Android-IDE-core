@@ -27,6 +27,7 @@ import dev.fonebrew.domain.builds.FileCiRunJournal
 import dev.fonebrew.domain.execution.CiActionsExecutionProvider
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
+import dev.fonebrew.domain.net.Trouble
 import java.io.File
 
 /**
@@ -75,14 +76,19 @@ class BuildsRepo(
      *
      * Returns an empty list (not an error) when no token is stored for this host.
      */
-    suspend fun listBuilds(host: GitHost): List<Build> {
-        val token = tokenProvider(host.id) ?: return emptyList()
+    suspend fun listBuilds(host: GitHost): List<Build> = look(host).first
+
+    /** The same, with why nothing could be seen, in words to show; null when the host answered. */
+    suspend fun look(host: GitHost): Pair<List<Build>, String?> {
+        val token = tokenProvider(host.id) ?: return emptyList<Build>() to "${host.displayName} needs a token. Add one in Settings, Dev."
 
         val out = ArrayList<Build>()
 
         // 1. Release assets
-        val relR = runCatching { transport.execute(BuildsApi.listReleases(host, token)) }.getOrNull()
-        if (relR != null && relR.code in 200..299) {
+        val relR = try { transport.execute(BuildsApi.listReleases(host, token)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return emptyList<Build>() to Trouble.of(e, "${host.displayName} couldn't be reached. Try again.") }
+        // A plain 404 is a repository with no releases on some hosts, and one this token can't see on others.
+        val why = if (relR.code in 200..299 || relR.code == 404) null else Trouble.answered(host.displayName, relR.code, Trouble.reasonIn(relR.body))
+        if (relR.code in 200..299) {
             runCatching { BuildsApi.parseReleases(relR.body) }.getOrNull()?.let { out += it }
         }
 
@@ -94,7 +100,7 @@ class BuildsRepo(
             runCatching { BuildsApi.parseDistBranchApks(dirR.body, distBranch) }.getOrNull()?.let { out += it }
         }
 
-        return out
+        return out to why.takeIf { out.isEmpty() }
     }
 
     /**
@@ -115,6 +121,9 @@ class BuildsRepo(
      * no usable URL. The URL is always on the user's own host — not a third-party CDN.
      */
     fun findApkUrl(build: Build): String? = build.downloadUrl.takeIf { it.isNotBlank() }
+
+    /** What fetching [url] needs, as [BuildsApi.download] has it. */
+    fun headersFor(host: GitHost, url: String): Map<String, String> = BuildsApi.download(host, url, tokenProvider(host.id).orEmpty()).headers
 
     /** Revalidate the exact Actions run and keep verified bytes in internal app storage. */
     suspend fun retrieveArtifact(

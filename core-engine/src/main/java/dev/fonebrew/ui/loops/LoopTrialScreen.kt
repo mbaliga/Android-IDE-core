@@ -29,7 +29,7 @@ import dev.fonebrew.domain.loop.LoopTools
 import dev.fonebrew.domain.loop.LoopTrial
 import dev.fonebrew.domain.loop.ToolSideEffect
 import dev.fonebrew.domain.loop.TrialModel
-import dev.fonebrew.ui.develop.MoneyText
+import dev.fonebrew.domain.cost.MoneyText
 import dev.fonebrew.ui.rooms.OverRoomPage
 import dev.fonebrew.ui.rooms.SettingsLink
 import dev.fonebrew.ui.rooms.SettingsNote
@@ -51,6 +51,7 @@ internal fun LoopTrialScreen(name: String, graph: BpmnGraph, objective: String, 
                 modelOf = { node -> container.loopRunner.modelOf(node, models)?.let { TrialModel(it.displayName, it.isOnDevice, container.engineProvider.engineFor(it)?.tokenizerId) } },
                 prices = prices,
                 readsBesides = { node -> if (node.ext[DocLoopKeys.DOC_ID] == null) 0 else Grounding.budget(container.loopRunner.modelOf(node, models)?.contextWindow ?: 0, used = 900) },
+                reads = { node -> container.loopRunner.reads(node, models) },
             )
         }
     }
@@ -105,7 +106,7 @@ internal fun worst(w: LoopTrial.Worst, currency: String): String = buildString {
         when {
             w.cloudSteps == 0 -> "All on this phone, so it costs nothing."
             w.costMinor == null -> "${w.cloudSteps} on a cloud model without a price, so what it costs isn't known. Prices are in Settings, Models."
-            else -> "${w.cloudSteps} on a cloud model, about $currency ${MoneyText.of(w.costMinor)}."
+            else -> "${w.cloudSteps} on a cloud model, about $currency ${MoneyText.of(w.costMinor, currency)}."
         },
     )
 }

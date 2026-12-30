@@ -36,11 +36,27 @@ class AgentEngineTurnSource(
     /** Whether the person set a price for this model. Without one the cost is unknown, never the stand-in price. */
     private val isPriced: (tokenizerId: String) -> Boolean = { true },
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
+    /** Returns when nobody else needs the phone's one place for a model. */
+    private val chatIsQuiet: suspend () -> Unit = {},
+    private val till: dev.fonebrew.domain.cost.Till = dev.fonebrew.domain.cost.Till(),
 ) : AgentTurnSource {
 
-    private val till = dev.fonebrew.domain.cost.Till()
-
+    /** A chat with another model stops the answer in hand. Half an answer is no step, so once the chat is done the same one is asked again. */
     override suspend fun next(messages: List<AgentMessage>, limits: TurnLimits): TurnReply {
+        repeat(ASKED_AGAIN) {
+            if (spec.isOnDevice) untilQuiet()
+            if (cancel.isCancelled) return TurnReply("", null)
+            try { return ask(messages, limits) } catch (e: dev.fonebrew.inference.ModelTakenException) { kotlinx.coroutines.delay(SETTLE_MS) }
+        }
+        return ask(messages, limits)
+    }
+
+    /** A person can still stop the run while it stands aside. */
+    private suspend fun untilQuiet() {
+        while (!cancel.isCancelled && kotlinx.coroutines.withTimeoutOrNull(SETTLE_MS) { chatIsQuiet(); true } == null) Unit
+    }
+
+    private suspend fun ask(messages: List<AgentMessage>, limits: TurnLimits): TurnReply {
         val startedAt = clock()
         val nodes = ArrayList<MessageNode>(messages.size)
         messages.forEachIndexed { i, m ->
@@ -50,18 +66,20 @@ class AgentEngineTurnSource(
         var tokens = 0
         var opened = -1
         var ranOn = -1
-        engine.generate(nodes, sampling(limits)).transformWhile<GeneratedToken, Unit> {
-            sb.append(it.text)
-            tokens++
-            if (limits.oneCall && opened < 0) opened = sb.indexOf(ToolCallParser.OPEN)
-            val said = opened >= 0 && (
-                sb.indexOf(ToolCallParser.END, maxOf(opened, sb.length - it.text.length - ToolCallParser.END.length)) >= 0 ||
-                    ('>' in it.text && ToolCallParser.endsBlock(sb.substring(sb.lastIndexOf('\n') + 1)))
-            )
-            // A paid model is left alone: it doesn't do this, and its answer is already on the bill.
-            if (spec.isOnDevice && !said && tokens % LOOK_EVERY == 0) ranOn = RunOn.from(sb)
-            !(said || ranOn >= 0 || cancel.isCancelled || tokens >= limits.maxOutputTokens || sb.length >= limits.maxOutputBytes)
-        }.collect { }
+        cancel.untilStopped {
+            engine.generate(nodes, sampling(limits)).transformWhile<GeneratedToken, Unit> {
+                sb.append(it.text)
+                tokens++
+                if (limits.oneCall && opened < 0) opened = sb.indexOf(ToolCallParser.OPEN)
+                val said = opened >= 0 && (
+                    sb.indexOf(ToolCallParser.END, maxOf(opened, sb.length - it.text.length - ToolCallParser.END.length)) >= 0 ||
+                        ('>' in it.text && ToolCallParser.endsBlock(sb.substring(sb.lastIndexOf('\n') + 1)))
+                )
+                // A paid model is left alone: it doesn't do this, and its answer is already on the bill.
+                if (spec.isOnDevice && !said && tokens % LOOK_EVERY == 0) ranOn = RunOn.from(sb)
+                !(said || ranOn >= 0 || cancel.isCancelled || tokens >= limits.maxOutputTokens || sb.length >= limits.maxOutputBytes)
+            }.collect { }
+        }
         val raw = sb.toString()
         var captured: LedgerEntry? = null
         // A ledger failure must never fail the step itself.
@@ -102,5 +120,8 @@ class AgentEngineTurnSource(
 
     private companion object {
         const val LOOK_EVERY = 16
+        const val ASKED_AGAIN = 20
+        /** Between being stopped and looking whether the other is done, so that it has begun by then. */
+        const val SETTLE_MS = 1_500L
     }
 }

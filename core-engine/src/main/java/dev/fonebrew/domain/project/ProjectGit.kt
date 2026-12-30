@@ -21,6 +21,8 @@ import dev.fonebrew.domain.gitcore.client.CloneEvent
 import dev.fonebrew.domain.gitcore.client.CloneOptions
 import dev.fonebrew.domain.gitcore.client.FetchOptions
 import dev.fonebrew.domain.gitcore.client.GitClient
+import dev.fonebrew.domain.gitcore.client.GitClientException
+import dev.fonebrew.domain.gitcore.client.GitFailure
 import dev.fonebrew.domain.gitcore.client.PullOutcome
 import dev.fonebrew.domain.gitcore.client.PushOptions
 import dev.fonebrew.domain.gitcore.client.PushResult
@@ -29,7 +31,12 @@ import dev.fonebrew.domain.gitcore.client.TransferEvent
 import dev.fonebrew.domain.gitcore.commit
 import dev.fonebrew.domain.gitcore.currentBranch
 import dev.fonebrew.domain.gitcore.flattenTree
+import dev.fonebrew.domain.gitcore.IgnoreRules
+import dev.fonebrew.domain.workspace.ignore.IgnoreMatcher
+import dev.fonebrew.domain.workspace.ignore.RootIgnore
 import dev.fonebrew.domain.gitcore.headCommitId
+import dev.fonebrew.domain.gitcore.headTreeId
+import dev.fonebrew.domain.gitcore.pathEntry
 import dev.fonebrew.domain.gitcore.log
 import dev.fonebrew.domain.gitcore.merge.AbortResult
 import dev.fonebrew.domain.gitcore.merge.ConflictFile
@@ -56,6 +63,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -77,7 +86,19 @@ class ProjectGit(
     private val clock: () -> Long = { System.currentTimeMillis() / 1000 },
     private val tzMinutes: () -> Int = { java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000 },
 ) {
-    private fun open(path: String): Repository = Repository.open(fs, path, clock = clock, tzMinutes = tzMinutes())
+    /** What the project's own .gitignore files leave out, so that what a build or an install puts there is neither listed nor committed. */
+    private fun ignored(path: String): IgnoreRules {
+        fun text(rel: String): String? = "$path/$rel".let { f ->
+            val s = fs.stat(f)
+            // A link could lead to a file outside the project.
+            if (s?.kind != FileKind.FILE || s.size > RootIgnore.MAX_IGNORE_BYTES) null
+            else runCatching { fs.readBytes(f, RootIgnore.MAX_IGNORE_BYTES).toString(Charsets.UTF_8) }.getOrNull()
+        }
+        val rules = IgnoreMatcher({ dir -> text(if (dir.isEmpty()) ".gitignore" else "$dir/.gitignore") }, userExcludes = text(".git/info/exclude")?.split('\n').orEmpty())
+        return IgnoreRules { p, isDir -> rules.isIgnored(p, isDir) }
+    }
+
+    private fun open(path: String): Repository = Repository.open(fs, path, ignore = ignored(path), clock = clock, tzMinutes = tzMinutes())
 
     private suspend fun <T> repo(path: String, body: (Repository) -> T): T = withContext(io) { open(path).use(body) }
 
@@ -97,7 +118,10 @@ class ProjectGit(
             }
         }
         check(done)
-        if (recurseSubmodules) updateSubmodules(directory, url).collect { emit(it) }
+        // What the project itself holds is here now. A part of it that can't be reached is said, and doesn't take the rest away.
+        if (recurseSubmodules) try {
+            updateSubmodules(directory, url).collect { emit(it) }
+        } catch (e: GitException) { emit(ProjectEvent.PartMissing(null, e.message.orEmpty())) }
         emit(ProjectEvent.Done)
     }.flowOn(io)
 
@@ -105,7 +129,7 @@ class ProjectGit(
 
     /** Turns an existing directory into a repository with one initial commit of everything in it (used for fixture/starter projects). */
     suspend fun initWithCommit(path: String, message: String, identity: Identity, branch: String = "main"): String = withContext(io) {
-        Repository.init(fs, path, initialBranch = branch, clock = clock, tzMinutes = tzMinutes()).use { r ->
+        Repository.init(fs, path, initialBranch = branch, ignore = ignored(path), clock = clock, tzMinutes = tzMinutes()).use { r ->
             r.add(listOf("."))
             r.commit(CommitOptions(message = message, author = identity, committer = identity)).hex
         }
@@ -117,7 +141,7 @@ class ProjectGit(
         val st = r.status(includeUntracked = true)
         val branch = r.currentBranch()
         val head = r.headCommitId()
-        var ahead = 0; var behind = 0; var upstream: String? = null
+        var ahead = 0; var behind = 0; var upstream: String? = null; var notThere = false
         if (branch != null && head != null) {
             val remote = r.config.branchRemote(branch)
             val merge = r.config.branchMerge(branch)
@@ -128,19 +152,23 @@ class ProjectGit(
                     upstream = "$remote/${merge.removePrefix("refs/heads/")}"
                     ahead = r.log(listOf(head), LogOptions(limit = 10_000, hide = listOf(up))).size
                     behind = r.log(listOf(up), LogOptions(limit = 10_000, hide = listOf(head))).size
-                }
+                } else notThere = true
             }
         }
         val op = operationOf(r)
+        // Whole projects that lie here and belong to no commit, as one does that another branch brought. Nothing to commit, but not nothing.
+        val strays = st.entries.filter { it.unstaged == Change.UNTRACKED && it.path.endsWith("/") }.map { it.path.removeSuffix("/") }.filter { isHere("$path/$it") }.toSet()
         ProjectStatus(
             branch = branch,
             head = head?.hex,
             upstream = upstream,
             ahead = ahead,
             behind = behind,
-            files = st.entries.filter { it.unstaged != Change.IGNORED }
+            inner = innerOf(path) + strays.map { InnerProject(it, atItsVersion = true, edited = ownWork("$path/$it", at = false)) },
+            files = st.entries.filter { it.unstaged != Change.IGNORED && it.path.removeSuffix("/") !in strays }
                 .map { FileState(it.path, it.staged, it.unstaged) },
             operation = op,
+            notThere = notThere,
         )
     }
 
@@ -153,7 +181,8 @@ class ProjectGit(
 
     // ------------------------------------------------------------------ index / commit
 
-    suspend fun stage(path: String, paths: List<String>) { repo(path) { it.add(paths) } }
+    /** Gives back those that the project's `.gitignore` keeps out. */
+    suspend fun stage(path: String, paths: List<String>): List<String> = repo(path) { it.add(paths).skippedIgnored }
 
     suspend fun unstage(path: String, paths: List<String>) { repo(path) { it.restoreStaged(paths) } }
 
@@ -165,18 +194,60 @@ class ProjectGit(
 
     // ------------------------------------------------------------------ branches
 
+    /**
+     * What has changed in [file]: from the last commit to what is put up for the next one ([staged]), or from
+     * that to the file as it is, which is what discarding would take away.
+     */
+    suspend fun changeOf(path: String, file: String, staged: Boolean): SeenChange = repo(path) { r ->
+        fun blob(id: dev.fonebrew.domain.gitcore.ObjectId?) = id?.let { (r.db.read(it) as? dev.fonebrew.domain.gitcore.Blob)?.data }
+        val put = r.readIndex().stage0()[file]
+        val was = if (staged) blob(r.headTreeId()?.let { r.pathEntry(it, file) }?.id) else blob(put?.id)
+        val now = if (staged) blob(put?.id) else java.io.File(path, file).let { f ->
+            when {
+                f.isDirectory -> return@repo SeenChange.NoLines("This is a folder with a project of its own in it.")
+                !f.isFile -> null
+                f.length() > MOST_SHOWN -> return@repo SeenChange.NoLines("It is too big to show line by line.")
+                else -> f.readBytes()
+            }
+        }
+        SeenChange.of(file, was, now)
+    }
+
+    /** [file] as the last commit has it, or null when it isn't in there. */
+    suspend fun atHead(path: String, file: String): ByteArray? = repo(path) { r ->
+        r.headTreeId()?.let { r.pathEntry(it, file) }?.let { e -> (r.db.read(e.id) as? dev.fonebrew.domain.gitcore.Blob)?.data }
+    }
+
     /** The checked-out branch's history, newest first; empty when nothing has been committed yet. */
     suspend fun log(path: String, limit: Int = 100): List<CommitLine> = repo(path) { r ->
         if (r.refs.resolve("HEAD") == null) return@repo emptyList()
-        r.log("HEAD", LogOptions(limit = limit)).map { e ->
-            CommitLine(
-                id = e.id.hex,
-                subject = e.commit.message.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "No message",
-                author = e.commit.author.name,
-                atMs = e.commit.author.epochSeconds * 1000,
-                isMerge = e.commit.parents.size > 1,
-            )
-        }
+        r.log("HEAD", LogOptions(limit = limit)).map(::lineOf)
+    }
+
+    private fun lineOf(e: dev.fonebrew.domain.gitcore.LogEntry) = CommitLine(
+        id = e.id.hex,
+        subject = e.commit.message.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: "No message",
+        author = e.commit.author.name,
+        atMs = e.commit.author.epochSeconds * 1000,
+        isMerge = e.commit.parents.size > 1,
+    )
+
+    /** An address someone put a password in is shown without it. */
+    private fun withoutSecret(url: String): String = url.replace(Regex("^(https?://)[^/@]*@"), "$1")
+
+    /** Where the project goes when it is pushed, or null while it only lives here. */
+    suspend fun address(path: String, remote: String = "origin"): String? = repo(path) { it.config.remoteUrl(remote) }
+
+    /** What a push of the current branch would send, and where to. */
+    suspend fun outgoing(path: String, remote: String = "origin", limit: Int = 20): Outgoing = repo(path) { r ->
+        val branch = r.currentBranch() ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached; check out a branch to push")
+        val address = r.config.remoteUrl(remote) ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "this project has no address to push to yet")
+        val head = r.headCommitId()
+        val there = r.refs.resolve("refs/remotes/$remote/$branch")
+        // A branch the host doesn't have yet brings everything the host has on no other branch.
+        val known = there?.let(::listOf) ?: r.refs.list("refs/remotes/$remote/").keys.filterNot { it.endsWith("/HEAD") }.mapNotNull(r.refs::resolve)
+        val all = if (head == null) emptyList() else r.log(listOf(head), LogOptions(limit = 1_000, hide = known))
+        Outgoing(withoutSecret(address), branch, isNew = there == null, commits = all.take(limit).map(::lineOf), total = all.size)
     }
 
     suspend fun branches(path: String): BranchList = repo(path) { r ->
@@ -210,17 +281,38 @@ class ProjectGit(
                 val branch = r.currentBranch() ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached")
                 val upRemote = r.config.branchRemote(branch) ?: remote
                 val mergeRef = (r.config.branchMerge(branch) ?: "refs/heads/$branch").removePrefix("refs/heads/")
-                val target = "refs/remotes/$upRemote/$mergeRef"
-                val subject = "Merge branch '$mergeRef' of $upRemote into $branch"
-                when (val m = r.merge(target, MergeOptions(message = subject, identity = identity, style = MarkerStyle.DIFF3))) {
-                    is MergeOutcome.Clean -> PullResult.Merged(m.commit?.hex ?: r.headCommitId()!!.hex)
-                    is MergeOutcome.Conflicted -> PullResult.Conflicts(m.conflicts.map { it.path }.distinct().sorted())
-                    is MergeOutcome.FastForward -> PullResult.FastForwarded(m.head.hex)
-                    MergeOutcome.UpToDate -> PullResult.UpToDate
-                    else -> PullResult.UpToDate
-                }
+                join(r, "refs/remotes/$upRemote/$mergeRef", "Merge branch '$mergeRef' of $upRemote into $branch", identity)
             }
         }
+
+    private fun join(r: Repository, target: String, subject: String, identity: Identity?): PullResult =
+        when (val m = r.merge(target, MergeOptions(message = subject, identity = identity, style = MarkerStyle.DIFF3))) {
+            is MergeOutcome.Clean -> PullResult.Merged(m.commit?.hex ?: r.headCommitId()!!.hex)
+            is MergeOutcome.Conflicted -> PullResult.Conflicts(m.conflicts.map { it.path }.distinct().sorted())
+            is MergeOutcome.FastForward -> PullResult.FastForwarded(m.head.hex)
+            else -> PullResult.UpToDate
+        }
+
+    /**
+     * Joins [branch] into [into], or into the branch that is open. It goes to [into] first, which refuses with
+     * nothing changed when that would overwrite something. A clash is left to settle the way one from a pull is.
+     */
+    suspend fun bringIn(path: String, branch: String, into: String? = null, identity: Identity? = null): PullResult = repo(path) { r ->
+        if (into != null && r.currentBranch() != into) r.checkout(into)
+        val here = r.currentBranch() ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached")
+        join(r, "refs/heads/$branch", "Merge branch '$branch' into $here", identity)
+    }
+
+    /** Opens a branch of the Git host, such as `origin/feature`, as one of the same name here that goes on following it. */
+    suspend fun openRemote(path: String, remoteBranch: String) {
+        repo(path) { r ->
+            val remote = remoteBranch.substringBefore('/'); val name = remoteBranch.substringAfter('/')
+            r.checkoutNewBranch(name, "refs/remotes/$remoteBranch")
+            r.config.set("branch", name, "remote", remote)
+            r.config.set("branch", name, "merge", "refs/heads/$name")
+            r.saveConfig()
+        }
+    }
 
     /** Pushes a project that was started here to [url] for the first time, and has it go there from now on. When that fails, what was set before stays. */
     suspend fun firstPush(path: String, url: String, onEvent: (TransferEvent) -> Unit = {}): PushResult {
@@ -229,7 +321,11 @@ class ProjectGit(
             if (to != null) client.addRemote(path, ORIGIN, to)
         }
         val before = withContext(io) { client.remotes(path).firstOrNull { it.name == ORIGIN }?.url }
-        return try { withContext(io) { put(url) }; push(path, ORIGIN, onEvent = onEvent) } catch (e: Throwable) { withContext(NonCancellable + io) { runCatching { put(before) } }; throw e }
+        return try { withContext(io) { put(url) }; push(path, ORIGIN, onEvent = onEvent) } catch (e: Throwable) {
+            withContext(NonCancellable + io) { runCatching { put(before) } }
+            // "Get those first" is no help: they are another project's, and one that goes nowhere yet has nothing to get them with.
+            throw ((e as? GitClientException)?.failure as? GitFailure.NonFastForward)?.let { GitClientException(GitFailure.NotEmpty(it.ref), e) } ?: e
+        }
     }
 
     /** Pushes [branch] (default: the current one) to [remote], setting upstream tracking when it has none. */
@@ -257,11 +353,18 @@ class ProjectGit(
         })
     }
 
-    /** Takes the same [choice] for every region of [file], writes the file and stages it. */
+    /**
+     * Takes the same [choice] for every place in [file] that clashes, writes the file and stages it. What both sides
+     * changed elsewhere in it stays. One that has no such places, as it isn't text or one side deleted it, is taken whole.
+     */
     suspend fun resolveFile(path: String, file: String, choice: ResolveChoice) {
         repo(path) { r ->
             val s = ConflictSession.open(r)
-            when (choice) {
+            val inPlaces = s.files.firstOrNull { it.path == file }?.textual == true && s.regions(file).isNotEmpty()
+            if (inPlaces && choice != ResolveChoice.BOTH) {
+                s.chooseAll(file, if (choice == ResolveChoice.OURS) Choice.Ours else if (choice == ResolveChoice.THEIRS) Choice.Theirs else Choice.Base)
+                s.markResolved(file)
+            } else when (choice) {
                 ResolveChoice.OURS -> s.resolveWith(file, WholeFile.OURS)
                 ResolveChoice.THEIRS -> s.resolveWith(file, WholeFile.THEIRS)
                 ResolveChoice.BASE -> s.resolveWith(file, WholeFile.BASE)
@@ -284,6 +387,9 @@ class ProjectGit(
         }
     }
 
+    /** Takes [file] as it is on the phone now, for one that was settled by hand. Refuses while a place in it is still marked as clashing. */
+    suspend fun keepAsItIs(path: String, file: String) { repo(path) { ConflictSession.open(it).markResolved(file) } }
+
     /** Finishes the merge once every conflict is resolved and staged. Returns the new commit id. */
     suspend fun continueOperation(path: String, message: String? = null, identity: Identity? = null): String =
         repo(path) { it.continueMerge(ContinueOptions(message = message, identity = identity)).hex }
@@ -305,25 +411,102 @@ class ProjectGit(
         val subs = withContext(io) { pinnedSubmodules(path) }
         for (sm in subs) {
             val target = "$path/${sm.path}"
-            emit(ProjectEvent.Submodule(sm.path, "checking out ${sm.commit.take(10)}"))
-            val url = resolveSubmoduleUrl(sm.url, parentUrl)
-            val present = withContext(io) { fs.stat("$target/.git")?.kind == FileKind.DIRECTORY }
-            if (!present) {
-                withContext(io) { fs.stat(target)?.let { if (fs.list(target).isEmpty()) fs.delete(target) } }
-                client.clone(url, target, CloneOptions()).collect { ev -> if (ev is CloneEvent.Progress) emit(ProjectEvent.Transfer(ev.event)) }
-            }
-            val has = withContext(io) { hasObject(target, sm.commit) }
-            if (!has) client.fetch(target, "origin", FetchOptions()) { }
-            withContext(io) {
-                open(target).use { r ->
-                    if (!hasObjectIn(r, sm.commit)) throw GitException(GitErrorKind.NOT_FOUND, "submodule '${sm.path}' does not contain its pinned commit ${sm.commit.take(10)}")
-                    r.checkout(sm.commit, force = false)
+            if (withContext(io) { isAt(target, sm.commit) }) { updateSubmodules(target, resolveSubmoduleUrl(sm.url, parentUrl), depth + 1).collect { emit(it) }; continue }
+            val why = try {
+                val present = withContext(io) { isHere(target) }
+                // Moving it on would take its own changes along, or lose them.
+                if (present && withContext(io) { open(target).use { edited(it) || committed(it) } }) "It has changes of its own, so it stays at the version it is at."
+                else {
+                    emit(ProjectEvent.Submodule(sm.path, "checking out ${sm.commit.take(10)}"))
+                    val url = resolveSubmoduleUrl(sm.url, parentUrl)
+                    if (!present) {
+                        withContext(io) { fs.stat(target)?.let { if (fs.list(target).isEmpty()) fs.delete(target) } }
+                        client.clone(url, target, CloneOptions()).collect { ev -> if (ev is CloneEvent.Progress) emit(ProjectEvent.Transfer(ev.event)) }
+                    }
+                    if (!withContext(io) { hasObject(target, sm.commit) }) client.fetch(target, "origin", FetchOptions()) { }
+                    withContext(io) {
+                        open(target).use { r ->
+                            if (!hasObjectIn(r, sm.commit)) throw GitException(GitErrorKind.NOT_FOUND, "Its Git host no longer has the version this project asks for, ${sm.commit.take(10)}.")
+                            r.checkout(sm.commit, force = false)
+                        }
+                    }
+                    emit(ProjectEvent.Submodule(sm.path, "at ${sm.commit.take(10)}"))
+                    updateSubmodules(target, url, depth + 1).collect { emit(it) }
+                    null
                 }
+            } catch (e: GitException) { e.message.orEmpty()
+            } catch (e: GitClientException) { e.failure.explanation
+            } finally {
+                // Its empty folder is what Git has for one that isn't here. With none, it looks as if somebody deleted it.
+                withContext(kotlinx.coroutines.NonCancellable + io) { if (fs.stat(target) == null) fs.mkdirs(target) }
             }
-            emit(ProjectEvent.Submodule(sm.path, "at ${sm.commit.take(10)}"))
-            updateSubmodules(target, url, depth + 1).collect { emit(it) }
+            if (why != null) emit(ProjectEvent.PartMissing(sm.path, why))
         }
     }.flowOn(io)
+
+    /** After a pull or another branch: brings the projects inside this one to the version it asks for now. Gives back those that couldn't be, and why. */
+    suspend fun innerFollow(path: String, onTransfer: (TransferEvent) -> Unit = {}): Map<String, String> {
+        if (withContext(io) { fs.stat("$path/.gitmodules") } == null) return emptyMap()
+        val left = LinkedHashMap<String, String>()
+        try {
+            bringing.withLock {
+                updateSubmodules(path, repo(path) { it.config.remoteUrl("origin") }).collect { ev ->
+                    if (ev is ProjectEvent.PartMissing) left[ev.path.orEmpty()] = ev.why
+                    if (ev is ProjectEvent.Transfer) onTransfer(ev.event)
+                }
+            }
+        } catch (e: GitException) { left[".gitmodules"] = e.message.orEmpty() }
+        return left
+    }
+
+    /** Held while projects inside another are brought in: what is being cloned right now is nothing left over. */
+    private val bringing = Mutex()
+
+    /**
+     * Takes away what Android cut off when it closed the app in the middle of [innerFollow], and says whether there was any:
+     * folders of the name the Git client gives one while it clones, beside the place of a project this one asks for, and nothing else.
+     */
+    suspend fun clearHalfMade(path: String): Boolean {
+        if (!bringing.tryLock()) return false
+        return try { withContext(io) { halfMade(path).onEach(fs::deleteRecursively).isNotEmpty() } } finally { bringing.unlock() }
+    }
+
+    private fun halfMade(path: String, depth: Int = 0): List<String> {
+        if (depth > MAX_SUBMODULE_DEPTH || fs.stat("$path/.gitmodules") == null) return emptyList()
+        val index = open(path).use { it.readIndex() }
+        return try { pinnedSubmodules(path) } catch (_: GitException) { emptyList() }.flatMap { sm ->
+            val folders = sm.path.split('/').dropLast(1)
+            // Behind a link lies something that isn't this project's.
+            if (folders.indices.any { i -> fs.stat("$path/" + folders.take(i + 1).joinToString("/"))?.kind != FileKind.DIRECTORY }) return@flatMap emptyList()
+            val beside = (listOf(path) + folders).joinToString("/")
+            val begins = sm.path.substringAfterLast('/') + GitClient.HALF_MADE
+            fs.list(beside).filter { it.startsWith(begins) && NUMBER.matches(it.substring(begins.length)) }.map { "$beside/$it" }
+                .filter { half -> fs.stat(half)?.kind == FileKind.DIRECTORY && half.removePrefix("$path/").let { !index.contains(it) && index.pathsUnder(it).isEmpty() } } +
+                if (isHere("$path/${sm.path}")) halfMade("$path/${sm.path}", depth + 1) else emptyList()
+        }
+    }
+
+    private fun isHere(target: String) = fs.stat("$target/.git")?.kind == FileKind.DIRECTORY
+
+    private fun isAt(target: String, commit: String) = isHere(target) && try { open(target).use { it.headCommitId()?.hex == commit } } catch (_: GitException) { false }
+    private fun edited(r: Repository) = r.status(includeUntracked = true).entries.any { it.staged != null || it.unstaged != null && it.unstaged != Change.IGNORED }
+
+    /** Whether it stands on commits that its Git host doesn't have, as far as is known here. */
+    private fun committed(r: Repository): Boolean {
+        val there = (r.refs.list("refs/remotes/").keys + r.refs.list("refs/tags/").keys).filterNot { it.endsWith("/HEAD") }.mapNotNull(r.refs::resolve)
+        return r.headCommitId()?.let { r.log(listOf(it), LogOptions(limit = 1, hide = there)).isNotEmpty() } == true
+    }
+
+    /** How the projects inside this one stand. One that can't be read counts as not here. */
+    private fun innerOf(path: String): List<InnerProject> {
+        if (fs.stat("$path/.gitmodules") == null) return emptyList()
+        return try { pinnedSubmodules(path) } catch (_: GitException) { emptyList() }.map { sm ->
+            val target = "$path/${sm.path}"
+            val at = isAt(target, sm.commit)
+            InnerProject(sm.path, at, edited = ownWork(target, at))
+        }
+    }
+    private fun ownWork(target: String, at: Boolean) = isHere(target) && try { open(target).use { edited(it) || !at && committed(it) } } catch (_: GitException) { false }
 
     /** The submodules recorded in HEAD: a gitlink entry in the tree joined with its `.gitmodules` url. */
     fun pinnedSubmodules(path: String): List<PinnedSubmodule> = open(path).use { r ->
@@ -357,6 +540,9 @@ class ProjectGit(
     companion object {
         private const val ORIGIN = "origin"
         const val MAX_SUBMODULE_DEPTH = 4
+        private val NUMBER = Regex("[0-9a-f]+")
+        /** Beyond this a change isn't read by eye on a phone, and comparing it would hold everything up. */
+        const val MOST_SHOWN = 1_000_000
 
         /**
          * `.gitmodules` URL → clone URL. Absolute http(s)/ssh URLs pass through; `./x` and `../x`
@@ -371,11 +557,12 @@ class ProjectGit(
             while (true) {
                 when {
                     rel.startsWith("./") -> rel = rel.removePrefix("./")
-                    rel.startsWith("../") -> { rel = rel.removePrefix("../"); b = b.substringBeforeLast('/') }
+                    rel.startsWith("../") -> { rel = rel.removePrefix("../"); b = if ('/' in b) b.substringBeforeLast('/') else b.substringBeforeLast(':') }
                     else -> break
                 }
             }
-            return "$b/$rel"
+            // you@host:folder, gone up to the host itself
+            return if ("://" !in b && ':' !in b && '@' in b) "$b:$rel" else "$b/$rel"
         }
     }
 }
@@ -383,7 +570,33 @@ class ProjectGit(
 sealed interface ProjectEvent {
     data class Transfer(val event: TransferEvent) : ProjectEvent
     data class Submodule(val path: String, val note: String) : ProjectEvent
+    /** A project inside this one couldn't be brought along. The rest is here. */
+    data class PartMissing(val path: String?, val why: String) : ProjectEvent
     object Done : ProjectEvent
+}
+
+/** A change to a file, to be read before it is committed or dropped. */
+sealed interface SeenChange {
+    data class Lines(val change: dev.fonebrew.domain.diff.FileChange) : SeenChange
+    /** [why] there are none to show, in a sentence. */
+    data class NoLines(val why: String) : SeenChange
+
+    companion object {
+        /** Null for a side on which the file isn't there. */
+        fun of(file: String, was: ByteArray?, now: ByteArray?): SeenChange {
+            val sides = listOfNotNull(was, now)
+            if (sides.any { it.size > ProjectGit.MOST_SHOWN }) return NoLines("It is too big to show line by line.")
+            // The same sign Git goes by: words have no zero in them.
+            if (sides.any { b -> (0 until minOf(b.size, 8_000)).any { b[it] == 0.toByte() } }) return NoLines("It isn't text, so there are no lines to show.")
+            val change = dev.fonebrew.domain.diff.FileChange(file, was?.decodeToString().orEmpty(), now?.decodeToString().orEmpty())
+            return when {
+                !change.isNoop -> Lines(change)
+                was == null && now != null -> NoLines("It is a new file with nothing in it.")
+                was != null && now == null -> NoLines("It was empty, and it is deleted.")
+                else -> NoLines("The words in it are the same. Only how the file is marked has changed.")
+            }
+        }
+    }
 }
 
 data class FileState(val path: String, val staged: Change?, val unstaged: Change?)
@@ -398,8 +611,24 @@ data class ProjectStatus(
     val behind: Int,
     val files: List<FileState>,
     val operation: PendingOperation?,
+    val inner: List<InnerProject> = emptyList(),
+    /** This branch belongs to one at the Git host that isn't there: deleted after it was merged, say. */
+    val notThere: Boolean = false,
 ) {
     val isClean: Boolean get() = files.none { it.staged != null || (it.unstaged != null && it.unstaged != Change.UNTRACKED) }
+}
+
+/** A project of its own inside another one, which Git calls a submodule. Its files are not in the outer one's commits. */
+data class InnerProject(val path: String, val atItsVersion: Boolean, val edited: Boolean)
+
+/** What a push would send: [total] commits, the newest of them in [commits]. */
+data class Outgoing(val address: String, val branch: String, val isNew: Boolean, val commits: List<CommitLine>, val total: Int) {
+    fun inFull(): String = buildString {
+        append("To ").append(address).append("\nbranch ").append(branch).append("\n\n")
+        append(if (total == 0) "No new commits" else if (total == 1) "1 commit" else "$total commits")
+        for (c in commits) append('\n').append(c.id.take(8)).append("  ").append(c.subject)
+        if (total > commits.size) append("\nand ${total - commits.size} more")
+    }
 }
 
 /** One commit as a list shows it. */

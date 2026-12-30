@@ -1,8 +1,10 @@
 package dev.fonebrew.data
 
 import android.content.Context
+import dev.fonebrew.domain.backup.Readers
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
+import dev.fonebrew.domain.git.remoteUrl
 import dev.fonebrew.security.KeystoreSecret
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,13 +31,22 @@ class GitHostStore(context: Context) {
         val list = _hosts.value.filter { it.id != host.id } + host
         persist(list)
         if (!token.isNullOrBlank()) {
-            prefs.edit().putString(tokenEntry(host.id), KeystoreSecret.encrypt(token)).apply()
+            prefs.edit().putString(tokenEntry(host.id), KeystoreSecret.encrypt(token.trim())).apply()
         }
         _hosts.value = list.sortedBy { it.displayName.lowercase() }
     }
 
+    /** Who could read this repository when the person said yes to sending their chats there. Null when they haven't. */
+    fun agreedReaders(host: GitHost): Readers? {
+        val (who, where) = prefs.getString(readersEntry(host.id), null)?.split('\n')?.takeIf { it.size == 2 } ?: return null
+        // The yes was for one address. Another one under the same entry needs its own.
+        return if (where == host.remoteUrl) Readers.entries.firstOrNull { it.name == who } else null
+    }
+
+    fun agreeReaders(host: GitHost, who: Readers) = prefs.edit().putString(readersEntry(host.id), "${who.name}\n${host.remoteUrl}").apply()
+
     fun remove(id: String) {
-        prefs.edit().remove(tokenEntry(id)).apply()
+        prefs.edit().remove(tokenEntry(id)).remove(readersEntry(id)).apply()
         val list = _hosts.value.filter { it.id != id }
         persist(list)
         _hosts.value = list
@@ -51,6 +62,7 @@ class GitHostStore(context: Context) {
 
     fun newId(): String = UUID.randomUUID().toString()
 
+    private fun readersEntry(id: String) = "readers_$id"
     private fun tokenEntry(id: String) = "token_$id"
 
     private fun persist(list: List<GitHost>) {
@@ -66,6 +78,9 @@ class GitHostStore(context: Context) {
         prefs.edit().putString("configs", arr.toString()).apply()
     }
 
+    /** Earlier versions kept the word null where a host had given no name or address, and signed with it. */
+    private fun said(o: JSONObject, key: String) = o.optString(key, "").takeUnless { it == "null" }.orEmpty()
+
     private fun load(): List<GitHost> {
         val raw = prefs.getString("configs", null) ?: return emptyList()
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
@@ -80,8 +95,8 @@ class GitHostStore(context: Context) {
                 owner = o.getString("owner"),
                 repo = o.getString("repo"),
                 branch = o.optString("branch", "main"),
-                authorName = o.optString("authorName", ""),
-                authorEmail = o.optString("authorEmail", ""),
+                authorName = said(o, "authorName"),
+                authorEmail = said(o, "authorEmail"),
             )
         }
         return out.sortedBy { it.displayName.lowercase() }

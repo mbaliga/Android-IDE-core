@@ -41,7 +41,7 @@ Java_dev_fonebrew_inference_image_SdImageEngine_nativeSdFree(JNIEnv*, jobject, j
 JNIEXPORT jboolean JNICALL
 Java_dev_fonebrew_inference_image_SdImageEngine_nativeSdTxt2Img(
         JNIEnv* env, jobject, jlong handle, jstring prompt, jstring negative,
-        jint steps, jint width, jint height, jlong seed, jstring outPath) {
+        jint steps, jint width, jint height, jlong seed, jfloat guidance, jstring outPath) {
     if (handle == 0) return JNI_FALSE;
     auto* ctx = reinterpret_cast<sd_ctx_t*>(handle);
 
@@ -56,6 +56,7 @@ Java_dev_fonebrew_inference_image_SdImageEngine_nativeSdTxt2Img(
     g.width = width;
     g.height = height;
     g.sample_params.sample_steps = steps > 0 ? steps : 20;
+    if (guidance >= 0.0f) g.sample_params.guidance.txt_cfg = guidance;
     g.seed = seed;
     g.batch_count = 1;
 

@@ -23,13 +23,13 @@ interface EmbedNative {
 
 /** Negative return values of [EmbedNative.load]. */
 enum class LoadCode(val code: Long, val message: String) {
-    BAD_ARGS(-1, "bad arguments"),
-    FILE_MISSING(-2, "model file missing or unreadable"),
-    MODEL_LOAD(-3, "llama.cpp could not load this model (not a supported embedding GGUF, or out of memory)"),
-    CONTEXT(-4, "could not create an embedding context (out of memory?)"),
-    POOLING_UNSUPPORTED(-5, "model declares no usable pooling (not an embedding model, or a reranker)"),
-    INTERNAL(-6, "internal native error"),
-    LIBRARY_UNAVAILABLE(-100, "native library is not available on this device"),
+    BAD_ARGS(-1, "Something is wrong inside Fonebrew."),
+    FILE_MISSING(-2, "Its file isn't there any more, or can't be read."),
+    MODEL_LOAD(-3, "It isn't a model for this, or the phone is short of memory."),
+    CONTEXT(-4, "The phone is short of memory."),
+    POOLING_UNSUPPORTED(-5, "It isn't a model for finding by meaning."),
+    INTERNAL(-6, "Something went wrong inside it."),
+    LIBRARY_UNAVAILABLE(-100, "This phone can't run it."),
     ;
 
     companion object {

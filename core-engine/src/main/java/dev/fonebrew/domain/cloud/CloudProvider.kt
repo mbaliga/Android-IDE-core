@@ -26,7 +26,26 @@ data class CloudProvider(
      *  (`SettingsRoom.kt` `ProviderForm`), so vision support can't be inferred from
      *  a catalog. Default on for cloud; the owner unchecks it for a blind model. */
     val supportsVision: Boolean = true,
-)
+) {
+    companion object {
+        /** What a server is taken to read at once when neither it nor the owner says. */
+        const val SMALL_WINDOW = 8192
+    }
+}
+
+/** Which way the length and the free choices of an answer are asked for: the one word most servers know, OpenAI's own, or not at all. */
+enum class AskingStyle {
+    USUAL, OPENAI, PLAIN;
+
+    companion object {
+        /** OpenAI's own models have moved on from the words that everyone else copied: some refuse `max_tokens`, and any `temperature`. */
+        fun of(baseUrl: String): AskingStyle = if (baseUrl.substringAfter("://").substringBefore('/').substringBefore(':').lowercase() == "api.openai.com") OPENAI else USUAL
+
+        private val WORDS = listOf("max_tokens", "max_completion_tokens", "temperature", "top_p", "unsupported_parameter")
+        /** True when a request looks refused for how it asked, so it is worth asking [PLAIN]. */
+        fun refused(status: Int?, detail: String?): Boolean = (status == 400 || status == 422) && WORDS.any { detail?.contains(it, ignoreCase = true) == true }
+    }
+}
 
 enum class ProviderKind(
     val label: String,

@@ -80,4 +80,23 @@ object ArduinoCli {
             output.contains("A fatal error occurred", ignoreCase = true)
         return UploadResult(ok = completed && !failed, raw = output)
     }
+
+    /** What became of a compile, for a person. It worked only when the tool ended well, whatever else it wrote. */
+    fun compiled(output: String, exitCode: Int): String {
+        val r = parseCompile(output)
+        return if (r.ok && exitCode == 0) "Compiled" + (r.size?.programBytes?.let { ", $it bytes" } ?: "") else "It did not compile" + why(r, exitCode)
+    }
+
+    /** The same for an upload, or for a compile and an upload in one. The flasher may well end without a word. */
+    fun uploaded(output: String, exitCode: Int): String {
+        val r = parseCompile(output)
+        return when {
+            exitCode == 0 -> "Uploaded"
+            r.errors.isNotEmpty() -> "It did not compile, so nothing was uploaded" + why(r, exitCode)
+            else -> "The upload failed" + why(r, exitCode)
+        }
+    }
+
+    private fun why(r: CompileResult, exitCode: Int): String = r.errors.firstOrNull()?.let { ". ${it.file}, line ${it.line}: ${it.message}" }
+        ?: if (exitCode == 127) ". That machine couldn't find arduino-cli. Install it there, or put it where commands are looked for" else ". It ended with code $exitCode"
 }

@@ -61,13 +61,16 @@ class Trash(
         val slot = File(dir, id)
         try {
             slot.mkdirs()
-            val payload = File(slot, "payload").toPath()
-            moveTree(source, payload)
+            // Where it came from is written down first. Once the file is in here, this may be the only copy of it.
             File(slot, "meta.json").writeText(
                 JSONObject().put("rootId", rootId).put("rel", rel).put("isDir", isDir).put("bytes", bytes).put("at", now).toString()
             )
+            moveTree(source, File(slot, "payload").toPath())
+        } catch (e: LeftBehind) {
+            // What is in the trash is whole and what is left of the original may not be, so the slot stays.
+            return TrashPut.Failed(e.javaClass.simpleName)
         } catch (e: IOException) {
-            slot.deleteRecursively()
+            gone(slot)
             return TrashPut.Failed(e.javaClass.simpleName)
         }
         purgeLocked(now)
@@ -90,7 +93,7 @@ class Trash(
         try {
             target.parent?.let { Files.createDirectories(it) }
             moveTree(File(slot, "payload").toPath(), target)
-            slot.deleteRecursively()
+            gone(slot)
         } catch (e: IOException) {
             return TrashRestore.Failed(e.javaClass.simpleName)
         }
@@ -108,12 +111,12 @@ class Trash(
     private fun purgeLocked(now: Long): Int {
         var removed = 0
         var all = items().sortedBy { it.deletedAtMs }.toMutableList()
-        fun drop(i: TrashItem) { File(dir, i.token.id).deleteRecursively(); all.remove(i); removed++ }
+        fun drop(i: TrashItem) { gone(File(dir, i.token.id)); all.remove(i); removed++ }
         all.filter { now - it.deletedAtMs > maxAgeMs }.forEach { drop(it) }
         while (all.size > maxItems) drop(all.first())
         while (all.size > 1 && all.sumOf { it.bytes } > maxBytes) drop(all.first())
         // slots whose metadata is unreadable are debris from an interrupted put/restore
-        dir.listFiles()?.filter { it.isDirectory && readMeta(it) == null && now - it.lastModified() > maxAgeMs }?.forEach { it.deleteRecursively(); removed++ }
+        dir.listFiles()?.filter { it.isDirectory && readMeta(it) == null && now - it.lastModified() > maxAgeMs }?.forEach { gone(it); removed++ }
         return removed
     }
 
@@ -128,6 +131,9 @@ class Trash(
     } catch (_: Exception) { null }
 
     private class TooMany : Exception()
+
+    /** All of it was copied, and then the original couldn't be taken away, or not all of it. */
+    class LeftBehind(cause: IOException) : IOException(cause)
 
     private fun sizeOf(p: Path): Long {
         var total = 0L
@@ -149,8 +155,12 @@ class Trash(
         private val ID = Regex("[0-9]+-[0-9]+")
         const val MAX_WALK = 1_000_000
 
-        /** Rename when possible; across file systems copy then delete (links are copied as links, never followed). */
+        /**
+         * Rename when possible; across file systems copy then delete (links are copied as links, never followed).
+         * A copy that fails leaves nothing at [to] and all of it at [from]; [LeftBehind] is the other way round.
+         */
         fun moveTree(from: Path, to: Path) {
+            val fresh = !Files.exists(to, LinkOption.NOFOLLOW_LINKS)
             try {
                 Files.move(from, to, StandardCopyOption.ATOMIC_MOVE)
                 return
@@ -158,6 +168,11 @@ class Trash(
             } catch (_: java.nio.file.FileSystemException) {
                 // cross-device or similar: fall back below
             }
+            try { copyTree(from, to) } catch (e: IOException) { if (fresh) gone(to.toFile()); throw e }
+            try { deleteTree(from) } catch (e: IOException) { throw LeftBehind(e) }
+        }
+
+        private fun copyTree(from: Path, to: Path) {
             Files.walkFileTree(from, object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                     Files.createDirectories(to.resolve(from.relativize(dir).toString())); return FileVisitResult.CONTINUE
@@ -169,8 +184,10 @@ class Trash(
                     return FileVisitResult.CONTINUE
                 }
             })
-            deleteTree(from)
         }
+
+        /** [deleteTree] for what may be gone already or half there; false when some of it stays. */
+        fun gone(f: File): Boolean = try { if (Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)) deleteTree(f.toPath()); true } catch (_: IOException) { false }
 
         /** Deletes a tree without following symlinks (a link is removed, its target untouched). */
         fun deleteTree(p: Path) {

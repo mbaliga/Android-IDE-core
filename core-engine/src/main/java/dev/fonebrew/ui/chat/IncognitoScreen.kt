@@ -65,6 +65,8 @@ import dev.fonebrew.FonebrewApp
 import dev.fonebrew.data.incognito.IncognitoChat
 import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.domain.text.Thinking
+import dev.fonebrew.domain.report.AnswerReport
+import dev.fonebrew.ui.ReportAnswer
 import dev.fonebrew.ui.theme.ModelMark
 
 /** The chat that is never kept, over everything else while it is open. Shows nothing when none is. */
@@ -94,7 +96,14 @@ private fun IncognitoScreen(chat: IncognitoChat, state: IncognitoChat.State, mod
             HyleGlyphButton(HyleGlyph.CLOSE, "Close this incognito chat", { leave() })
         }
         val list = rememberLazyListState()
-        LaunchedEffect(state.turns.size, state.writing?.length) { list.requestScrollToItem(Int.MAX_VALUE / 2) }
+        // It follows what is written for as long as nobody scrolls away from the end.
+        var following by remember { mutableStateOf(true) }
+        LaunchedEffect(list) { androidx.compose.runtime.snapshotFlow { list.isScrollInProgress }.collect { if (!it) following = !list.canScrollForward } }
+        LaunchedEffect(state.turns.size) { following = true }
+        LaunchedEffect(state.turns.size, state.writing?.length) {
+            val last = state.turns.size + (if (state.writing != null) 1 else 0) - 1
+            if (last >= 0 && following && !list.isScrollInProgress) list.requestScrollToItem(last, Int.MAX_VALUE / 2)
+        }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -105,7 +114,7 @@ private fun IncognitoScreen(chat: IncognitoChat, state: IncognitoChat.State, mod
                     style = MaterialTheme.typography.bodyLarge, color = c.textMid,
                 )
             }
-            itemsIndexed(state.turns) { _, t -> if (t.mine) Mine(t.text) else Answer(t.text, t.stopped) }
+            itemsIndexed(state.turns) { _, t -> if (t.mine) Mine(t.text) else Answer(t.text, t.stopped, by = t.model) }
             state.writing?.let { w -> item("writing") { if (w.isBlank()) Text("Thinking", style = MaterialTheme.typography.bodyLarge, color = c.textMid) else Answer(w, stopped = false, done = false) } }
         }
         state.problem?.let { p ->
@@ -171,18 +180,21 @@ private fun Mine(text: String) {
 }
 
 @Composable
-private fun Answer(text: String, stopped: Boolean, done: Boolean = true) {
+private fun Answer(text: String, stopped: Boolean, done: Boolean = true, by: String? = null) {
     val c = LocalHyleColors.current
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val answer = Thinking.answer(text)
         if (done) Markdown(content = answer) else Text(answer, style = MaterialTheme.typography.bodyLarge, color = c.textHigh)
         if (stopped) Text("Stopped here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
-        if (done) HyleGlyphButton(HyleGlyph.COPY, "Copy", {
-            // Marked as private, so the clipboard shows no preview of it.
-            val clip = ClipData.newPlainText("", answer).hushed()
-            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
-        }, Modifier.offset(x = (-15).dp), tint = c.textMid, glyphSize = 18.dp)
+        if (done) Row(Modifier.offset(x = (-15).dp), verticalAlignment = Alignment.CenterVertically) {
+            HyleGlyphButton(HyleGlyph.COPY, "Copy", {
+                // Marked as private, so the clipboard shows no preview of it.
+                val clip = ClipData.newPlainText("", answer).hushed()
+                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+            }, tint = c.textMid, glyphSize = 18.dp)
+            ReportAnswer({ AnswerReport.Made(answer, by) })
+        }
     }
 }
 

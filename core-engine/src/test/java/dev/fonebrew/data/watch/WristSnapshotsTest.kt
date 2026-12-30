@@ -163,7 +163,7 @@ class WristLoopSnapshotTest {
         fun glyph(reason: String?) = WristSnapshots.glyphForStop(reason)
         assertEquals(StateGlyphKeys.COMPLETE, glyph("reached end"))
         for (r in listOf("cancelled", "hit step cap (40)", "budget:tokens", "budget:steps", "budget:wall")) assertEquals(r, StateGlyphKeys.STOPPED, glyph(r))
-        for (r in listOf("missing params: topic", "no start event", "no outgoing edge")) assertEquals(r, StateGlyphKeys.FAILED, glyph(r))
+        for (r in listOf("missing params: topic", "no start event", "no outgoing edge", "error: no answer", "tool error: web: 404")) assertEquals(r, StateGlyphKeys.FAILED, glyph(r))
         assertEquals(WristSnapshots.ENDED_GLYPH_KEY, glyph("something new the runner invented"))
         assertEquals(WristSnapshots.ENDED_GLYPH_KEY, glyph(null))
         assertTrue(StateGlyphKeys.isValid(WristSnapshots.ENDED_GLYPH_KEY))

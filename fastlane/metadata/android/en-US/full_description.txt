@@ -1,11 +1,23 @@
-Fonebrew runs open AI models on your phone. Pick one that fits your phone, download it once, and it works with no connection and no account.
+Fonebrew runs open AI models on your phone. Use them to chat, read documents, repeat work in loops and write code. Pick a model that fits, download it once, and it works with no connection and no account.
 
-- Every retry and change of direction in a chat is kept, and you can go back to any of them.
-- Add PDFs, Word files, spreadsheets and photos of pages, and ask about them.
-- Turn steps you repeat into loops, with limits on time and spending.
-- Work on code: clone a repository, edit, run commands, and let an agent propose changes you review.
-- Bring your own model file, or add a cloud provider with your own key. The cloud is always marked, and never the default.
+CHATS YOU CAN REWIND
+Every chat is a tree. Go back to any message, try another path and keep both. Tell the model which messages matter more, and shorten a long chat from any point.
 
-There is no server, no analytics and no advertising. Settings, About, What leaves this phone lists every connection the app can make, next to Android's own count of what it has sent.
+ASK YOUR DOCUMENTS
+Add PDFs, Word files, spreadsheets and photos of pages, and ask about them. Fonebrew can also turn a document into a loop that follows it.
+
+LOOPS YOU CAN SEE
+Draw the steps you repeat as a graph and run it. Set limits on steps, time and spending. Loops save as BPMN 2.0, an open standard.
+
+A CODING AGENT YOU CAN CHECK
+Clone a repository or start a project, edit it yourself, or give the agent a task. You decide how much it may do. It can only suggest changes for you to approve, ask before each step, or change files, run your tests and commit without asking. Whichever you pick, it asks before it pulls, pushes or runs any other command, and before it tests changed code inside Fonebrew itself. Afterwards you see every change it made and choose what to keep.
+
+The phone alone has a basic shell. For Python, Node or a compiler, Fonebrew uses Termux, a separate free app, and shows you how to set it up. Termux from F-Droid works. The one on Google Play doesn't.
+
+YOUR CHOICE OF MODEL
+Bring your own model file, or add your own key for Anthropic, Gemini or any OpenAI-compatible service. Cloud models are always marked and never the default.
+
+YOURS
+There is no Fonebrew server, no analytics and no advertising. Settings, About, What leaves this phone lists every connection the app can make. Save a copy of your chats, loops, to-dos, notes, documents and pictures whenever you like, and save a code project with its history to a file.
 
 This build has no Google libraries, so it has no Gemini Nano and no watch link.

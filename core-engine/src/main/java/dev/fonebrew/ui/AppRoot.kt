@@ -53,8 +53,10 @@ fun AppRoot(dark: Boolean) {
                 else -> SpatialRoot()
             } }
             if (!showSplash) dev.fonebrew.ui.chat.IncognitoHost()
-            // Visible-at-launch build-identity signal (permanent — keep in every build).
-            VersionBadge(modifier = Modifier.align(Alignment.BottomStart))
+            DownloadAskHost(container.downloadCenter)
+            if (!showSplash) SetAsideHost()
+            // Which build this is, while the app opens and nothing else stands there (permanent, in every build).
+            if (showSplash) VersionBadge(modifier = Modifier.align(Alignment.BottomStart))
         }
     }
 }

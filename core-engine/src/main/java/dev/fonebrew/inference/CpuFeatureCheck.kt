@@ -60,8 +60,8 @@ internal sealed class CpuSupport {
     /** Legible one-liner for the UI, or null when the on-device engine may run. */
     val blockReason: String?
         get() = (this as? Missing)?.let {
-            "on-device engine needs CPU features this phone lacks (${it.features.joinToString(", ")}); " +
-                "use a cloud model for this chat instead (cloud is a watched object)"
+            "This phone's processor is missing something models need (${it.features.joinToString(", ")}). " +
+                "Use a cloud model for this chat."
         }
 
     /** Throws [UnsupportedCpuException] when [Missing]; a no-op otherwise. */

@@ -79,7 +79,7 @@ class DecisionCostTest {
     @Test fun `advice cost — the price of asking the model, money plus tokens`() {
         val advice = LlmAdvice.cost(
             tokensIn = 1000, tokensOut = 500,
-            moneyPer1kIn = 30, moneyPer1kOut = 60, readingMinutes = 5,
+            pricing = UsagePricing.perThousand(30, 60), readingMinutes = 5,
         )
         assertEquals(CostVector(moneyMinor = 60, minutes = 5, tokens = 1500), advice)
     }

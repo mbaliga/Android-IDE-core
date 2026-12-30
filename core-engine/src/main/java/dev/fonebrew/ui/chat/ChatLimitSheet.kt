@@ -23,8 +23,8 @@ import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.component.HyleOnOffToggle
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.cost.ChatLimit
+import dev.fonebrew.domain.cost.MoneyText
 import dev.fonebrew.ui.ChatViewModel
-import dev.fonebrew.ui.develop.MoneyText
 
 /**
  * The most this chat may take from the cloud. Reached from the chat's menu, and by itself when a
@@ -44,7 +44,7 @@ fun ChatLimitSheet(
     onDismiss: () -> Unit,
 ) = ChatSheet(onDismiss) {
     val c = LocalHyleColors.current
-    var money by rememberSaveable { mutableStateOf(MoneyText.of(spend.limit?.costMinor)) }
+    var money by rememberSaveable { mutableStateOf(MoneyText.of(spend.limit?.costMinor, currency)) }
     var tokens by rememberSaveable { mutableStateOf(spend.limit?.tokens?.toString().orEmpty()) }
     var every by rememberSaveable { mutableStateOf(false) }
     var raising by rememberSaveable { mutableStateOf(!reached) }
@@ -60,7 +60,7 @@ fun ChatLimitSheet(
         } else {
             HyleField(
                 money, { money = it }, label = "Money ($currency)", singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), error = MoneyText.problem(money, currency),
             )
             if (unpriced != null) Text(
                 "$unpriced has no price yet, so money can't be counted for it. A token limit works without one.",
@@ -70,11 +70,11 @@ fun ChatLimitSheet(
                 tokens, { t -> tokens = t.filter { it.isDigit() }.take(12) }, label = "Cloud tokens", singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
-            Text("Leave one empty for no limit of that kind. Models on this phone never count.", style = MaterialTheme.typography.bodySmall, color = c.textMid)
+            Text("Leave one empty for no limit of that kind. Models on this phone never count. Images, videos and 3D objects from the cloud can't be counted, but none is asked for once the limit is reached.", style = MaterialTheme.typography.bodySmall, color = c.textMid)
             if (spend.rootId != null) SheetToggle("Start every new chat with this", every) { every = it }
             HylePill(
-                "Save", { onSave(ChatLimit(MoneyText.toMinor(money), tokens.toLongOrNull()?.takeIf { it > 0 }), every) },
-                enabled = money.isBlank() || MoneyText.toMinor(money) != null,
+                "Save", { onSave(ChatLimit(MoneyText.toMinor(money, currency), tokens.toLongOrNull()?.takeIf { it > 0 }), every) },
+                enabled = money.isBlank() || MoneyText.toMinor(money, currency) != null,
             )
         }
     }

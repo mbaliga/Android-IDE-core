@@ -29,6 +29,7 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -44,10 +45,10 @@ import java.util.concurrent.TimeUnit
  *    not a memory bound;
  *  - arguments travel as argv (`"$@"`), never joined into a shell line; a lone command string is the
  *    user's own shell line and runs as one;
- *  - cancellation sends TERM (then KILL for FORCEFUL, or if TERM is ignored) and is reported
- *    `CANCELLED` only if the exit was OBSERVED, else `TARGET_STATE_UNKNOWN`;
- *  - a wall-clock overrun or output-limit overrun stops the process and ends `FAILED_SAFE` only once the
- *    stop is observed;
+ *  - cancellation sends TERM (then KILL for FORCEFUL, or if TERM is ignored) to the command AND everything it
+ *    started ([ProcessTree]) and is reported `CANCELLED` only if none of it is left, else `TARGET_STATE_UNKNOWN`;
+ *  - a wall-clock overrun or output-limit overrun ends all of it the same way, and is `FAILED_SAFE` only once
+ *    that is observed;
  *  - supervision runs on its own thread from [start] (state does not depend on anyone calling [observe]),
  *    a late [observe] replays, and [reconnect] reports the CURRENT state. A run that was in flight when the
  *    app process died cannot be re-attached (its process died with the app): with a [journal] that is
@@ -60,7 +61,8 @@ class LocalProcessExecutionProvider(
     private val shell: String = defaultShell(),
     private val allowedRoots: List<File> = emptyList(),
     private val journal: RunJournal? = null,
-    private val spillDir: File? = null,
+    /** Ends a run and all it started, and says whether none of it is left. A test stands in for one that can't be ended. */
+    private val endAll: (ProcessTree?, gently: () -> Boolean) -> Boolean = { all, gently -> all?.end(gently = gently) == true },
 ) : ExecutionProvider {
 
     override val descriptor = ExecutionProviderDescriptor(
@@ -83,7 +85,10 @@ class LocalProcessExecutionProvider(
         @Volatile var state: ExecutionState = ExecutionState.RUNNING
         @Volatile var reason: String? = null
         @Volatile var since: Instant = startedAt
-        @Volatile var cancelRequested = false
+        @Volatile var cancelled: CancelMode? = null
+        /** The command and what it started, once it has said its number. */
+        @Volatile var all: ProcessTree? = null
+        val numberSaid = CountDownLatch(1)
         @Volatile var overrun: String? = null
         @Volatile var receipt: ExecutionReceipt? = null
     }
@@ -112,15 +117,15 @@ class LocalProcessExecutionProvider(
         val pb = ProcessBuilder(argv).redirectErrorStream(true)
         op.workingDirectory?.let { pb.directory(File(it)) }
         pb.environment().putAll(request.environment.envVars)
+        val handleId = idGenerator()
+        pb.environment()[MARK] = handleId
         val startedAt = now()
         val process = pb.start()
         process.outputStream.close()          // no stdin: a command that reads input sees EOF instead of hanging
-        val handleId = idGenerator()
-        val spillFile = spillDir?.let { it.mkdirs(); File(it, "$handleId.log") }
-        val spool = OutputSpool(spill = spillFile?.outputStream()?.buffered(), spillLimit = 8L * 1024 * 1024)
+        val spool = OutputSpool()
         val run = Run(handleId, request, process, "rt_" + IdGenerator.generate(), prepared.preparedAtUtc, startedAt, spool, (if (op.args.isEmpty()) op.command else op.command + " " + op.args.joinToString(" ")).take(200))
         runs[handleId] = run; byToken[run.token] = handleId
-        journal?.put(entry(run))
+        runCatching { journal?.put(entry(run)) } // the command runs already; only the note of it is lost
         startReader(run); startSupervisor(run)
         return handleOf(run, reconnected = false)
     }
@@ -129,41 +134,57 @@ class LocalProcessExecutionProvider(
         val buf = ByteArray(8192)
         try {
             run.process.inputStream.use { ins ->
+                // Its number is the first line, and no part of what the command prints.
+                val number = generateSequence { ins.read().takeIf { it >= 0 && it != '\n'.code } }.take(12).map { it.toChar() }.joinToString("").toIntOrNull()
+                run.all = ProcessTree(number, shell, "$MARK=${run.handleId}"); run.numberSaid.countDown()
+                var tooMuch = false
                 while (true) {
                     val n = ins.read(buf); if (n < 0) break
+                    if (tooMuch) continue // it is being ended, and isn't held up by a full pipe until then
                     run.spool.append(buf, 0, n)
                     run.events.tryEmit(ExecutionEvent.OutputChunk(run.handleId, now(), String(buf, 0, n, Charsets.UTF_8)))
                     val max = run.request.budget.maxOutputBytes
-                    if (max != null && run.spool.totalBytes > max && run.overrun == null) { run.overrun = "printed more than the $max byte output limit"; run.process.destroy() }
+                    if (max != null && run.spool.totalBytes > max && run.overrun == null) { tooMuch = true; run.overrun = "printed more than the $max byte output limit" }
                 }
             }
-        } catch (_: java.io.IOException) { /* process gone */ }
+        } catch (_: java.io.IOException) { /* process gone */ } finally { run.numberSaid.countDown() }
     }, "local-run-reader-${run.handleId}").apply { isDaemon = true }.also { it.start() }.also { readers[run.handleId] = it }
 
     private val readers = ConcurrentHashMap<String, Thread>()
 
     private fun startSupervisor(run: Run) = Thread({
         val limit = run.request.budget.wallClockSeconds
-        var timedOut = false
-        while (true) {
-            val wait = if (limit == null || timedOut) 250L else (limit * 1000 - Duration.between(run.startedAt, now()).toMillis()).coerceIn(1L, 250L)
+        while (run.overrun == null && run.cancelled == null) {
+            val wait = if (limit == null) 250L else (limit * 1000 - Duration.between(run.startedAt, now()).toMillis()).coerceIn(1L, 250L)
             if (run.process.waitFor(wait, TimeUnit.MILLISECONDS)) break
             run.events.tryEmit(ExecutionEvent.HeartbeatReceived(run.handleId, now()))
-            if (limit != null && !timedOut && Duration.between(run.startedAt, now()).seconds >= limit) {
-                timedOut = true; run.overrun = "stopped after exceeding the $limit second limit"
-                run.process.destroy()
-                if (!run.process.waitFor(2, TimeUnit.SECONDS)) run.process.destroyForcibly()
-            }
+            if (limit != null && Duration.between(run.startedAt, now()).seconds >= limit) run.overrun = "stopped after exceeding the $limit second limit"
         }
+        var ended = endIfAsked(run)
         readers[run.handleId]?.join(2_000)        // let the reader finish draining what the process printed
-        val code = run.process.exitValue()
+        // Stop may have been pressed meanwhile, or the last of the output was too much.
+        if (ended == null) ended = endIfAsked(run)
+        val code = if (run.process.isAlive) null else run.process.exitValue()
         val c: RunSupervision.Conclusion = when {
+            ended == false || code == null -> RunSupervision.Conclusion.Unknown((run.overrun ?: "cancelled by the user") + "; $NOT_ALL", if (run.overrun == null) TerminationCause.USER_CANCELLED else TerminationCause.PROCESS_DEATH_UNSPECIFIED)
             run.overrun != null -> overrunConclusion(run, limit)
-            run.cancelRequested -> RunSupervision.Conclusion.Cancelled(code)
+            run.cancelled != null -> RunSupervision.Conclusion.Cancelled(code)
             else -> RunSupervision.Conclusion.Exited(code, signalled = code in 129..159)
         }
         conclude(run, c)
     }, "local-run-supervisor-${run.handleId}").apply { isDaemon = true }.start()
+
+    /**
+     * Ends the command and everything it started when Stop or a limit asks for it, and says whether none of it is
+     * left. Null when nobody asked. Only the supervisor does this, so the end is never told before it is there.
+     */
+    private fun endIfAsked(run: Run): Boolean? {
+        if (run.overrun == null && run.cancelled == null) return null
+        run.numberSaid.await(500, TimeUnit.MILLISECONDS)
+        val none = endAll(run.all) { run.cancelled != CancelMode.FORCEFUL }
+        run.process.destroyForcibly()
+        return run.process.waitFor(2, TimeUnit.SECONDS) && none
+    }
 
     private fun overrunConclusion(run: Run, limit: Long?): RunSupervision.Conclusion =
         if (limit != null && run.overrun!!.contains("second limit")) RunSupervision.Conclusion.TimedOut(limit) else RunSupervision.Conclusion.LimitExceeded(run.overrun!!)
@@ -171,12 +192,15 @@ class LocalProcessExecutionProvider(
     private fun conclude(run: Run, c: RunSupervision.Conclusion) {
         if (run.receipt != null) return
         val finished = now()
+        // The receipt has no other place for words, and without them it would only say that the end isn't known.
+        val left = if (c is RunSupervision.Conclusion.Unknown) "\n[$NOT_ALL]" else ""
         val receipt = RunSupervision.receipt(
             run.request, run.request.id, run.handleId, run.request.targetId, "This phone (app sandbox)", System.getProperty("os.arch") ?: "unknown", c,
-            run.spool.excerpt(4096), run.queuedAt, run.startedAt, finished, "local-process", run.request.authorityGrant.grantId, run.command,
+            run.spool.excerpt(4096 - left.length) + left, run.queuedAt, run.startedAt, finished, "local-process", run.request.authorityGrant.grantId, run.command,
         )
         run.state = c.state; run.reason = c.reason; run.since = finished
-        journal?.put(entry(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048)))
+        // On a full phone the note is lost, and nothing else.
+        runCatching { journal?.put(entry(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048))) }
         // Publish the receipt LAST: an observer that sees it may reconnect through a fresh provider at once, and must
         // find the final state already durable in the journal (otherwise a finished run reads as 'restarted').
         run.receipt = receipt
@@ -198,30 +222,30 @@ class LocalProcessExecutionProvider(
         emitAll(run.events.transformWhile { emit(it); it !is ExecutionEvent.ReceiptReady })
     }
 
-    override suspend fun cancel(handle: ExecutionHandle, mode: CancelMode): CancelResult {
-        val run = runs[handle.handleId] ?: return CancelResult(false, "no such run", ExecutionState.TARGET_STATE_UNKNOWN)
-        if (run.receipt != null) return CancelResult(false, "the run had already finished (${run.state})", run.state)
-        run.cancelRequested = true
-        if (mode == CancelMode.FORCEFUL) run.process.destroyForcibly() else run.process.destroy()
-        var stopped = run.process.waitFor(2, TimeUnit.SECONDS)
-        if (!stopped && mode == CancelMode.COOPERATIVE) { run.process.destroyForcibly(); stopped = run.process.waitFor(2, TimeUnit.SECONDS) }
-        return if (stopped) {
-            // let the supervisor conclude so the receipt exists before we answer
-            val end = System.currentTimeMillis() + 2_000
-            while (run.receipt == null && System.currentTimeMillis() < end) Thread.sleep(10)
-            CancelResult(true, "the process was signalled and its exit was observed (mode=$mode)", ExecutionState.CANCELLED)
-        } else CancelResult(true, "the stop signal was sent but the process has not been seen to exit; its state is unconfirmed", ExecutionState.TARGET_STATE_UNKNOWN)
+    override suspend fun cancel(handle: ExecutionHandle, mode: CancelMode): CancelResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val run = runs[handle.handleId] ?: return@withContext CancelResult(false, "no such run", ExecutionState.TARGET_STATE_UNKNOWN)
+        if (run.receipt != null) return@withContext CancelResult(false, "the run had already finished (${run.state})", run.state)
+        if (run.cancelled != CancelMode.FORCEFUL) run.cancelled = mode
+        // the supervisor ends it and concludes, so the receipt exists before we answer
+        val end = System.currentTimeMillis() + 12_000
+        while (run.receipt == null && System.currentTimeMillis() < end) Thread.sleep(10)
+        when (if (run.receipt == null) ExecutionState.TARGET_STATE_UNKNOWN else run.state) {
+            ExecutionState.CANCELLED -> CancelResult(true, "the command and everything it started were signalled and seen to exit (mode=$mode)", ExecutionState.CANCELLED)
+            ExecutionState.TARGET_STATE_UNKNOWN -> CancelResult(true, "the stop signal was sent but not all of it has been seen to exit; its state is unconfirmed", ExecutionState.TARGET_STATE_UNKNOWN)
+            else -> CancelResult(false, "the run had already finished (${run.state})", run.state)
+        }
     }
 
     override suspend fun reconnect(token: ReconnectTokenHandle): ExecutionHandle? {
         byToken[token.token]?.let { runs[it] }?.let { return handleOf(it, reconnected = true) }
-        val e = journal?.byToken(token.token) ?: return null
+        val notes = journal ?: return null
+        val e = notes.byToken(token.token) ?: return null
         val at = Instant.ofEpochMilli(e.finishedAtMs ?: e.startedAtMs)
         val (state, reason) = when (val fs = e.finalState) {
             null -> ExecutionState.TARGET_STATE_UNKNOWN to "the app was restarted while this command was running; a command started from the app does not survive that, and its outcome was not recorded"
             else -> (runCatching { ExecutionState.valueOf(fs) }.getOrDefault(ExecutionState.TARGET_STATE_UNKNOWN)) to e.finalReason
         }
-        if (e.finalState == null) journal.put(e.copy(finalState = state.name, finalReason = reason, finishedAtMs = now().toEpochMilli()))
+        if (e.finalState == null) runCatching { notes.put(e.copy(finalState = state.name, finalReason = reason, finishedAtMs = now().toEpochMilli())) }
         return RunSupervision.handle(e.handleId, null, e.requestId, e.targetId, state, reason, at, at, e.reconnectToken, Instant.ofEpochMilli(e.startedAtMs), CancellationMode.COOPERATIVE, true, now())
     }
 
@@ -237,9 +261,14 @@ class LocalProcessExecutionProvider(
     companion object {
         /**
          * Runs its arguments as a background child and forwards TERM/INT to it, so cancelling the
-         * wrapper stops the command (and the wrapper reports the command's own exit status).
+         * wrapper stops the command (and the wrapper reports the command's own exit status). It says its own
+         * number first, so that everything that comes from it can be found.
          */
-        const val WRAP = "\"\$@\" & c=\$!; trap 'kill -TERM \"\$c\" 2>/dev/null' TERM INT; while :; do wait \"\$c\"; rc=\$?; kill -0 \"\$c\" 2>/dev/null || break; done; exit \"\$rc\""
+        const val WRAP = "echo \"\$\$\"; \"\$@\" & c=\$!; trap 'kill -TERM \"\$c\" 2>/dev/null' TERM INT; while :; do wait \"\$c\"; rc=\$?; kill -0 \"\$c\" 2>/dev/null || break; done; exit \"\$rc\""
+
+        /** Stands in the environment of a command and of all it starts. */
+        private const val MARK = "FONEBREW_RUN"
+        private const val NOT_ALL = "a part of it couldn't be ended and may still be running"
 
         /** Android ships the system shell at `/system/bin/sh`; hosts have `/bin/sh`. */
         fun defaultShell(): String = listOf("/system/bin/sh", "/bin/sh").firstOrNull { File(it).canExecute() } ?: "/system/bin/sh"

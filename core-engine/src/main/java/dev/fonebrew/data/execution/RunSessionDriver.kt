@@ -92,6 +92,16 @@ class RunSessionDriver(
         grantStore.add(RunGrants.defaultGrantFor(target, principalFor(forSource), now()))
     }
 
+    /**
+     * For a loop's command that has the person's kept yes ([dev.fonebrew.data.loop.LoopCommandYes]): long enough
+     * to start that one, copying the project to Termux included. Call what comes back as soon as it has begun.
+     */
+    fun grantForOneStart(target: RunTarget): () -> Unit {
+        val grant = RunGrants.defaultGrantFor(target, loopPrincipalId, now(), ttl = RunGrants.ONE_START)
+        grantStore.add(grant)
+        return { grantStore.removeById(grant.grantId) }
+    }
+
     /** Appends the terminal [ExecutionReceipt] to the append-only receipt store. */
     suspend fun persistReceipt(receipt: ExecutionReceipt) {
         val envelope = ContractEnvelope(schemaVersion = "1.0.0", objectId = receipt.receiptId, createdAtUtc = now(), producer = producer, payload = receipt)
@@ -114,14 +124,7 @@ class RunSessionDriver(
         approveTrust = { verdict -> verdict is Trust.Vetted },
     )
 
-    private fun identityFor(alias: String): Identity {
-        val ref = remoteHostStore.hostSecret(alias)
-        return when {
-            ref == null -> Identity.Agent
-            ref.isKey -> Identity.PublicKey(ref.id)
-            else -> Identity.Password(ref.id)
-        }
-    }
+    private fun identityFor(alias: String): Identity = remoteHostStore.identityOf(alias)
 
     private fun ciProviderFor(target: RunTarget.Ci): CiActionsExecutionProvider? {
         val token = gitHostStore.token(target.host.id) ?: return null

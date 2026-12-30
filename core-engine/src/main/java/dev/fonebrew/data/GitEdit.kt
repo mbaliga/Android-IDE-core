@@ -3,6 +3,7 @@ package dev.fonebrew.data
 import dev.fonebrew.domain.diff.LineDiff
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
+import dev.fonebrew.domain.net.Trouble
 import org.json.JSONObject
 
 /**
@@ -26,9 +27,9 @@ class GitEdit(private val transport: GitTransport) {
     /** GET a file's text + blob sha at the host's branch. */
     suspend fun open(host: GitHost, token: String, path: String): Result<FileState> = runCatching {
         val r = transport.execute(GitContentsApi.getFile(host, path, token))
-        if (r.code !in 200..299) error("HTTP ${r.code}")
-        val sha = JSONObject(r.body).optString("sha").ifBlank { error("no sha for $path") }
-        val text = decodeContentsBody(r.body) ?: error("could not decode ${path.substringAfterLast('/')}")
+        if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
+        val sha = JSONObject(r.body).optString("sha").ifBlank { error("${host.displayName} didn't say which version of $path it sent, so it can't be changed safely. Open it again.") }
+        val text = decodeContentsBody(r.body) ?: error("${path.substringAfterLast('/')} can't be read as text.")
         FileState(path, text, sha)
     }
 
@@ -51,11 +52,11 @@ class GitEdit(private val transport: GitTransport) {
         newText: String,
         message: String,
     ): Result<String> = runCatching {
-        require(newText != file.text) { "no changes to commit" }
+        require(newText != file.text) { "Nothing in it was changed, so there is nothing to commit." }
         val r = transport.execute(
             GitContentsApi.putFile(host, file.path, newText, message, file.sha, token),
         )
-        if (r.code !in 200..299) error("HTTP ${r.code}")
+        if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
         // GitHub and Gitea both return { "commit": { "sha": ... } }.
         JSONObject(r.body).optJSONObject("commit")?.optString("sha").orEmpty()
     }

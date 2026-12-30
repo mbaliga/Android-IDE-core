@@ -22,6 +22,8 @@ import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import com.asystemofcells.hyle.theme.LocalHyleRoles
+import dev.fonebrew.domain.council.SeveralModels
+import dev.fonebrew.domain.image.PictureMakers
 import dev.fonebrew.ui.ChatUiState
 import dev.fonebrew.ui.GenPhase
 import dev.fonebrew.ui.Object3dGenScope
@@ -40,6 +42,21 @@ fun composerPlaceholder(state: ChatUiState): String = when {
 fun canSend(state: ChatUiState, text: String): Boolean =
     text.isNotBlank() && state.genPhase == GenPhase.IDLE &&
         (state.imageMode || state.object3dMode || (state.engineAvailable && !state.sendWaitsForModel))
+
+/** Whether the next message leaves this phone: what makes an image or an object isn't the model that answers. */
+fun nextIsCloud(state: ChatUiState): Boolean = when {
+    state.imageMode -> state.pictureMaker?.cloud == true
+    state.object3dMode -> state.object3dScope == Object3dGenScope.CLOUD
+    state.councilEnabled -> state.cloudVoices.isNotEmpty()
+    else -> state.activeIsCloud
+}
+
+/** Who in the cloud a written answer would come from: the chat's model, or those among the several who answer. */
+fun cloudAnswerers(state: ChatUiState): List<String> = when {
+    state.councilEnabled -> state.cloudVoices.map { it.name }
+    state.activeIsCloud -> listOf(modelName(state.activeModelLabel))
+    else -> emptyList()
+}
 
 /** True when the button at the end starts a spoken conversation: one model, ready, nothing typed. */
 fun offersTalk(state: ChatUiState, text: String): Boolean =
@@ -115,20 +132,30 @@ fun noStopReason(state: ChatUiState): String? = when {
 
 /** What the next message will do differently, one quiet line each, with the way out beside it. */
 @Composable
-fun ComposerModes(state: ChatUiState, onLeaveMode: () -> Unit, onWebSearchOff: () -> Unit) {
-    if (state.imageMode) ModeLine(HyleGlyph.IMAGE, "This makes an image", onLeaveMode)
+fun ComposerModes(state: ChatUiState, onLeaveMode: () -> Unit, onChooseMaker: () -> Unit, onChooseVoices: () -> Unit, onWebSearchOff: () -> Unit) {
+    val still = state.genPhase == GenPhase.IDLE
+    if (state.imageMode) {
+        ModeLine(
+            HyleGlyph.IMAGE, PictureMakers.before(state.pictureMaker), onLeaveMode.takeIf { still }, cloud = state.pictureMaker?.cloud == true,
+            change = ("Change" to onChooseMaker).takeIf { still },
+        )
+    }
     if (state.object3dMode) {
         val cloud = state.object3dScope == Object3dGenScope.CLOUD
-        ModeLine(HyleGlyph.SOLID, if (cloud) "This makes a 3D object in the cloud" else "This makes a 3D object on this phone", onLeaveMode, cloud)
+        ModeLine(HyleGlyph.SOLID, if (cloud) "This makes a 3D object with ${state.object3dMaker ?: "a service"}, in the cloud" else "This makes a 3D object on this phone", onLeaveMode.takeIf { still }, cloud)
     }
-    if (state.webSearchOn && state.activeSupportsSearch) ModeLine(HyleGlyph.GLOBE, "The next reply can search the web", onWebSearchOff, cloud = true)
+    // Several voices don't search, and neither does whoever makes a picture or an object.
+    if (state.webSearchOn && state.activeSupportsSearch && !state.councilEnabled && !state.imageMode && !state.object3dMode) ModeLine(HyleGlyph.GLOBE, "Replies here can search the web", onWebSearchOff, cloud = true)
     if (state.councilEnabled) {
-        ModeLine(HyleGlyph.CELL, if (state.modelDiversity) "Several models will answer" else "Several voices will answer", null)
+        ModeLine(
+            HyleGlyph.CELL, SeveralModels.before(state.modelDiversity, state.cloudVoices.map { it.name }), null, cloud = state.cloudVoices.isNotEmpty(),
+            change = ("Change" to onChooseVoices).takeIf { still },
+        )
     }
 }
 
 @Composable
-private fun ModeLine(glyph: HyleGlyph, text: String, onClose: (() -> Unit)?, cloud: Boolean = false) {
+private fun ModeLine(glyph: HyleGlyph, text: String, onClose: (() -> Unit)?, cloud: Boolean = false, change: Pair<String, () -> Unit>? = null) {
     val c = LocalHyleColors.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 24.dp, end = 12.dp),
@@ -137,6 +164,7 @@ private fun ModeLine(glyph: HyleGlyph, text: String, onClose: (() -> Unit)?, clo
     ) {
         HyleGlyphIcon(glyph, if (cloud) LocalHyleRoles.current.cloudText else c.textMid, size = 18.dp)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = c.textMid, modifier = Modifier.weight(1f))
+        if (change != null) HylePill(change.first, change.second, tone = HylePillTone.TEXT)
         if (onClose != null) HyleGlyphButton(HyleGlyph.CLOSE, "Turn off: $text", onClose, size = 40.dp, glyphSize = 16.dp, tint = c.textMid)
     }
 }

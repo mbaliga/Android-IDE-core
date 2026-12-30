@@ -75,7 +75,7 @@ class PrivateProjectWorkspace(override val projectId: String, root: File) : Proj
         val dir = !isLink && Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)
         val size = if (dir || isLink) 0L else try { Files.size(p) } catch (_: IOException) { 0L }
         val mtime = try { Files.getLastModifiedTime(p, LinkOption.NOFOLLOW_LINKS).toMillis() } catch (_: IOException) { 0L }
-        return WsEntry(rel, dir, size, mtime, isLink)
+        return WsEntry(rel, dir, size, mtime, isLink, executable = !dir && !isLink && Files.isExecutable(p))
     }
 
     // ------------------------------------------------------------------ reads
@@ -147,6 +147,15 @@ class PrivateProjectWorkspace(override val projectId: String, root: File) : Proj
         if (!p.toRealPath().startsWith(rootPath)) {
             throw WorkspaceException(WorkspaceErrorKind.OUTSIDE_ROOT, "'$rel' resolves outside the project", rel)
         }
+    }
+
+    override fun setExecutable(path: String, executable: Boolean): Unit = lock.withLock {
+        val (rel, p) = resolve(path)
+        requireWritable(rel)
+        val e = entryOf(rel, p) ?: throw WorkspaceException(WorkspaceErrorKind.NOT_FOUND, "no such file '$rel'", rel)
+        if (e.isDirectory || e.isSymlink) throw WorkspaceException(WorkspaceErrorKind.NOT_A_FILE, "'$rel' is not a regular file", rel)
+        // Everyone's bit goes off too, or the file would still count as one that runs.
+        if (e.executable != executable) p.toFile().setExecutable(executable, false)
     }
 
     override fun rename(from: String, to: String, overwrite: Boolean): Unit = lock.withLock {

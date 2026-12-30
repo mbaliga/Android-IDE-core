@@ -49,4 +49,13 @@ class CouncilRoutingTest {
     fun `no sigil at all`() {
         assertNull(CouncilRouting.addressee("hey team, thoughts?", names))
     }
+
+    @Test
+    fun `a name with spaces in it can be addressed, and the longest that fits is meant`() {
+        val voices = listOf("Devil", "Devil's advocate", "Plain speaker", "Plain")
+        assertEquals("Plain speaker", CouncilRouting.addressee("@plain speaker, what now?", voices))
+        assertEquals("Devil's advocate", CouncilRouting.addressee("@Devil's advocate", voices))
+        assertEquals("Plain", CouncilRouting.addressee("@Plain words please", voices))
+        assertNull(CouncilRouting.addressee("@Plainly", voices))
+    }
 }

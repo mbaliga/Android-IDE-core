@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import dev.fonebrew.data.entity.ThreadMarkerEntity
 import kotlinx.coroutines.flow.Flow
@@ -32,4 +33,8 @@ interface ThreadMarkerDao {
 
     @Query("SELECT * FROM thread_markers")
     fun observeAll(): Flow<List<ThreadMarkerEntity>>
+
+    /** All of them or none, in one transaction. */
+    @Transaction
+    suspend fun insertAll(rows: List<ThreadMarkerEntity>) = rows.forEach { insert(it) }
 }

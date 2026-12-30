@@ -22,22 +22,33 @@ import kotlinx.coroutines.flow.collect
  */
 class EngineCompactionAgent(
     private val engine: InferenceEngine,
+    /** How much [engine] can read. A message longer than that is read by its beginning and its end. */
+    private val window: Int = Int.MAX_VALUE / 8,
     /** Hears of each answer, so what it used can be counted; what it throws ends the run. */
     private val after: suspend (asked: String, said: String) -> Unit = { _, _ -> },
 ) : CompactionAgent {
 
     override suspend fun compact(original: MessageNode, fate: MessageFate, resolution: ResolvedFidelity): String {
         val instruction = instructionFor(fate)
+        if (original.content.isBlank()) return original.content // a picture or an object: there are no words to retell
         val now = System.currentTimeMillis()
         val sysId = "compact-sys-${original.id}"
         val messages = listOf(
             MessageNode(sysId, null, Role.SYSTEM, instruction, createdAt = now),
-            MessageNode("compact-usr-${original.id}", sysId, Role.USER, original.content, createdAt = now + 1),
+            MessageNode("compact-usr-${original.id}", sysId, Role.USER, dev.fonebrew.domain.tree.SummaryRoom.fit(original.content, window), createdAt = now + 1),
         )
-        val sb = StringBuilder()
-        engine.generate(messages, SamplingParams()).collect { sb.append(it.text) }
+        val sb = StringBuilder(); var cut = false
+        try {
+            engine.generate(messages, SamplingParams()).collect { if (it.cut != null) cut = true; sb.append(it.text) }
+        } catch (ended: Throwable) {
+            // Stopped or broken off: what it had said by then was still paid for.
+            if (sb.isNotEmpty()) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { after(instruction + original.content, sb.toString()) } }
+            throw ended
+        }
         after(instruction + original.content, sb.toString())
-        return sb.toString().trim().ifBlank { "$FALLBACK_PREFIX${fate.name}]" }
+        // With nothing said, or a retelling that breaks off, the message stays as it was.
+        val said = dev.fonebrew.domain.text.Thinking.answer(sb.toString()).trim()
+        return if (said.isEmpty() || cut && fate == MessageFate.FAITHFUL) original.content else said
     }
 
     /**
@@ -59,9 +70,5 @@ class EngineCompactionAgent(
                 "EngineCompactionAgent.compact must never be called for $fate — " +
                     "CompactionEngine.run handles both directly and never asks the agent.",
             )
-    }
-
-    private companion object {
-        const val FALLBACK_PREFIX = "[compaction produced no text — fate: "
     }
 }

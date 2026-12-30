@@ -45,7 +45,11 @@ internal class FakeNodeDao : MessageNodeDao {
     val insertOrder = mutableListOf<String>()
 
     /** Append-only, like the shipped `OnConflictStrategy.ABORT`: a repeated id is a loud failure. */
+    /** Set for a phone with no room left: no answer can be written down. */
+    var fullForAnswers = false
+
     override suspend fun insert(node: MessageNodeEntity) {
+        if (fullForAnswers && node.role != "user" && !node.role.equals("USER", ignoreCase = true)) throw IllegalStateException("database or disk is full (code 13 SQLITE_FULL)")
         check(rows.value.none { it.id == node.id }) { "append-only: id collision ${node.id}" }
         insertOrder += node.id
         rows.value = rows.value + node
@@ -148,6 +152,7 @@ internal class FakeFormStateDao : FormStateDao {
     private val rows = MutableStateFlow<Map<String, FormStateEntity>>(emptyMap())
     override suspend fun upsert(state: FormStateEntity) { rows.value = rows.value + (state.msgId to state) }
     override suspend fun getByMessage(msgId: String): FormStateEntity? = rows.value[msgId]
+    override fun observeAll(): Flow<List<FormStateEntity>> = rows.map { it.values.toList() }
 }
 
 internal class FakeMarkerDao : ThreadMarkerDao {

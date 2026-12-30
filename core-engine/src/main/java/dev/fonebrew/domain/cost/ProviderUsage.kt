@@ -21,27 +21,12 @@ data class UsageReport(val inputTokens: Long, val outputTokens: Long) {
         LlmAdvice.cost(
             tokensIn = inputTokens,
             tokensOut = outputTokens,
-            moneyPer1kIn = pricing.centsPer1kInput,
-            moneyPer1kOut = pricing.centsPer1kOutput,
+            pricing = pricing,
             readingMinutes = readingMinutes,
         )
 
     companion object {
         val ZERO = UsageReport(0, 0)
-    }
-}
-
-/**
- * Per-1k-token price, in the minor currency unit. **Not** a baked-in authoritative price
- * table — provider prices change and are the user's to set (sovereignty: don't invent the
- * numbers). [CONSERVATIVE_DEFAULT] is a clearly-labelled placeholder, not a quote.
- */
-data class UsagePricing(val centsPer1kInput: Long, val centsPer1kOutput: Long) {
-    companion object {
-        /** A rough stand-in until the user sets real per-model prices. */
-        val CONSERVATIVE_DEFAULT = UsagePricing(centsPer1kInput = 1, centsPer1kOutput = 3)
-        /** On-device: no money changes hands (time/energy is the real cost, not money). */
-        val ON_DEVICE = UsagePricing(0, 0)
     }
 }
 
@@ -72,11 +57,12 @@ object ProviderUsage {
         return UsageReport(input.coerceAtLeast(0), output.coerceAtLeast(0))
     }
 
-    /** Gemini `usageMetadata` (`promptTokenCount` / `candidatesTokenCount`). */
+    /** Gemini `usageMetadata` (`promptTokenCount` / `candidatesTokenCount`). What it thought first comes apart from the answer, and is paid for like it. */
     fun fromGemini(json: String): UsageReport? {
         val meta = runCatching { JSONObject(json) }.getOrNull()?.optJSONObject("usageMetadata") ?: return null
         val input = meta.optLong("promptTokenCount", -1)
-        val output = meta.optLong("candidatesTokenCount", -1)
+        val thought = meta.optLong("thoughtsTokenCount", 0).coerceAtLeast(0)
+        val output = meta.optLong("candidatesTokenCount", -1).let { if (it < 0 && thought > 0) thought else if (it < 0) it else it + thought }
         if (input < 0 && output < 0) return null
         return UsageReport(input.coerceAtLeast(0), output.coerceAtLeast(0))
     }

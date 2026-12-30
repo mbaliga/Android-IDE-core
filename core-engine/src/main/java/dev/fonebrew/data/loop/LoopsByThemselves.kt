@@ -8,10 +8,10 @@ import android.content.Context
 import dev.fonebrew.data.BackgroundJobs
 import dev.fonebrew.data.LoopStore
 import dev.fonebrew.domain.bpmn.BpmnArchive
-import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.loop.GraphRunResult
 import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.LoopEvery
+import dev.fonebrew.domain.loop.LoopPurpose
 import dev.fonebrew.domain.loop.LoopSchedule
 import dev.fonebrew.domain.loop.LoopTiming
 import dev.fonebrew.service.JobIds
@@ -31,7 +31,7 @@ import java.time.ZoneId
  * is up to Android. A run stays on this phone unless a spending limit was set for it, and a step that
  * reaches anything else waits for a yes.
  *
- * The list isn't part of a copy of everything: two phones would both run it.
+ * In a copy of everything the list comes back switched off, or two phones would both run it.
  */
 class LoopsByThemselves(context: Context, private val loops: LoopStore, private val jobs: BackgroundJobs, private val runner: () -> LoopRunner) {
     private val app = context.applicationContext
@@ -48,18 +48,39 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
 
     fun switch(loopId: String, on: Boolean) { of(loopId)?.let { set(it.copy(on = on)) } }
 
+    /** Adds what a copy brought, all of it switched off. Only loops that have no time here yet may be in [list]. */
+    fun bringIn(list: List<LoopTiming>) { if (list.isNotEmpty()) write(_kept.value + list.map { it.copy(on = false, startedAt = 0) }) }
+
+    /** Every limit in money, changed by [to]. A loop whose limit is taken off is switched off with it, or it could spend without one. */
+    fun changeLimits(to: (Long) -> Long?) {
+        if (_kept.value.none { it.spendLimitMinor != null }) return
+        write(_kept.value.map { t ->
+            val limit = t.spendLimitMinor ?: return@map t
+            to(limit)?.let { t.copy(spendLimitMinor = it) } ?: LoopSchedule.limitTakenOff(t)
+        })
+        schedule()
+    }
+
     fun remove(loopId: String) { write(_kept.value.filterNot { it.loopId == loopId }); schedule() }
 
     /** Puts right what a closed app left behind and asks Android for the next wake. Call it when the app opens. */
     fun resume() {
-        _kept.value.filter { it.startedAt > 0 && it.loopId != mine }.forEach { put(LoopSchedule.cutOff(it, zone())) }
+        putRight()
         schedule()
     }
 
-    private fun schedule(soonest: Long? = null) {
+    private fun putRight() = LoopSchedule.leftOver(_kept.value, mine, zone()).forEach(::put)
+
+    /**
+     * Android took the wake back, and may close the app before [look] gets to its end. So the next turn is asked
+     * for now, whatever becomes of the run under way.
+     */
+    fun cutShort() = schedule(notBefore = System.currentTimeMillis() + LoopSchedule.AGAIN_MS)
+
+    private fun schedule(soonest: Long? = null, notBefore: Long = 0) {
         val android = app.getSystemService(JobScheduler::class.java) ?: return
         val now = System.currentTimeMillis()
-        val next = soonest ?: _kept.value.mapNotNull { t -> LoopSchedule.due(t, now, zone())?.let { now } ?: LoopSchedule.next(t, now, zone()) }.minOrNull()
+        val next = soonest ?: LoopSchedule.wake(_kept.value, now, zone(), maxOf(now, notBefore))
         if (next == null) { android.cancel(JobIds.LOOPS); return }
         val wait = (next - now).coerceAtLeast(0)
         android.schedule(
@@ -70,12 +91,14 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
     /** Runs what is due, one after another, and asks Android for the next wake. */
     suspend fun look() {
         var later = false
+        putRight()
         try {
             while (true) {
                 val now = System.currentTimeMillis()
                 val (t, due) = _kept.value.filter { it.startedAt == 0L }.firstNotNullOfOrNull { t -> LoopSchedule.due(t, now, zone())?.let { t to it } } ?: break
-                if (LoopSchedule.tooLate(due, now)) { put(LoopSchedule.missed(t, due, zone())); continue }
-                if (runner().busy) { later = true; break }
+                if (LoopSchedule.tooLate(due, now)) { put(LoopSchedule.missed(t, due, zone(), busy = keptWaiting.remove(t.loopId))); continue }
+                if (runner().busy) { keptWaiting += t.loopId; later = true; break }
+                keptWaiting -= t.loopId
                 run(t, due)
             }
         } finally {
@@ -83,13 +106,16 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
         }
     }
 
+    /** Loops whose time came while another one was at work. */
+    private val keptWaiting = HashSet<String>()
+
     private suspend fun run(t: LoopTiming, due: Long) {
         val loop = loops.get(t.loopId)
         val graph = loop?.bpmnXml?.let { runCatching { BpmnArchive.read(it) }.getOrNull() }
         if (loop == null || graph == null) { put(LoopSchedule.ended(t.copy(handled = due, on = false), System.currentTimeMillis(), "The loop isn't there any more.", went = false)); return }
         val ask = LoopAsk(
             owner = loop.id, loopId = loop.id, name = loop.name, graph = graph,
-            objective = graph.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext?.get("objective").orEmpty(),
+            objective = LoopPurpose.of(graph, t),
             params = t.params, budget = t.spendLimitMinor?.let { LoopBudget(maxSpendMinor = it) }, attended = false,
         )
         put(LoopSchedule.started(t, due, System.currentTimeMillis()))
@@ -103,7 +129,7 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
                 jobs.finish(jobs.start(loop.name, "loop"), failed = true)
             } else {
                 val end = CompletableDeferred<GraphRunResult?>()
-                if (runner().start(ask) { end.complete(it) }) how = LoopSchedule.outcome(end.await())
+                if (runner().start(ask) { end.complete(it) }) how = end.await().let { r -> runner().said?.takeIf { r == null }?.let { it to false } ?: LoopSchedule.outcome(r) }
             }
         } finally {
             mine = null
@@ -129,7 +155,7 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
         fun encode(list: List<LoopTiming>): String = JSONArray().also { a ->
             for (t in list) a.put(
                 JSONObject().put("loop", t.loopId).put("name", t.name).put("every", t.every.name).put("hour", t.hour).put("minute", t.minute).put("from", t.from)
-                    .put("on", t.on).put("params", JSONObject().also { p -> t.params.forEach { (k, v) -> p.put(k, v) } }).put("spend", t.spendLimitMinor ?: -1L)
+                    .put("on", t.on).put("params", JSONObject().also { p -> t.params.forEach { (k, v) -> p.put(k, v) } }).put("spend", t.spendLimitMinor ?: -1L).put("purpose", t.purpose)
                     .put("handled", t.handled).put("startedAt", t.startedAt).put("lastAt", t.lastAt).put("outcome", t.outcome ?: "").put("went", t.went),
             )
         }.toString()
@@ -144,6 +170,7 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
                     o.getString("loop"), o.optString("name"), every, o.optInt("hour"), o.optInt("minute"), o.optLong("from"), o.optBoolean("on"),
                     p.keys().asSequence().associateWith { p.getString(it) }, o.optLong("spend", -1L).takeIf { it >= 0 },
                     o.optLong("handled"), o.optLong("startedAt"), o.optLong("lastAt"), o.optString("outcome").ifEmpty { null }, o.optBoolean("went", true),
+                    purpose = o.optString("purpose"),
                 )
             }
         }

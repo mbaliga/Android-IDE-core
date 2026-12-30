@@ -1,6 +1,7 @@
 package dev.fonebrew.ui.state
 
 import dev.fonebrew.domain.cost.PricingBook
+import dev.fonebrew.domain.cost.TokenPrice
 import dev.fonebrew.domain.cost.UsagePricing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -12,11 +13,11 @@ class PricingFormPresenterTest {
     // ---- rows / origin -----------------------------------------------------------------
 
     @Test fun `a model with an explicit price is labelled EXPLICIT`() {
-        val book = PricingBook().with("cloud:claude-x", UsagePricing(300, 1500))
+        val book = PricingBook().with("cloud:claude-x", UsagePricing.perThousand(300, 1500))
         val rows = PricingFormPresenter.rows(book, listOf("cloud:claude-x" to "Anthropic · claude-x"))
         assertEquals(1, rows.size)
         assertEquals(PriceOrigin.EXPLICIT, rows[0].origin)
-        assertEquals(UsagePricing(300, 1500), rows[0].pricing)
+        assertEquals(UsagePricing.perThousand(300, 1500), rows[0].pricing)
     }
 
     @Test fun `an unpriced model with the default fallback is labelled DEFAULT_PLACEHOLDER`() {
@@ -26,10 +27,10 @@ class PricingFormPresenterTest {
     }
 
     @Test fun `an unpriced model under a customised fallback is labelled CUSTOM_FALLBACK`() {
-        val book = PricingBook().withFallback(UsagePricing(50, 80))
+        val book = PricingBook().withFallback(UsagePricing.perThousand(50, 80))
         val rows = PricingFormPresenter.rows(book, listOf("cloud:gpt" to "OpenAI · gpt"))
         assertEquals(PriceOrigin.CUSTOM_FALLBACK, rows[0].origin)
-        assertEquals(UsagePricing(50, 80), rows[0].pricing)
+        assertEquals(UsagePricing.perThousand(50, 80), rows[0].pricing)
     }
 
     @Test fun `rows preserve the caller's given order and never re-sort`() {
@@ -38,61 +39,61 @@ class PricingFormPresenterTest {
         assertEquals(listOf("cloud:b", "cloud:a"), rows.map { it.tokenizerId })
     }
 
+    @Test fun `a bare zero from an older version is asked about and not shown as a price`() {
+        val row = PricingFormPresenter.rows(PricingBook().with("cloud:x", UsagePricing.perThousand(0, 0)), listOf("cloud:x" to "X")).single()
+        assertTrue(row.asksIfFree)
+        assertEquals(PriceOrigin.DEFAULT_PLACEHOLDER, row.origin)
+        assertEquals("", PricingFormPresenter.draft(TokenPrice.ZERO, "USD"))
+        assertEquals("", PricingFormPresenter.draft(null, "USD"))
+    }
+
     // ---- parseRate ----------------------------------------------------------------------
 
-    @Test fun `a valid non-negative whole number parses cleanly`() {
-        val f = PricingFormPresenter.parseRate("300")
-        assertEquals(300L, f.value)
-        assertNull(f.error)
-        assertTrue(f.isValid)
+    private fun rate(text: String, currency: String = "USD") = PricingFormPresenter.parseRate(text, currency)
+
+    @Test fun `a price for a million tokens is kept exactly and shown as it was typed`() {
+        for (t in listOf("3", "15", "0.3", "0.0375", "0.075", "1.10", "75", "0.00000001")) {
+            val f = rate(t)
+            assertTrue(t, f.isValid); assertNull(f.error)
+            assertEquals(java.math.BigDecimal(t).stripTrailingZeros().toPlainString(), f.value!!.text("USD"))
+        }
+        assertEquals(TokenPrice(300_000_000), rate("3").value)          // 300 cents
+        assertEquals(TokenPrice(300_000_000), rate("300", "JPY").value) // 300 yen
+        assertEquals("83.5", rate("83,5", "INR").value!!.text("INR"))
+        assertEquals(rate("42"), rate("42").copy(raw = "42")); assertEquals(rate("42").value, rate("  42  ").value)
     }
 
-    @Test fun `blank is rejected, not silently coerced to zero`() {
-        val f = PricingFormPresenter.parseRate("")
-        assertNull(f.value)
-        assertEquals("required", f.error)
-        assertTrue(!f.isValid)
+    @Test fun `blank is no price, and nothing wrong`() {
+        val f = rate(" ")
+        assertNull(f.value); assertNull(f.error); assertTrue(!f.isValid)
     }
 
-    @Test fun `non-numeric input is rejected`() {
-        val f = PricingFormPresenter.parseRate("abc")
-        assertNull(f.value)
-        assertEquals("whole number only", f.error)
+    @Test fun `zero is turned back, because free is said with its own choice`() {
+        for (t in listOf("0", "0.00", "0,0")) { assertNull(rate(t).value); assertEquals("If it costs nothing, choose Free.", rate(t).error) }
     }
 
-    @Test fun `a decimal is rejected — minor units are whole numbers`() {
-        val f = PricingFormPresenter.parseRate("1.5")
-        assertNull(f.value)
-        assertEquals("whole number only", f.error)
-    }
-
-    @Test fun `negative is rejected`() {
-        val f = PricingFormPresenter.parseRate("-5")
-        assertNull(f.value)
-        assertEquals("can't be negative", f.error)
-    }
-
-    @Test fun `zero is a valid rate — a model can honestly cost nothing`() {
-        val f = PricingFormPresenter.parseRate("0")
-        assertEquals(0L, f.value)
-        assertNull(f.error)
-    }
-
-    @Test fun `surrounding whitespace is trimmed`() {
-        val f = PricingFormPresenter.parseRate("  42  ")
-        assertEquals(42L, f.value)
+    @Test fun `what isn't a price is said to be wrong, never rounded or guessed`() {
+        for (t in listOf("abc", "-5", "1.2.3", "1e3", "$3")) { assertNull(rate(t).value); assertEquals("Write a number.", rate(t).error) }
+        assertEquals("Leave out the comma: 1500, or 1.5.", rate("1,500", "JPY").error)
+        assertEquals("Write it with 8 decimals at most.", rate("0.000000001").error)
+        assertEquals("That is too much.", rate("999999999999").error)
     }
 
     // ---- parsePricing ---------------------------------------------------------------------
 
-    @Test fun `both fields valid yields a UsagePricing`() {
-        val p = PricingFormPresenter.parsePricing("300", "1500")
-        assertEquals(UsagePricing(300, 1500), p)
+    private fun pricing(a: String, b: String, free: Boolean = false) = PricingFormPresenter.parsePricing(a, b, free, "USD")
+
+    @Test fun `both prices make one that a limit can be kept with`() {
+        assertEquals(UsagePricing(TokenPrice(300_000_000), TokenPrice(1_500_000_000)), pricing("3", "15"))
+        assertTrue(pricing("3", "15")!!.settled)
     }
 
-    @Test fun `either field invalid yields null — Save stays disabled`() {
-        assertNull(PricingFormPresenter.parsePricing("", "1500"))
-        assertNull(PricingFormPresenter.parsePricing("300", "abc"))
-        assertNull(PricingFormPresenter.parsePricing("-1", "0"))
+    @Test fun `with either missing or wrong there is nothing to save`() {
+        assertNull(pricing("", "15")); assertNull(pricing("3", "")); assertNull(pricing("3", "abc")); assertNull(pricing("0", "0")); assertNull(pricing("", ""))
+    }
+
+    @Test fun `free is only what the person said`() {
+        assertEquals(UsagePricing.FREE, pricing("", "", free = true))
+        assertTrue(PricingBook().with("cloud:x", pricing("", "", free = true)!!).isExplicit("cloud:x"))
     }
 }

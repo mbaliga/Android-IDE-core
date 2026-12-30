@@ -10,6 +10,7 @@ import dev.fonebrew.data.SessionStore
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.domain.organise.ChatFacts
+import dev.fonebrew.domain.net.Trouble
 import dev.fonebrew.domain.organise.Organise
 import dev.fonebrew.domain.organise.Tidying
 import dev.fonebrew.domain.tree.MessageTree
@@ -44,6 +45,8 @@ class Organiser(
     private val _work = MutableStateFlow(Work())
     val work: StateFlow<Work> = _work.asStateFlow()
     private var last: List<Before> = emptyList()
+    /** Chats that only the simple rules have looked at, and when they were last active then. */
+    private val looked = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private var waiting: Job? = null
     private var tidying: Job? = null
     @Volatile private var chatting = false
@@ -105,9 +108,19 @@ class Organiser(
         if (tidying?.isActive == true) return
         tidying = scope.launch {
             val all = facts(repository.tree())
-            val todo = all.filter { !it.archived && !settled(it) }.sortedByDescending { it.lastActiveAt }.take(MOST_AT_ONCE)
+            // Those the simple rules had nothing for already come last, or they would stand in the way of the rest.
+            val todo = all.filter { !it.archived && !settled(it) }.sortedWith(compareBy<ChatFacts> { looked[it.rootId] == it.lastActiveAt }.thenByDescending { it.lastActiveAt }).take(MOST_AT_ONCE)
+            _work.value = _work.value.copy(problem = null)
+            var ask = true
             try {
-                todo.forEachIndexed { i, chat -> _work.value = _work.value.copy(reading = todo.size - i, problem = null); suggest(chat, all, spec, load = true) }
+                for ((i, chat) in todo.withIndex()) {
+                    _work.value = _work.value.copy(reading = todo.size - i)
+                    val trouble = suggest(chat, all, spec, load = ask) ?: continue
+                    val who = (spec ?: writer.here())?.displayName?.removePrefix("\u2601")?.trim() ?: "The model"
+                    _work.value = _work.value.copy(problem = Trouble.of(trouble, "$who didn't answer. Try again later."))
+                    if (spec != null) return@launch // each further try may cost
+                    ask = false
+                }
             } finally { _work.value = _work.value.copy(reading = 0) }
         }
     }
@@ -149,13 +162,18 @@ class Organiser(
     private fun settle(id: String) = store.settle(id, clock())
     private fun settled(c: ChatFacts) = (store.state.value.settled[c.rootId] ?: -1) >= c.lastActiveAt
 
-    private suspend fun suggest(chat: ChatFacts, all: List<ChatFacts>, spec: ModelSpec?, load: Boolean) {
+    /** What kept a model from reading it, or null. The simple rules stand in then, and it is read another time. */
+    private suspend fun suggest(chat: ChatFacts, all: List<ChatFacts>, spec: ModelSpec?, load: Boolean): Throwable? {
         val rules = Organise.byRules(chat, all, clock())
         val groups = all.mapNotNull { it.group }.distinct().sorted()
         val needsReading = !chat.named || chat.tags.isEmpty()
-        val said = if (!needsReading) null else writer.write(Organise.question(chat, groups), maxTokens = 60, spec = spec, load = load)
+        var trouble: Throwable? = null
+        val said = if (!needsReading) null else writer.write(Organise.question(chat, groups), maxTokens = 60, spec = spec, load = load) { trouble = it }
         val t = if (said == null) rules else Organise.read(said.text, chat, groups, rules, said.by)
-        if (t.isEmpty) settle(chat.rootId) else store.suggest(t)
+        // One in the cloud that had nothing to say about it has read it all the same, and was paid for it. One that gave way to a chat hasn't.
+        val read = said != null || !needsReading || spec != null && trouble == null && !chatting
+        if (!t.isEmpty) store.suggest(t) else if (read) settle(chat.rootId) else looked[chat.rootId] = chat.lastActiveAt
+        return trouble
     }
 
     private fun facts(tree: MessageTree): List<ChatFacts> {

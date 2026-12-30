@@ -3,6 +3,7 @@ package dev.fonebrew.data.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import dev.fonebrew.data.entity.LedgerEntryEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -28,4 +29,8 @@ interface LedgerDao {
     /** The full ledger in turn order, re-emitted on every append. */
     @Query("SELECT * FROM ledger_entries ORDER BY timestampMillis ASC")
     fun all(): Flow<List<LedgerEntryEntity>>
+
+    /** All of them or none, in one transaction. */
+    @Transaction
+    suspend fun insertAll(rows: List<LedgerEntryEntity>) = rows.forEach { insert(it) }
 }

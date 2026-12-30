@@ -143,7 +143,13 @@ class GitIndexTest {
         val ix = GitIndex(); ix.put(entry("a"))
         ix.write(t.repo.fs, t.repo.indexPath)
         assertEquals(1, GitIndex.read(t.repo.fs, t.repo.indexPath).size)
-        java.io.File(t.repo.indexPath + ".lock").writeText("x")
-        expect(GitErrorKind.LOCKED) { ix.write(t.repo.fs, t.repo.indexPath) }
+        val lock = java.io.File(t.repo.indexPath + ".lock")
+        lock.writeText("x"); lock.setLastModified(System.currentTimeMillis() - 3_600_000)
+        expect(GitErrorKind.LOCKED) { ix.write(t.repo.fs, t.repo.indexPath) } // somebody's work is in it, however old
+        lock.writeText("")
+        expect(GitErrorKind.LOCKED) { ix.write(t.repo.fs, t.repo.indexPath) } // empty, but only just made
+        lock.setLastModified(System.currentTimeMillis() - 120_000)
+        ix.write(t.repo.fs, t.repo.indexPath) // left by an app that was closed in the middle of a write
+        assertFalse(lock.exists())
     }
 }

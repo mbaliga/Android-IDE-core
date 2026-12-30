@@ -119,7 +119,7 @@ class RealModelAgentTest {
                 val files = PrivateProjectWorkspace("p", dir)
                 val budgets = AgentBudgets(maxSteps = AgentBudgets.DEFAULT_WORK_STEPS, maxContextBytes = 2_000_000, maxWallMs = 8 * 60_000).fitting(window)
                 val view = AgentWorkspace(ProjectAgentRepo(files), budgets)
-                val orders = WorkOrders(true, job.test, "phone", true, true, 60)
+                val orders = WorkOrders(true, job.test, "termux", true, true, 60)
                 val work = ProjectWork("p", dir.path, view, ProjectEditApplier(files, NoDrafts, saveOpenBuffers = true), git, shell, { me }, orders)
                 val done = AgentSession(
                     work.registry(), listening(AgentEngineTurnSource(engine, spec, CancelToken(), priceFor = { UsagePricing.ON_DEVICE }), talk::append), budgets, ConsentPolicy(allowedForRun = orders.allowedTools),

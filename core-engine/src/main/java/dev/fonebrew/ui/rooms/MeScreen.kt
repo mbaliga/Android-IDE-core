@@ -36,6 +36,8 @@ fun MeScreen(onClose: () -> Unit) {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val providers by container.providerStore.providers.collectAsState()
     val imageProviders by container.imageProviderStore.providers.collectAsState()
+    val objectProviders by container.object3dProviderStore.providers.collectAsState()
+    val videoProviders by container.videoProviderStore.providers.collectAsState()
     val hosts by container.gitHostStore.hosts.collectAsState()
     val entries by remember { container.ledgerStore.entries() }.collectAsState(initial = emptyList())
     val currency by container.pricingStore.currencyCode.collectAsState()
@@ -54,16 +56,18 @@ fun MeScreen(onClose: () -> Unit) {
                 // A search or a tool is kept in the same book, but it isn't a model and has no tokens.
                 used.byModel.filterValues { it.totalTokens > 0 }.forEach { (id, m) ->
                     FigureRow(
-                        container.modelRegistry.byId(id)?.displayName ?: id.substringAfter(':'),
+                        container.modelRegistry.byId(id)?.displayName ?: if (id.startsWith("cloud:")) "A cloud model you removed" else id.substringAfter(':'),
                         LocaleFormat.tokens(m.totalTokens, locale) + " tokens", cloud = m.provenance != Provenance.LOCAL,
                     )
                 }
             }
         }
         SettingsSection("Connected") {
-            if (providers.isEmpty() && imageProviders.isEmpty() && hosts.isEmpty()) SettingsNote("Nothing yet. Everything runs on this phone.")
+            if (providers.isEmpty() && imageProviders.isEmpty() && objectProviders.isEmpty() && videoProviders.isEmpty() && hosts.isEmpty()) SettingsNote("Nothing yet. Everything runs on this phone.")
             providers.forEach { Connected(it.displayName, "Cloud · chat") }
             imageProviders.forEach { Connected(it.displayName, "Cloud · pictures") }
+            objectProviders.forEach { Connected(it.displayName, "Cloud · 3D objects") }
+            videoProviders.forEach { Connected(it.name, "Cloud · videos") }
             hosts.forEach { Connected("${it.owner}/${it.repo}", "Git host") }
         }
         SettingsSection(

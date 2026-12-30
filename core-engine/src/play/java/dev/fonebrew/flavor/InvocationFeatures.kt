@@ -11,6 +11,8 @@ import android.content.Context
  */
 object InvocationFeatures {
     const val BUBBLE_AVAILABLE: Boolean = false
+    /** Whether a build fetched from a Git host can be installed from inside the app. */
+    const val INSTALLS_BUILDS: Boolean = false
     const val SCREEN_CAPTURE_AVAILABLE: Boolean = false
 
     /** PLAY: no usb.host feature is declared, so the on-phone USB flasher is not offered. */
@@ -31,4 +33,5 @@ object InvocationFeatures {
 
     fun startBubble(@Suppress("UNUSED_PARAMETER") context: Context) = Unit
     fun stopBubble(@Suppress("UNUSED_PARAMETER") context: Context) = Unit
+    fun bubbleOn(): Boolean = false
 }

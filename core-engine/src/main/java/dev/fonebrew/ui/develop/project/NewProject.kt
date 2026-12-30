@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.ui.develop.project
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +55,9 @@ internal fun StartHere(c: ProjectController, practising: Boolean) {
             inYourName { c.createNew(name, { starters.files(starter, it) }) { naming = false; name = ""; starter = ProjectStarters.EMPTY.id } }
         }, enabled = busy == null && name.isNotBlank())
     }
+    val files = context.applicationContext.contentResolver
+    val fromFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) c.openFromFile { files.openInputStream(uri) } }
+    SettingsLink("Open one from a file", { if (busy == null) fromFile.launch(arrayOf("application/zip", "application/octet-stream")) }, "A zip")
     if (!practising) SettingsLink("See the agent work", {
         inYourName { c.createNew(PracticeProject.NAME, { PracticeProject.files.mapValues { (_, text) -> text.toByteArray() } }) }
     }, "Practice project")
@@ -69,7 +74,7 @@ internal fun SendTo(c: ProjectController, enabled: Boolean) {
     if (asking) ChatSheet({ asking = false }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Where should this project go?", style = MaterialTheme.typography.headlineSmall, color = LocalHyleColors.current.textHigh)
-            SettingsNote("Make an empty repository on your Git host first. Everything committed here goes online to that address, and your sign-in comes from Git access.")
+            SettingsNote("Make an empty repository on your Git host first, with no README in it. Everything committed here goes online to that address, and your sign-in comes from Git access.")
             HyleField(address, { address = it }, label = "Repository address", placeholder = "https://github.com/you/project.git", modifier = Modifier.fillMaxWidth())
             HylePill("Push it there", { asking = false; c.sendTo(address) }, enabled = address.isNotBlank())
             HylePill("Take me back", { asking = false }, tone = HylePillTone.TEXT)

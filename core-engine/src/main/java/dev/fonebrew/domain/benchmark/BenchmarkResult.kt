@@ -4,8 +4,8 @@ package dev.fonebrew.domain.benchmark
 enum class BenchmarkOutcome(val glyph: String, val label: String) {
     COMPLETED("✓", "Completed"),
     STOPPED("■", "Stopped by you"),
-    ABORTED_THERMAL("⚠", "Aborted: phone too hot"),
-    FAILED("✗", "Failed"),
+    ABORTED_THERMAL("⚠", "Stopped because the phone got too hot"),
+    FAILED("✗", "Didn't finish"),
 }
 
 /** Facts about the phone, supplied by the Android side. Null/blank means the platform did not say. */

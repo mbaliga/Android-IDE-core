@@ -1,7 +1,7 @@
 # Play release process (play flavor)
 
 The Play build is the `play` flavor (`dev.fonebrew`): policy-safe catalog, no
-overlay bubble / screen capture, in-app output flagging. The sideload build
+overlay bubble / screen capture, and a way to report an answer in the app. The sideload build
 stays `full` (`dev.fonebrew.full`) on the `apk-dist` branch.
 
 ## One-time setup (owner)
@@ -25,14 +25,21 @@ stays `full` (`dev.fonebrew.full`) on the `apk-dist` branch.
    GenAI declaration (`genai-declaration.md`), privacy policy URL (hosting —
    owner decision; repo is private so raw links won't serve).
 4. **Set the output-report email** in
-   `app/src/play/java/dev/fonebrew/flavor/InvocationFeatures.kt` (`FLAG_REPORT_EMAIL`).
+   `core-engine/src/play/java/dev/fonebrew/flavor/InvocationFeatures.kt` (`FLAG_REPORT_EMAIL`).
 
 ## Console declarations needed
 
-- **Foreground service — dataSync** (GenerationService, DownloadService): "keeps
-  on-device model inference and user-initiated multi-GB model downloads alive
-  while the app is backgrounded; downloads show notification progress." The play
-  flavor has **no** specialUse / mediaProjection / SYSTEM_ALERT_WINDOW.
+- **Foreground service, dataSync**. Three services in the Play build declare it:
+  - `GenerationService`: keeps an answer going while the app is in the background,
+    whether a model on the phone or one in the cloud is writing it.
+  - `DownloadService`: keeps a model download that the person started going, with its
+    progress in a notification.
+  - `WorkdeckService`: shows Fonebrew on a Kindle that the person has paired, over
+    their own Wi-Fi. It is declared, but no screen of the Play build opens its set-up
+    today. Before filling in the declaration, either give it a way in and show that in
+    the video Google asks for, or take the service out of the Play manifest.
+  The Play flavor has **no** specialUse, mediaProjection or SYSTEM_ALERT_WINDOW
+  (`WorkdeckService` adds mediaProjection in the `full` manifest only).
 - Note: Android 15+ budgets dataSync (~6h/day). Downloads resume from `.part`
   via Range requests, so interruption is cheap.
 

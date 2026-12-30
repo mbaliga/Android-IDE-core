@@ -11,6 +11,8 @@ import dev.fonebrew.domain.remote.RemoteTransport
 import dev.fonebrew.domain.remote.SftpEntry
 import dev.fonebrew.domain.remote.SftpOp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
@@ -35,7 +37,7 @@ import java.security.PublicKey
  */
 class SshjTransport(
     private val secretProvider: (id: String) -> String?,
-    private val newClient: () -> SSHClient = { SSHClient() },
+    private val newClient: () -> SSHClient = SshSecurity::client,
 ) : RemoteTransport {
 
     private var client: SSHClient? = null
@@ -47,43 +49,49 @@ class SshjTransport(
         ssh.connect(host.hostname, host.port)
         client = ssh
         currentUsername = host.username
-        presentedKey ?: error("host presented no key")
+        presentedKey ?: error("The machine didn't say who it is, so nothing was sent to it.")
     }
 
     override suspend fun authenticate(identity: Identity) = withContext(Dispatchers.IO) {
-        val ssh = client ?: error("not connected")
-        val username = currentUsername ?: error("not connected")
-        when (identity) {
+        val ssh = client ?: error("The connection to the machine is gone. Connect again.")
+        val username = currentUsername ?: error("The connection to the machine is gone. Connect again.")
+        try { when (identity) {
             is Identity.Password -> {
-                val pw = secretProvider(identity.secretId) ?: error("no password for ${identity.secretId}")
+                val pw = secretProvider(identity.secretId) ?: error("The password for this machine isn't on the phone any more. Add the machine again in Settings, Dev.")
                 ssh.authPassword(username, pw)
             }
             is Identity.PublicKey -> {
-                val pem = secretProvider(identity.keyId) ?: error("no key for ${identity.keyId}")
+                val pem = secretProvider(identity.keyId) ?: error("The key for this machine isn't on the phone any more. Add the machine again in Settings, Dev.")
                 val passphrase = identity.passphraseId?.let { secretProvider(it) }
                 val kp = ssh.loadKeys(pem, null, passphrase?.let { net.schmizz.sshj.userauth.password.PasswordUtils.createOneOff(it.toCharArray()) })
                 ssh.authPublickey(username, kp)
             }
-            Identity.Agent -> error("agent auth not supported on device")
+            Identity.Agent -> error("This machine has no password or key saved. Add the machine again in Settings, Dev, with one of them.")
+        } } catch (e: net.schmizz.sshj.userauth.UserAuthException) {
+            throw IllegalStateException("The machine answered, but it didn't accept the sign-in. Check the user name and the password or key in Settings, Dev.", e)
         }
     }
 
     override suspend fun exec(request: ExecRequest, onChunk: (ExecChunk) -> Unit): ExecResult =
         withContext(Dispatchers.IO) {
-            val ssh = client ?: error("not connected")
+            val ssh = client ?: error("The connection to the machine is gone. Connect again.")
             ssh.startSession().use { session ->
                 if (request.pty) session.allocateDefaultPTY()
                 val fullCmd = request.cwd?.let { "cd '${it.replace("'", "'\\''")}' && ${request.command}" } ?: request.command
                 val cmd = session.exec(fullCmd)
-                streamInto(cmd.inputStream, ExecChunk.StdStream.OUT, onChunk)
-                streamInto(cmd.errorStream, ExecChunk.StdStream.ERR, onChunk)
+                // Both at once: a command that fills one of them waits until somebody reads it.
+                val one = Any()
+                coroutineScope {
+                    launch { streamInto(cmd.errorStream, ExecChunk.StdStream.ERR) { synchronized(one) { onChunk(it) } } }
+                    streamInto(cmd.inputStream, ExecChunk.StdStream.OUT) { synchronized(one) { onChunk(it) } }
+                }
                 cmd.join()
                 ExecResult(cmd.exitStatus ?: -1)
             }
         }
 
     override suspend fun sftp(op: SftpOp): List<SftpEntry> = withContext(Dispatchers.IO) {
-        val ssh = client ?: error("not connected")
+        val ssh = client ?: error("The connection to the machine is gone. Connect again.")
         ssh.newSFTPClient().use { sftp ->
             when (op) {
                 is SftpOp.List -> sftp.ls(op.remotePath).map {
@@ -115,9 +123,9 @@ class SshjTransport(
         }
     }
 
-    override suspend fun shell(onOutput: (ExecChunk) -> Unit): dev.fonebrew.domain.remote.ShellSession =
+    override suspend fun shell(onOutput: (ExecChunk) -> Unit, onEnd: () -> Unit): dev.fonebrew.domain.remote.ShellSession =
         withContext(Dispatchers.IO) {
-            val ssh = client ?: error("not connected")
+            val ssh = client ?: error("The connection to the machine is gone. Connect again.")
             val session = ssh.startSession()
             session.allocateDefaultPTY()
             val shell = session.startShell()
@@ -134,6 +142,8 @@ class SshjTransport(
                         if (n > 0) onOutput(ExecChunk(ExecChunk.StdStream.OUT, buf.copyOf(n)))
                     }
                 } catch (_: Exception) { /* channel closed */ }
+                // It ended by itself: `exit`, or the connection went.
+                if (running.get()) onEnd()
             }.apply { isDaemon = true; start() }
 
             object : dev.fonebrew.domain.remote.ShellSession {

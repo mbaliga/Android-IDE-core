@@ -9,11 +9,11 @@ import kotlinx.coroutines.flow.asStateFlow
  * process scope, so the home-screen "Agent review" widget (`dev.fonebrew.widget`) can say honestly
  * whether a run is working or changes are waiting, without reaching into a composable.
  *
- * The tab still owns its proposal (in `remember`, as before): it is reviewed and committed there, to
- * the host it was read from, and it is gone when the tab leaves composition. This holder only follows
- * it: the tab [started] a run, [offer]s what it proposed, marks a run [finished] when it fails or is
- * cancelled, and [clear]s everything when the proposal is committed or the tab goes away. Nothing here
- * commits, and nothing here keeps the typed objective.
+ * [AgentWork] owns the proposal: it is reviewed on the tab and committed there, to the host it was read
+ * from, and it waits, on disk too, until the person has dealt with it. This holder only follows it:
+ * [AgentWork] has [started] a run, [offer]s what it proposed, marks a run [finished] when it fails or is
+ * cancelled, and [clear]s everything when the proposal was sent or put away. Nothing here commits, and
+ * nothing here keeps the typed objective.
  */
 class AgentReviewHolder(private val clock: () -> Long = System::currentTimeMillis) {
 
@@ -44,9 +44,10 @@ class AgentReviewHolder(private val clock: () -> Long = System::currentTimeMilli
         _runningOnDevice.value = onDevice
     }
 
-    fun offer(proposal: AgentRepoRunner.Proposal, onDevice: Boolean) {
+    /** [at] is when it was made, which for one that waited on disk was before the app started. */
+    fun offer(proposal: AgentRepoRunner.Proposal, onDevice: Boolean, at: Long = clock()) {
         _runningOnDevice.value = null
-        _pending.value = Pending(proposal, onDevice, clock())
+        _pending.value = Pending(proposal, onDevice, at)
     }
 
     /** The run ended without a proposal (it failed, or was stopped). */

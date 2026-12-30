@@ -7,8 +7,11 @@ import dev.fonebrew.domain.bpmn.BpmnEdge
 import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNode
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
+import dev.fonebrew.domain.loop.GraphEdit
 import dev.fonebrew.domain.loop.KeptDraft
+import dev.fonebrew.domain.loop.printOf
 import dev.fonebrew.domain.loop.Loop
+import dev.fonebrew.domain.loop.LoopPurpose
 import dev.fonebrew.domain.loop.ToolNodes
 import java.util.UUID
 
@@ -41,7 +44,7 @@ internal data class LoopEdge(val from: String, val to: String, val label: String
 internal data class LoopDraft(val nodes: List<LoopNode>, val edges: List<LoopEdge>, val objective: String)
 
 /** Where a saved loop keeps what it is for: the start event, beside its provenance. */
-internal const val EXT_OBJECTIVE = "objective"
+internal const val EXT_OBJECTIVE = LoopPurpose.KEY
 
 /** Saved positions carry no screen size, so a loop drawn elsewhere can land with its steps on top of
  *  each other. Spreads them until none overlap and leaves a loop that already fits alone. */
@@ -86,6 +89,15 @@ internal fun fromBpmnEdges(g: BpmnGraph): List<LoopEdge> =
 
 internal fun isEvent(kind: BpmnNodeKind) = kind == BpmnNodeKind.START_EVENT || kind == BpmnNodeKind.END_EVENT
 
+/** What a step is called before anyone names it. */
+internal fun newStepName(kind: BpmnNodeKind): String = when (kind) {
+    BpmnNodeKind.START_EVENT -> "Start"
+    BpmnNodeKind.END_EVENT -> "End"
+    BpmnNodeKind.EXCLUSIVE_GATEWAY -> "Choice"
+    BpmnNodeKind.SERVICE_TASK -> "Tool"
+    else -> "New step"
+}
+
 /** A new loop: what goes in, one step, what comes out. */
 internal fun blankDraft(density: Float, modelId: String?) = LoopDraft(
     listOf(
@@ -95,6 +107,18 @@ internal fun blankDraft(density: Float, modelId: String?) = LoopDraft(
     ),
     listOf(LoopEdge("start", "step-1"), LoopEdge("step-1", "end")), "",
 )
+
+/** [d] with a new step [id] just before its end, joined up as [GraphEdit.addLast] does it. The end, and what is beside it, makes room. */
+internal fun withLast(d: LoopDraft, id: String, density: Float): LoopDraft {
+    val step = LoopNode(id, BpmnNodeKind.TASK, newStepName(BpmnNodeKind.TASK), xPx = 0f, yPx = 0f)
+    val graph = GraphEdit.addLast(toBpmnGraph("", "", d.nodes, d.edges), BpmnNode(id, step.kind, step.label))
+    val end = graph.outgoing(id).mapNotNull { way -> d.nodes.firstOrNull { it.id == way.targetId && it.kind == BpmnNodeKind.END_EVENT } }.firstOrNull()
+    val apart = 190f * density
+    val last = d.nodes.maxByOrNull { it.xPx }
+    val nodes = if (end == null) d.nodes + step.copy(xPx = last?.let { it.xPx + apart } ?: (40f * density), yPx = last?.yPx ?: (150f * density))
+    else d.nodes.map { if (it.xPx >= end.xPx) it.copy(xPx = it.xPx + apart) else it } + step.copy(xPx = end.xPx, yPx = end.yPx - 7f * density)
+    return d.copy(nodes = nodes, edges = fromBpmnEdges(graph))
+}
 
 private fun read(xml: String?): BpmnGraph? = xml?.let { runCatching { BpmnArchive.read(it) }.getOrNull() }
 
@@ -109,8 +133,8 @@ internal fun Loop.toDraft(density: Float): LoopDraft? = read(bpmnXml)?.let { g -
 private fun KeptDraft.toDraft(): LoopDraft? = read(bpmnXml)?.let { LoopDraft(fromBpmnNodes(it), fromBpmnEdges(it), objective) }
 
 /** The other way: what is on screen, to be kept. */
-internal fun LoopDraft.keep(key: String, loopId: String?, name: String, asSaved: LoopDraft?, at: Long) =
-    KeptDraft(key, loopId, name, objective, BpmnArchive.write(toBpmnGraph(key, name, nodes, edges)), this != asSaved, at)
+internal fun LoopDraft.keep(key: String, loopId: String?, name: String, asSaved: LoopDraft?, at: Long, base: String? = null) =
+    KeptDraft(key, loopId, name, objective, BpmnArchive.write(toBpmnGraph(key, name, nodes, edges)), this != asSaved, at, base)
 
 /** A loop placed in the editor. [before] is what undo goes back to, and what Save would change; null for one that came from outside. */
 internal class Placed(
@@ -120,13 +144,15 @@ internal class Placed(
     val name: String,
     val now: LoopDraft,
     val before: LoopDraft?,
+    /** [printOf] the saved loop as it was when this was opened from it. */
+    val base: String? = null,
 ) {
     val changed: Boolean get() = now != before
 
     companion object {
         fun blank(density: Float, modelId: String?) = blankDraft(density, modelId).let { Placed(null, UUID.randomUUID().toString(), "New loop", it, it) }
 
-        fun saved(loop: Loop, density: Float): Placed? = loop.toDraft(density)?.let { Placed(loop.id, UUID.randomUUID().toString(), loop.name, it, it) }
+        fun saved(loop: Loop, density: Float): Placed? = loop.toDraft(density)?.let { Placed(loop.id, UUID.randomUUID().toString(), loop.name, it, it, printOf(loop.bpmnXml)) }
 
         /** [kept] as it was left, with the saved loop, or a blank one, a single undo away. [saved] finds the loop it is a change to. */
         fun kept(kept: KeptDraft, saved: (String) -> Loop?, density: Float, modelId: String?): Placed? {
@@ -138,7 +164,7 @@ internal class Placed(
                 kept.changed -> blankDraft(density, modelId)
                 else -> now
             }
-            return Placed(loop?.id, if (loop == null) kept.key else UUID.randomUUID().toString(), kept.name, now, before)
+            return Placed(loop?.id, if (loop == null) kept.key else UUID.randomUUID().toString(), kept.name, now, before, kept.base ?: printOf(loop?.bpmnXml))
         }
     }
 }

@@ -53,6 +53,38 @@ object GraphEdit {
     fun disconnect(graph: BpmnGraph, edgeId: String): BpmnGraph =
         graph.copy(edges = graph.edges.filterNot { it.id == edgeId })
 
+    /**
+     * [step] put last, so that a run gets to it just before it ends. Every way into the end goes through it from now on, each with its own
+     * name and test, and a way that leads back stays as it is. With no end it follows wherever the steps run out, and in a loop that
+     * only goes round it comes in before the way back.
+     */
+    fun addLast(graph: BpmnGraph, step: BpmnNode): BpmnGraph {
+        require(graph.node(step.id) == null) { "duplicate node id: ${step.id}" }
+        val start = graph.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }
+        val order = if (start == null) graph.nodes else LoopForks.reach(graph, listOf(start.id), emptySet()).keys.mapNotNull(graph::node)
+        val end = order.lastOrNull { it.kind == BpmnNodeKind.END_EVENT } ?: graph.nodes.lastOrNull { it.kind == BpmnNodeKind.END_EVENT }
+        val into = if (end == null) emptyList() else graph.incoming(end.id).filter { way -> order.any { it.id == way.sourceId } }
+        val loose = if (into.isNotEmpty()) emptyList() else order.filter { it.kind != BpmnNodeKind.END_EVENT && graph.outgoing(it.id).isEmpty() }
+        // Nothing runs out and nothing ends, so the last step with one way on is where it turns back.
+        val back = if (into.isNotEmpty() || loose.isNotEmpty()) null else order.lastOrNull { graph.outgoing(it.id).size == 1 }?.let { graph.outgoing(it.id).single() }
+        val moved = into.map { it.id }.toSet() + listOfNotNull(back?.id)
+        val ways = graph.edges.map { if (it.id in moved) it.copy(targetId = step.id) else it } +
+            loose.map { BpmnEdge("e-${it.id}-${step.id}", it.id, step.id) } +
+            listOfNotNull((back?.targetId ?: end?.id)?.let { BpmnEdge("e-${step.id}-$it", step.id, it) })
+        return graph.copy(nodes = graph.nodes + step, edges = ways)
+    }
+
+    /** Where [from] has several ways on for when nothing else fits: a run only ever takes [taken], and [never] the others. */
+    data class NeverTaken(val from: BpmnNode, val taken: BpmnEdge, val never: List<BpmnEdge>)
+
+    /** Every place in [graph] with ways out that no run will take, as [ConditionGatewayPolicy] chooses. A fork takes all of its ways. */
+    fun neverTaken(graph: BpmnGraph): List<NeverTaken> = graph.nodes.filter { it.kind != BpmnNodeKind.PARALLEL_GATEWAY }.mapNotNull { n ->
+        val open = graph.outgoing(n.id).filter { it.condition.isNullOrBlank() && it.name?.trim()?.lowercase() !in ConditionGatewayPolicy.JUDGED }
+        if (open.size < 2) return@mapNotNull null
+        val taken = open.firstOrNull { it.condition == null } ?: open.first()
+        NeverTaken(n, taken, open.filter { it !== taken })
+    }
+
     /** Replace a node (e.g. after editing its name/prompt/model in a dialog). */
     fun updateNode(graph: BpmnGraph, node: BpmnNode): BpmnGraph {
         require(graph.node(node.id) != null) { "no such node: ${node.id}" }

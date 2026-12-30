@@ -1,25 +1,30 @@
 package dev.fonebrew.inference.cloud
 
 import dev.fonebrew.core_engine.BuildConfig
+import dev.fonebrew.data.net.NearbyHttp
 import dev.fonebrew.domain.GeneratedToken
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.SamplingParams
+import dev.fonebrew.domain.cloud.AskingStyle
 import dev.fonebrew.domain.cloud.CloudProvider
+import dev.fonebrew.domain.cloud.ProviderKind
+import dev.fonebrew.domain.cloud.ServerAddress
 import dev.fonebrew.domain.cloud.Source
 import dev.fonebrew.domain.cost.UsageAccumulator
 import dev.fonebrew.domain.cost.UsageReport
 import dev.fonebrew.domain.cost.UseMeter
 import dev.fonebrew.domain.inspect.ProviderLogprobs
+import dev.fonebrew.domain.stream.pieces
 import dev.fonebrew.inference.InferenceEngine
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 
@@ -48,6 +53,10 @@ abstract class CloudEngine(
     /** Whether this kind of provider documents a way to ask how sure the model was. */
     protected open val asksForLogprobs: Boolean = false
 
+    /** How this provider wants its answers asked for, until it refuses that. */
+    protected open val ownStyle: AskingStyle = AskingStyle.USUAL
+    protected val style: AskingStyle get() = if (refusalKey in REFUSED_STYLE) AskingStyle.PLAIN else ownStyle
+
     private val refusalKey get() = "${provider.baseUrl} ${provider.model}"
     private val refused: Boolean get() = refusalKey in REFUSED_LOGPROBS
     override val supportsSamplingParams: Boolean = provider.kind.supportsSampling
@@ -60,10 +69,14 @@ abstract class CloudEngine(
     override suspend fun countTokens(text: String): Int =
         ceil(text.length / 4.0).toInt()
 
-    protected val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS) // streaming: no read timeout
-        .build()
+    protected val client: OkHttpClient = NearbyHttp.client(
+        provider.baseUrl,
+        OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            // Between two pieces, not for the whole answer. A computer at home may read a long prompt for many minutes.
+            .readTimeout(if (ServerAddress.keyOptional(provider.baseUrl)) 30 else 5, TimeUnit.MINUTES)
+            .build(),
+    )
 
     /**
      * The usage reported by the most recent [generate] stream (Cost epic, P1). Provider-reported
@@ -112,6 +125,9 @@ abstract class CloudEngine(
      */
     protected open fun isPaused(type: String?, data: String): Boolean = false
 
+    /** Why this event says the answer ends here although the model wasn't done, or null. */
+    protected open fun cutOf(type: String?, data: String): String? = null
+
     /** The owner's monthly limit for this provider, and the count it is held against. Set by [CloudEngineFactory]. */
     var meter: UseMeter? = null
 
@@ -120,16 +136,20 @@ abstract class CloudEngine(
         params: SamplingParams,
         sessionLoadPath: String?,
         sessionSavePath: String?,
-    ): Flow<GeneratedToken> = callbackFlow {
+    ): Flow<GeneratedToken> = pieces {
         meter?.check() // before anything leaves the phone
+        ServerAddress.refusal(provider.baseUrl)?.let { error(it) }
         var asking = supportsLogprobs
         var said = false
+        var letters = 0L
         val usage = UsageAccumulator()
         lastUsage = UsageReport.ZERO
         val sources = mutableListOf<Source>()
         lastSources = emptyList()
         wasPaused = false
         var source: EventSource? = null
+        var cut: String? = null
+        fun end() { cut?.let { trySend(GeneratedToken("", cut = it)) }; close() }
         lateinit var ask: () -> Unit
         val listener = object : EventSourceListener() {
             override fun onEvent(es: EventSource, id: String?, type: String?, data: String) {
@@ -154,11 +174,12 @@ abstract class CloudEngine(
                 // Without this the stream just ended and the user saw a silently truncated reply.
                 val streamError = runCatching { streamErrorOf(type, data) }.getOrNull()
                 if (streamError != null) {
-                    close(IllegalStateException("Cloud stream error: ${redact(streamError).take(500)}"))
+                    close(IllegalStateException(ProviderSaid.midway(provider.displayName, redact(streamError))))
                     return
                 }
+                runCatching { cutOf(type, data) }.onFailure { logSseParseFailure("cutOf", type, it) }.getOrNull()?.let { cut = it }
                 if (isDone(type, data)) {
-                    close()
+                    end()
                     return
                 }
                 val text = runCatching { parseDelta(type, data) }
@@ -166,6 +187,7 @@ abstract class CloudEngine(
                     .getOrNull()
                 if (text.isNullOrEmpty()) return
                 said = true
+                letters += text.length
                 val tokens = if (!asking) null else runCatching { tokensOf(data, text) }
                     .onFailure { logSseParseFailure("tokensOf", type, it) }
                     .getOrNull()
@@ -173,7 +195,7 @@ abstract class CloudEngine(
             }
 
             override fun onClosed(es: EventSource) {
-                close()
+                end()
             }
 
             override fun onFailure(es: EventSource, t: Throwable?, response: Response?) {
@@ -188,13 +210,29 @@ abstract class CloudEngine(
                     ask()
                     return
                 }
-                close(t ?: IllegalStateException("Cloud request failed: ${response?.code} $detail"))
+                if (!said && style != AskingStyle.PLAIN && provider.kind == ProviderKind.OPENAI_COMPATIBLE && AskingStyle.refused(response?.code, detail)) {
+                    REFUSED_STYLE += refusalKey
+                    ask()
+                    return
+                }
+                if (response == null && t is IOException && ServerAddress.keyOptional(provider.baseUrl) && !said) {
+                    close(IllegalStateException(ServerAddress.silent(provider.baseUrl), t))
+                    return
+                }
+                close(ProviderSaid.failed(provider.displayName, response?.code, detail, t))
             }
         }
         ask = { source = EventSources.createFactory(client).newEventSource(buildRequest(messages, params, asking), listener) }
         ask()
         // Counted however the stream ends: a reply that was stopped halfway was still paid for.
-        awaitClose { source?.cancel(); meter?.used(usage.current) }
+        awaitClose { source?.cancel(); meter?.used(atLeast(usage.current, messages, letters)) }
+    }
+
+    /** Most say what was used only at the very end. One that was stopped before it is counted by what came, as the chat's own record is. */
+    private fun atLeast(told: UsageReport, messages: List<MessageNode>, letters: Long): UsageReport {
+        val out = (letters + 3) / 4
+        if (letters == 0L || told.outputTokens >= out / 2 && told.inputTokens > 0) return told
+        return told.copy(inputTokens = maxOf(told.inputTokens, messages.sumOf { it.content.length + 3L } / 4), outputTokens = maxOf(told.outputTokens, out))
     }
 
     /** [askLogprobs] is only ever true where [asksForLogprobs] is. */
@@ -239,6 +277,7 @@ abstract class CloudEngine(
     private companion object {
         /** The models that refused to say how sure they were, for as long as the app is running. */
         val REFUSED_LOGPROBS: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        val REFUSED_STYLE: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     }
 }
 

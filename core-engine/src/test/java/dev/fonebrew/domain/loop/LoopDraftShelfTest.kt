@@ -48,6 +48,8 @@ class LoopDraftShelfTest {
     @Test fun `it survives being written down, and nonsense reads as nothing`() {
         val s = LoopDraftShelf().keep(draft("a", saved = false)).keep(draft("b", changed = false))
         assertEquals(s, LoopDraftShelf.decode(s.encode()))
+        val from = LoopDraftShelf().keep(draft("a").copy(base = printOf("<loop/>")))
+        assertEquals(printOf("<loop/>"), LoopDraftShelf.decode(from.encode()).open?.base)
         assertEquals(LoopDraftShelf(), LoopDraftShelf.decode(null))
         assertEquals(LoopDraftShelf(), LoopDraftShelf.decode("not it"))
     }

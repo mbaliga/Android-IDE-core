@@ -24,9 +24,13 @@ Rationale the form may ask you to confirm:
   taps (Hugging Face URLs), (2) requests to cloud AI providers the user has
   configured with their own API key — chat content goes to that provider, by
   explicit per-use choice, under that provider's policy, (3) the Git hosts, SSH
-  hosts and local AI servers that the user connects.
-  The app marks every
-  cloud provider as a "watched object" in the UI.
+  hosts and local AI servers that the user connects, (4) picture, video and 3D
+  providers the user has added with their own key, which get the request and, for
+  a video, the picture it starts from if the user chose one.
+- **Audio**: the microphone is used only while the user dictates or talks. Android's
+  own offline speech service turns it into words on the phone. No sound is kept or
+  sent by Fonebrew.
+- The app marks every cloud provider as a "watched object" in the UI.
 - **API keys**: encrypted at rest with Android Keystore (AES-GCM,
   `security/KeystoreSecret.kt`), sent only to the provider they belong to.
 - Data deletion: uninstall removes everything (no account, no server copy).

@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,6 +174,11 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
         onHighlightConsumed()
     }
 
+    /** Changes the list, and says so when that can't be kept. */
+    fun change(work: suspend () -> Unit) = scope.launch {
+        try { work() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { dragOrder = null; snackbarHost.showSnackbar(dev.fonebrew.domain.net.Trouble.of(e, "That couldn't be kept. Try again.")) }
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHost) { Snackbar(it) } },
@@ -189,8 +195,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
                         {
                             val title = composerText.trim()
                             if (title.isNotEmpty()) {
-                                scope.launch { store.create(title) }
-                                composerText = ""
+                                change { store.create(title); if (composerText.trim() == title) composerText = "" }
                             }
                         },
                         enabled = composerText.isNotBlank(), filled = composerText.isNotBlank(),
@@ -213,7 +218,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
                         task = task,
                         highlighted = task.id == highlightTaskId,
                         onToggle = {
-                            scope.launch {
+                            change {
                                 store.toggleDone(task)
                                 val result = snackbarHost.showSnackbar("Marked done", actionLabel = "Undo")
                                 if (result == SnackbarResult.ActionPerformed) store.setState(task, task.state)
@@ -237,9 +242,10 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
                             if (idx != -1) {
                                 val before = list.getOrNull(idx - 1)?.orderKey
                                 val after = list.getOrNull(idx + 1)?.orderKey
-                                scope.launch { store.reorder(task, before, after) }
+                                if (list.map { it.id } == active.map { it.id }) dragOrder = null else change { store.reorder(task, before, after) }
                             }
                         },
+                        onDragCancel = { dragOrder = null },
                     )
                 }
 
@@ -266,7 +272,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
                             TaskRow(
                                 task = task,
                                 highlighted = task.id == highlightTaskId,
-                                onToggle = { scope.launch { store.toggleDone(task) } },
+                                onToggle = { change { store.toggleDone(task) } },
                                 onEdit = { editing = task },
                             )
                         }
@@ -279,11 +285,22 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
     editing?.let { task ->
         TaskSheet(
             task,
-            onRename = { name -> scope.launch { store.rename(task, name) }; editing = null },
-            onDue = { at -> scope.launch { store.setDueAt(task, at) }; editing = null },
+            onRename = { name -> change { store.rename(task, name) }; editing = null },
+            // Picking a day closes the sheet, so words changed before it are kept as well.
+            onDue = { name, at ->
+                change {
+                    if (name.isNotEmpty() && name != task.title) store.rename(task, name)
+                    store.setDueAt(task, at)
+                }
+                editing = null
+            },
             onDelete = {
                 editing = null
-                scope.launch { store.delete(task) }
+                change {
+                    val was = tasks.firstOrNull { it.id == task.id } ?: task
+                    store.delete(was)
+                    if (snackbarHost.showSnackbar("Deleted", actionLabel = "Undo") == SnackbarResult.ActionPerformed) store.putBack(was)
+                }
             },
             onDismiss = { editing = null },
         )
@@ -295,7 +312,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
 private fun TaskSheet(
     task: TaskEntity,
     onRename: (String) -> Unit,
-    onDue: (Long?) -> Unit,
+    onDue: (name: String, at: Long?) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -308,7 +325,7 @@ private fun TaskSheet(
                 "Due",
                 listOf(0 to "Today", 1 to "Tomorrow", 7 to "In a week", null to "No date"),
                 selected = if (task.dueAt == null) null else -1,
-                onSelect = { days -> onDue(days?.let(::endOfDayIn)) },
+                onSelect = { days -> onDue(name.trim(), days?.let(::endOfDayIn)) },
             )
         }
         SheetRow("Delete this task", HyleGlyph.DELETE, onClick = onDelete)
@@ -335,10 +352,15 @@ private fun TaskRow(
     onDragStart: () -> Unit = {},
     onDragMove: (Int) -> Unit = {},
     onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
 ) {
+    // A swipe and a drag keep what they were first given for as long as the row is there, so they look these up each time.
+    val toggle by rememberUpdatedState(onToggle)
+    val dragStart by rememberUpdatedState(onDragStart); val dragMove by rememberUpdatedState(onDragMove)
+    val dragEnd by rememberUpdatedState(onDragEnd); val dragCancel by rememberUpdatedState(onDragCancel)
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value != SwipeToDismissBoxValue.Settled) onToggle()
+            if (value != SwipeToDismissBoxValue.Settled) toggle()
             false // the row's own state (not swipe offset) reflects done-ness; snap back
         },
     )
@@ -376,16 +398,16 @@ private fun TaskRow(
                 .pointerInput(task.id) {
                     var accumulated = 0f
                     detectDragGesturesAfterLongPress(
-                        onDragStart = { onDragStart() },
-                        onDragEnd = { accumulated = 0f; rowOffsetIndex = 0; onDragEnd() },
-                        onDragCancel = { accumulated = 0f; rowOffsetIndex = 0 },
+                        onDragStart = { dragStart() },
+                        onDragEnd = { accumulated = 0f; rowOffsetIndex = 0; dragEnd() },
+                        onDragCancel = { accumulated = 0f; rowOffsetIndex = 0; dragCancel() },
                         onDrag = { change, dragAmount ->
                             change.consume()
                             accumulated += dragAmount.y
                             val rowHeightPx = 64.dp.toPx()
                             val steps = (accumulated / rowHeightPx).toInt()
                             if (steps != 0) {
-                                onDragMove(steps)
+                                dragMove(steps)
                                 accumulated -= steps * rowHeightPx
                                 rowOffsetIndex += steps
                             }

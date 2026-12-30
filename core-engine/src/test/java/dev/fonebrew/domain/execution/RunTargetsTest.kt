@@ -36,6 +36,8 @@ class RunTargetsTest {
         val git = gitHost()
         val targets = RunTargetCatalog.list(sshHosts = listOf(ssh), ciHosts = listOf(git))
         assertEquals(listOf(RunTarget.Local, RunTarget.Ssh(ssh), RunTarget.Ci(git)), targets)
+        // One that every run would be refused on isn't offered.
+        assertTrue(RunTargetCatalog.list(localAvailable = false, sshHosts = emptyList(), ciHosts = listOf(gitHost(kind = GitHostKind.GITEA))).isEmpty())
     }
 
     @Test

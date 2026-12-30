@@ -17,10 +17,17 @@ open class FonebrewApp : Application() {
     val containerOrNull: AppContainer?
         get() = if (::container.isInitialized) container else null
 
+    /** Before anything has opened a file: what a reset set aside may be coming back now. */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        runCatching { dev.fonebrew.domain.backup.SetAside(base.dataDir).atStart() }
+    }
+
     override fun onCreate() {
         // Install crash capture FIRST, so even a failure in container construction below (or a
         // later first-frame/Compose crash) lands a readable trace for the recovery screen.
         CrashRecovery.install(this, appLabel = "Fonebrew")
+        FullPhone.install(this)
         // Fonebrew holds user work (the message tree, repos): Reset sets data aside and offers restore
         // rather than wiping it. crash-recovery's default stays the plain wipe for other hosts.
         CrashRecovery.setResetMode(CrashRecovery.ResetMode.SET_ASIDE)
@@ -28,12 +35,17 @@ open class FonebrewApp : Application() {
         // Don't let an init failure brick the process silently — record it and let MainActivity recover.
         try {
             container = AppContainer(this)
-            container.let { dev.fonebrew.service.WorkNoticePoster(this, it.sessionStore.finishedNotices, it.backgroundJobs, it.agentReview, it.generationStatus, it.copiesByItself.kept).start(it.workScope) }
+            container.let { dev.fonebrew.service.WorkNoticePoster(this, it.sessionStore.finishedNotices, it.backgroundJobs, it.agentReview, it.generationStatus, it.copiesByItself.kept, it.gitCopiesByItself.kept,
+                it.backgroundTime.usedUp, { it.downloadCenter.holding },
+            ) { if (it.backgroundTime.startsAfresh()) { dev.fonebrew.service.GenerationService.again(this); it.downloadCenter.release() } }.start(it.workScope) }
             container.copiesByItself.schedule()
             container.gitCopiesByItself.schedule()
             // A video a provider was making when the app closed. With none waiting, this reaches nobody.
             container.videoJobs.carryOn()
+            container.bringDownloadsBack()
+            container.bringRunsBack()
             container.startOrganiser(this)
+            container.moneySettings.putLimitsRight()
             container.loopsByThemselves.resume()
         } catch (e: Throwable) {
             CrashRecovery.captureInitError(this, appLabel = "Fonebrew", e)

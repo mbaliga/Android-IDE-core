@@ -21,8 +21,10 @@ object CouncilRouting {
     fun addressee(text: String, participantNames: List<String>): String? {
         val trimmed = text.trimStart()
         if (!trimmed.startsWith("@")) return null
-        val token = trimmed.substring(1).takeWhile { !it.isWhitespace() }.trimEnd(*TRAILING_PUNCTUATION)
-        if (token.isEmpty()) return null
-        return participantNames.firstOrNull { it.equals(token, ignoreCase = true) }
+        val rest = trimmed.substring(1)
+        // A name may have spaces in it, and one may be the beginning of another: the longest that fits is meant.
+        return participantNames.filter { name ->
+            name.isNotBlank() && rest.startsWith(name, ignoreCase = true) && rest.substring(name.length).trimStart(*TRAILING_PUNCTUATION).let { it.isEmpty() || it.first().isWhitespace() }
+        }.maxByOrNull { it.length }
     }
 }

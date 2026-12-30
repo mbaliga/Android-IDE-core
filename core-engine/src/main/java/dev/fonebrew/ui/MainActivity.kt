@@ -30,13 +30,16 @@ class MainActivity : ComponentActivity() {
         // which also lands a report via CrashRecovery.captureInitError), show the shared recovery
         // screen — NOT the app — instead of touching the (possibly uninitialised) container. This
         // finishes this Activity, so a device-only launch crash can't brick the install.
-        if (CrashRecovery.maybeShowRecovery(this, appLabel = "Fonebrew", style = FonebrewCrashRecoveryStyle)) return
+        // With nothing to report that call counts a good start, and the second deletes what the library still holds from a
+        // reset. That is moved out of its reach before this, so this is only for when it couldn't be.
+        val quiet = dev.fonebrew.domain.backup.SetAside(dataDir).theLibraryHoldsOne() &&
+            CrashRecovery.pending(this) == null && !CrashRecovery.captureExitDeath(this, "Fonebrew")
+        if (!quiet && CrashRecovery.maybeShowRecovery(this, appLabel = "Fonebrew", style = FonebrewCrashRecoveryStyle)) return
 
         val app = application as FonebrewApp
-        handleIntake(intent)
-        // A recreated activity (rotation, theme switch) is handed its original intent again; a
-        // widget tap must act once, or "New chat" would reset the chat on every rotation.
-        if (savedInstanceState == null) handleWidgetTap(intent)
+        // A recreated activity (rotation, theme switch, closed by Android) is handed its original intent
+        // again. Something shared and a widget tap are acted on once.
+        if (savedInstanceState == null) { handleIntake(intent); handleWidgetTap(intent) }
         val session = app.container.sessionStore
         setContent {
             val modeStr by session.themeMode.collectAsState()
@@ -108,22 +111,26 @@ class MainActivity : ComponentActivity() {
     /** Route shared / selected text (and shared images) into the app (§7). */
     private fun handleIntake(intent: Intent?) {
         intent ?: return
+        // Reopened from Recents, the task's first intent comes back too.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val container = (application as FonebrewApp).container
         when (intent.action) {
             Intent.ACTION_SEND -> {
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-                val image = if (intent.type?.startsWith("image/") == true) {
-                    @Suppress("DEPRECATION")
-                    (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri)?.toString()
+                // Words can come with a style of their own, and then they aren't a String.
+                val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                @Suppress("DEPRECATION")
+                val given = (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri)
+                    // Only what the other app has to give, never a file of Fonebrew's own.
+                    ?.takeIf { it.scheme == "content" && !it.authority.orEmpty().startsWith(packageName) }?.toString()
+                val picture = intent.type?.startsWith("image/") == true
+                if (!text.isNullOrBlank() || given != null) {
+                    container.sharedIntake.offer(Intake(text = text, imageUri = given.takeIf { picture }, fileUri = given.takeIf { !picture }, source = "share"))
                 } else {
-                    null
-                }
-                if (!text.isNullOrBlank() || image != null) {
-                    container.sharedIntake.offer(Intake(text = text, imageUri = image, source = "share"))
+                    android.widget.Toast.makeText(this, "There was nothing in that to bring here.", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
             Intent.ACTION_PROCESS_TEXT -> {
-                val text = intent.getStringExtra(Intent.EXTRA_PROCESS_TEXT)
+                val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
                 if (!text.isNullOrBlank()) {
                     container.sharedIntake.offer(Intake(text = text, source = "selection"))
                 }

@@ -5,6 +5,10 @@
          inert self-reflection lens (domain/mirror/), never the host app. -->
     <string name="app_name">Fonebrew</string>
 
+    <!-- The crash screen's own words say that what it sets aside is cleared by itself. Here it isn't: SetAside keeps it. -->
+    <string name="cr_still_body_aside">%1$s has crashed more than once in a row, so continuing may just hit the same problem. You can reset it to a clean start. Your data isn\'t deleted. It is set aside on this phone, and %1$s offers to bring it back when it opens.</string>
+    <string name="cr_reset_aside_msg">%1$s will start fresh. Your data is set aside on this phone, not deleted. When %1$s opens it offers to bring it back, and until you delete it you find it in Settings.</string>
+
     <!-- Home-screen widgets (docs/widgets.md). Every word a widget shows is here; the brand comes
          from app_name above (so Studio, or the full build's label, brands them correctly). -->
     <string name="widget_next_up_label">Next up</string>

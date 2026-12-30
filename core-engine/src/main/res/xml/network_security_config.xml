@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Cleartext HTTP is allowed ONLY to the loopback address, for the in-app preview of a page the user's own
-  project is serving on this phone (Termux or a local server). Everything else stays HTTPS-only.
+  project is serving on this phone (Termux or a local server). Everything else stays HTTPS-only, for every
+  client and page in the app. A model server on the person's own network is reached by data/net/NearbyHttp.kt,
+  which checks that the address is a private one and asks for it as localhost. Don't open this file up for it:
+  private address ranges can't be named here, so it would be open for everything. NearbyHttpTest holds it shut.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />

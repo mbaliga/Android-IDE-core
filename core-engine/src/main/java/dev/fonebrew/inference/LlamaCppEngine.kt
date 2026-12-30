@@ -1,12 +1,15 @@
 package dev.fonebrew.inference
 
 import dev.fonebrew.domain.GeneratedToken
+import dev.fonebrew.domain.tree.CutShort
+import dev.fonebrew.domain.tree.forModel
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.SamplingParams
+import dev.fonebrew.domain.stream.pieces
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 /**
@@ -38,6 +41,23 @@ class LlamaCppEngine : InferenceEngine {
         slot.load(modelPath, contextSize)
     }
 
+    override suspend fun loadWhenFree(modelPath: String, contextSize: Int) = withContext(Dispatchers.Default) {
+        slot.load(modelPath, contextSize, waits = true)
+    }
+
+    /**
+     * This engine for one model. Everyone shares the one place a phone has, so each brings its own model back
+     * before it asks, and never gets the words of whichever model happens to be there.
+     */
+    fun only(modelPath: String, contextSize: Int): InferenceEngine = One(modelPath, contextSize)
+
+    private inner class One(private val modelPath: String, private val contextSize: Int) : InferenceEngine by this@LlamaCppEngine {
+        override val tokenizerId: String get() = "llama.cpp:" + modelPath.substringAfterLast('/')
+        override val isLoaded: Boolean get() = slot.isLoaded && slot.path == modelPath
+        override fun generate(messages: List<MessageNode>, params: SamplingParams, sessionLoadPath: String?, sessionSavePath: String?) =
+            stream(messages, params, sessionLoadPath, sessionSavePath) { slot.withModel(modelPath, contextSize, it) }
+    }
+
     override suspend fun unload() = withContext(Dispatchers.Default) {
         slot.unload()
     }
@@ -54,15 +74,23 @@ class LlamaCppEngine : InferenceEngine {
         params: SamplingParams,
         sessionLoadPath: String?,
         sessionSavePath: String?,
-    ): Flow<GeneratedToken> = callbackFlow {
+    ): Flow<GeneratedToken> = stream(messages, params, sessionLoadPath, sessionSavePath) { slot.withHandle(it) }
+
+    private fun stream(
+        messages: List<MessageNode>,
+        params: SamplingParams,
+        sessionLoadPath: String?,
+        sessionSavePath: String?,
+        holding: suspend (suspend (Long) -> Unit) -> Unit,
+    ): Flow<GeneratedToken> = pieces {
         // The slot lock is held for the whole stream so the model can't be freed or swapped
         // mid-decode; unload()/loadModel() ask the decode to stop, then take the lock.
-        slot.withHandle { handle ->
+        holding { handle ->
             val roles = messages.map { it.role.wire }.toTypedArray()
             // Text crosses the JNI boundary as real UTF-8 bytes in both directions:
             // jstrings carry Modified UTF-8, which garbles emoji on the way in and
             // aborts the process (NewStringUTF) on the way out.
-            val contents = messages.map { it.content.toByteArray(Charsets.UTF_8) }.toTypedArray()
+            val contents = messages.map { it.forModel().toByteArray(Charsets.UTF_8) }.toTypedArray()
             val sink = object : TokenSink {
                 override fun onToken(utf8: ByteArray, logprob: Float, entropy: Float) {
                     trySend(
@@ -74,8 +102,12 @@ class LlamaCppEngine : InferenceEngine {
                     )
                 }
 
+                override fun onCut(full: Boolean) {
+                    trySend(GeneratedToken("", cut = if (full) CutShort.FULL else CutShort.LONGEST))
+                }
+
                 override fun onDone() {
-                    close()
+                    close(if (slot.taken) ModelTakenException() else null)
                 }
 
                 override fun onError(message: String) {
@@ -92,12 +124,12 @@ class LlamaCppEngine : InferenceEngine {
 
             awaitClose {
                 nativeRequestStop(handle)
-                worker.interrupt()
-                // Let the native call unwind before the lock (and so a free) is released.
-                worker.join(NATIVE_UNWIND_WAIT_MS)
+                // However long it takes: while the native call runs, the lock holds the next answer off the
+                // same context and nobody frees the model under it. This is never the main thread, see flowOn.
+                while (worker.isAlive) try { worker.join() } catch (_: InterruptedException) { }
             }
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     private fun SamplingParams.toNativeArgs(): FloatArray =
         floatArrayOf(temperature, topP, topK.toFloat(), minP, repeatPenalty, maxTokens.toFloat())
@@ -109,6 +141,8 @@ class LlamaCppEngine : InferenceEngine {
      */
     interface TokenSink {
         fun onToken(utf8: ByteArray, logprob: Float, entropy: Float)
+        /** Just before [onDone], when it ended for want of room: in all the model can read ([full]), or in this one answer. */
+        fun onCut(full: Boolean)
         fun onDone()
         fun onError(message: String)
     }
@@ -129,8 +163,6 @@ class LlamaCppEngine : InferenceEngine {
     private external fun nativeRequestStop(handle: Long)
 
     companion object {
-        private const val NATIVE_UNWIND_WAIT_MS = 5_000L
-
         init {
             // The native build targets armv8.2-a+dotprod+i8mm+fp16 with no runtime dispatch, so a
             // CPU lacking one of those would die with SIGILL the moment the library runs. Refuse

@@ -56,17 +56,3 @@ object RunSummaryPresenter {
         else -> reason
     }
 }
-
-/** The budget editor's money field: major units typed by the user -> the ledger's minor unit. */
-object BudgetInput {
-    /** `null` for blank/invalid/negative/over-precise input (never rounds silently). */
-    fun majorToMinor(text: String, currencyCode: String): Long? {
-        val t = text.trim().replace(',', '.')
-        if (t.isEmpty() || !t.all { it.isDigit() || it == '.' } || t.count { it == '.' } > 1) return null
-        val digits = runCatching { java.util.Currency.getInstance(currencyCode.uppercase()).defaultFractionDigits.coerceAtLeast(0) }.getOrDefault(2)
-        val bd = runCatching { java.math.BigDecimal(t) }.getOrNull() ?: return null
-        if (bd.scale() > digits) return null
-        val minor = bd.movePointRight(digits)
-        return runCatching { minor.longValueExact() }.getOrNull()
-    }
-}

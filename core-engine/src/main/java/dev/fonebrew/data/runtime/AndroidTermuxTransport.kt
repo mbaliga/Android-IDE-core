@@ -12,6 +12,7 @@ import dev.fonebrew.domain.runtime.termux.TermuxCorrelation
 import dev.fonebrew.domain.runtime.termux.TermuxPaths
 import dev.fonebrew.domain.runtime.termux.TermuxRun
 import dev.fonebrew.domain.runtime.termux.TermuxRunResult
+import dev.fonebrew.domain.runtime.termux.TermuxSeen
 import dev.fonebrew.domain.runtime.termux.TermuxTransport
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -27,6 +28,13 @@ class AndroidTermuxTransport(private val context: Context) : TermuxTransport {
 
     fun hasRunCommandPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, RUN_COMMAND_PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+    /** Whether this Termux defines that permission at all. The build on Google Play doesn't, and nothing can be asked of it. */
+    fun takesCommands(): Boolean = runCatching { context.packageManager.getPermissionInfo(RUN_COMMAND_PERMISSION, 0) }.isSuccess
+
+    private val remembered get() = context.getSharedPreferences("termux", Context.MODE_PRIVATE)
+
+    fun seen() = TermuxSeen(isInstalled(), takesCommands(), hasRunCommandPermission(), remembered.getBoolean(ANSWERED, false))
 
     fun readiness(): TermuxExecutionProvider.Readiness = when {
         !isInstalled() -> TermuxExecutionProvider.Readiness.NotReady("Termux is not installed")
@@ -62,13 +70,19 @@ class AndroidTermuxTransport(private val context: Context) : TermuxTransport {
             try { ContextCompat.startForegroundService(context, intent) }
             catch (e: SecurityException) { return TermuxRunResult.unreachable("Android refused to contact Termux (${e.javaClass.simpleName})") }
             catch (e: IllegalStateException) { return TermuxRunResult.unreachable("Android would not start Termux's service from the background (${e.javaClass.simpleName})") }
-            return withTimeoutOrNull(run.timeoutMs) { waiter.await() } ?: TermuxRunResult.unreachable("Termux did not answer within ${run.timeoutMs / 1000}s")
+            val r = withTimeoutOrNull(run.timeoutMs) { waiter.await() }
+            // Only the greeting decides this: an ordinary command may run longer than anyone waits for it.
+            if (r?.ok == true || run === HELLO) remembered.edit().putBoolean(ANSWERED, r?.ok == true).apply()
+            return r ?: TermuxRunResult.unreachable("Termux did not answer within ${run.timeoutMs / 1000}s")
         } finally {
             TermuxResultBus.unregister(id)
         }
     }
 
     companion object {
+        private const val ANSWERED = "answered"
+        /** The smallest thing that shows Termux takes commands from here. */
+        val HELLO = TermuxRun(TermuxPaths.SH, listOf("-c", "echo hello"), timeoutMs = 15_000)
         const val TERMUX_PACKAGE = "com.termux"
         const val RUN_COMMAND_SERVICE = "com.termux.app.RunCommandService"
         const val RUN_COMMAND_ACTION = "com.termux.RUN_COMMAND"

@@ -57,7 +57,7 @@ fun interface WristEngineResolver {
                 ?: return@WristEngineResolver EngineResolution.Unavailable(NO_MODEL_REASON)
             val engine = engineFor(spec)
                 ?: return@WristEngineResolver EngineResolution.Unavailable(
-                    unavailableReason(spec)?.let { "The phone's model can't run: $it." } ?: NOT_RUNNABLE_REASON,
+                    unavailableReason(spec)?.let { "The phone's model can't run. $it" } ?: NOT_RUNNABLE_REASON,
                 )
             EngineResolution.Ready(spec, engine)
         }
@@ -93,5 +93,5 @@ fun interface ProcessKeepAlive {
  */
 class KvSnapshots(
     val loadPathFor: (nodeId: String) -> String?,
-    val savePathFor: (nodeId: String) -> String,
+    val savePathFor: (nodeId: String) -> String?,
 )

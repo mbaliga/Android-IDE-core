@@ -8,8 +8,10 @@ import dev.fonebrew.domain.gitcore.transport.HostKeyPolicy
 import dev.fonebrew.domain.gitcore.transport.Payload
 import dev.fonebrew.domain.gitcore.transport.RemoteUrl
 import dev.fonebrew.domain.gitcore.transport.SshKeyProvider
+import dev.fonebrew.domain.gitcore.transport.SshKeyTrouble
 import dev.fonebrew.domain.gitcore.transport.TransportErrorKind
 import dev.fonebrew.domain.gitcore.transport.TransportException
+import dev.fonebrew.domain.gitcore.transport.connectionLost
 import dev.fonebrew.domain.remote.HostKey
 import dev.fonebrew.domain.remote.KnownHosts
 import net.schmizz.sshj.SSHClient
@@ -36,7 +38,7 @@ class SshGitTransport(
     private val keys: SshKeyProvider,
     private val hostKeys: HostKeyPolicy,
     private val knownHosts: () -> KnownHosts,
-    private val newClient: () -> SSHClient = { SSHClient() },
+    private val newClient: () -> SSHClient = dev.fonebrew.data.remote.SshSecurity::client,
 ) : GitTransport {
 
     override val displayUrl: String get() = url.display
@@ -59,21 +61,26 @@ class SshGitTransport(
             val endpoint = "${url.host}:${url.port}"
             val trust = knownHosts().classify(endpoint, key)
             if (!hostKeys.accept(endpoint, trust)) throw TransportException(TransportErrorKind.HOST_KEY_REJECTED, "host key not trusted", host = url.host)
-            val material = keys.keyFor(url.host, url.port, user) ?: throw TransportException(TransportErrorKind.AUTH_REQUIRED, "no SSH key is saved for ${url.host}", host = url.host)
-            try {
+            val material = keys.keyFor(url.host, url.port, user) ?: throw TransportException(TransportErrorKind.AUTH_REQUIRED, "no SSH key is saved for ${url.host}", host = url.host, key = SshKeyTrouble.MISSING)
+            val kp = try {
                 val finder = material.passphrase()?.let { PasswordUtils.createOneOff(it.toCharArray()) }
-                val kp = ssh.loadKeys(material.privateKeyPem(), null, finder)
+                // Opened here, so a wrong passphrase isn't taken for a server that refuses the key.
+                ssh.loadKeys(material.privateKeyPem(), null, finder).also { it.private }
+            } catch (e: IOException) {
+                throw TransportException(TransportErrorKind.AUTH_FAILED, "the saved SSH key could not be opened", host = url.host, cause = e, key = SshKeyTrouble.LOCKED)
+            }
+            try {
                 ssh.authPublickey(user, kp)
             } catch (e: IOException) {
                 if (cancel.cancelled) throw net(e, cancel)
-                throw TransportException(TransportErrorKind.AUTH_FAILED, "the SSH key was refused", host = url.host)
+                throw TransportException(TransportErrorKind.AUTH_FAILED, "the SSH key was refused", host = url.host, key = SshKeyTrouble.REFUSED)
             }
             val session = ssh.startSession()
             if (requestV2 && service == GitService.UPLOAD_PACK) {
                 // Servers may refuse to take the variable (AcceptEnv); then they simply answer in v0.
                 try { session.setEnvVar("GIT_PROTOCOL", "version=2") } catch (_: Exception) {}
             }
-            val cmd = session.exec("${service.wire} ${quote(url.path)}")
+            val cmd = session.exec("${service.wire} ${quote(url.asked)}")
             val err = StderrTail(cmd.errorStream)
             return object : GitSession {
                 override val advertisement: InputStream = wrapStream(cmd.inputStream, cancel, err)
@@ -89,7 +96,8 @@ class SshGitTransport(
             }
         } catch (e: Throwable) {
             try { ssh.disconnect() } catch (_: Exception) {}
-            throw e
+            // Opening the channel can fail like any other part of the connection.
+            throw if (e is IOException) net(e, cancel) else e
         }
     }
 
@@ -101,7 +109,7 @@ class SshGitTransport(
 
     private fun net(e: IOException, cancel: CancelToken, remote: String? = null): TransportException =
         if (cancel.cancelled) TransportException(TransportErrorKind.CANCELLED, "cancelled")
-        else TransportException(TransportErrorKind.NETWORK, "SSH connection failed (${e.javaClass.simpleName})" + (remote?.takeIf { it.isNotBlank() }?.let { "; the server said: $it" } ?: ""), host = url.host, cause = e)
+        else connectionLost(e, url.host, remote)
 
     /** Drains stderr (so the channel window never stalls) and keeps a short sanitised tail for messages. */
     private class StderrTail(input: InputStream) {

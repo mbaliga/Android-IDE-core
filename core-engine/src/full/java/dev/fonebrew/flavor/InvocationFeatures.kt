@@ -9,6 +9,8 @@ import dev.fonebrew.service.OverlayService
  */
 object InvocationFeatures {
     const val BUBBLE_AVAILABLE: Boolean = true
+    /** Whether a build fetched from a Git host can be installed from inside the app. */
+    const val INSTALLS_BUILDS: Boolean = true
     const val SCREEN_CAPTURE_AVAILABLE: Boolean = true
 
     /** FULL: the phone-USB flasher is available (src/full/AndroidManifest.xml declares usb.host). */
@@ -25,4 +27,5 @@ object InvocationFeatures {
 
     fun startBubble(context: Context) = OverlayService.start(context)
     fun stopBubble(context: Context) = OverlayService.stop(context)
+    fun bubbleOn(): Boolean = OverlayService.on
 }

@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.project
 
+import dev.fonebrew.domain.agent.Asking
 import dev.fonebrew.domain.agent.ParamSpec
 import dev.fonebrew.domain.agent.RepoEntry
 import dev.fonebrew.domain.agent.RepoOutcome
@@ -130,13 +131,13 @@ object ProjectRunTools {
             "run_command", SideEffect.WRITE_LOCAL,
             "run a shell command in the project (target 'phone' = this phone's shell, 'termux' = the user's Termux); the command line is the body, optional wait in seconds",
             params = listOf(ParamSpec("target", required = false), ParamSpec("project", required = false), ParamSpec("wait", dev.fonebrew.domain.agent.ParamType.INT, required = false)),
-            takesBody = true,
+            takesBody = true, kind = dev.fonebrew.domain.drift.ActKind.COMMAND,
         ) { a ->
             val cmd = a.body.orEmpty().trim()
             if (cmd.isEmpty()) return@ToolSpec ToolResult.error("run_command: empty command")
             if (cmd.length > 4096) return@ToolSpec ToolResult.error("run_command: command too long")
             val o = commands.run(dev.fonebrew.domain.execution.LaunchSource.AGENT, cmd, a.text("target").ifBlank { "phone" }, a.text("project").ifBlank { null }, (a.int("wait") ?: 120).coerceIn(1, 600))
-            if (o.ok) ToolResult.ok("ran: ${cmd.take(60)}", o.text) else ToolResult.error("${o.kind.name.lowercase().replace('_', ' ')}: ${o.text}")
+            if (o.ok) ToolResult.ok("ran: ${cmd.take(60)}", o.text) else o.kind.name.lowercase().replace('_', ' ').let { ToolResult.error("$it: ${o.text}", "$it:\n${o.text}") }
         },
     )
 }
@@ -148,21 +149,30 @@ object ProjectGitTools {
     }
 
     /** Seeing where the branch stands, and exchanging it with its remote; every exchange is asked for. */
-    fun registerSharing(registry: ToolRegistry, git: ProjectGit, projectPath: String, identity: () -> Identity?): ToolRegistry {
+    fun registerSharing(registry: ToolRegistry, git: ProjectGit, projectPath: String, identity: () -> Identity?, onPulled: () -> Unit = {}): ToolRegistry {
         registry.register(ToolSpec("git_status", SideEffect.READ_LOCAL, "show the branch, ahead/behind, changed files and any unfinished merge") { _ ->
             guard { val s = git.status(projectPath); ToolResult.ok("branch ${s.branch ?: "(detached)"}, ${s.files.size} changed", render(s)) }
         })
-        registry.register(ToolSpec("git_pull", SideEffect.NETWORK, "fetch and bring the current branch up to date (merges if diverged)") { _ ->
-            guard {
-                when (val r = git.pull(projectPath, identity = identity())) {
-                    PullResult.UpToDate -> ToolResult.ok("already up to date")
-                    is PullResult.FastForwarded -> ToolResult.ok("fast-forwarded to ${r.head.take(10)}")
-                    is PullResult.Merged -> ToolResult.ok("merged cleanly as ${r.head.take(10)}")
+        registry.register(ToolSpec("git_pull", SideEffect.NETWORK, "fetch and bring the current branch up to date (merges if diverged)", asking = {
+            val o = git.outgoing(projectPath)
+            Asking("From ${o.address}\ninto ${o.branch}", "It fetches what is new there and joins it with the files here.")
+        }) { _ ->
+            if (identity() == null) ToolResult.error("git_pull: no name and email are set for commits, and joining two branches makes one; the user has to set them first") else guard {
+                val r = git.pull(projectPath, identity = identity())
+                val left = if (r is PullResult.Conflicts) emptyMap() else git.innerFollow(projectPath)
+                onPulled()
+                val inside = left.entries.joinToString("") { (p, why) -> "\nThe project inside, $p, is not at the version this one asks for: $why" }
+                when (r) {
+                    PullResult.UpToDate -> ToolResult.ok("already up to date$inside")
+                    is PullResult.FastForwarded -> ToolResult.ok("fast-forwarded to ${r.head.take(10)}$inside")
+                    is PullResult.Merged -> ToolResult.ok("merged cleanly as ${r.head.take(10)}$inside")
                     is PullResult.Conflicts -> ToolResult.error("merge stopped with conflicts in: ${r.paths.joinToString(", ")}. The user must resolve them; do not retry.")
                 }
             }
         })
-        registry.register(ToolSpec("git_push", SideEffect.NETWORK, "push the current branch to its remote (never forced)") { _ ->
+        registry.register(ToolSpec("git_push", SideEffect.NETWORK, "push the current branch to its remote (never forced)", asking = {
+            git.outgoing(projectPath).let { Asking(it.inFull(), if (it.isNew) "The branch isn't there yet, so this makes it." else null) }
+        }) { _ ->
             guard { git.push(projectPath); ToolResult.ok("pushed") }
         })
         return registry

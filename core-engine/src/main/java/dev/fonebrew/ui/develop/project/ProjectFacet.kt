@@ -1,11 +1,15 @@
 package dev.fonebrew.ui.develop.project
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
@@ -16,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +74,7 @@ fun ProjectFacet() {
             { controller.open(p, ProjectPart.AGENT) }, p.name,
         )
     }
+    SuggestionsElsewhere(controller, selected)
     message?.let {
         HylePanel(Modifier.fillMaxWidth()) {
             Text(it, style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textHigh)
@@ -100,6 +106,7 @@ private fun ProjectList(c: ProjectController) {
     val busy by c.busy.collectAsState()
     var confirmDelete by remember { mutableStateOf<ProjectRecord?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    val toFile = rememberSaveToFile(c)
 
     if (projects.isEmpty()) Hint("None yet.") else projects.forEach { p ->
         HylePanel(Modifier.fillMaxWidth(), onClick = {
@@ -125,14 +132,30 @@ private fun ProjectList(c: ProjectController) {
             projects.forEach { p -> WireButton(p.name, enabled = busy == null, onClick = { confirmDelete = p }) }
         }
         confirmDelete?.let { d ->
+            val only by androidx.compose.runtime.produceState("", d.id) { value = c.onlyHere(d) }
             AskSheet(
-                "Delete ${d.name} from this phone?", "Everything in it goes, its trash and unsaved words too. What you pushed is still at your Git host.",
+                "Delete ${d.name} from this phone?",
+                "Everything in it goes, its trash and unsaved words too. $only",
                 "Delete it", { c.delete(d); confirmDelete = null; deleting = false }, { confirmDelete = null },
+                other = "Save it to a file first" to { toFile(d); confirmDelete = null },
             )
         }
         Spacer(Modifier.height(12.dp))
     }
     GitAccessSection()
+}
+
+/** Asks where the file goes, and saves the project there. */
+@Composable
+private fun rememberSaveToFile(c: ProjectController): (ProjectRecord) -> Unit {
+    val files = LocalContext.current.applicationContext.contentResolver
+    val projects by c.projects.collectAsState()
+    var which by rememberSaveable { mutableStateOf<String?>(null) }
+    val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        projects.firstOrNull { it.id == which }?.let { p -> if (uri != null) c.saveToFile(p, { runCatching { android.provider.DocumentsContract.deleteDocument(files, uri) } }) { files.openOutputStream(uri, "wt") } }
+        which = null
+    }
+    return { p -> which = p.id; place.launch("${dev.fonebrew.domain.project.ProjectZip.folderName(p.name)} ${java.time.LocalDate.now()}.zip") }
 }
 
 /** Asks once for the name and email that commits carry. */
@@ -205,7 +228,7 @@ private fun GitAccessSection() {
             WireButton("Remove", onClick = { access.removeLogin(l.host) })
         }
     }
-    HyleField(host, { host = it }, label = "Host", placeholder = "github.com", modifier = Modifier.fillMaxWidth())
+    HyleField(host, { host = it }, label = "Host, with its port if it has one", placeholder = "github.com", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
     HyleField(user, { user = it }, label = "Username, if it needs one", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
@@ -228,7 +251,7 @@ private fun GitAccessSection() {
             WireButton("Remove", onClick = { access.removeKey(k.id) })
         }
     }
-    Hint("Paste a private key. It is kept encrypted on this phone and never shown again.")
+    Hint("Paste a private key. It is kept encrypted on this phone and never shown again. It takes the place of a key saved before for the same hosts. A key for one host is used before one for any host.")
     HyleField(label, { label = it }, label = "Label", modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(4.dp))
     HyleField(pem, { pem = it }, label = "Private key", singleLine = false, modifier = Modifier.fillMaxWidth(), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
@@ -266,15 +289,23 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
         listOfNotNull(
             st?.branch?.let { "On $it" } ?: st?.let { "Not on a branch" } ?: "Reading",
             st?.upstream?.let { if (st.ahead == 0 && st.behind == 0) "same as $it" else listOfNotNull("${st.ahead} to push".takeIf { st.ahead > 0 }, "${st.behind} to pull".takeIf { st.behind > 0 }).joinToString(", ") },
-            "changes not committed".takeIf { st != null && !st.isClean },
+            st?.let(dev.fonebrew.domain.project.OnlyHere::short),
         ).joinToString(", ") + ".",
     )
-    if (project.remoteUrl == null) SendTo(c, enabled = busy == null)
-    else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val toFile = rememberSaveToFile(c)
+    val behind = st?.inner.orEmpty().filter { !it.atItsVersion }
+    if (behind.isNotEmpty()) Hint("Not here, or not at the version this project asks for: ${behind.joinToString { it.path }}. If one needs a sign-in, add it under Git access.")
+    if (project.remoteUrl == null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SendTo(c, enabled = busy == null)
+        WireButton("Save to a file", enabled = busy == null, onClick = { toFile(project) })
+        if (behind.isNotEmpty()) WireButton("Get what is missing", enabled = busy == null, onClick = { c.getInner() })
+    } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (behind.isNotEmpty()) WireButton("Get what is missing", enabled = busy == null, onClick = { c.getInner() })
         WireButton("Fetch", enabled = busy == null, onClick = { c.fetch() })
         WireButton("Pull", enabled = busy == null && st?.operation == null, onClick = { c.pull() })
         WireButton("Push", enabled = busy == null && st?.operation == null, onClick = { c.push() })
         WireButton("Refresh", enabled = busy == null, onClick = { c.refresh() })
+        WireButton("Save to a file", enabled = busy == null, onClick = { toFile(project) })
     }
     Spacer(Modifier.height(8.dp))
 
@@ -298,26 +329,32 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
     Spacer(Modifier.height(8.dp))
     when (at.part) {
         ProjectPart.FILES -> FilesSection(c, ws, finder, at.folder)
-        ProjectPart.CHANGES -> ChangesSection(c, st)
+        ProjectPart.CHANGES -> ChangesSection(c, project, st)
         ProjectPart.BRANCHES -> BranchesSection(c, branches, busy == null)
         ProjectPart.AGENT -> ProjectAgentPanel(c, project, ws)
     }
 }
 
 @Composable
-private fun ChangesSection(c: ProjectController, st: ProjectStatus?) {
+private fun ChangesSection(c: ProjectController, project: ProjectRecord, st: ProjectStatus?) {
     if (st == null) { Hint("Reading"); return }
-    var message by remember { mutableStateOf("") }
+    val kept = c.commitWords.collectAsState().value[project.id]
+    var message by remember(project.id) { mutableStateOf(kept.orEmpty()) }
+    // Gone from the controller means committed. It is asked again, as a letter may have been typed since.
+    LaunchedEffect(project.id, kept == null) { if (c.commitWords.value[project.id] == null) message = "" }
     val busy by c.busy.collectAsState()
     val staged = st.files.filter { it.staged != null }
     val unstaged = st.files.filter { it.unstaged != null }
     var confirmDiscard by remember { mutableStateOf<FileState?>(null) }
-    if (staged.isEmpty() && unstaged.isEmpty()) Hint("Nothing has changed since the last commit.")
+    var looking by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val inside = st.inner.filter { it.edited }
+    if (inside.isNotEmpty()) Hint("There are changes in ${inside.joinToString { it.path }}. ${if (inside.size == 1) "That is a project of its own" else "Those are projects of their own"} inside this one, and Fonebrew can't commit there yet. To keep them, use Save to a file.")
+    if (staged.isEmpty() && unstaged.isEmpty()) if (inside.isEmpty()) Hint("Nothing has changed since the last commit.") else Unit else Hint("Tap a file to see what changed in it.")
     if (staged.isNotEmpty()) {
         Text("Goes into the next commit", style = MaterialTheme.typography.labelMedium)
         staged.forEach { f ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(f.path + ", " + f.staged!!.name.lowercase().replace('_', ' '), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                ChangedFile(f.path + ", " + f.staged!!.name.lowercase().replace('_', ' '), Modifier.weight(1f)) { looking = f.path to true }
                 WireButton("Leave out", enabled = busy == null, onClick = { c.unstage(listOf(f.path)) })
             }
         }
@@ -328,35 +365,67 @@ private fun ChangesSection(c: ProjectController, st: ProjectStatus?) {
         WireButton("Put all in", enabled = busy == null, onClick = { c.stage(unstaged.map { it.path }) })
         unstaged.forEach { f ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(f.path + if (f.unstaged == Change.UNTRACKED) ", new" else ", ${f.unstaged!!.name.lowercase().replace('_', ' ')}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                ChangedFile(f.path + if (f.unstaged == Change.UNTRACKED) ", new" else ", ${f.unstaged!!.name.lowercase().replace('_', ' ')}", Modifier.weight(1f)) { looking = f.path to false }
                 WireButton("Put in", enabled = busy == null, onClick = { c.stage(listOf(f.path)) })
                 if (f.unstaged != Change.UNTRACKED) WireButton("Discard", enabled = busy == null, onClick = { confirmDiscard = f })
             }
         }
         confirmDiscard?.let { f ->
             AskSheet(
-                "Drop your changes to ${f.path.substringAfterLast('/')}?", "It goes back to how it was at the last commit. This can't be undone.",
+                "Drop your changes to ${f.path.substringAfterLast('/')}?", if (f.staged != null) "It goes back to what you have put in the next commit. This can't be undone." else "It goes back to how it was at the last commit. This can't be undone.",
                 "Drop them", { c.discard(listOf(f.path)); confirmDiscard = null }, { confirmDiscard = null },
+                other = "See what changed" to { looking = f.path to false },
             )
         }
         Spacer(Modifier.height(6.dp))
     }
-    HyleField(message, { message = it }, label = "Commit message", singleLine = false, modifier = Modifier.fillMaxWidth())
+    HyleField(message, { message = it; c.keepCommitWords(project.id, it) }, label = "Commit message", singleLine = false, modifier = Modifier.fillMaxWidth())
     if (c.identity == null) Hint("Commits need your name. Set it under Git access, on the list of projects.")
-    HylePill(if (staged.size == 1) "Commit 1 file" else "Commit ${staged.size} files", enabled = busy == null && staged.isNotEmpty() && message.isNotBlank(), onClick = { c.commit(message); message = "" })
+    HylePill(if (staged.size == 1) "Commit 1 file" else "Commit ${staged.size} files", enabled = busy == null && staged.isNotEmpty() && message.isNotBlank(), onClick = { c.commit(message) })
+    looking?.let { (file, staged) ->
+        val seen by androidx.compose.runtime.produceState<dev.fonebrew.domain.project.SeenChange?>(null, file, staged) { value = c.changeOf(file, staged) }
+        dev.fonebrew.ui.develop.WholePage({ looking = null }) { dev.fonebrew.ui.ide.SeenChangePage(file, seen) { looking = null } }
+    }
+}
+
+/** A changed file by name, which opens its change. */
+@Composable
+private fun ChangedFile(words: String, modifier: Modifier, onLook: () -> Unit) = androidx.compose.foundation.layout.Box(
+    modifier.heightIn(min = 48.dp).clickable(onClickLabel = "See what changed", role = androidx.compose.ui.semantics.Role.Button, onClick = onLook), contentAlignment = Alignment.CenterStart,
+) { Text(words, style = MaterialTheme.typography.bodySmall) }
+
+@Composable
+private fun BranchRow(name: String, actions: @Composable () -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    actions()
 }
 
 @Composable
 private fun BranchesSection(c: ProjectController, b: dev.fonebrew.domain.project.BranchList?, idle: Boolean) {
     if (b == null) { Hint("Reading"); return }
     var name by remember { mutableStateOf("") }
+    var joining by remember { mutableStateOf<String?>(null) }
     Text("On this phone", style = MaterialTheme.typography.labelMedium)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        b.local.forEach { br -> WireButton(br, selected = br == b.current, enabled = idle, onClick = { if (br != b.current) c.checkout(br) }) }
+    b.local.sortedByDescending { it == b.current }.forEach { br ->
+        BranchRow(br) {
+            if (br == b.current) Hint("Open")
+            else {
+                WireButton("Switch to it", enabled = idle, onClick = { c.checkout(br) })
+                if (b.current != null) WireButton("Bring it in", enabled = idle, onClick = { joining = br })
+            }
+        }
+    }
+    joining?.let { br ->
+        AskSheet(
+            "Bring $br into ${b.current}?", "The commits on $br become part of ${b.current}. $br stays as it is. If both changed the same lines, you choose which to keep.",
+            "Bring it in", { c.bringIn(br); joining = null }, { joining = null },
+        )
     }
     if (b.remote.isNotEmpty()) {
         Spacer(Modifier.height(6.dp)); Text("At your Git host, when last asked", style = MaterialTheme.typography.labelMedium)
-        Hint(b.remote.joinToString(", "))
+        b.remote.filter { !it.endsWith("/HEAD") }.forEach { br ->
+            BranchRow(br) { if (br.substringAfter('/') in b.local) Hint("Also here") else WireButton("Open it here", enabled = idle, onClick = { c.openRemote(br) }) }
+        }
     }
     Spacer(Modifier.height(8.dp))
     HyleField(name, { name = it }, label = "New branch from here", modifier = Modifier.fillMaxWidth())

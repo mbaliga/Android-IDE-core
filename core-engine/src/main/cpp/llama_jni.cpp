@@ -118,6 +118,8 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeLoadModel(
     }
 
     auto* h = new FonebrewCtx{model, ctx};
+    // Reading a long prompt works through big batches; without this a stop waits for the one under way.
+    llama_set_abort_callback(ctx, [](void* data) { return static_cast<FonebrewCtx*>(data)->stop.load(); }, h);
     LOGI("model loaded, n_ctx=%u", cp.n_ctx);
     return reinterpret_cast<jlong>(h);
 }
@@ -160,6 +162,9 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
     // multi-byte sequences AND every complete 4-byte character (all emoji).
     jmethodID onToken = env->GetMethodID(sinkClass, "onToken", "([BFF)V");
     jmethodID onDone = env->GetMethodID(sinkClass, "onDone", "()V");
+    // The desktop's sink has no such method: then the end is told without its reason.
+    jmethodID onCut = env->GetMethodID(sinkClass, "onCut", "(Z)V");
+    if (onCut == nullptr) env->ExceptionClear();
     jmethodID onError = env->GetMethodID(sinkClass, "onError", "(Ljava/lang/String;)V");
 
     auto fail = [&](const char* msg) {
@@ -241,7 +246,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         const char* g = env->GetStringUTFChars(grammarText, nullptr);
         grammar = llama_sampler_init_grammar(vocab, g, "root");
         env->ReleaseStringUTFChars(grammarText, g);
-        if (grammar == nullptr) { llama_sampler_free(smpl); fail("the grammar for this answer could not be read"); return; }
+        if (grammar == nullptr) { llama_sampler_free(smpl); fail("The shape asked for this answer couldn't be read."); return; }
     }
     auto freeSamplers = [&]() {
         llama_sampler_free(smpl);
@@ -270,6 +275,9 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
             std::vector<llama_token> cached(llama_n_ctx(h->ctx));
             size_t n_cached = 0;
             if (llama_state_load_file(h->ctx, loadPath, cached.data(), cached.size(), &n_cached)) {
+                // The memory now holds what was in the file, and nothing of the run before it.
+                cached.resize(n_cached);
+                h->held = cached;
                 bool isPrefix = n_cached <= tokens.size();
                 for (size_t k = 0; isPrefix && k < n_cached; ++k) {
                     if (cached[k] != tokens[k]) isPrefix = false;
@@ -283,6 +291,8 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
                 // does a clean full-prefill instead of crashing again.
                 LOGI("session load failed — deleting corrupt file: %s", loadPath);
                 std::remove(loadPath);
+                llama_memory_clear(llama_get_memory(h->ctx), true); // it may have been written over in part
+                h->held.clear();
             }
         }
     }
@@ -300,25 +310,32 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
     if (tokens.size() >= llama_n_ctx(h->ctx)) {
         freeSamplers();
         llama_memory_clear(llama_get_memory(h->ctx), true);
-        fail("this is longer than the model can hold");
+        fail("This is longer than the model can read at once.");
         return;
     }
+
+    // After a stop: what was read whole before it stays, so the next prompt goes on from there.
+    auto keepOnly = [&](size_t n) {
+        if (n > 0 && llama_memory_seq_rm(llama_get_memory(h->ctx), 0, static_cast<llama_pos>(n), -1)) h->held.assign(tokens.begin(), tokens.begin() + static_cast<long>(n));
+        else llama_memory_clear(llama_get_memory(h->ctx), true);
+    };
 
     // Prefill the (remaining) prompt, a batch at a time: llama.cpp ends the whole process when it is given
     // more than n_batch tokens at once.
     const size_t n_batch = llama_n_batch(h->ctx);
     for (size_t at = n_prefilled; at < tokens.size(); at += n_batch) {
         size_t n = std::min(n_batch, tokens.size() - at);
+        const bool read = !h->stop.load() && llama_decode(h->ctx, llama_batch_get_one(tokens.data() + at, static_cast<int>(n))) == 0;
         if (h->stop.load()) {
             freeSamplers();
-            llama_memory_clear(llama_get_memory(h->ctx), true);
+            keepOnly(at);
             env->CallVoidMethod(sink, onDone);
             return;
         }
-        if (llama_decode(h->ctx, llama_batch_get_one(tokens.data() + at, static_cast<int>(n))) != 0) {
+        if (!read) {
             freeSamplers();
             llama_memory_clear(llama_get_memory(h->ctx), true);
-            fail("decode failed on prompt (context may be too small)");
+            fail("The model couldn't read this. Try again, or pick another one.");
             return;
         }
     }
@@ -341,14 +358,15 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
     };
 
     std::vector<llama_token_data> candidates;
+    enum { ENDED, LONGEST, FULL } how = LONGEST; // what the loop running out by itself means
     for (int produced = 0; produced < maxTokens; ++produced) {
-        if (h->stop.load()) break;
-        if (allTokens.size() >= llama_n_ctx(h->ctx)) break; // full: end here rather than fail
+        if (h->stop.load()) { how = ENDED; break; }
+        if (allTokens.size() >= llama_n_ctx(h->ctx)) { how = FULL; break; } // end here rather than fail
 
         float* logits = llama_get_logits_ith(h->ctx, -1);
         if (logits == nullptr) {
             freeSamplers();
-            fail("logits not available after decode");
+            fail("The model stopped in the middle. Try again.");
             return;
         }
 
@@ -383,7 +401,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
             llama_sampler_accept(grammar, id);
         }
         llama_sampler_accept(smpl, id);
-        if (llama_vocab_is_eog(vocab, id)) break;
+        if (llama_vocab_is_eog(vocab, id)) { how = ENDED; break; }
 
         double p_id = std::exp(static_cast<double>(logits[id]) - maxl) / sum;
         float logprob = static_cast<float>(std::log(p_id > 0.0 ? p_id : 1e-12));
@@ -393,16 +411,25 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         if (boundary > 0) {
             bool delivered = emitChunk(pending.data(), boundary, logprob, static_cast<jfloat>(entropy));
             pending.erase(0, boundary);
-            if (!delivered) break; // collector gone — stop like a user cancel
+            if (!delivered) { how = ENDED; break; } // collector gone — stop like a user cancel
         }
 
         // Feed the sampled token back in.
         allTokens.push_back(id);
         llama_batch next = llama_batch_get_one(&id, 1);
         if (llama_decode(h->ctx, next) != 0) {
+            if (h->stop.load()) { // stopped inside this word: it isn't in what the context holds
+                allTokens.pop_back();
+                if (!llama_memory_seq_rm(llama_get_memory(h->ctx), 0, static_cast<llama_pos>(allTokens.size()), -1)) {
+                    llama_memory_clear(llama_get_memory(h->ctx), true);
+                    allTokens.clear();
+                }
+                how = ENDED;
+                break;
+            }
             freeSamplers();
             llama_memory_clear(llama_get_memory(h->ctx), true);
-            fail("decode failed during generation");
+            fail("The model stopped in the middle. Try again.");
             return;
         }
     }
@@ -419,7 +446,8 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
     // Snapshot the KV/session so a future branch from here can resume (§8.3).
     // Write to a .tmp file first, then rename — atomically so an interrupted
     // save never leaves a partial file that crashes llama_state_load_file.
-    if (sessionSavePath) {
+    // Not after a stop: it can take seconds, and someone is waiting for the stop.
+    if (sessionSavePath && !h->stop.load()) {
         const char* savePath = env->GetStringUTFChars(sessionSavePath, nullptr);
         if (savePath && savePath[0] != '\0') {
             std::string tmpPath = std::string(savePath) + ".tmp";
@@ -434,6 +462,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         env->ReleaseStringUTFChars(sessionSavePath, savePath);
     }
 
+    if (how != ENDED && onCut != nullptr) env->CallVoidMethod(sink, onCut, static_cast<jboolean>(how == FULL));
     env->CallVoidMethod(sink, onDone);
 }
 

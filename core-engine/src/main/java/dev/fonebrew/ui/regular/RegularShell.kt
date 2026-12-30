@@ -117,6 +117,7 @@ fun RegularShell() {
         val route = container.widgetRoutes.consume() ?: return@LaunchedEffect
         showTree = false
         showLoops = false
+        searchOpen = false
         when (route.destination) {
             WidgetDestination.NEW_CHAT -> {
                 chatViewModel.newChat()
@@ -150,6 +151,12 @@ fun RegularShell() {
                 destination = RegularDestination.SETTINGS
             }
         }
+    }
+
+    // Something shared from another app lands in the chat's box.
+    val intake by chatViewModel.intake.collectAsState()
+    LaunchedEffect(intake) {
+        if (intake != null) { searchOpen = false; showTree = false; showLoops = false; destination = RegularDestination.CHAT }
     }
 
     // Back precedence is decided by RegularShellPresenter.backAction (JVM-tested); one
@@ -299,8 +306,8 @@ fun RegularShell() {
             SearchOverlay(
                 viewModel = searchViewModel,
                 onOpenConversation = { rootId, findText ->
-                    chatViewModel.openConversation(rootId)
-                    pendingFind = findText.takeIf { it.isNotBlank() }
+                    // While an answer is being written its chat stays open, and so there is nothing to find in it.
+                    if (chatViewModel.openConversation(rootId, words = findText)) pendingFind = findText.takeIf { it.isNotBlank() }
                     searchOpen = false
                     showTree = false
                     showLoops = false

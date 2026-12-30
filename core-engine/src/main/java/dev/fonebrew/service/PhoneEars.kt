@@ -37,7 +37,7 @@ class PhoneEars(private val context: Context, private val onLevel: (Float) -> Un
                     // Ending with nothing recognised, after words were already showing, keeps the words.
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> heard.finished(latest)
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> heard.failed(VoiceProblem.NO_MICROPHONE)
-                    LANGUAGE_NOT_SUPPORTED, LANGUAGE_UNAVAILABLE -> heard.failed(VoiceProblem.LANGUAGE_MISSING)
+                    in NO_LANGUAGE -> heard.failed(VoiceProblem.LANGUAGE_MISSING)
                     else -> heard.failed(VoiceProblem.HEARING)
                 }
             }
@@ -63,6 +63,8 @@ class PhoneEars(private val context: Context, private val onLevel: (Float) -> Un
         // Named constants for these arrived in a later platform version than the oldest one supported.
         private const val LANGUAGE_NOT_SUPPORTED = 12
         private const val LANGUAGE_UNAVAILABLE = 13
+        /** The errors that mean the phone hasn't got its offline language. */
+        val NO_LANGUAGE = setOf(LANGUAGE_NOT_SUPPORTED, LANGUAGE_UNAVAILABLE)
 
         fun isAvailable(context: Context): Boolean = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 

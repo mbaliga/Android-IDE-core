@@ -71,6 +71,40 @@ class TermuxProbeTest {
         assertNull(r.architecture); assertNull(r.freeBytes); assertTrue(r.versions.isEmpty())
     }
 
+    @Test fun `output spool shows every byte once around each border, and always the real end`() {
+        val line = "0123456789abcdefghijklmnopqrstuvwxyz"
+        for (n in listOf(0, 1, 99, 100, 101, 150, 199, 200)) for (step in listOf(1, 7, 100, 1000)) {
+            val all = String(CharArray(n) { line[it % line.length] })
+            val s = OutputSpool(headLimit = 100, tailLimit = 100)
+            all.toByteArray().toList().chunked(step).forEach { s.append(it.toByteArray()) }
+            assertEquals("$n in pieces of $step", all, s.excerpt(1000)); assertEquals(0L, s.omittedBytes)
+        }
+        val s = OutputSpool(headLimit = 100, tailLimit = 100); s.append(ByteArray(201) { line[it % line.length].code.toByte() })
+        assertTrue(s.excerpt(1000).contains("[… 1 bytes omitted …]"))
+        for ((head, tail) in listOf(100 to 40, 40 to 100, 100 to 0)) for (n in listOf(39, 41, 99, 101, 139, 140)) {
+            val all = String(CharArray(n) { line[it % line.length] })
+            val o = OutputSpool(headLimit = head, tailLimit = tail).also { it.append(all.toByteArray()) }
+            if (o.omittedBytes == 0L) assertEquals("$n in $head and $tail", all, o.excerpt(1000)) else assertTrue(o.excerpt(1000).startsWith(all.take(head)) && o.excerpt(1000).endsWith(all.takeLast(tail)))
+        }
+        val real = OutputSpool(); val log = (1..2500).joinToString("\n") { "line number $it" } + "\nBUILD FAILED"
+        assertTrue(log.length in 33_000..65_000)
+        real.append(log.toByteArray()); assertTrue(real.excerpt().endsWith("\nBUILD FAILED")); assertEquals(log, real.excerpt(100_000))
+    }
+
+    @Test fun `a letter of several bytes is whole across the border, and left out whole at a cut`() {
+        for (letter in listOf("é", "क", "😀")) for (before in 0..4) for (count in listOf(20, 60, 101)) {
+            val all = "x".repeat(before) + letter.repeat(count) + "end"
+            val s = OutputSpool(headLimit = 100, tailLimit = 100); all.toByteArray().forEach { s.append(byteArrayOf(it)) }
+            val ex = s.excerpt(1000)
+            assertFalse("$letter $before $count", ex.contains('\uFFFD')); assertTrue(ex.endsWith("end"))
+            if (s.omittedBytes == 0L) assertEquals(all, ex) else {
+                val (first, rest) = ex.split("\n[… "); val (gone, last) = rest.split(" bytes omitted …]\n")
+                assertEquals("what it says is missing is what is missing", all.toByteArray().size, first.toByteArray().size + gone.toInt() + last.toByteArray().size)
+            }
+            for (max in 60..63) assertFalse(s.excerpt(max).let { e -> e.indices.any { i -> e[i].isHighSurrogate() && e.getOrNull(i + 1)?.isLowSurrogate() != true || e[i].isLowSurrogate() && e.getOrNull(i - 1)?.isHighSurrogate() != true } })
+        }
+    }
+
     @Test fun `output spool memory is bounded however much is written and excerpts keep head and tail`() {
         val spill = java.io.ByteArrayOutputStream()
         val s = OutputSpool(headLimit = 100, tailLimit = 100, spill = spill, spillLimit = 5_000)

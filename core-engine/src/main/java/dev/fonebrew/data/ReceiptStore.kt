@@ -3,8 +3,10 @@ package dev.fonebrew.data
 import dev.fonebrew.contracts.common.ContractEnvelope
 import dev.fonebrew.data.dao.ReceiptDao
 import dev.fonebrew.data.entity.ReceiptEntity
+import dev.fonebrew.domain.backup.ShortenedChat
 import dev.fonebrew.domain.contracts.EnvelopeCodec
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
@@ -67,4 +69,17 @@ class ReceiptStore(private val dao: ReceiptDao) {
     /** Every receipt recorded for one durable object, oldest first. */
     fun forObjectId(objectId: String): Flow<List<Pair<ReceiptEntity, JSONObject>>> =
         dao.forObjectId(objectId).map { rows -> rows.map { it to JSONObject(it.payloadJson) } }
+
+    /** What chats were shortened to, for a copy. The other receipts are this phone's own record of what ran on it. */
+    suspend fun shortenedChats(): List<ShortenedChat> =
+        dao.all().first().filter { it.receiptKind == SHORTENED }.map { ShortenedChat(it.objectId, it.schemaVersion, it.producerName, it.createdAtUtcMillis, it.payloadJson) }
+
+    /** Adds what a copy brought. Only what isn't here yet may be in [list]. */
+    suspend fun bringIn(list: List<ShortenedChat>) =
+        dao.insertAll(list.map { ReceiptEntity(receiptKind = SHORTENED, objectId = it.objectId, idempotencyKey = null, schemaVersion = it.schemaVersion, producerName = it.producer, createdAtUtcMillis = it.at, payloadJson = it.payload) })
+
+    companion object {
+        /** The kind of receipt a shortened chat leaves. */
+        const val SHORTENED = "compaction-run"
+    }
 }

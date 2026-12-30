@@ -59,13 +59,15 @@ class SearchRepository(
         val projects = sessionStore.conversationProjects.value
         val ledgerByConversation = ledgerStore.entries().first().groupBy { it.chatId }
         val markersByRoot = threadMarkerStore.markers.first().groupBy { it.rootId }
-        val rows = SearchProjector.project(tree, starred, archived, projects, ledgerByConversation, markersByRoot)
+        val rows = SearchProjector.project(tree, starred, archived, projects, ledgerByConversation, markersByRoot, sessionStore.conversationTitles.value)
         SearchIndexer.reindex(database, rows, nowMillis)
         // LoopStore/TaskStore need no chunked backfill (see SearchIndexer's KDoc on syncLoops/
         // syncTasks) — sync() alone already backfills an empty index in one pass.
         SearchIndexer.syncLoops(database, LoopSearchProjector.project(loopStore.loops.value), nowMillis)
         SearchIndexer.syncTasks(database, TaskSearchProjector.project(taskStore.tasks.first()), nowMillis)
     }
+
+    private suspend fun <T> orLater(work: suspend () -> T): T? = try { work() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
 
     /**
      * Backfills once, then keeps indexing for as long as the calling coroutine lives (WP17).
@@ -91,8 +93,9 @@ class SearchRepository(
     ): Nothing = withContext(Dispatchers.IO) {
         // Finish any interrupted cold-start backfill first: reindex() is the chunked, resumable
         // path, and it short-circuits cheaply when the corpus is already fully processed.
-        reindexAll(nowMillis())
-        onIndexed(database.searchQueries.countProjections().executeAsOne())
+        // On a full phone the index stays as it is, and the next change tries again. It never ends the app.
+        orLater { reindexAll(nowMillis()) }
+        onIndexed(orLater { database.searchQueries.countProjections().executeAsOne() } ?: 0L)
 
         // kotlinx.coroutines' typed `combine` tops out at 5 flows; nested rather than switching to
         // the untyped vararg form (which would trade this file's compile-time column safety for a
@@ -106,10 +109,11 @@ class SearchRepository(
                 ledgerStore.entries(),
             ) { tree, starred, archived, projects, ledger -> ProjectionInputs(tree, starred, archived, projects, ledger) },
             threadMarkerStore.markers,
-        ) { inputs, markers ->
+            sessionStore.conversationTitles,
+        ) { inputs, markers, names ->
             SearchProjector.project(
                 inputs.tree, inputs.starred, inputs.archived, inputs.projects,
-                inputs.ledger.groupBy { it.chatId }, markers.groupBy { it.rootId },
+                inputs.ledger.groupBy { it.chatId }, markers.groupBy { it.rootId }, names,
             )
         }
         // LoopStore/TaskStore each project independently of the conversation tree, so their own
@@ -120,7 +124,7 @@ class SearchRepository(
 
         combine(convRows, loopRows, taskRows) { conv, loop, task -> Triple(conv, loop, task) }
             .debounce(DEBOUNCE_MS)
-            .collect { (conv, loop, task) ->
+            .collect { (conv, loop, task) -> orLater {
                 val now = nowMillis()
                 val convResult = SearchIndexer.sync(database, conv, now)
                 val loopResult = SearchIndexer.syncLoops(database, loop, now)
@@ -128,7 +132,7 @@ class SearchRepository(
                 if (!convResult.isNoOp || !loopResult.isNoOp || !taskResult.isNoOp) {
                     onIndexed(database.searchQueries.countProjections().executeAsOne())
                 }
-            }
+            } }
 
         error("keepIndexFresh collects forever; reaching here means the source flow completed")
     }

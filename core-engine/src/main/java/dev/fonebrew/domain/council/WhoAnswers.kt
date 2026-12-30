@@ -18,7 +18,7 @@ enum class WhoAnswers {
         fun line(voicesOn: List<String>, everyModel: Boolean, models: Int, model: String?): String {
             val alone = model ?: "The model you choose"
             return when (from(voicesOn.size, everyModel, models)) {
-                MODELS -> if (models == 2) "Both of your models answer, one after the other." else "All $models of your models answer, one after another."
+                MODELS -> if (models == 2) "Two models answer, one after the other." else "$models models answer, one after another."
                 VOICES -> "${names(voicesOn)} answer, one after ${if (voicesOn.size == 2) "the other" else "another"}."
                 ONE -> if (voicesOn.size == 1) "$alone answers alone until a second voice is on." else "$alone answers."
             }

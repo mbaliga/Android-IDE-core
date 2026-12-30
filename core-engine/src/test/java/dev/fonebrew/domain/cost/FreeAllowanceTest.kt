@@ -47,6 +47,10 @@ class FreeAllowanceTest {
         assertTrue(FreeAllowance.turnedAway("Cloud request failed: 429 {\"error\":\"slow down\"}"))
         assertTrue(FreeAllowance.turnedAway("Cloud stream error: RESOURCE_EXHAUSTED: quota"))
         assertFalse(FreeAllowance.turnedAway("Cloud request failed: 500 oops 14290"))
+        // As a person reads them now.
+        assertTrue(FreeAllowance.turnedAway(dev.fonebrew.domain.net.Trouble.answered("Groq", 429, "slow down")))
+        assertTrue(FreeAllowance.turnedAway("Gemini stopped before the end (RESOURCE_EXHAUSTED). It said: Try again later."))
+        assertFalse(FreeAllowance.turnedAway(dev.fonebrew.domain.net.Trouble.answered("Groq", 503)))
         assertFalse(FreeAllowance.turnedAway(null))
     }
 }

@@ -39,6 +39,13 @@ class GuardedLauncherTest {
     private val counting = object : ExecutionProvider by real {
         override suspend fun prepare(request: ExecutionRequest): PreparedExecution { prepared += request; return real.prepare(request) }
     }
+    @Test fun `a machine that can't be reached is an answer, not an exception`() = runBlocking<Unit> {
+        grants.add(RunGrants.defaultGrantFor(RunTarget.Local, "user.local", Instant.now()))
+        val off = object : ExecutionProvider by real { override suspend fun start(prepared: PreparedExecution): dev.fonebrew.contracts.execution.ExecutionHandle = throw java.net.ConnectException("Connection refused") }
+        val l = GuardedLauncher(LaunchAuthority { id, t, _ -> engine.evaluate(id, "user.local", t.capabilityId, ResourceScope(ResourceKind.EXECUTION_TARGET, t.targetId), RunGrants.PURPOSE) }, ProviderResolver { off }, ReceiptSink { })
+        assertTrue(l.launch(LaunchRequest(LaunchSource.RUN_PANEL, RunTarget.Local, "true")) is Launch.Unavailable)
+    }
+
     private val launcher = GuardedLauncher(
         authority = LaunchAuthority { id, target, source ->
             seen += id

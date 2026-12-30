@@ -107,6 +107,33 @@ class WorkspaceMirrorTest {
         assertFalse(File(project(), "a.txt").exists()); assertEquals("b-edited", File(project(), "b.txt").readText())
     }
 
+    @Test fun `a folder deleted as a whole goes, and a link that took a file's place does not count as deleted`() {
+        put("old/deep/a.txt", "a"); put("old/b.txt", "b"); put("keep/mine.txt", "m"); put("keep/gone.txt", "g"); put("linked.txt", "l")
+        val m = up()
+        File(m.scratchDir, "old").deleteRecursively(); File(m.scratchDir, "keep/gone.txt").delete()
+        java.nio.file.Files.delete(File(m.scratchDir, "linked.txt").toPath()); java.nio.file.Files.createSymbolicLink(File(m.scratchDir, "linked.txt").toPath(), java.nio.file.Paths.get("nowhere"))
+        val r = back(m, WorkspaceMirror.WriteBackPolicy(applyDeletes = true))
+        assertEquals(setOf("old/deep/a.txt", "old/b.txt", "keep/gone.txt"), r.deleted.toSet())
+        assertFalse(File(project(), "old").exists()); assertTrue(File(project(), "keep/mine.txt").exists()); assertTrue(File(project(), "linked.txt").exists())
+    }
+
+    @Test fun `nothing is deleted while something new could not come back`() {
+        put("before.bin", "x".repeat(50)); val m = up()
+        File(m.scratchDir, "before.bin").delete(); File(m.scratchDir, "after.bin").writeText("x".repeat(3000))
+        val r = back(m, WorkspaceMirror.WriteBackPolicy(applyDeletes = true, maxFileBytes = 1000))
+        assertTrue(r.deleted.isEmpty()); assertTrue(File(project(), "before.bin").exists())
+        assertEquals(setOf("after.bin", "before.bin"), r.skipped.map { it.path }.toSet())
+    }
+
+    @Test fun `a list of files longer than one answer from Termux still comes back whole`() {
+        repeat(120) { put("a/rather/long/way/down/file-number-$it.txt", "$it") }
+        val m = up()
+        File(m.scratchDir, "a/rather/long/way/down/file-number-7.txt").delete(); File(m.scratchDir, "a/rather/long/way/down/file-number-119.txt").writeText("new")
+        assertEquals(listOf("a/rather/long/way/down/file-number-119.txt", "a/rather/long/way/down/file-number-7.txt"), runBlocking { mirror.changed(m) })
+        val r = back(m, WorkspaceMirror.WriteBackPolicy(applyDeletes = true))
+        assertEquals(listOf(1, 1, 0), listOf(r.updated.size, r.deleted.size, r.skipped.size))
+    }
+
     @Test fun `new files never overwrite and size limits skip rather than truncate`() {
         val m = up()
         File(m.scratchDir, "new.txt").writeText("from run"); File(m.scratchDir, "big.bin").writeBytes(ByteArray(3000))
@@ -125,6 +152,23 @@ class WorkspaceMirrorTest {
         assertTrue(runBlocking { mirror.collectGarbage(60) })
         assertTrue("the live run's scratch survives", File(live.scratchDir).exists()); assertFalse("the abandoned one is removed", File(stale.scratchDir).exists())
         assertTrue(runBlocking { mirror.discard(live.runId) }); assertFalse(File(live.scratchDir).exists())
+    }
+
+    @Test fun `what an abandoned run had installed goes back to its project before its copy is removed`() {
+        put("package.json", "{}")
+        val m = up(); File(m.scratchDir, "node_modules/a").mkdirs()
+        File(m.scratchDir, ".lease").setLastModified(System.currentTimeMillis() - 3 * 3600_000L)
+        assertTrue(runBlocking { mirror.collectGarbage(60) }); assertFalse(File(m.scratchDir).exists())
+        val next = up()
+        assertEquals(setOf("node_modules"), next.brought); assertTrue(File(next.scratchDir, "node_modules/a").isDirectory)
+    }
+
+    @Test fun `nothing people read speaks of mirrors or directories`() {
+        for (i in 1..3) put("f$i.txt", "x")
+        for (l in listOf(WorkspaceMirror.Limits(maxFiles = 2), WorkspaceMirror.Limits(maxTotalBytes = 1))) {
+            val e = org.junit.Assert.assertThrows(WorkspaceMirror.MirrorException::class.java) { runBlocking { WorkspaceMirror(transport, home = home.path, limits = l).upload(ws) } }
+            assertFalse(e.message, Regex("mirror|director|dependenc|exclude").containsMatchIn(e.message!!))
+        }
     }
 
     @Test fun `unreachable Termux is a clear error not a partial mirror`() {

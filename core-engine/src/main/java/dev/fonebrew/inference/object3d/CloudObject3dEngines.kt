@@ -1,17 +1,21 @@
 package dev.fonebrew.inference.object3d
 
+import dev.fonebrew.domain.cloud.words
+import dev.fonebrew.domain.net.Trouble
+import dev.fonebrew.domain.net.reaching
 import dev.fonebrew.domain.object3d.CloudObject3dContracts
 import dev.fonebrew.domain.object3d.DownloadUrlValidation
 import dev.fonebrew.domain.object3d.Object3dCloudProvider
 import dev.fonebrew.domain.object3d.Object3dHttpRequest
-import dev.fonebrew.domain.object3d.Object3dJobMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 private val httpJson = "application/json; charset=utf-8".toMediaType()
@@ -25,6 +29,13 @@ private val object3dClient: OkHttpClient = OkHttpClient.Builder()
  *  coroutine forever (~10 minutes total at this interval/count). */
 private const val POLL_INTERVAL_MS = 4_000L
 private const val MAX_POLLS = 150
+/** A lost connection is waited out for about a minute and a half. */
+private const val MISSES = 20
+
+/** The service has the job, and it may be paid for: the object isn't lost, only not here yet. */
+class StillBeingMade(message: String) : IllegalStateException(message)
+
+private class Answered(val code: Int, message: String) : IllegalStateException(message)
 
 /**
  * docs/design/objects-3d.md §5's provider-generic seam: create (text-to-3D or image-to-3D) ->
@@ -48,7 +59,10 @@ interface CloudObject3dEngine {
     val provider: Object3dCloudProvider
 
     /** Text-to-3D: create -> poll -> download. Returns the downloaded GLB bytes. */
-    suspend fun textTo3d(prompt: String, artStyle: String? = null): ByteArray
+    suspend fun textTo3d(prompt: String, started: (jobId: String) -> Unit = {}): ByteArray
+
+    /** Goes on with one the service is making already. Costs nothing more. */
+    suspend fun carryOn(jobId: String): ByteArray
 
     /** Image-to-3D: same lifecycle, from a source image (URL or `data:` URI). */
     suspend fun imageTo3d(imageUrlOrDataUri: String): ByteArray
@@ -67,9 +81,10 @@ internal interface CloudObject3dResponses {
 }
 
 /**
- * Meshy's Text-to-3D/Image-to-3D API (v2): create returns `{"result": "<job-id>"}`; poll returns
- * `{"id":..., "status": "PENDING"|"IN_PROGRESS"|"SUCCEEDED"|"FAILED"|"EXPIRED",
- * "model_urls": {"glb": "https://...", ...}, "task_error": {"message": "..."}}`. Best-effort per
+ * Meshy's tasks (v2): create returns `{"id": ..., "result": "<job-id>"}`; `/tasks/{id}` returns
+ * `{"id":..., "status": "PENDING"|"IN_PROGRESS"|"SUCCEEDED"|"FAILED"|"CANCELED",
+ * "output": {"model_urls": {"glb": "https://..."}}, "task_error": {"message": "..."}}`. Before
+ * March 2027 `model_urls` could stand outside `output`, so it is read there too. Best-effort per
  * this file's own class KDoc — field names read defensively (a couple of plausible fallbacks)
  * rather than asserting one exact shape, so a minor vendor drift degrades to an honest "no
  * download URL" error instead of a crash.
@@ -79,14 +94,14 @@ internal object MeshyResponses : CloudObject3dResponses {
         createResponse.optNonBlank("result") ?: createResponse.optNonBlank("id") ?: createResponse.optNonBlank("task_id")
 
     override fun status(pollResponse: JSONObject): PollStatus =
-        when (pollResponse.optString("status").uppercase()) {
+        when (pollResponse.words("status").uppercase()) {
             "SUCCEEDED", "SUCCESS", "COMPLETE", "COMPLETED" -> PollStatus.DONE
             "FAILED", "ERROR", "EXPIRED", "CANCELED", "CANCELLED" -> PollStatus.FAILED
             else -> PollStatus.PENDING
         }
 
     override fun downloadUrl(pollResponse: JSONObject): String? {
-        val urls = pollResponse.optJSONObject("model_urls")
+        val urls = pollResponse.optJSONObject("output")?.optJSONObject("model_urls") ?: pollResponse.optJSONObject("model_urls")
         return urls?.optNonBlank("glb") ?: pollResponse.optNonBlank("model_url") ?: pollResponse.optNonBlank("downloadUrl")
     }
 
@@ -95,10 +110,10 @@ internal object MeshyResponses : CloudObject3dResponses {
 }
 
 /**
- * Tripo's Text-to-3D/Image-to-3D API (v2): both create and poll responses nest their payload
+ * Tripo's tasks (v3): both create and poll responses nest their payload
  * under `"data"` — create: `{"code":0,"data":{"task_id":"..."}}`; poll:
- * `{"code":0,"data":{"task_id":..., "status": "queued"|"running"|"success"|"failed",
- * "output": {"pbr_model": "https://...", "model": "https://..."}}}`. Same best-effort/defensive
+ * `{"code":0,"data":{"task_id":..., "status": "queued"|"running"|"success"|"failed"|"cancelled",
+ * "output": {"model_url": "https://..."}, "error_message": "..."}}`. The names its older answers had are read too. Same best-effort/defensive
  * reading discipline as [MeshyResponses] — see this file's class KDoc.
  */
 internal object TripoResponses : CloudObject3dResponses {
@@ -107,9 +122,9 @@ internal object TripoResponses : CloudObject3dResponses {
 
     override fun status(pollResponse: JSONObject): PollStatus {
         val data = pollResponse.optJSONObject("data") ?: pollResponse
-        return when (data.optString("status").lowercase()) {
+        return when (data.words("status").lowercase()) {
             "success", "succeeded", "completed" -> PollStatus.DONE
-            "failed", "error", "cancelled", "canceled", "banned" -> PollStatus.FAILED
+            "failed", "error", "cancelled", "canceled", "banned", "expired" -> PollStatus.FAILED
             else -> PollStatus.PENDING
         }
     }
@@ -117,16 +132,16 @@ internal object TripoResponses : CloudObject3dResponses {
     override fun downloadUrl(pollResponse: JSONObject): String? {
         val data = pollResponse.optJSONObject("data") ?: pollResponse
         val output = data.optJSONObject("output")
-        return output?.optNonBlank("pbr_model") ?: output?.optNonBlank("model") ?: data.optNonBlank("model_url")
+        return listOf("model_url", "pbr_model", "model", "base_model").firstNotNullOfOrNull { output?.optNonBlank(it) }
     }
 
     override fun error(pollResponse: JSONObject): String? {
         val data = pollResponse.optJSONObject("data") ?: pollResponse
-        return data.optNonBlank("error") ?: pollResponse.optNonBlank("message")
+        return data.optNonBlank("error_message") ?: data.optNonBlank("error") ?: pollResponse.optNonBlank("message")
     }
 }
 
-private fun JSONObject.optNonBlank(key: String): String? = optString(key, "").ifBlank { null }
+private fun JSONObject.optNonBlank(key: String): String? = words(key).ifBlank { null }
 
 /** Shared create/poll/download lifecycle (§5). Provider-specific only in [responses] and the
  *  request builders it calls into via [CloudObject3dContracts]. */
@@ -142,42 +157,70 @@ private class GenericCloudObject3dEngine(
     private val baseUrlOverride: String? = null,
 ) : CloudObject3dEngine {
 
-    override suspend fun textTo3d(prompt: String, artStyle: String?): ByteArray = withContext(Dispatchers.IO) {
-        runLifecycle(CloudObject3dContracts.textTo3dCreate(provider, apiKey, prompt, artStyle), Object3dJobMode.TEXT_TO_3D)
+    override suspend fun textTo3d(prompt: String, started: (jobId: String) -> Unit): ByteArray = withContext(Dispatchers.IO) {
+        CloudObject3dContracts.tooLong(provider, prompt)?.let { error(it) }
+        runLifecycle(CloudObject3dContracts.textTo3dCreate(provider, apiKey, prompt), started)
     }
 
     override suspend fun imageTo3d(imageUrlOrDataUri: String): ByteArray = withContext(Dispatchers.IO) {
-        runLifecycle(CloudObject3dContracts.imageTo3dCreate(provider, apiKey, imageUrlOrDataUri), Object3dJobMode.IMAGE_TO_3D)
+        runLifecycle(CloudObject3dContracts.imageTo3dCreate(provider, apiKey, imageUrlOrDataUri)) {}
     }
 
-    private fun runLifecycle(createRequest: Object3dHttpRequest, mode: Object3dJobMode): ByteArray {
-        val createBody = execute(createRequest)
-        val providerJobId = responses.providerJobId(createBody)
-            ?: error("${provider.label}: create response carried no job id")
+    override suspend fun carryOn(jobId: String): ByteArray = withContext(Dispatchers.IO) { wait(jobId) }
 
+    private suspend fun runLifecycle(createRequest: Object3dHttpRequest, started: (jobId: String) -> Unit): ByteArray {
+        val createBody = dev.fonebrew.domain.net.paidFor(provider.label) { execute(createRequest) }
+        val providerJobId = responses.providerJobId(createBody)
+            ?: error("${provider.label} didn't start it. Try again.")
+        started(providerJobId)
+        return wait(providerJobId)
+    }
+
+    private suspend fun wait(jobId: String): ByteArray {
+        var missed = 0
         repeat(MAX_POLLS) {
-            val pollBody = execute(CloudObject3dContracts.pollJob(provider, apiKey, providerJobId, mode))
+            val pollBody = try {
+                look(jobId).also { missed = 0 }
+            } catch (e: Exception) {
+                if (!passing(e)) throw e
+                if (++missed > MISSES) throw StillBeingMade("${provider.label} can't be reached. It goes on making your object. Fonebrew looks again when you come back to this chat screen, and that costs nothing.")
+                delay(POLL_INTERVAL_MS)
+                return@repeat
+            }
             when (responses.status(pollBody)) {
                 PollStatus.DONE -> {
                     val url = responses.downloadUrl(pollBody)
-                        ?: error("${provider.label}: job reported done with no download URL")
-                    return download(url)
+                        ?: error("${provider.label} says it is done, but sent no object. Look at your account there.")
+                    return try { download(url) } catch (e: Exception) {
+                        if (passing(e)) throw StillBeingMade("Your object is made, but it couldn't be fetched. Fonebrew looks again when you come back to this chat screen, and that costs nothing.")
+                        throw e
+                    }
                 }
-                PollStatus.FAILED -> error("${provider.label} job failed: ${responses.error(pollBody) ?: "no error detail"}")
-                PollStatus.PENDING -> Thread.sleep(POLL_INTERVAL_MS)
+                PollStatus.FAILED -> error("${provider.label} couldn't make it." + responses.error(pollBody)?.let { " It said: ${it.trimEnd('.')}." }.orEmpty())
+                PollStatus.PENDING -> delay(POLL_INTERVAL_MS)
             }
         }
-        error("${provider.label}: job did not complete after $MAX_POLLS polls")
+        throw StillBeingMade("${provider.label} is still making it. Fonebrew looks again when you come back to this chat screen, and that costs nothing.")
     }
+
+    private fun look(jobId: String): JSONObject = try {
+        execute(CloudObject3dContracts.pollJob(provider, apiKey, jobId))
+    } catch (e: Answered) {
+        val older = if (e.code == 404) CloudObject3dContracts.olderPoll(provider, apiKey, jobId) else null
+        execute(older ?: throw e)
+    }
+
+    /** Whether asking again later may go better. */
+    private fun passing(e: Exception): Boolean = e is IOException || (e is Answered && (e.code >= 500 || e.code == 429 || e.code == 408))
 
     private fun download(url: String): ByteArray {
         when (val validation = CloudObject3dContracts.validateDownloadUrl(provider, url)) {
-            is DownloadUrlValidation.Refused -> error("${provider.label}: refusing download — ${validation.reason}")
+            is DownloadUrlValidation.Refused -> error("${provider.label} pointed somewhere Fonebrew doesn't download from, so nothing was fetched.")
             is DownloadUrlValidation.Allowed -> Unit
         }
-        object3dClient.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
-            if (!resp.isSuccessful) error("${provider.label}: download HTTP ${resp.code}")
-            return resp.body?.bytes() ?: error("${provider.label}: empty download body")
+        reaching { object3dClient.newCall(Request.Builder().url(url).get().build()).execute() }.use { resp ->
+            if (!resp.isSuccessful) throw Answered(resp.code, "The object couldn't be fetched. " + Trouble.answered(provider.label, resp.code))
+            return resp.body?.bytes() ?: error("${provider.label} sent an empty file. Try again.")
         }
     }
 
@@ -186,11 +229,11 @@ private class GenericCloudObject3dEngine(
         req.headers.forEach { (k, v) -> builder.header(k, v) }
         val body = req.body
         builder.method(req.method, if (body != null) body.toRequestBody(httpJson) else null)
-        object3dClient.newCall(builder.build()).execute().use { resp ->
+        reaching { object3dClient.newCall(builder.build()).execute() }.use { resp ->
             val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("${provider.label} ${resp.code}: ${text.take(300)}")
+            if (!resp.isSuccessful) throw Answered(resp.code, Trouble.answered(provider.label, resp.code, Trouble.reasonIn(text)))
             return runCatching { JSONObject(text) }.getOrElse {
-                error("${provider.label}: non-JSON response — ${text.take(200)}")
+                error("${provider.label} gave an answer Fonebrew can't use. Try again.")
             }
         }
     }

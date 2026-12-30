@@ -131,6 +131,12 @@ class TerminalSessionManager(
         return CloseResult.Closed
     }
 
+    /** Whether something runs in [id] that closing it would end, or that can't be told. */
+    fun needsYes(id: Int): Boolean {
+        session(id)?.refreshForeground() ?: return false
+        return synchronized(lock) { registry.closeDecision(id) }.let { it is CloseDecision.ConfirmBusy || it is CloseDecision.ConfirmUnknown }
+    }
+
     /** Explicit user action (the notification's Close-all): no per-session confirmation. */
     fun closeAll() {
         for (info in sessions.value) close(info.id, confirmed = true)

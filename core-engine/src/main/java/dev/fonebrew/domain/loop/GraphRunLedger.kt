@@ -20,7 +20,7 @@ import dev.fonebrew.domain.ledger.Tier
  *
  * **Closing the loop-run dollar hole:** a cloud step (`tier == Tier.CLOUD`, i.e.
  * `!step.estimated` — a provider-authoritative count) is priced through the exact same
- * [PricingBook] path a chat turn uses (`ChatViewModel`'s `usage.toAdviceCost(pricingStore.book
+ * [PricingBook] path a chat turn uses (`ChatViewModel`'s `till.take(usage, pricingStore.book
  * .value.priceFor(engine.tokenizerId))`) — see [pricingBook] / [resolveTokenizerId]. An
  * on-device step is never priced (real cost is 0 — the sovereignty record), and a cloud step
  * whose model can't be resolved to a tokenizer id still never *invents* a number: falling
@@ -48,8 +48,9 @@ object GraphRunLedger {
          *  resolution just prices by the raw step model string, which only matches a
          *  [PricingBook] entry if that string already *is* a `cloud:`-prefixed tokenizer id. */
         resolveTokenizerId: (String?) -> String? = { it },
+        /** Carries the parts of a cent from one step, and from one run, to the next. */
+        till: dev.fonebrew.domain.cost.Till = dev.fonebrew.domain.cost.Till(),
     ): List<LedgerEntry> {
-        val till = dev.fonebrew.domain.cost.Till()
         val stepNodes = treeNodes.drop(1) // drop the objective root — it has no GraphStep
         return result.steps.mapIndexed { i, step ->
             if (step.isTool) return@mapIndexed toolEntry(step, stepNodes.getOrNull(i)?.id ?: "$runId:${step.index}", loopId, runId, projectId, timestampMillis)

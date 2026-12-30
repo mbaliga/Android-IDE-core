@@ -19,4 +19,9 @@ object LoopCatalogSeeder {
         LoopCatalog.reference(now).forEach(save)
         markSeeded()
     }
+
+    /** Puts right the loops that came with an older version and that nobody has changed. One that was changed, or deleted, is left. */
+    fun correct(here: List<Loop>, save: (Loop) -> Unit) {
+        for (loop in here) LoopCatalog.corrected(loop).let { if (it !== loop) save(it) }
+    }
 }

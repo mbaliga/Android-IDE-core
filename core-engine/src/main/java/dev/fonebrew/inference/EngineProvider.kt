@@ -2,6 +2,7 @@ package dev.fonebrew.inference
 
 import android.content.Context
 import dev.fonebrew.data.ProviderStore
+import dev.fonebrew.domain.cloud.ServerAddress
 import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.domain.model.Runtime
 import dev.fonebrew.flavor.GeminiNano
@@ -36,7 +37,7 @@ class EngineProvider(
     // ([CpuFeatureCheck]) — loading would SIGILL — and the reason says so. No cloud fallback.
     private val cpuSupport: CpuSupport by lazy { CpuFeatureCheck.ofThisDevice() }
 
-    private val llama: InferenceEngine? by lazy {
+    private val llama: LlamaCppEngine? by lazy {
         if (cpuSupport.blockReason != null) null else runCatching { LlamaCppEngine() }.getOrNull()
     }
 
@@ -56,37 +57,48 @@ class EngineProvider(
      */
     fun engineFor(spec: ModelSpec, webSearchEnabled: Boolean = false): InferenceEngine? = when (spec.runtime) {
         Runtime.ECHO_DEV -> echo
-        Runtime.LOCAL_GGUF -> if (spec.modelPath != null) llama else null
+        Runtime.LOCAL_GGUF -> spec.modelPath?.let { llama?.only(it, spec.contextWindow) }
         Runtime.AICORE_NANO -> aiCore
         Runtime.CLOUD -> {
             val pid = spec.providerId
             val provider = pid?.let { providers.byId(it) }
             val key = pid?.let { providers.apiKey(it) }
-            if (provider != null && !key.isNullOrBlank()) {
-                CloudEngineFactory.create(provider, key, webSearchEnabled, meterFor(provider), wantsLogprobs)
+            if (provider != null && (!key.isNullOrBlank() || ServerAddress.keyOptional(provider.baseUrl))) {
+                CloudEngineFactory.create(provider, key.orEmpty(), webSearchEnabled, meterFor(provider), wantsLogprobs)
             } else {
                 null
             }
         }
     }
 
-    fun isRunnable(spec: ModelSpec): Boolean = engineFor(spec) != null
+    /** The same answer as [engineFor] would give, without making an engine: screens ask this for every model, many times over. */
+    fun isRunnable(spec: ModelSpec): Boolean = when (spec.runtime) {
+        Runtime.ECHO_DEV -> true
+        Runtime.LOCAL_GGUF -> spec.modelPath != null && llama != null
+        Runtime.AICORE_NANO -> aiCore != null
+        Runtime.CLOUD -> spec.providerId?.let { providers.byId(it) }?.let { ServerAddress.keyOptional(it.baseUrl) || providers.canReadKey(it.id) } ?: false
+    }
 
     /** Free the resident local LLM so an on-device image model can use the RAM (§4c). */
     suspend fun unloadLocalModel() {
         llama?.let { if (it.isLoaded) it.unload() }
     }
 
+    private val _putAway = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** While a picture is made here outside a chat: there is no room for a language model beside it. */
+    val putAway: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _putAway
+    fun makingPicture(on: Boolean) { _putAway.value = on }
+
     /** Why a spec is not runnable, for the UI. Null when it is runnable. */
     fun unavailableReason(spec: ModelSpec): String? = when {
         isRunnable(spec) -> null
         spec.runtime == Runtime.LOCAL_GGUF && llama == null ->
-            cpuSupport.blockReason ?: "native engine unavailable on this device"
-        spec.runtime == Runtime.LOCAL_GGUF -> "no model file"
+            cpuSupport.blockReason ?: "This phone can't run models itself. Use a cloud model."
+        spec.runtime == Runtime.LOCAL_GGUF -> "Its file isn't on this phone any more. Download it again."
         spec.runtime == Runtime.AICORE_NANO -> 
-            if (GeminiNano.IN_THIS_BUILD) "Gemini Nano unavailable on this device"
-            else "This build has no Google libraries, and Gemini Nano needs one"
-        spec.runtime == Runtime.CLOUD -> "add an API key for this provider in Settings"
-        else -> "not runnable"
+            if (GeminiNano.IN_THIS_BUILD) "This phone has no Gemini Nano."
+            else "This version of Fonebrew can't use Gemini Nano."
+        spec.runtime == Runtime.CLOUD -> "It needs its key. Add it in Settings, Models."
+        else -> "It can't run on this phone."
     }
 }

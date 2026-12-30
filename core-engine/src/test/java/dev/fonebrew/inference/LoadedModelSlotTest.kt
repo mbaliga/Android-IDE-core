@@ -179,6 +179,44 @@ class LoadedModelSlotTest {
         withContext(Dispatchers.Default) { slot.unload() }
     }
 
+    @Test fun `an answer never comes from someone else's model`() = runBlocking {
+        val native = FakeNative()
+        val slot = LoadedModelSlot(native)
+        slot.load("/m/agent", 1)
+        slot.load("/m/chat", 1)
+        slot.withModel("/m/agent", 1) { assertEquals("/m/agent", slot.path) }
+        slot.withModel("/m/agent", 1) { }
+        assertEquals(listOf("load:/m/agent", "load:/m/chat", "load:/m/agent"), native.events.filter { it.startsWith("load") })
+    }
+
+    @Test fun `an answer stopped for another model says so, and the next one starts clean`() = runBlocking {
+        val native = FakeNative()
+        val slot = LoadedModelSlot(native)
+        val inside = CompletableDeferred<Unit>()
+        val gen = async(Dispatchers.Default) {
+            slot.withModel("/m/agent", 1) { h -> inside.complete(Unit); withTimeout(5_000) { while ("stop:$h" !in native.events) delay(5) }; slot.taken }
+        }
+        inside.await()
+        slot.load("/m/chat", 1)
+        assertTrue(gen.await())
+        slot.withModel("/m/agent", 1) { assertFalse(slot.taken) }
+    }
+
+    @Test fun `work nobody watches waits for the answer in hand`() = runBlocking {
+        val native = FakeNative()
+        val slot = LoadedModelSlot(native)
+        val inside = CompletableDeferred<Unit>(); val finish = CompletableDeferred<Unit>()
+        val gen = async(Dispatchers.Default) { slot.withModel("/m/chat", 1) { inside.complete(Unit); finish.await(); slot.taken } }
+        inside.await()
+        val load = launch(Dispatchers.Default) { slot.load("/m/agent", 1, waits = true) }
+        delay(50)
+        assertEquals("/m/chat", slot.path)
+        finish.complete(Unit)
+        assertFalse(gen.await()); load.join()
+        assertEquals("/m/agent", slot.path)
+        assertTrue(native.events.none { it.startsWith("stop") })
+    }
+
     @Test fun `countTokens is zero when nothing is loaded and counts when loaded`() = runBlocking {
         val slot = LoadedModelSlot(FakeNative())
         assertEquals(0, slot.countTokens("abc".toByteArray()))

@@ -131,12 +131,10 @@ object WhoAnswers {
     fun read(answer: String, among: Int): Int? = Regex("[0-9]+").find(answer)?.value?.toIntOrNull()?.minus(1)?.takeIf { it in 0 until among }
 
     private val SECRETS = listOf(
-        Regex("-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-        Regex("\\b(sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[abpr]|AKIA|AIza)[-_A-Za-z0-9]{16,}"),
         Regex("(?i)\\b(password|passwd|passcode|api[ _-]?key|secret|token)\\b\\s*(is|=|:)\\s*\\S{6,}"),
     )
 
-    fun holdsSecret(words: String): Boolean = SECRETS.any { it.containsMatchIn(words) }
+    fun holdsSecret(words: String): Boolean = dev.fonebrew.domain.agent.KeyShapes.any(words) || SECRETS.any { it.containsMatchIn(words) }
 
     /** A first guess at what a model is for, from its name and size alone, for the person to rewrite. */
     fun usualWork(name: String, cloud: Boolean, sizeBytes: Long?): String = when {

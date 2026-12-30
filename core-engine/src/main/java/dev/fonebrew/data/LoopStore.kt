@@ -30,10 +30,11 @@ class LoopStore(context: Context) {
     fun inState(state: LoopState): List<Loop> = LoopLifecycle.inState(_loops.value, state)
 
     /** Create or replace a loop (the builder edits Unused drafts; lifecycle guards apply upstream). */
-    fun save(loop: Loop) {
+    /** False when this phone couldn't keep it. */
+    fun save(loop: Loop): Boolean {
         // An older copy or Git host can still hold the draft that once sat here. It isn't a loop anyone saved.
-        if (loop.id == LoopDraftShelf.OLD_SLOT) return
-        mutate { list -> list.filterNot { it.id == loop.id } + loop }
+        if (loop.id == LoopDraftShelf.OLD_SLOT) return true
+        return mutate { list -> list.filterNot { it.id == loop.id } + loop }
     }
 
     fun trigger(id: String, now: Long = System.currentTimeMillis()) = transform(id) { LoopLifecycle.trigger(it, now) }
@@ -52,10 +53,11 @@ class LoopStore(context: Context) {
 
     private fun transform(id: String, f: (Loop) -> Loop) = mutate { list -> list.map { if (it.id == id) f(it) else it } }
 
-    private fun mutate(f: (List<Loop>) -> List<Loop>) {
+    private fun mutate(f: (List<Loop>) -> List<Loop>): Boolean {
         val next = f(_loops.value).sortedByDescending { it.updatedAt }
-        prefs.edit().putString(KEY, encode(next)).apply()
-        _loops.value = next
+        val kept = prefs.edit().putString(KEY, encode(next)).commit()
+        if (kept) _loops.value = next
+        return kept
     }
 
     private fun load(): List<Loop> = runCatching { decode(prefs.getString(KEY, null) ?: "[]") }.getOrDefault(emptyList())

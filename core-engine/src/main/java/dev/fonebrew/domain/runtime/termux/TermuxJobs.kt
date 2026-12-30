@@ -248,6 +248,12 @@ class TermuxJobRunner(
                   echo 126 > "§d/exit.tmp"; mv "§d/exit.tmp" "§d/exit"; exit 0
                 fi
                 @ENV@
+                # a run in a project uses that project's own Python environment, once somebody has made one
+                if [ -n "§{FONEBREW_ENV:-}" ]; then
+                  for v in "§PWD/.venv" "§PWD/venv" "§FONEBREW_ENV/venv"; do
+                    if [ -x "§v/bin/python" ]; then VIRTUAL_ENV="§v"; PATH="§v/bin:§PATH"; export VIRTUAL_ENV PATH; break; fi
+                  done
+                fi
                 if [ -f "§d/cancel" ]; then echo 143 > "§d/exit.tmp"; mv "§d/exit.tmp" "§d/exit"; exit 0; fi
                 if command -v setsid >/dev/null 2>&1; then
                   setsid @ARGV@ >"§d/out" 2>"§d/err" </dev/null &

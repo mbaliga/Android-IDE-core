@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -100,7 +101,7 @@ class SearchViewModel(
                 // Parsed here (not inside the repository) so the exact tree the UI is painting
                 // chips and diagnostics from is the one that gets executed.
                 emit(if (text.isBlank()) emptyList() else repository.search(QueryParser.parse(text, now, zone), now, zone = zone))
-            }
+            }.catch { emit(emptyList()) } // A search that can't be run finds nothing. The next one starts afresh.
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -276,19 +277,20 @@ class SearchViewModel(
         val text = queryText.value
         if (text.isBlank() || name.isBlank()) return
         viewModelScope.launch(Dispatchers.IO) {
-            database.searchQueries.insertSavedSearch(
+            // On a full phone it isn't kept, and doesn't show under Saved.
+            runCatching { database.searchQueries.insertSavedSearch(
                 id = UUID.randomUUID().toString(),
                 name = name,
                 query = text,
                 pinned = 0L,
                 created_at = System.currentTimeMillis(),
                 sort_key = null,
-            )
+            ) }
         }
     }
 
     fun deleteSavedSearch(id: String) {
-        viewModelScope.launch(Dispatchers.IO) { database.searchQueries.deleteSavedSearch(id) }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { database.searchQueries.deleteSavedSearch(id) } }
     }
 
     /** A result was opened — the strongest signal that this search was the one the user meant. */
@@ -303,7 +305,7 @@ class SearchViewModel(
 
     fun clearRecentSearches() {
         // Local-first app, sensitive data: this deletes the rows, it doesn't hide them.
-        viewModelScope.launch(Dispatchers.IO) { database.searchQueries.clearSearchHistory() }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { database.searchQueries.clearSearchHistory() } }
     }
 
     /**
@@ -324,7 +326,8 @@ class SearchViewModel(
         }
         lastRecordedQuery = text
         viewModelScope.launch(Dispatchers.IO) {
-            database.transaction {
+            // What was searched for is nothing to fail over.
+            runCatching { database.transaction {
                 // Dedupe by exact query text: one row per distinct query, newest write wins.
                 database.searchQueries.deleteSearchHistoryFor(text)
                 database.searchQueries.insertSearchHistory(
@@ -334,7 +337,7 @@ class SearchViewModel(
                     opened_conv_id = openedConvId,
                 )
                 database.searchQueries.trimSearchHistory(HISTORY_KEEP)
-            }
+            } }
         }
     }
 

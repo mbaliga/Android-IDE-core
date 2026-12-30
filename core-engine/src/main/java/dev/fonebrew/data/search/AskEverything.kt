@@ -48,7 +48,7 @@ class AskEverything(
             chat(tree, hit.doc.id, session.conversationTitles.value[hit.doc.id] ?: hit.doc.title, zone)
         }
         var words = 0
-        val papers = documents.documents.value.takeWhile { words += it.words; words <= DOCUMENT_WORDS }.mapNotNull { documents.search(it.id) }
+        val papers = documents.documents.value.filter { (words + it.words <= DOCUMENT_WORDS).also { fits -> if (fits) words += it.words } }.mapNotNull { documents.search(it.id) }
         val messages = chats.associate { it.search.docId to it.messageIds }
         DocSearch.bestAcross(chats.map { it.search } + papers, question, budget, Ask.MOST).mapIndexed { i, p ->
             val ids = messages[p.docId]

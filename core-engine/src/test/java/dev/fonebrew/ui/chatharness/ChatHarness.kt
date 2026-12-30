@@ -126,6 +126,8 @@ internal class ChatHarness(
 
     /** Records the foreground-service start/stop the view-model asked for (the real one needs an Intent). */
     val service = ServiceSpy()
+    /** Whether the app is kept going while it is chosen who answers. */
+    var choosing = false
     /** Records every `!` command the view-model handed to the one-shot runner. */
     val shell = FakeShell()
     /** Stands in for the BitmapFactory downscale of a pending photo. */
@@ -174,6 +176,7 @@ internal class ChatHarness(
             deviceSpecReader = { DeviceSpec(totalRamBytes = 8L shl 30, availRamBytes = 4L shl 30, abis = listOf("arm64-v8a")) },
             startGenerationService = service::start,
             stopGenerationService = service::stop,
+            choosingService = { choosing = it },
             shellExec = shell::run,
             photoStore = if (realPhotoDecode) null else photos::store,
             documents = documents,

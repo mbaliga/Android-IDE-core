@@ -82,8 +82,9 @@ fun ExportLoopPackageDialog(
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val bytes = pendingBytes
         if (uri != null && bytes != null) {
-            val wrote = runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }.isSuccess
-            if (wrote) onExported(pendingFileName)
+            val wrote = runCatching { (context.contentResolver.openOutputStream(uri) ?: throw java.io.IOException()).use { it.write(bytes) } }
+            wrote.exceptionOrNull()?.let { problem = dev.fonebrew.domain.net.Trouble.of(it, "The file couldn't be written there. Try another place."); return@rememberLauncherForActivityResult }
+            onExported(pendingFileName)
         }
         onDismiss()
     }
@@ -140,7 +141,9 @@ fun ExportLoopPackageDialog(
                         appVersion = appVersionName,
                         readme = note.ifBlank { null },
                     )
-                    working = true; problem = null
+                    problem = LoopPackageCodec.notToShare(request)
+                    if (problem != null) return@HylePill
+                    working = true
                     scope.launch {
                         // The key store can take a moment, the first time above all.
                         val made = withContext(Dispatchers.Default) { runCatching { LoopPackageCodec.encode(request, if (sign) keys.signer() else null) } }

@@ -92,6 +92,7 @@ private class FakeFormStateDao : FormStateDao {
     private val rows = MutableStateFlow<Map<String, FormStateEntity>>(emptyMap())
     override suspend fun upsert(state: FormStateEntity) { rows.value = rows.value + (state.msgId to state) }
     override suspend fun getByMessage(msgId: String): FormStateEntity? = rows.value[msgId]
+    override fun observeAll(): Flow<List<FormStateEntity>> = rows.map { it.values.toList() }
 }
 
 class CurationStoreTest {

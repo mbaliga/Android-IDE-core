@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
+import dev.fonebrew.domain.net.Trouble
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,12 +69,14 @@ import dev.fonebrew.domain.cloud.CloudProvider
 import dev.fonebrew.domain.cost.UsagePricing
 import dev.fonebrew.domain.codelens.CodeLens
 import dev.fonebrew.domain.council.Generator
+import dev.fonebrew.domain.council.SeveralModels
 import dev.fonebrew.ui.codelens.CodeLensScreen
 import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.inference.EngineGenerator
 import dev.fonebrew.domain.cloud.KnownProvider
 import dev.fonebrew.domain.cloud.OfferedModel
 import dev.fonebrew.domain.cloud.ProviderKind
+import dev.fonebrew.domain.cloud.ServerAddress
 import dev.fonebrew.domain.image.ImageProviderKind
 import dev.fonebrew.domain.object3d.Object3dCloudProvider
 import dev.fonebrew.flavor.InvocationFeatures
@@ -179,6 +182,9 @@ private fun ColumnScope.ModelsSettings(
 ) {
     var modality by rememberSaveable { mutableStateOf(ModelModality.TEXT) }
     var scope by rememberSaveable { mutableStateOf(ProviderScope.LOCAL) }
+    val wanted = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.ownKeyWanted
+    val keyWanted by wanted.collectAsState()
+    LaunchedEffect(keyWanted) { if (keyWanted) { modality = ModelModality.TEXT; scope = ProviderScope.CLOUD; wanted.value = false } }
     SettingsSection("Models") {
         SettingsChoice(null, ModelModality.entries.map { it to it.label }, modality) { modality = it }
         SettingsChoice(
@@ -230,7 +236,6 @@ private fun LocalModels(kind: String) {
                 viewModel(factory = dev.fonebrew.ui.ImagesViewModel.Factory)
             ImageOnDeviceShelf(
                 downloads = container.downloadCenter,
-                onCustomUrl = { imagesVm.downloadSdModel(it) },
                 imagesViewModel = imagesVm,
             )
         }
@@ -239,10 +244,31 @@ private fun LocalModels(kind: String) {
                 viewModel(factory = dev.fonebrew.ui.ModelsViewModel.Factory)
             ChatOnDeviceShelf(
                 downloads = container.downloadCenter,
-                onCustomUrl = { modelsVm.downloadCustom(it) },
                 modelsViewModel = modelsVm,
             )
         }
+    }
+}
+
+/** Who answers when a chat starts, and which of that leaves the phone. */
+@Composable
+private fun NewChatsSection(container: dev.fonebrew.di.AppContainer) {
+    val session = container.sessionStore
+    val council by session.councilDefault.collectAsState()
+    val activeId by session.activeModelId.collectAsState()
+    val voices by container.councilStore.participants.collectAsState()
+    val added by container.councilStore.cloudModels.collectAsState()
+    val cloud = remember(council, activeId, voices, added) {
+        val specs = container.modelRegistry.allSpecs().filter { container.engineProvider.isRunnable(it) }
+        val active = activeId?.let { container.modelRegistry.byId(it) }
+        SeveralModels.cloudNames(
+            if (council == "MODELS") SeveralModels.asked(specs, active, added)
+            else voices.filter { it.on }.ifEmpty { voices }.mapNotNull { v -> v.modelId?.let { container.modelRegistry.byId(it) } ?: active }.filter { container.engineProvider.isRunnable(it) },
+        )
+    }
+    SettingsSection("New chats", info = "Who answers when a conversation starts. You can change it in any chat, from its menu under Who answers.") {
+        SettingsChoice(null, listOf("SINGLE" to "One model", "PERSONAS" to "Personas", "MODELS" to "Several models"), council, session::setCouncilDefault)
+        SeveralModels.forNewChats(council, cloud)?.let { SettingsNote(it) }
     }
 }
 
@@ -282,7 +308,7 @@ private fun GeneralSettings(
         )
     }
 
-    SettingsSection("While you're away", info = "A loop, the agent and a reply carry on when you leave Fonebrew. This tells you when one finishes or needs you. A locked screen shows only that something finished, never what.") {
+    SettingsSection("While you're away", info = "A loop, the agent and a reply carry on when you leave Fonebrew. This tells you when one finishes or needs you. If your phone hides sensitive notifications, its locked screen shows only that something finished, and not what.") {
         val tell by session.finishedNotices.collectAsState()
         var allowed by remember { mutableStateOf(dev.fonebrew.service.WorkNoticePoster.allowed(context)) }
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
@@ -302,10 +328,7 @@ private fun GeneralSettings(
         }
     }
 
-    SettingsSection("New chats", info = "Who answers when a conversation starts. You can change it in any chat, from the model name at the top.") {
-        val council by session.councilDefault.collectAsState()
-        SettingsChoice(null, listOf("SINGLE" to "One model", "PERSONAS" to "Personas", "MODELS" to "Several models"), council, session::setCouncilDefault)
-    }
+    NewChatsSection(container)
 
     // One switch per gesture the message drag detector arbitrates: every gesture can be turned off,
     // and its action is always still on the message's own menu.
@@ -324,7 +347,7 @@ private fun GeneralSettings(
             "make Fonebrew the digital assistant app in Android's own settings, under Apps, Default apps.",
     ) {
         if (InvocationFeatures.BUBBLE_AVAILABLE) {
-            var bubbleOn by rememberSaveable { mutableStateOf(false) }
+            var bubbleOn by remember { mutableStateOf(InvocationFeatures.bubbleOn()) }
             SettingsSwitch(
                 "Floating bubble",
                 bubbleOn,
@@ -344,7 +367,7 @@ private fun GeneralSettings(
                         bubbleOn = true
                     }
                 },
-                info = "Tap it to open Fonebrew. Hold it to read the text on the screen behind it.",
+                info = "Tap it to open Fonebrew. Hold it to read the text on the screen behind it. Android asks you to allow it first. Then come back and turn it on.",
             )
         }
         // Widgets are glanced at by anyone holding the phone: your own words stay off them until
@@ -360,22 +383,18 @@ private fun GeneralSettings(
         )
     }
 
-    SettingsSection(
-        "Your data",
-        info = "A copy is one zip file with your chats, loops, to-dos, notes, documents and pictures. Your keys, downloaded models and code " +
-            "projects aren't in it. The file isn't locked, so keep it somewhere only you can open. Bringing one back only adds what is missing here.",
-    ) {
+    SettingsSection("Your data", info = dev.fonebrew.domain.backup.COPY_IS) {
         val copies = container.copyOfEverything
         val busy by copies.busy.collectAsState()
         val note by copies.note.collectAsState()
         val app = context.applicationContext
         val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-            if (uri != null) copies.save { app.contentResolver.openOutputStream(uri, "wt") }
+            if (uri != null) copies.save({ runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri) } }) { app.contentResolver.openOutputStream(uri, "wt") }
         }
         val bringFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) copies.bringBack { app.contentResolver.openInputStream(uri) }
         }
-        SettingsLink("Save a copy of everything", { if (!busy) saveTo.launch("Fonebrew ${java.time.LocalDate.now()}.zip") })
+        SettingsLink("Save a copy", { if (!busy) saveTo.launch("Fonebrew ${java.time.LocalDate.now()}.zip") })
         SettingsLink("Bring back a copy", { if (!busy) bringFrom.launch(arrayOf("application/zip", "application/json", "application/octet-stream")) })
         note?.let { SettingsNote(it) }
         val observer by session.observerEnabled.collectAsState()
@@ -386,6 +405,7 @@ private fun GeneralSettings(
     }
 
     CopiesByItselfSection()
+    dev.fonebrew.ui.SetAsideSection()
 
     if (extraGlobalRows.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
@@ -527,7 +547,7 @@ private fun TextSettings(viewModel: SettingsViewModel) {
     SettingsSection("Your providers", info = "A cloud model runs only when you choose it. Keys are encrypted on this phone and sent only to the provider you use.") {
         for (p in providers) {
             ProviderLine(
-                p.displayName, p.model, viewModel.hasKey(p.id),
+                p.displayName, p.model, viewModel.hasKey(p),
                 onEdit = { editing = p; adding = false },
                 onRemove = { if (editing?.id == p.id) editing = null; viewModel.remove(p.id) },
             )
@@ -566,7 +586,7 @@ private fun TextSettings(viewModel: SettingsViewModel) {
  * prices against — so a rate set here is guaranteed to be the rate that turn actually gets
  * charged, never a parallel number that silently drifts from what
  * [dev.fonebrew.domain.cost.PricingBook.priceFor] resolves at generation time. Plus one
- * fallback-rate row (used for any priced-elsewhere model with no row of its own) and a
+ * fallback-price row (used for any priced-elsewhere model with no row of its own) and a
  * display-currency preference — a plain ISO-4217 code; this never fetches an exchange rate
  * (binding rule 1). Also hosts the **"Per-turn cost in chat"** toggle (Lane G / owner ruling
  * 2026-09-06, item G G1-MODIFIED) — same region, since it governs how the currency/rates below
@@ -585,8 +605,8 @@ private fun ProviderPricingSection(viewModel: SettingsViewModel, providers: List
 
     SettingsSection(
         "What it costs",
-        info = "Fonebrew never looks up a price. Enter your provider's own rate for 1,000 tokens, in the smallest unit " +
-            "of your currency (cents for USD), and every figure in the app is worked out from the number you typed.",
+        info = "Fonebrew never looks up a price. Enter what your provider charges for a million tokens, the way its price page " +
+            "lists it, such as 3 and 15. Every figure in the app is worked out from what you typed. Without a price, a spending limit can't be kept.",
     ) {
         // Lane G / owner ruling 2026-09-06 (open-ux-decisions.md item G, G1-MODIFIED): the per-turn
         // line exists only behind this intentional, default-OFF toggle.
@@ -598,156 +618,106 @@ private fun ProviderPricingSection(viewModel: SettingsViewModel, providers: List
         )
     }
 
-    var currencyDraft by remember(currencyCode) { mutableStateOf(currencyCode) }
-    val currencyPlausible = dev.fonebrew.domain.cost.CurrencyPref.isValid(currencyDraft)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DesktopHyleField(
-            value = currencyDraft,
-            onValueChange = { currencyDraft = it.take(3) },
-            label = "Currency code",
-            isError = currencyDraft.isNotBlank() && !currencyPlausible,
-            supportingText = if (currencyDraft.isNotBlank() && !currencyPlausible) "Not a recognised code" else null,
-            modifier = Modifier.width(180.dp),
-        )
-        HylePill(
-            "Set",
-            onClick = { viewModel.setDisplayCurrency(currencyDraft) },
-            enabled = currencyPlausible,
-        )
-    }
-    SettingsNote("Costs are labelled $currencyCode. Changing it doesn't convert the rates below.")
+    CurrencyChoice(currencyCode)
 
     val rows = dev.fonebrew.ui.state.PricingFormPresenter.rows(
         book,
         providers.map { "cloud:${it.model}" to "${it.displayName} · ${it.model}" },
     )
+    SettingsNote("Prices are in $currencyCode for a million tokens. Input is what you send, output is what it answers.")
     rows.forEach { row ->
-        PricingRowEditor(
-            row = row,
+        val own = row.origin == dev.fonebrew.ui.state.PriceOrigin.EXPLICIT
+        PriceEditor(
+            title = row.label, from = if (row.asksIfFree) "Is it free?" else priceOriginBadge(row.origin),
+            price = row.pricing.takeIf { own }, currency = currencyCode,
             onSave = { pricing -> viewModel.setModelPrice(row.tokenizerId, pricing) },
-            onClear = { viewModel.clearModelPrice(row.tokenizerId) },
+            onClear = { viewModel.clearModelPrice(row.tokenizerId) }.takeIf { own },
         )
     }
 
     Text("Any other cloud model", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-    val fallbackIsPlaceholder = book.fallback == UsagePricing.CONSERVATIVE_DEFAULT
-    FallbackPricingEditor(
-        pricing = book.fallback,
-        isPlaceholder = fallbackIsPlaceholder,
-        onSave = { pricing -> viewModel.setFallbackPrice(pricing) },
+    val guess = book.fallback == UsagePricing.CONSERVATIVE_DEFAULT
+    PriceEditor(
+        title = "Its price", from = if (guess) "A guess. Set your own" else "Set by you",
+        price = book.fallback, currency = currencyCode, onSave = viewModel::setFallbackPrice,
+        onClear = { viewModel.setFallbackPrice(UsagePricing.CONSERVATIVE_DEFAULT) }.takeIf { !guess },
     )
 }
 
-/** Glyph + label for a [dev.fonebrew.ui.state.PriceOrigin] — never colour alone (the owner is
- *  red-green colorblind). */
-private fun priceOriginBadge(origin: dev.fonebrew.ui.state.PriceOrigin): String = when (origin) {
-    dev.fonebrew.ui.state.PriceOrigin.EXPLICIT -> "● set by you"
-    dev.fonebrew.ui.state.PriceOrigin.CUSTOM_FALLBACK -> "◐ your fallback rate"
-    dev.fonebrew.ui.state.PriceOrigin.DEFAULT_PLACEHOLDER -> "○ placeholder guess"
+/** The currency every amount is typed and shown in. Changing it takes off what was typed in the old one, so it asks first. */
+@Composable
+private fun CurrencyChoice(currencyCode: String) {
+    val money = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.moneySettings
+    var draft by remember(currencyCode) { mutableStateOf(currencyCode) }
+    var asking by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val known = dev.fonebrew.domain.cost.CurrencyPref.isValid(draft)
+    val to = draft.trim().uppercase(java.util.Locale.ROOT)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DesktopHyleField(
+            value = draft,
+            onValueChange = { draft = it.take(3) },
+            label = "Currency code",
+            isError = draft.isNotBlank() && !known,
+            supportingText = if (draft.isNotBlank() && !known) "Not a recognised code" else null,
+            modifier = Modifier.width(180.dp),
+        )
+        HylePill("Set", onClick = { asking = to to money.atStake().words(to) }, enabled = known && to != currencyCode)
+    }
+    asking?.let { (code, words) ->
+        dev.fonebrew.ui.develop.AskSheet("Change to $code?", words, "Change to $code", { asking = null; money.changeCurrency(code) }, { asking = null })
+    }
 }
 
-/** One editable [dev.fonebrew.ui.state.PricingRow]: input/output per-1k rate fields, a Save
- *  (disabled until both parse), and — only when [PricingRow.origin] is EXPLICIT — a Clear that
- *  drops back to the fallback. */
+/** Where a price comes from, in words. */
+private fun priceOriginBadge(origin: dev.fonebrew.ui.state.PriceOrigin): String = when (origin) {
+    dev.fonebrew.ui.state.PriceOrigin.EXPLICIT -> "Set by you"
+    dev.fonebrew.ui.state.PriceOrigin.CUSTOM_FALLBACK -> "No price. Counted as any other"
+    dev.fonebrew.ui.state.PriceOrigin.DEFAULT_PLACEHOLDER -> "No price yet"
+}
+
+/** One model's two prices for a million tokens, or that it is free. [price] is null while none is set, and
+ *  then the fields are empty: a guess is never shown as if it had been typed. */
 @Composable
-private fun PricingRowEditor(
-    row: dev.fonebrew.ui.state.PricingRow,
+private fun PriceEditor(
+    title: String,
+    from: String,
+    price: UsagePricing?,
+    currency: String,
     onSave: (UsagePricing) -> Unit,
-    onClear: () -> Unit,
+    onClear: (() -> Unit)?,
 ) {
-    var inputDraft by remember(row.tokenizerId) { mutableStateOf(row.pricing.centsPer1kInput.toString()) }
-    var outputDraft by remember(row.tokenizerId) { mutableStateOf(row.pricing.centsPer1kOutput.toString()) }
-    val inputField = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(inputDraft)
-    val outputField = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(outputDraft)
-    val parsed = dev.fonebrew.ui.state.PricingFormPresenter.parsePricing(inputDraft, outputDraft)
+    val form = dev.fonebrew.ui.state.PricingFormPresenter
+    var input by remember(price, currency) { mutableStateOf(form.draft(price?.input, currency)) }
+    var output by remember(price, currency) { mutableStateOf(form.draft(price?.output, currency)) }
+    var free by remember(price, currency) { mutableStateOf(price?.saidFree == true) }
+    val parsed = form.parsePricing(input, output, free, currency)
 
     HylePanel(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(row.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(
-                priceOriginBadge(row.origin),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(from, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DesktopHyleField(
-                value = inputDraft,
-                onValueChange = { inputDraft = it },
-                label = "In · per 1k",
-                isError = inputField.error != null,
-                supportingText = inputField.error,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
-            DesktopHyleField(
-                value = outputDraft,
-                onValueChange = { outputDraft = it },
-                label = "Out · per 1k",
-                isError = outputField.error != null,
-                supportingText = outputField.error,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
+        if (!free) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PriceField(input, { input = it }, "Input, per million", currency, Modifier.weight(1f))
+            PriceField(output, { output = it }, "Output, per million", currency, Modifier.weight(1f))
         }
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HylePill("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null)
-            if (row.origin == dev.fonebrew.ui.state.PriceOrigin.EXPLICIT) {
-                HylePill("Clear", onClear, tone = HylePillTone.TEXT)
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.asystemofcells.hyle.cells.HyleChoicePill(free, { free = !free }, "Free")
+            HylePill("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null && parsed != price)
+            onClear?.let { HylePill("Clear", it, tone = HylePillTone.TEXT) }
         }
     }
 }
 
-/** The fallback rate's own editor — same shape as [PricingRowEditor] but with no Clear (there
- *  is always a fallback; [UsagePricing.CONSERVATIVE_DEFAULT] is what "cleared" looks like). */
 @Composable
-private fun FallbackPricingEditor(
-    pricing: UsagePricing,
-    isPlaceholder: Boolean,
-    onSave: (UsagePricing) -> Unit,
-) {
-    var inputDraft by remember { mutableStateOf(pricing.centsPer1kInput.toString()) }
-    var outputDraft by remember { mutableStateOf(pricing.centsPer1kOutput.toString()) }
-    val inputField = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(inputDraft)
-    val outputField = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(outputDraft)
-    val parsed = dev.fonebrew.ui.state.PricingFormPresenter.parsePricing(inputDraft, outputDraft)
-
-    HylePanel {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Fallback", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(
-                if (isPlaceholder) "○ placeholder guess" else "● set by you",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DesktopHyleField(
-                value = inputDraft,
-                onValueChange = { inputDraft = it },
-                label = "In · per 1k",
-                isError = inputField.error != null,
-                supportingText = inputField.error,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
-            DesktopHyleField(
-                value = outputDraft,
-                onValueChange = { outputDraft = it },
-                label = "Out · per 1k",
-                isError = outputField.error != null,
-                supportingText = outputField.error,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        HylePill("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null)
-    }
+private fun PriceField(value: String, onValue: (String) -> Unit, label: String, currency: String, modifier: Modifier) {
+    val wrong = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(value, currency).error
+    DesktopHyleField(
+        value = value, onValueChange = onValue, label = label, isError = wrong != null, supportingText = wrong,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = modifier,
+    )
 }
 
 @Composable
@@ -773,7 +743,7 @@ private fun Object3dOnDeviceSettings() {
 @Composable
 private fun Object3dCloudSettings(viewModel: SettingsViewModel) {
     val object3dProviders by viewModel.object3dProviders.collectAsState()
-    SettingsSection("Your providers", info = "3D objects are made on this phone unless you choose one of these. Keys are encrypted on this phone and sent only to the provider you use.") {
+    SettingsSection("Your providers", info = "3D objects are made on this phone unless you choose one of these. They are asked for the shape alone, without colours, which costs less. Keys are encrypted on this phone and sent only to the provider you use.") {
         for (p in object3dProviders) ProviderLine(p.displayName, p.kind.label, viewModel.hasObject3dKey(p.id), null) { viewModel.removeObject3d(p.id) }
         Object3dProviderForm(onSave = viewModel::saveObject3d)
     }
@@ -820,22 +790,20 @@ private fun GitConnect() {
     val transport = container.gitTransport
     val hosts by store.hosts.collectAsState()
     val scope = rememberCoroutineScope()
-    // The spec CodeLens actually runs on, kept alongside its generator so the "watched" badge is
-    // derived from the same model (binding rule 2) — it can be a cloud model.
-    val generatorSpec = remember {
-        container.modelRegistry.allSpecs().firstOrNull { container.engineProvider.isRunnable(it) }
-    }
-    val generator: Generator? = remember {
-        generatorSpec?.let { s -> container.engineProvider.engineFor(s)?.let { engine -> EngineGenerator(engine, s.modelPath) } }
-    }
-    val generatorWatched = codeLensWatched(generatorSpec)
+    val gate = rememberChatSendGate()
+    gate.Sheet()
 
     for (h in hosts) {
         var status by remember(h.id) { mutableStateOf<String?>(null) }
         var browsing by remember(h.id) { mutableStateOf(false) }
         var ciOpen by remember(h.id) { mutableStateOf(false) }
         if (browsing) {
-            GitBrowser(h, store.token(h.id).orEmpty(), container.gitBrowse, generator, generatorWatched) { browsing = false }
+            // The lens reads as it is moved, with no tap in between, so only a model on this phone is ever behind it.
+            val generator: Generator? = remember {
+                container.modelRegistry.allSpecs().firstOrNull { reads(it) && container.engineProvider.isRunnable(it) }
+                    ?.let { s -> container.engineProvider.engineFor(s)?.let { engine -> EngineGenerator(engine, s.modelPath, markCut = true) } }
+            }
+            GitBrowser(h, store.token(h.id).orEmpty(), container.gitBrowse, generator, container.gitFileCommit) { browsing = false }
         }
         if (ciOpen) {
             CiPanel(h, store.token(h.id).orEmpty(), transport) { ciOpen = false }
@@ -851,7 +819,11 @@ private fun GitConnect() {
                 byItself = byItself.every.takeIf { byItself.folder == h.id },
                 onByItself = { every ->
                     showActions = false
-                    if (every != null && !store.canSignIn(h)) status = "Add a token first." else container.gitCopiesByItself.set(h.id, h.displayName, every)
+                    when {
+                        every == null -> container.gitCopiesByItself.set(h.id, h.displayName, null)
+                        !store.canSignIn(h) -> status = "Add a token first."
+                        else -> gate.before(h, { status = it }) { container.gitCopiesByItself.set(h.id, h.displayName, every) }
+                    }
                 },
                 onTest = {
                     showActions = false
@@ -871,7 +843,7 @@ private fun GitConnect() {
                     val token = store.token(h.id).orEmpty()
                     if (!store.canSignIn(h)) {
                         status = "Add a token first."
-                    } else {
+                    } else gate.before(h, { status = it }) {
                         status = "Saving your chats and loops there"
                         // Goes on when this screen closes. If the app does, the next time carries on from there.
                         container.syncScope.launch {
@@ -970,9 +942,9 @@ private fun GitHostActionsSheet(
                 HylePill("Take me back", onDismiss, tone = HylePillTone.TEXT)
             }
         } else {
-            dev.fonebrew.ui.chat.SheetRow("Save my chats and loops there", HyleGlyph.UP, "Only what isn't there yet", onClick = onBackUp)
+            dev.fonebrew.ui.chat.SheetRow("Save my chats and loops there", HyleGlyph.UP, "Only what isn't there yet. Names, tags, ratings, photos, pictures and documents stay here", onClick = onBackUp)
             dev.fonebrew.ui.chat.SheetRow("Save there by itself", HyleGlyph.LOOP, GIT_TIMES.first { it.first == byItself }.second, onClick = { timing = true })
-            dev.fonebrew.ui.chat.SheetRow("Bring chats and loops from there", HyleGlyph.DOWN, "Changes nothing you have here", onClick = onPull)
+            dev.fonebrew.ui.chat.SheetRow("Bring chats and loops from there", HyleGlyph.DOWN, "Your chats stay as they are. A loop that changed only there takes the place of yours", onClick = onPull)
             dev.fonebrew.ui.chat.SheetRow("Look through its files", HyleGlyph.SEARCH, onClick = onBrowse)
             if (hasBuilds) dev.fonebrew.ui.chat.SheetRow("Its builds and checks", HyleGlyph.LOOP, onClick = onCi)
             dev.fonebrew.ui.chat.SheetRow("Check the connection", HyleGlyph.INFO, onClick = onTest)
@@ -1009,10 +981,8 @@ private fun BuildsSection() {
         var builds by remember(host.id) { mutableStateOf<List<Build>?>(null) }
         var loadError by remember(host.id) { mutableStateOf<String?>(null) }
         LaunchedEffect(host.id) {
-            if (!store.hasToken(host.id)) { loadError = "no token"; return@LaunchedEffect }
-            builds = runCatching { container.buildsRepo.listBuilds(host) }
-                .onFailure { loadError = it.message }
-                .getOrDefault(emptyList())
+            if (!store.hasToken(host.id)) { loadError = "${host.displayName} needs a token. Add one in Settings, Dev."; return@LaunchedEffect }
+            container.buildsRepo.look(host).let { (found, why) -> builds = found; if (found.isEmpty()) loadError = why }
         }
 
         Text(
@@ -1050,18 +1020,14 @@ private fun BuildsSection() {
                             if (url != null) {
                                 val prog = installProgress
                                 if (prog != null) {
-                                    Text(
-                                        if (prog < 0f) "✗" else "${(prog * 100).toInt()}%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (prog < 0f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                    )
+                                    Text("${(prog * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 } else {
                                     HylePill(text = "Install", onClick = {
                                         installProgress = 0f
                                         installError = null
                                         scope.launch {
-                                            container.apkInstaller.downloadAndInstall(url, build.name) { p ->
-                                                installProgress = if (p.error != null) { installError = p.error; -1f } else if (p.done) null else p.fraction
+                                            container.apkInstaller.downloadAndInstall(url, build.name, container.buildsRepo.headersFor(host, url), build.id) { p ->
+                                                installProgress = if (p.error != null) { installError = p.error; null } else if (p.done) null else p.fraction
                                             }
                                         }
                                     }, tone = HylePillTone.TEXT)
@@ -1069,7 +1035,7 @@ private fun BuildsSection() {
                             }
                         }
                         val p = installProgress
-                        if (p != null && p >= 0f) {
+                        if (p != null) {
                             LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                         }
                         installError?.let {
@@ -1082,6 +1048,9 @@ private fun BuildsSection() {
     }
 }
 
+/** A model that may read a file nobody asked it about: one on this phone, and one that reads at all. */
+private fun reads(spec: ModelSpec): Boolean = !codeLensWatched(spec) && spec.runtime != dev.fonebrew.domain.model.Runtime.ECHO_DEV
+
 /** Full-screen repo browser: the desktop-class kit's `HyleTree` (docs/design/desktop-class-kit.md
  *  §3) — the whole fetched-so-far tree stays visible (not a single-level drill-down); a
  *  directory's chevron fetches + expands it lazily via the same [GitBrowse.list] call the old
@@ -1092,13 +1061,16 @@ private fun BuildsSection() {
  *  attach a named custom action to; see the inline note at the `HyleTree` call). [generator] is
  *  optional — if null the Lens shows the code without explanations. */
 @Composable
-private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generator: Generator?, watched: Boolean, onClose: () -> Unit) {
+private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generator: Generator?, commit: dev.fonebrew.data.GitFileCommit, onClose: () -> Unit) {
     // path ("" = root) -> that directory's listing, populated lazily as chevrons open it.
     val childrenByPath = remember { mutableStateMapOf<String, List<GitBrowse.Entry>>() }
     var expandedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var file by remember { mutableStateOf<Pair<String, String>?>(null) }
     var status by remember { mutableStateOf("") }
     var menuPath by remember { mutableStateOf<String?>(null) }
+    var unsaved by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun leave(how: () -> Unit) { if (unsaved) leaving = how else how() }
     // The header breadcrumb: the last path the user actually interacted with — a directory
     // they toggled (open OR closed; see [toggle]), or the parent directory of a file they
     // opened (see [openFile]). Unlike the old drill-down, "current location" is no longer a
@@ -1146,7 +1118,13 @@ private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generato
         }
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { leave(if (file == null) onClose else { { file = null } }) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        leaving?.let { go ->
+            dev.fonebrew.ui.develop.AskSheet(
+                "Leave without committing?", "What you changed in this file is lost.",
+                "Leave it", { leaving = null; unsaved = false; go() }, { leaving = null }, safeFirst = true,
+            )
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Row(
@@ -1168,7 +1146,7 @@ private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generato
                             maxLines = 1,
                         )
                     }
-                    HylePill("Close", onClose, tone = HylePillTone.TEXT)
+                    HylePill("Close", { leave(onClose) }, tone = HylePillTone.TEXT)
                 }
                 HorizontalDivider()
                 // Up removed: chevron collapse on each row is the visible replacement affordance
@@ -1176,29 +1154,23 @@ private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generato
                 // chevron does what "Up" used to (steps back out of that directory) without
                 // discarding the rest of the tree the old single-pane drill-down had to.
                 if (file != null) {
-                    HylePill("Back", { file = null }, tone = HylePillTone.TEXT)
+                    HylePill("Back", { leave { file = null } }, tone = HylePillTone.TEXT)
                 }
                 if (status.isNotBlank()) {
                     Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val f = file
                 if (f != null) {
-                    val editTransport = remember { dev.fonebrew.data.GitEdit(dev.fonebrew.data.GitTransport()) }
                     CodeLensScreen(
                         code = f.second,
                         fileName = f.first.substringAfterLast('/'),
                         filePath = f.first,
-                        explain = { lines, ext -> generator?.let { g -> CodeLens.explain(lines, ext, g) } },
-                        watched = watched,
+                        explain = generator?.let { g -> { lines, ext -> CodeLens.explain(lines, ext, g) } },
+                        onUnsaved = { unsaved = it },
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         onCommit = { newText, message ->
-                            runCatching {
-                                val st = editTransport.open(host, token, f.first).getOrThrow()
-                                val id = editTransport.commit(host, token, st, newText, message).getOrThrow()
-                                // Reflect the committed text locally so the lens shows the new state.
-                                file = f.first to newText
-                                id
-                            }
+                            // On success the lens shows what is there now.
+                            commit.commit(host, token, f.first, f.second, newText, message).onSuccess { file = f.first to newText }
                         },
                     )
                 } else {
@@ -1270,14 +1242,20 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        val fixed = CiTrigger.fixedWorkflows(host.kind)
-        val wResp = if (fixed == null) transport.execute(CiTrigger.listWorkflows(host, token)) else null
-        if (fixed != null) workflows = fixed
-        else if (wResp != null && wResp.code in 200..299) workflows = CiTrigger.parseWorkflows(wResp.body)
-        selectedWorkflow = workflows.firstOrNull { it.state == "active" } ?: workflows.firstOrNull()
-        val rResp = transport.execute(CiTrigger.listRuns(host, token))
-        if (rResp.code in 200..299) runs = CiTrigger.parseRuns(rResp.body, host.kind)
-        status = if (workflows.isEmpty() && runs.isEmpty()) "no workflows or runs found" else ""
+        try {
+            val fixed = CiTrigger.fixedWorkflows(host.kind)
+            val wResp = if (fixed == null) transport.execute(CiTrigger.listWorkflows(host, token)) else null
+            if (fixed != null) workflows = fixed
+            else if (wResp != null && wResp.code in 200..299) workflows = CiTrigger.parseWorkflows(wResp.body)
+            selectedWorkflow = workflows.firstOrNull { it.state == "active" } ?: workflows.firstOrNull()
+            val rResp = transport.execute(CiTrigger.listRuns(host, token))
+            if (rResp.code in 200..299) runs = CiTrigger.parseRuns(rResp.body, host.kind)
+            status = when {
+                workflows.isNotEmpty() || runs.isNotEmpty() -> ""
+                rResp.code in 200..299 || rResp.code == 404 -> "There are no builds here yet."
+                else -> "✗ " + Trouble.answered(host.displayName, rResp.code, Trouble.reasonIn(rResp.body))
+            }
+        } catch (e: java.io.IOException) { status = "✗ " + Trouble.of(e, "${host.displayName} couldn't be reached. Try again.") }
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -1322,15 +1300,17 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
                                 triggering = true
                                 status = "triggering…"
                                 scope.launch {
-                                    val resp = transport.execute(CiTrigger.dispatch(host, wf.id, host.branch, token))
-                                    if (resp.code in 200..299) {
-                                        status = "✓ triggered on ${host.branch}"
-                                        val r2 = transport.execute(CiTrigger.listRuns(host, token))
-                                        if (r2.code in 200..299) runs = CiTrigger.parseRuns(r2.body, host.kind)
-                                    } else {
-                                        status = if (host.kind == GitHostKind.GITHUB || host.kind == GitHostKind.GITEA) "✗ ${resp.code}. The workflow needs an `on: workflow_dispatch:` line."
-                                        else "✗ ${resp.code}. ${host.kind.label} didn't start it. Check that the repository has a pipeline and the token may run it."
-                                    }
+                                    try {
+                                        val resp = transport.execute(CiTrigger.dispatch(host, wf.id, host.branch, token))
+                                        if (resp.code in 200..299) {
+                                            status = "✓ triggered on ${host.branch}"
+                                            val r2 = transport.execute(CiTrigger.listRuns(host, token))
+                                            if (r2.code in 200..299) runs = CiTrigger.parseRuns(r2.body, host.kind)
+                                        } else {
+                                            status = if (host.kind == GitHostKind.GITHUB || host.kind == GitHostKind.GITEA) "✗ ${host.kind.label} didn't start it (${resp.code}). The file that describes this build has to allow starting it by hand: it needs the line workflow_dispatch under on."
+                                            else "✗ ${host.kind.label} didn't start it (${resp.code}). Check that the repository has a pipeline and that your token may run it."
+                                        }
+                                    } catch (e: java.io.IOException) { status = "✗ " + Trouble.of(e, "${host.displayName} couldn't be reached. Try again.") }
                                     triggering = false
                                 }
                             },
@@ -1507,20 +1487,24 @@ private fun GitConnectForm(
                         connecting = true; connectErr = null
                         val url = baseUrl.trim()
                         scope.launch {
-                            val uResp = transport.execute(GitLookupApi.whoAmI(kind, url, token))
-                            if (uResp.code !in 200..299) {
-                                connectErr = if (uResp.code == 401 || uResp.code == 403) "${kind.label} didn't accept that token." else "${kind.label} didn't answer as expected (${uResp.code})."
-                                connecting = false; return@launch
-                            }
-                            val user = runCatching { GitLookupApi.parseUser(uResp.body, kind) }.getOrElse {
-                                connectErr = it.message; connecting = false; return@launch
-                            }
-                            val rResp = transport.execute(GitLookupApi.listRepos(kind, url, token))
-                            val repos = if (rResp.code in 200..299) {
-                                runCatching { GitLookupApi.parseRepos(rResp.body, kind) }.getOrDefault(emptyList())
-                            } else emptyList()
-                            resolvedUser = user; repoList = repos; authorEmail = user.email
-                            step = ConnectStep.REPO_PICK; connecting = false
+                            try {
+                                val uResp = transport.execute(GitLookupApi.whoAmI(kind, url, token))
+                                if (uResp.code !in 200..299) {
+                                    connectErr = if (uResp.code == 401 || uResp.code == 403) "${kind.label} didn't accept that token." else "${kind.label} didn't answer as expected (${uResp.code})."
+                                    return@launch
+                                }
+                                val user = runCatching { GitLookupApi.parseUser(uResp.body, kind) }.getOrElse {
+                                    connectErr = Trouble.of(it, "${kind.label} gave an answer Fonebrew can't use."); return@launch
+                                }
+                                val rResp = transport.execute(GitLookupApi.listRepos(kind, url, token))
+                                val repos = if (rResp.code in 200..299) {
+                                    runCatching { GitLookupApi.parseRepos(rResp.body, kind) }.getOrDefault(emptyList())
+                                } else emptyList()
+                                resolvedUser = user; repoList = repos; authorEmail = user.email; selected = null
+                                step = ConnectStep.REPO_PICK
+                            } catch (e: java.io.IOException) { connectErr = Trouble.of(e, "${kind.label} couldn't be reached. Check the address and the connection.")
+                            } catch (e: IllegalArgumentException) { connectErr = "That address isn't written right. It starts with https:// and names your server."
+                            } finally { connecting = false }
                         }
                     },
                     enabled = !connecting && if (byAddress) address.isNotBlank() && authorEmail.isNotBlank() && (token.isNotBlank() || kind == GitHostKind.PLAIN)
@@ -1565,7 +1549,7 @@ private fun GitConnectForm(
                             ) {
                                 Text(r.fullName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                                 Text(
-                                    r.defaultBranch + if (r.isPrivate) " · private" else "",
+                                    r.defaultBranch + if (r.isPrivate) " · private" else " · public",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1706,6 +1690,13 @@ private fun ProviderLine(name: String, detail: String, hasKey: Boolean, onEdit: 
     }
 }
 
+/** What to know about an address before anything goes there. Says nothing while the address is still being typed. */
+@Composable
+private fun AddressNote(address: String) {
+    if ("://" !in address || address.trim().substringAfter("://").isEmpty()) return
+    (ServerAddress.refusal(address) ?: ServerAddress.caution(address))?.let { SettingsNote(it) }
+}
+
 @Composable
 private fun ProviderForm(
     editing: CloudProvider?,
@@ -1718,7 +1709,7 @@ private fun ProviderForm(
     var name by remember(editing) { mutableStateOf(editing?.displayName ?: "") }
     var baseUrl by remember(editing) { mutableStateOf(editing?.baseUrl ?: "") }
     var model by remember(editing) { mutableStateOf(editing?.model ?: "") }
-    var contextWindow by remember(editing) { mutableStateOf((editing?.contextWindow ?: 8192).toString()) }
+    var contextWindow by remember(editing) { mutableStateOf(editing?.contextWindow?.toString().orEmpty()) }
     var supportsVision by remember(editing) { mutableStateOf(editing?.supportsVision ?: true) }
     var apiKey by remember(editing) { mutableStateOf("") }
     var details by remember(editing) { mutableStateOf(false) }
@@ -1732,7 +1723,7 @@ private fun ProviderForm(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsChoice(null, KnownProvider.entries.map { it to it.label }, known) { pick ->
             if (pick != known && pick != null) {
-                known = pick; kind = pick.kind; baseUrl = pick.baseUrl; offered = null; trouble = null; model = ""
+                known = pick; kind = pick.kind; baseUrl = pick.baseUrl; offered = null; trouble = null; model = ""; contextWindow = ""
                 if (name.isBlank() || KnownProvider.entries.any { it.label == name }) name = if (pick == KnownProvider.OTHER) "" else pick.label
             }
         }
@@ -1742,10 +1733,13 @@ private fun ProviderForm(
         if (who == KnownProvider.OTHER) {
             DesktopHyleField(baseUrl, { baseUrl = it }, label = "Address", placeholder = "http://192.168.1.4:11434/v1", mandatory = true, modifier = Modifier.fillMaxWidth())
         }
+        AddressNote(baseUrl)
+        val usable = baseUrl.isNotBlank() && ServerAddress.refusal(baseUrl) == null
+        val keyOptional = keepsKey || ServerAddress.keyOptional(baseUrl)
         DesktopHyleField(
             apiKey, { apiKey = it; trouble = null },
-            label = if (keepsKey) "Your key (empty keeps the one you have)" else "Your key",
-            mandatory = !keepsKey,
+            label = if (keepsKey) "Your key (empty keeps the one you have)" else if (keyOptional) "Your key, if it has one" else "Your key",
+            mandatory = !keyOptional,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1759,7 +1753,7 @@ private fun ProviderForm(
                     asking = false
                 }
             },
-            enabled = !asking && apiKey.isNotBlank() && baseUrl.isNotBlank(), secondary = true,
+            enabled = !asking && usable && (apiKey.isNotBlank() || ServerAddress.keyOptional(baseUrl)), secondary = true,
         )
         trouble?.let { SettingsNote(it) }
         SettingsLink("Details", { details = !details }, if (details) "Hide" else "Name, memory, pictures")
@@ -1772,7 +1766,7 @@ private fun ProviderForm(
             }
             DesktopHyleField(
                 contextWindow, { contextWindow = it.filter(Char::isDigit) },
-                label = "How much it can hold at once, in tokens",
+                label = "How much it can hold at once, in tokens", placeholder = who.contextWindow.toString(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1784,11 +1778,11 @@ private fun ProviderForm(
                 onClick = {
                     onSave(
                         editing?.id, name.ifBlank { model }, kind, baseUrl, model,
-                        contextWindow.toIntOrNull() ?: 8192, supportsVision, apiKey.trim(),
+                        contextWindow.toIntOrNull()?.takeIf { it > 0 } ?: who.contextWindow, supportsVision, apiKey.trim(),
                     )
-                    known = null; name = ""; model = ""; apiKey = ""; contextWindow = "8192"; supportsVision = true; offered = null
+                    known = null; name = ""; model = ""; apiKey = ""; contextWindow = ""; supportsVision = true; offered = null
                 },
-                enabled = model.isNotBlank() && baseUrl.isNotBlank() && (apiKey.isNotBlank() || keepsKey),
+                enabled = model.isNotBlank() && usable && (apiKey.isNotBlank() || keyOptional),
             )
             if (editing != null) HylePill("Leave it", onCancelEdit, tone = HylePillTone.TEXT)
         }
@@ -1802,7 +1796,7 @@ private fun ProviderForm(
             // A few hundred names is normal for some providers; the rest are one more letter away.
             shown.take(40).forEach { m ->
                 dev.fonebrew.ui.chat.SheetRow(m.name, null, m.id.takeIf { it != m.name }, onClick = {
-                    model = m.id; m.contextWindow?.let { contextWindow = it.toString() }; choosing = false
+                    model = m.id; contextWindow = m.contextWindow?.toString().orEmpty(); choosing = false
                 })
             }
             if (shown.size > 40) SettingsNote("${shown.size - 40} more. Type to narrow it down.", Modifier.padding(horizontal = 24.dp))

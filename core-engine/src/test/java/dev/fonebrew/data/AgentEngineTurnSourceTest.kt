@@ -60,7 +60,7 @@ class AgentEngineTurnSourceTest {
         val engine = ScriptedEngine(replies)
         val src = AgentEngineTurnSource(
             engine, spec(cloud), cancel, clock = { 1_000L }, idGen = { "run-${rows.size}" },
-            appendLedger = { rows += it }, priceFor = { UsagePricing(100L, 200L) },
+            appendLedger = { rows += it }, priceFor = { UsagePricing.perThousand(100L, 200L) },
         )
         val ws = AgentWorkspace(FakeRepo(mapOf("a.txt" to "hello\n")), budgets)
         AgentSession(BuiltinTools.registry(ws), src, budgets, cancel = cancel).run("o", emptyMap(), ws)
@@ -118,9 +118,48 @@ class AgentEngineTurnSourceTest {
         assertFalse(out.steps.single().note.isNullOrEmpty())
     }
 
+    @Test fun `stopping ends the wait for a model that says nothing`() = runTest {
+        for (said in listOf(null, "<<<TOOL list_dir>>>\n")) {
+            val cancel = CancelToken()
+            var let = false
+            val engine = object : InferenceEngine by ScriptedEngine(listOf("")) {
+                override fun generate(messages: List<MessageNode>, params: SamplingParams, sessionLoadPath: String?, sessionSavePath: String?) = flow {
+                    said?.let { emit(GeneratedToken(it)) }
+                    try { cancel.cancel(); kotlinx.coroutines.awaitCancellation() } finally { let = true }
+                }
+            }
+            val src = AgentEngineTurnSource(engine, spec(true), cancel, priceFor = { UsagePricing.ON_DEVICE })
+            val ws = AgentWorkspace(FakeRepo(emptyMap()))
+            val out = AgentSession(BuiltinTools.registry(ws), src, cancel = cancel).run("o", emptyMap(), ws)
+            assertEquals(StopReason.CANCELLED, out.stop)
+            assertTrue("the connection is let go", let)
+        }
+    }
+
+    @Test fun `an answer cut off for a chat is no step, and is asked for again once the chat is done`() = runTest {
+        val whole = block("finish", "summary" to "whole")
+        var asked = 0; var quiet = 0
+        val rows = mutableListOf<LedgerEntry>()
+        val engine = object : InferenceEngine by ScriptedEngine(listOf("")) {
+            override fun generate(messages: List<MessageNode>, params: SamplingParams, sessionLoadPath: String?, sessionSavePath: String?) = flow {
+                if (asked++ == 0) { emit(GeneratedToken("<<<TOOL delete")); throw dev.fonebrew.inference.ModelTakenException() }
+                emit(GeneratedToken(whole))
+            }
+        }
+        val src = AgentEngineTurnSource(engine, spec(false), CancelToken(), appendLedger = { rows += it }, priceFor = { UsagePricing.ON_DEVICE }, chatIsQuiet = { quiet++ })
+        assertEquals(whole, src.next(listOf(AgentMessage(Role.USER, "u")), TurnLimits(10_000, 1_000)).text)
+        assertEquals(2, asked); assertEquals(2, quiet); assertEquals(1, rows.size)
+    }
+
+    @Test fun `a run that stands aside for a chat can still be stopped`() = runTest {
+        val cancel = CancelToken()
+        val src = AgentEngineTurnSource(ScriptedEngine(listOf("never")), spec(false), cancel, priceFor = { UsagePricing.ON_DEVICE }, chatIsQuiet = { cancel.cancel(); kotlinx.coroutines.awaitCancellation() })
+        assertEquals("", src.next(listOf(AgentMessage(Role.USER, "u")), TurnLimits(10_000, 1_000)).text)
+    }
+
     @Test fun `a ledger failure never fails the step`() = runTest {
         val engine = ScriptedEngine(listOf(block("finish", "summary" to "x")))
-        val src = AgentEngineTurnSource(engine, spec(true), CancelToken(), appendLedger = { error("disk full") }, priceFor = { UsagePricing(1, 1) })
+        val src = AgentEngineTurnSource(engine, spec(true), CancelToken(), appendLedger = { error("disk full") }, priceFor = { UsagePricing.perThousand(1, 1) })
         val r = src.next(listOf(AgentMessage(Role.USER, "u")), TurnLimits(10_000, 1_000))
         assertTrue(r.text.contains("finish"))
     }

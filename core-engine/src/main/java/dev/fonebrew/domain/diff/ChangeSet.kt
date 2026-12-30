@@ -15,8 +15,11 @@ data class FileChange(
     val path: String,
     val oldText: String,
     val newText: String,
+    /** An empty [newText] is an empty file and not a file that goes away. */
+    val leavesEmpty: Boolean = false,
 ) {
     val op: ChangeOp get() = when {
+        leavesEmpty && newText.isEmpty() && oldText.isNotEmpty() -> ChangeOp.MODIFY
         oldText.isEmpty() && newText.isNotEmpty() -> ChangeOp.CREATE
         newText.isEmpty() && oldText.isNotEmpty() -> ChangeOp.DELETE
         else -> ChangeOp.MODIFY

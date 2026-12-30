@@ -18,6 +18,11 @@ import dev.fonebrew.domain.gitcore.transport.GitHttpFixture
 import dev.fonebrew.domain.gitcore.merge.OperationKind
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import dev.fonebrew.domain.project.InnerProject
+import dev.fonebrew.domain.project.OnlyHere
+import dev.fonebrew.domain.project.FileState
+import dev.fonebrew.domain.project.ResolveChoice
+import dev.fonebrew.domain.project.PullResult
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -167,9 +172,48 @@ class ProjectGitFlowTest {
             assertTrue(e.failure is dev.fonebrew.domain.gitcore.client.GitFailure.LocalChanges)
         }
         assertEquals("uncommitted local edit\n", File(dir, "f1.txt").readText())
+        // What would be dropped can be read first, and what is put up for a commit is told apart from what came after it.
+        val lost = (git.changeOf(dir.path, "f1.txt", staged = false) as SeenChange.Lines).change
+        assertEquals("uncommitted local edit\n", lost.newText); assertTrue(lost.oldText.isNotEmpty())
+        git.stage(dir.path, listOf("f1.txt"))
+        ws(dir).write("f1.txt", "and another\n".toByteArray())
+        assertEquals("uncommitted local edit\n", (git.changeOf(dir.path, "f1.txt", staged = true) as SeenChange.Lines).change.newText)
+        assertEquals("uncommitted local edit\n", (git.changeOf(dir.path, "f1.txt", staged = false) as SeenChange.Lines).change.oldText)
+        ws(dir).write("new.txt", "mine\n".toByteArray())
+        assertEquals("", (git.changeOf(dir.path, "new.txt", staged = false) as SeenChange.Lines).change.oldText)
+        File(dir, "new.txt").delete(); git.unstage(dir.path, listOf("f1.txt"))
         git.discard(dir.path, listOf("f1.txt"))
         assertTrue(git.pull(dir.path, identity = me) is PullResult.FastForwarded)
         assertEquals("server edit\n", File(dir, "f1.txt").readText())
+    }
+
+    @Test fun whatTheHostHasAlreadyIsNoLongerCountedAsToPush() = runBlocking<Unit> {
+        val seeded = seed(fx, "same.git")
+        val dir = cloneTo("same.git")
+        for (n in 1..2) { ws(dir).write("n$n.txt", "$n\n".toByteArray()); git.stage(dir.path, listOf("n$n.txt")); git.commit(dir.path, "work $n", me) }
+        // The commits get there another way, so nothing here has heard of it.
+        GitTestSupport.git(dir, "push", "-q", fx.bare("same.git").absolutePath, "main")
+        assertEquals(2, git.status(dir.path).ahead)
+        git.push(dir.path)
+        assertEquals(0, git.status(dir.path).ahead)
+        assertEquals(rev(fx.bare("same.git"), "refs/heads/main"), rev(dir, "refs/remotes/origin/main"))
+        assertTrue("a second push has nothing to move", git.push(dir.path).allOk && seeded.isDirectory)
+    }
+
+    @Test fun aClashSettledByHandIsKeptAsItIs() = runBlocking<Unit> {
+        seed(fx, "hand.git")
+        val dir = cloneTo("hand.git")
+        serverCommit(fx, "hand.git", "f1.txt", "THEIRS\n")
+        ws(dir).write("f1.txt", "MINE\n".toByteArray())
+        git.stage(dir.path, listOf("f1.txt")); git.commit(dir.path, "mine", me)
+        assertTrue(git.pull(dir.path, identity = me) is PullResult.Conflicts)
+        try { git.keepAsItIs(dir.path, "f1.txt"); fail("it still clashes") } catch (_: dev.fonebrew.domain.gitcore.merge.SessionException) {}
+        File(dir, "f1.txt").writeText("both of us\n")
+        val seen = git.conflicts(dir.path)!!.files.single()
+        assertTrue(seen.regions.isEmpty() && seen.file.resolution == dev.fonebrew.domain.gitcore.merge.FileResolution.READY)
+        git.keepAsItIs(dir.path, "f1.txt")
+        git.continueOperation(dir.path, identity = me)
+        assertEquals("both of us\n", GitTestSupport.git(dir, "show", "HEAD:f1.txt"))
     }
 
     @Test fun branchesCreateCheckoutAndPushNewBranchSetsUpstream() = runBlocking<Unit> {
@@ -229,6 +273,85 @@ class ProjectGitFlowTest {
         // re-running update is idempotent
         git.updateSubmodules(dir.path, fx.url("parent.git")).toList()
         assertEquals(pinned, rev(sub, "HEAD"))
+        assertEquals(listOf(InnerProject("libs/sub", atItsVersion = true, edited = false)), git.status(dir.path).inner)
+
+        // the parent asks for a newer one: a pull alone leaves the old files, and following brings them
+        val tip = rev(subSeed, "HEAD")
+        GitTestSupport.git(p, "update-index", "--cacheinfo", "160000,$tip,libs/sub"); GitTestSupport.git(p, "commit", "-q", "-m", "newer"); GitTestSupport.git(p, "push", "-q", parentBare.absolutePath, "main")
+        git.pull(dir.path, identity = me)
+        assertFalse(git.status(dir.path).inner.single().atItsVersion)
+        assertEquals(emptyMap<String, String>(), git.innerFollow(dir.path))
+        assertEquals(tip, rev(sub, "HEAD")); assertTrue(git.status(dir.path).inner.single().atItsVersion)
+
+        // what somebody changed in there is said, and never moved over
+        File(sub, "f1.txt").writeText("mine\n")
+        assertTrue(git.status(dir.path).inner.single().edited)
+        assertTrue(OnlyHere.short(git.status(dir.path))!!.contains("changes in libs/sub"))
+        GitTestSupport.git(p, "update-index", "--cacheinfo", "160000,$pinned,libs/sub"); GitTestSupport.git(p, "commit", "-q", "-m", "older again"); GitTestSupport.git(p, "push", "-q", parentBare.absolutePath, "main")
+        git.pull(dir.path, identity = me)
+        assertEquals(setOf("libs/sub"), git.innerFollow(dir.path).keys)
+        assertEquals("mine\n", File(sub, "f1.txt").readText()); assertEquals(tip, rev(sub, "HEAD"))
+        // the same for commits that are nowhere else
+        GitTestSupport.git(sub, "commit", "-q", "-am", "own")
+        val own = rev(sub, "HEAD")
+        assertEquals(setOf("libs/sub"), git.innerFollow(dir.path).keys)
+        assertEquals(own, rev(sub, "HEAD")); assertTrue(git.status(dir.path).inner.single().edited)
+    }
+
+    @Test fun aBranchWithAProjectInsideCanBeLeftAndOpenedAgain() = runBlocking<Unit> {
+        val subSeed = seed(fx, "sub.git", commits = 2, tags = false)
+        val bare = fx.createBare("parent.git"); val p = GitTestSupport.tempDir("parentseed")
+        fun pin(at: String, says: String) { GitTestSupport.git(p, "update-index", "--add", "--cacheinfo", "160000,$at,lib"); GitTestSupport.git(p, "commit", "-q", "-m", says) }
+        GitTestSupport.git(p, "init", "-q", "-b", "main")
+        GitTestSupport.write(File(p, "README"), "parent\n"); GitTestSupport.git(p, "add", "-A"); GitTestSupport.git(p, "commit", "-q", "-m", "one")
+        GitTestSupport.git(p, "checkout", "-q", "-b", "feature")
+        GitTestSupport.write(File(p, ".gitmodules"), "[submodule \"lib\"]\n\tpath = lib\n\turl = ${fx.url("sub.git")}\n"); GitTestSupport.git(p, "add", "-A")
+        pin(rev(subSeed, "HEAD~1"), "with a library")
+        GitTestSupport.git(p, "push", "-q", bare.absolutePath, "main", "feature")
+        val dir = cloneTo("parent.git")
+        git.openRemote(dir.path, "origin/feature"); assertEquals(emptyMap<String, String>(), git.innerFollow(dir.path))
+        assertTrue(File(dir, "lib/f1.txt").exists())
+
+        git.checkout(dir.path, "main")
+        val left = git.status(dir.path)
+        assertEquals("nothing here waits to be committed", emptyList<FileState>(), left.files); assertEquals(listOf(InnerProject("lib", atItsVersion = true, edited = false)), left.inner)
+        git.stage(dir.path, listOf("lib")); assertEquals("its files never become this project's", "", GitTestSupport.git(dir, "ls-files", "lib").trim())
+        git.checkout(dir.path, "feature"); assertTrue(git.status(dir.path).inner.single().atItsVersion)
+        git.checkout(dir.path, "main")
+        assertTrue(git.bringIn(dir.path, "feature", null, me) !is PullResult.Conflicts)
+        assertTrue(git.status(dir.path).let { it.isClean && it.inner.single().atItsVersion })
+
+        // both sides move it: which one holds is a choice like any other
+        val tip = rev(subSeed, "HEAD"); val older = rev(subSeed, "HEAD~1")
+        GitTestSupport.git(subSeed, "checkout", "-q", "-b", "side", older); GitTestSupport.write(File(subSeed, "side.txt"), "s\n"); GitTestSupport.git(subSeed, "add", "-A"); GitTestSupport.git(subSeed, "commit", "-q", "-m", "side")
+        GitTestSupport.git(subSeed, "push", "-q", fx.bare("sub.git").absolutePath, "side")
+        val side = rev(subSeed, "side")
+        fun move(to: String) { GitTestSupport.git(dir, "update-index", "--cacheinfo", "160000,$to,lib"); GitTestSupport.git(dir, "commit", "-q", "-m", "moved") }
+        git.createBranch(dir.path, "other"); move(side); git.checkout(dir.path, "main"); move(tip)
+        assertTrue(git.bringIn(dir.path, "other", null, me) is PullResult.Conflicts)
+        git.resolveFile(dir.path, "lib", ResolveChoice.THEIRS)
+        git.continueOperation(dir.path, identity = me)
+        assertTrue(GitTestSupport.git(dir, "ls-tree", "HEAD", "lib").contains(side))
+        assertEquals(emptyMap<String, String>(), git.innerFollow(dir.path)); assertTrue(File(dir, "lib/side.txt").exists())
+    }
+
+    @Test fun aProjectInsideThatCannotBeReachedDoesNotTakeTheRestAway() = runBlocking<Unit> {
+        val bare = fx.createBare("parent.git"); val p = GitTestSupport.tempDir("parentseed")
+        GitTestSupport.git(p, "init", "-q", "-b", "main")
+        GitTestSupport.write(File(p, "own.txt"), "mine\n")
+        GitTestSupport.write(File(p, ".gitmodules"), "[submodule \"libs/gone\"]\n\tpath = libs/gone\n\turl = ${fx.url("nowhere.git")}\n")
+        GitTestSupport.git(p, "add", "-A")
+        GitTestSupport.git(p, "update-index", "--add", "--cacheinfo", "160000,${"1".repeat(40)},libs/gone")
+        GitTestSupport.git(p, "commit", "-q", "-m", "with a part nobody can reach")
+        GitTestSupport.git(p, "push", "-q", bare.absolutePath, "main")
+        val dir = File(work, "p")
+        val said = git.clone(fx.url("parent.git"), dir.path).toList()
+        assertTrue(said.toString(), said.any { it is ProjectEvent.PartMissing } && said.last() == ProjectEvent.Done)
+        assertEquals("mine\n", File(dir, "own.txt").readText())
+        assertEquals("nothing looks deleted", "", GitTestSupport.git(dir, "status", "--porcelain").trim())
+        assertTrue(git.status(dir.path).isClean)
+        assertEquals(listOf(InnerProject("libs/gone", atItsVersion = false, edited = false)), git.status(dir.path).inner)
+        assertEquals(setOf("libs/gone"), git.innerFollow(dir.path).keys); assertTrue("its empty folder stays", File(dir, "libs/gone").isDirectory)
     }
 
     @Test fun relativeSubmoduleUrlsResolveAgainstTheParent() {
@@ -236,5 +359,144 @@ class ProjectGitFlowTest {
         assertEquals("https://h.test/o/x/y", ProjectGit.resolveSubmoduleUrl("./x/y", "https://h.test/o"))
         assertEquals("https://h.test/z", ProjectGit.resolveSubmoduleUrl("../../z", "https://h.test/o/parent"))
         assertEquals("https://other.test/s.git", ProjectGit.resolveSubmoduleUrl("https://other.test/s.git", null))
+        assertEquals("git@h.test:o/sub", ProjectGit.resolveSubmoduleUrl("../sub", "git@h.test:o/parent.git"))
+        assertEquals("git@h.test:other/sub", ProjectGit.resolveSubmoduleUrl("../../other/sub", "git@h.test:o/parent.git"))
+    }
+
+    @Test fun aClashInAFileThatIsAlsoIgnoredCanBeSettled() = runBlocking<Unit> {
+        seed(fx, "ign.git")
+        val dir = cloneTo("ign.git")
+        serverCommit(fx, "ign.git", ".gitignore", "*.txt\n")
+        assertTrue(git.pull(dir.path, identity = me) is PullResult.FastForwarded)
+        // Followed since before the rule, on both sides. Their side has it forced past the rule here.
+        val other = cloneTo("ign.git", "other")
+        for ((d, text) in listOf(other to "THEIRS\n", dir to "MINE\n")) { File(d, "f1.txt").writeText(text); git.stage(d.path, listOf("f1.txt")); git.commit(d.path, text.trim(), me) }
+        git.push(other.path)
+        assertTrue(git.pull(dir.path, identity = me) is PullResult.Conflicts)
+        git.resolveFile(dir.path, "f1.txt", ResolveChoice.BOTH)
+        git.continueOperation(dir.path, identity = me)
+        assertEquals("MINE\nTHEIRS\n", GitTestSupport.git(dir, "show", "HEAD:f1.txt"))
+
+        // The same when one side is taken whole
+        File(other, "f2.txt").writeText("theirs\n"); git.stage(other.path, listOf("f2.txt")); git.commit(other.path, "t2", me); git.push(other.path)
+        File(dir, "f2.txt").writeText("mine\n"); git.stage(dir.path, listOf("f2.txt")); git.commit(dir.path, "m2", me)
+        assertTrue(git.pull(dir.path, identity = me) is PullResult.Conflicts)
+        File(dir, "f2.txt").writeText("by hand\n"); git.keepAsItIs(dir.path, "f2.txt")
+        git.continueOperation(dir.path, identity = me)
+        assertEquals("by hand\n", GitTestSupport.git(dir, "show", "HEAD:f2.txt"))
+        File(dir, "new.txt").writeText("not followed\n")
+        assertEquals("a new one is still left out", listOf("new.txt"), git.stage(dir.path, listOf("new.txt")))
+    }
+
+    @Test fun aBranchThatBecameAFolderOnTheHostAndBackIsStillFetched() = runBlocking<Unit> {
+        seed(fx, "df.git")
+        val dir = cloneTo("df.git"); val bare = fx.bare("df.git")
+        fun remote() = GitTestSupport.git(dir, "for-each-ref", "--format=%(refname)", "refs/remotes").lines().filter { it.isNotBlank() && !it.endsWith("/HEAD") }
+        assertEquals(listOf("refs/remotes/origin/feature", "refs/remotes/origin/main"), remote())
+        // What is only here: a branch, a tag and another remote's branch, all of names the server doesn't have.
+        val head = rev(dir, "HEAD")
+        for (r in listOf("refs/heads/feature", "refs/heads/mine", "refs/tags/mine", "refs/remotes/second/gone", "refs/remotes/origin/two/gone")) GitTestSupport.git(dir, "update-ref", r, head)
+        // Git itself no longer lets one remote's name lie inside another's, but a project may have it from before.
+        GitTestSupport.git(dir, "config", "remote.origin/two.url", "https://two.test/x.git")
+        GitTestSupport.git(dir, "config", "remote.origin/two.fetch", "+refs/heads/*:refs/remotes/origin/two/*")
+        val kept = { GitTestSupport.git(dir, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/tags", "refs/remotes/second", "refs/remotes/origin/two") }
+        val before = kept()
+
+        val tip = rev(bare, "feature")
+        GitTestSupport.git(bare, "update-ref", "-d", "refs/heads/feature"); GitTestSupport.git(bare, "update-ref", "refs/heads/feature/x", tip)
+        git.fetch(dir.path)
+        assertEquals(listOf("refs/remotes/origin/feature/x", "refs/remotes/origin/main"), remote() - listOf("refs/remotes/second/gone", "refs/remotes/origin/two/gone"))
+        assertTrue(git.pull(dir.path, identity = me) is PullResult.UpToDate)
+
+        // and back, with everything in packed-refs
+        GitTestSupport.git(dir, "pack-refs", "--all")
+        GitTestSupport.git(bare, "update-ref", "-d", "refs/heads/feature/x"); GitTestSupport.git(bare, "update-ref", "refs/heads/feature", tip)
+        git.fetch(dir.path)
+        assertEquals(listOf("refs/remotes/origin/feature", "refs/remotes/origin/main"), remote() - listOf("refs/remotes/second/gone", "refs/remotes/origin/two/gone"))
+        assertEquals("nothing else is touched", before, kept())
+        GitTestSupport.git(dir, "fsck", "--full")
+    }
+
+    @Test fun aPushToWhereABranchBecameAFolderIsTakenAsPushed() = runBlocking<Unit> {
+        seed(fx, "pd.git")
+        val dir = cloneTo("pd.git"); val bare = fx.bare("pd.git")
+        GitTestSupport.git(bare, "update-ref", "-d", "refs/heads/feature")
+        git.createBranch(dir.path, "feature/mine")
+        assertTrue(git.push(dir.path).allOk)
+        assertEquals(rev(dir, "HEAD"), rev(bare, "feature/mine"))
+        assertEquals("origin/feature/mine", git.status(dir.path).upstream)
+    }
+
+    @Test fun aFetchThatFailsOrSeesNoBranchesForgetsNothing() = runBlocking<Unit> {
+        seed(fx, "keep.git")
+        val dir = cloneTo("keep.git"); val bare = fx.bare("keep.git")
+        val before = GitTestSupport.git(dir, "for-each-ref")
+        val away = File(bare.parentFile, "away.git")
+        assertTrue(bare.renameTo(away))
+        assertTrue(runCatching { git.fetch(dir.path) }.isFailure)
+        assertTrue(away.renameTo(bare))
+        for (b in listOf("main", "feature")) GitTestSupport.git(bare, "update-ref", "-d", "refs/heads/$b")
+        runCatching { git.fetch(dir.path) }
+        assertEquals(before, GitTestSupport.git(dir, "for-each-ref"))
+    }
+
+    /** A project with another inside it, at `libs/lib`, whose two sides clash in `own.txt` after theirs moved the inner one on. */
+    private suspend fun withInner(name: String): Triple<File, String, String> {
+        val subSeed = seed(fx, "$name-sub.git", commits = 2, tags = false)
+        val bare = fx.createBare("$name.git"); val p = GitTestSupport.tempDir("parentseed")
+        val old = rev(subSeed, "HEAD~1"); val new = rev(subSeed, "HEAD")
+        GitTestSupport.git(p, "init", "-q", "-b", "main")
+        GitTestSupport.write(File(p, "own.txt"), "one\n")
+        GitTestSupport.write(File(p, ".gitmodules"), "[submodule \"libs/lib\"]\n\tpath = libs/lib\n\turl = ${fx.url("$name-sub.git")}\n")
+        GitTestSupport.git(p, "add", "-A"); GitTestSupport.git(p, "update-index", "--add", "--cacheinfo", "160000,$old,libs/lib")
+        GitTestSupport.git(p, "commit", "-q", "-m", "start"); GitTestSupport.git(p, "push", "-q", bare.absolutePath, "main")
+        val dir = cloneTo("$name.git", name)
+        GitTestSupport.write(File(p, "own.txt"), "theirs\n"); GitTestSupport.git(p, "add", "own.txt")
+        GitTestSupport.git(p, "update-index", "--cacheinfo", "160000,$new,libs/lib"); GitTestSupport.git(p, "commit", "-q", "-m", "moved"); GitTestSupport.git(p, "push", "-q", bare.absolutePath, "main")
+        File(dir, "own.txt").writeText("mine\n"); git.stage(dir.path, listOf("own.txt")); git.commit(dir.path, "mine", me)
+        return Triple(dir, old, new)
+    }
+
+    @Test fun goingBackWorksWhenTheirsMovedAProjectInside() = runBlocking<Unit> {
+        val (dir, old, new) = withInner("back")
+        fun pin() = GitTestSupport.git(dir, "ls-files", "-s", "libs/lib").split(' ')[1]
+        assertEquals(PullResult.Conflicts(listOf("own.txt")), git.pull(dir.path, identity = me)); assertEquals(new, pin())
+        git.abortOperation(dir.path)
+        assertEquals(old, pin()); assertEquals("mine\n", File(dir, "own.txt").readText())
+        assertEquals("the inner project is as it was", old, rev(File(dir, "libs/lib"), "HEAD")); assertTrue(File(dir, "libs/lib/f1.txt").exists())
+        assertTrue(git.status(dir.path).let { it.isClean && it.operation == null })
+
+        // Something else in the place of its folder is somebody's, and still stops it.
+        git.pull(dir.path, identity = me)
+        File(dir, "libs/lib").deleteRecursively(); File(dir, "libs/lib").writeText("a file\n")
+        try { git.abortOperation(dir.path); fail("it would be lost") } catch (e: GitException) { assertEquals(listOf("libs/lib"), e.paths) }
+    }
+
+    @Test fun halfAProjectInsideIsClearedAndNothingElse() = runBlocking<Unit> {
+        val (dir, _, _) = withInner("half")
+        assertFalse("nothing is left over", git.clearHalfMade(dir.path))
+        fun folder(at: String) = File(dir, at).also { File(it, ".git").mkdirs(); File(it, "f").writeText("x") }
+        val gone = listOf(folder("libs/lib.fonebrew-clone-1f2e"), folder("libs/lib.fonebrew-clone-9"))
+        val outside = File(work, "outside").also { it.mkdirs(); File(it, "keep").writeText("x"); File(it, "lib.fonebrew-clone-3").mkdirs() }
+        val stay = listOf(folder("lib.fonebrew-clone-1f2e"), folder("libs/other.fonebrew-clone-1f"), folder("libs/lib.fonebrew-clone-mine"), folder("libs/lib.fonebrew-clone-"), File(dir, "libs/lib.fonebrew-clone-5").also { it.writeText("a file") })
+        java.nio.file.Files.createSymbolicLink(File(gone[0], "way-out").toPath(), outside.toPath())
+        val link = java.nio.file.Files.createSymbolicLink(File(dir, "libs/lib.fonebrew-clone-4").toPath(), outside.toPath())
+        assertTrue(git.clearHalfMade(dir.path))
+        assertTrue(gone.none { it.exists() }); assertTrue(stay.all { it.exists() }); assertTrue(java.nio.file.Files.isSymbolicLink(link))
+        assertTrue(File(outside, "keep").exists() && File(dir, "libs/lib/f1.txt").exists())
+        // Behind a link nothing is looked for.
+        java.nio.file.Files.delete(link); File(dir, "libs").deleteRecursively(); java.nio.file.Files.createSymbolicLink(File(dir, "libs").toPath(), outside.toPath())
+        assertFalse(git.clearHalfMade(dir.path)); assertTrue(File(outside, "lib.fonebrew-clone-3").exists())
+    }
+
+    @Test fun aFirstPushToWhereSomethingIsAlreadySaysWhatToDo() = runBlocking<Unit> {
+        val there = seed(fx, "readme.git", commits = 1, tags = false)
+        val dir = File(work, "local").apply { mkdirs() }
+        File(dir, "README.md").writeText("# New\n"); git.initWithCommit(dir.path, "Start", me)
+        try { git.firstPush(dir.path, fx.url("readme.git")); fail("it isn't empty") } catch (e: Exception) {
+            assertEquals("That repository isn't empty, so nothing was pushed. Make an empty one for this project, or clone that one and put these files in it.", dev.fonebrew.domain.net.ProjectTrouble.of(e))
+        }
+        assertEquals("the address isn't kept", "", GitTestSupport.git(dir, "remote").trim())
+        assertEquals(rev(there, "HEAD"), rev(fx.bare("readme.git"), "main"))
     }
 }

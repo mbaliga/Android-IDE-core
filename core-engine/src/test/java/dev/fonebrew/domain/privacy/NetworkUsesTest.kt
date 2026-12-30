@@ -14,11 +14,11 @@ class NetworkUsesTest {
 
     /** Path after dev/fonebrew/ to the entries that cover it. */
     private val covered = mapOf(
-        "inference/cloud/CloudEngine.kt" to listOf("cloud-model"),
+        "inference/cloud/CloudEngine.kt" to listOf("cloud-model", "own-server"),
         "inference/image/CloudImageEngines.kt" to listOf("cloud-picture"),
         "inference/object3d/CloudObject3dEngines.kt" to listOf("cloud-3d"),
         "inference/video/OkHttpVideoNet.kt" to listOf("cloud-video"),
-        "data/ProviderModels.kt" to listOf("provider-models"),
+        "data/ProviderModels.kt" to listOf("provider-models", "own-server"),
         "data/ModelDownloader.kt" to listOf("model-download"),
         "data/ModelCatalogUpdater.kt" to listOf("model-list"),
         "data/FreeTierUpdater.kt" to listOf("free-tiers"),
@@ -28,6 +28,7 @@ class NetworkUsesTest {
         "data/gitcore/OkHttpGitTransport.kt" to listOf("git"),
         "data/gitcore/SshGitTransport.kt" to listOf("git"),
         "data/remote/SshjTransport.kt" to listOf("ssh"),
+        "data/remote/SshSecurity.kt" to listOf("git", "ssh"),
         "data/DocumentFetcher.kt" to listOf("web-page"),
         "data/loop/OkHttpLoopTransport.kt" to listOf("loop-web"),
         "data/kindle/ApprovedPackageDownloader.kt" to listOf("kindle"),
@@ -46,7 +47,7 @@ class NetworkUsesTest {
     private val opens = Regex(
         """OkHttpClient\(|OkHttpClient\.Builder|\.newCall\(|newEventSource\(|newWebSocket\(|openConnection\(|HttpURLConnection|HttpsURLConnection|""" +
             """\b(Server|Datagram|Multicast|SSL)?Socket\(|SocketFactory\.getDefault|(Async)?(Server)?SocketChannel\.open|DatagramChannel\.open|InetAddress\.(getByName|getAllByName)|""" +
-            """\bWebView\(|DownloadManager\.Request|SSHClient\(|\bWearable\.get|GenerativeModel\(|\.openStream\(\)|LocalSocket\(|LocalServerSocket\(|""" +
+            """\bWebView\(|DownloadManager\.Request|SSHClient\(|SshSecurity(::|\.)client|\bWearable\.get|GenerativeModel\(|\.openStream\(\)|LocalSocket\(|LocalServerSocket\(|""" +
             """NsdManager|WifiP2pManager|BluetoothSocket|createRfcomm|HttpEngine|CronetEngine|java\.net\.http|createSpeechRecognizer\(""",
     )
 

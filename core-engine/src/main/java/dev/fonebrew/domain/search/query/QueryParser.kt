@@ -18,7 +18,7 @@ object QueryParser {
     fun parse(rawText: String, nowMillis: Long = 0L, zone: ZoneId = ZoneId.of("UTC")): ParsedQuery {
         val diagnostics = mutableListOf<Diagnostic>()
         val tokens = tokenize(rawText, diagnostics)
-        val root = Parser(tokens, diagnostics, nowMillis, zone).parseQuery()
+        val root = Parser(joined(tokens), diagnostics, nowMillis, zone).parseQuery()
         val facets = collectFacets(root)
         val semanticText = collectFirstSemantic(root)
         return ParsedQuery(
@@ -199,6 +199,25 @@ private fun encodeRegex(pattern: String, ignoreCase: Boolean) = if (ignoreCase) 
 private fun decodeRegexPattern(encoded: String) = encoded.removeSuffix(IGNORE_CASE_MARKER)
 private fun decodeRegexIgnoreCase(encoded: String) = encoded.endsWith(IGNORE_CASE_MARKER)
 
+/**
+ * Leaves out the brackets that group nothing: a closing one that was never opened, as in `1) buy milk`, and a pair
+ * with nothing in it, as in `main() crash`. To the parser either would be the end of the search.
+ */
+private fun joined(tokens: List<Token>): List<Token> {
+    val out = ArrayList<Token>()
+    var open = 0
+    for (t in tokens) when {
+        t.kind == Token.Kind.LPAREN -> { open++; out += t }
+        t.kind != Token.Kind.RPAREN -> out += t
+        open == 0 -> Unit
+        else -> {
+            open--
+            if (out.last().kind == Token.Kind.LPAREN) { out.removeAt(out.size - 1); if (out.lastOrNull()?.kind == Token.Kind.NOT) out.removeAt(out.size - 1) } else out += t
+        }
+    }
+    return out
+}
+
 // ============================== parser ==============================
 
 private class Parser(
@@ -285,8 +304,7 @@ private class Parser(
                 val prefix = t.text.endsWith("*")
                 QueryNode.Term(if (prefix) t.text.dropLast(1) else t.text, prefix)
             }
-            // A stray close-paren, or a keyword in a position that isn't valid grammar (e.g. two
-            // ORs in a row) — nothing more to parse here; the caller's loop just stops. Never throws.
+            // A keyword in a position that isn't valid grammar (e.g. two ORs in a row): nothing more to parse here, so the loop that called just stops. Never throws.
             Token.Kind.RPAREN, Token.Kind.AND, Token.Kind.OR, Token.Kind.NOT -> null
         }
     }

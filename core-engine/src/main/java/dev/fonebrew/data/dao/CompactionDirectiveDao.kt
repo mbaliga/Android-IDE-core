@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import dev.fonebrew.data.entity.CompactionDirectiveEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -23,4 +24,8 @@ interface CompactionDirectiveDao {
 
     @Query("SELECT * FROM compaction_directives")
     fun observeAll(): Flow<List<CompactionDirectiveEntity>>
+
+    /** All of them or none, in one transaction. */
+    @Transaction
+    suspend fun insertAll(rows: List<CompactionDirectiveEntity>) = rows.forEach { upsert(it) }
 }

@@ -40,6 +40,7 @@ import com.asystemofcells.hyle.cells.HylePill
 import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.cells.rememberHyleHaptics
 import com.asystemofcells.hyle.theme.LocalHyleColors
+import dev.fonebrew.data.loop.LoopCommandYes
 import dev.fonebrew.domain.loop.KeptDraft
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.LoopState
@@ -92,11 +93,14 @@ internal fun LoopLibrary(
     onTry: (Loop) -> Unit = {},
     onTiming: (Loop) -> Unit = {},
     onTimings: () -> Unit = {},
+    /** The commands each loop may run, where a yes can be taken back. */
+    commandYes: LoopCommandYes? = null,
 ) {
     val c = LocalHyleColors.current
     var starting by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Loop?>(null) }
+    var commandsOf by remember { mutableStateOf<Loop?>(null) }
     var pickedDraft by remember { mutableStateOf<KeptDraft?>(null) }
     /** What is about to be deleted, by name, and how. */
     var deleting by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
@@ -166,10 +170,12 @@ internal fun LoopLibrary(
             SheetRow("Open", HyleGlyph.LOOP, onClick = { picked = null; onOpen(loop) })
             SheetRow("Try it out", HyleGlyph.PLAY, "See where it goes, with no model and no cost", onClick = { picked = null; onTry(loop) })
             SheetRow("Run by itself", HyleGlyph.RETRY, timings[loop.id] ?: "At a time you set", onClick = { picked = null; onTiming(loop) })
+            if (commandYes?.of(loop.id).orEmpty().isNotEmpty()) SheetRow("Commands it may run", HyleGlyph.CHECK, "See them, or take your yes back", onClick = { picked = null; commandsOf = loop })
             SheetRow("Duplicate", HyleGlyph.COPY, onClick = { picked = null; onDuplicate(loop) })
             SheetRow("Delete", HyleGlyph.DELETE, onClick = { picked = null; deleting = loop.name to { onDelete(loop) } })
         }
     }
+    commandYes?.let { yes -> commandsOf?.let { LoopCommandsSheet(it.name, it.id, yes) { commandsOf = null } } }
     pickedDraft?.let { d ->
         ChatSheet({ pickedDraft = null }) {
             SheetRow("Open", HyleGlyph.LOOP, onClick = { pickedDraft = null; onDraft(d) })

@@ -22,6 +22,8 @@ object InChatFindPresenter {
         val caseSensitive: Boolean = false,
         val wholeWord: Boolean = false,
         val useRegex: Boolean = false,
+        /** Where the words don't stand together anywhere, each of them counts, as it does in a search over all chats. */
+        val anyWord: Boolean = false,
     )
 
     /** One occurrence. [range] is a character range into the row's own text. */
@@ -42,8 +44,11 @@ object InChatFindPresenter {
         val regex = try {
             buildRegex(query, options)
         } catch (e: Exception) {
-            return FindResult(emptyList(), "Invalid pattern: ${e.message ?: query}")
+            return FindResult(emptyList(), "That pattern isn't complete or has a mistake in it. A bracket may be missing. To find these exact signs, turn off patterns.")
         }
+        val words = query.trim().split(Regex("\\s+"))
+        if (options.anyWord && !options.useRegex && words.size > 1 && rows.none { regex.containsMatchIn(it.second) })
+            return find(rows, words.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }, options.copy(useRegex = true, anyWord = false))
         val hits = mutableListOf<Hit>()
         rows.forEachIndexed { rowIndex, (nodeId, text) ->
             regex.findAll(text).forEach { m ->

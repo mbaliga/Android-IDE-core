@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.git
 
+import dev.fonebrew.domain.cloud.words
 import dev.fonebrew.domain.git.GitPublishSupport.headers
 import dev.fonebrew.domain.git.GitPublishSupport.repoBase
 import org.json.JSONObject
@@ -67,8 +68,8 @@ object GitBranchApi {
     fun parseCreated(host: GitHost, status: Int, body: String): GitApiResult<String> =
         GitPublishSupport.parseObject(status, body, setOf(201), "create-branch") { o ->
             when (host.kind) {
-                GitHostKind.GITHUB -> o.optString("ref").removePrefix("refs/heads/").takeIf { it.isNotEmpty() && o.optString("ref").startsWith("refs/heads/") }
-                else -> o.optString("name").takeIf { it.isNotEmpty() }
+                GitHostKind.GITHUB -> o.words("ref").removePrefix("refs/heads/").takeIf { it.isNotEmpty() && o.words("ref").startsWith("refs/heads/") }
+                else -> o.words("name").takeIf { it.isNotEmpty() }
             }
         }
 }

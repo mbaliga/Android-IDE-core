@@ -69,22 +69,47 @@ object QueryCompiler {
         is QueryNode.Regex -> null
         is QueryNode.Facet -> null
         is QueryNode.Or -> {
-            val parts = node.children.mapNotNull { renderFts(it, prefixBare) }
+            val parts = node.children.mapNotNull { renderPart(it, prefixBare) }
             if (parts.isEmpty()) null else "(" + parts.joinToString(" OR ") + ")"
         }
         is QueryNode.And -> {
-            val positive = node.children.filterNot { it is QueryNode.Not }.mapNotNull { renderFts(it, prefixBare) }
-            val negative = node.children.filterIsInstance<QueryNode.Not>().mapNotNull { renderFts(it.child, prefixBare) }
+            val lexical = node.children.filterNot { it is QueryNode.Not }.filter { renderFts(it, prefixBare) != null }
+            // A lone "&" holds nothing the index keeps, and AND with nothing finds nothing. Beside words it is left out.
+            val positive = lexical.filter(::hasWord).ifEmpty { lexical }.mapNotNull { renderPart(it, prefixBare) }
+            val negative = node.children.filterIsInstance<QueryNode.Not>().mapNotNull { renderPart(it.child, prefixBare) }
+            // AND is written out: FTS5 takes a space for it between words, but not next to a bracket.
+            val all = positive.joinToString(" AND ")
             when {
                 positive.isEmpty() -> null // nothing lexical to anchor a NOT against — see class KDoc
-                negative.isEmpty() -> positive.joinToString(" ")
-                else -> positive.joinToString(" ") + " NOT (" + negative.joinToString(" OR ") + ")"
+                negative.isEmpty() -> all
+                else -> (if (positive.size == 1) all else "($all)") + " NOT (" + negative.joinToString(" OR ") + ")"
             }
         }
         // A lone/top-level NOT has no positive left-hand side — FTS5's NOT is binary (`a NOT b`),
         // not expressible as a standalone negation. Combined inside an And (above) it works;
         // bare, it's dropped from the FTS expression rather than emitting invalid syntax.
         is QueryNode.Not -> null
+    }
+
+    /** [node] as a part of something larger: in brackets of its own when it is made of parts itself. */
+    private fun renderPart(node: QueryNode, prefixBare: Boolean): String? =
+        renderFts(node, prefixBare)?.let { if (node is QueryNode.And && node.children.size > 1) "($it)" else it }
+
+    /** Whether the index could hold any of it: the kinds of character that `conv_fts` in Search.sq keeps. */
+    private fun hasWord(node: QueryNode): Boolean = when (node) {
+        is QueryNode.Term -> hasWord(node.text)
+        is QueryNode.Phrase -> hasWord(node.text)
+        is QueryNode.Semantic -> hasWord(node.text)
+        is QueryNode.Or -> node.children.any(::hasWord)
+        is QueryNode.And -> node.children.any { it !is QueryNode.Not && hasWord(it) }
+        is QueryNode.Not, is QueryNode.Regex, is QueryNode.Facet -> false
+    }
+
+    private fun hasWord(text: String): Boolean = text.codePoints().anyMatch {
+        Character.isLetterOrDigit(it) || when (Character.getType(it).toByte()) {
+            Character.LETTER_NUMBER, Character.OTHER_NUMBER, Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.PRIVATE_USE -> true
+            else -> false
+        }
     }
 
     private fun quoted(text: String) = "\"" + text.replace("\"", "\"\"") + "\""

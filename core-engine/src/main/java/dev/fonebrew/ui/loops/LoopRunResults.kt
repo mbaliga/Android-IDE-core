@@ -28,6 +28,8 @@ import dev.fonebrew.domain.loop.GraphStep
 import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.RunSummaryPresenter
 import dev.fonebrew.domain.loop.RunView
+import dev.fonebrew.domain.report.AnswerReport
+import dev.fonebrew.ui.ReportAnswer
 import dev.fonebrew.ui.rooms.SettingsNote
 import java.util.Locale
 
@@ -59,6 +61,8 @@ internal fun RunResults(
             RunSummaryPresenter.lines(result, budget, formatMoney = { LocaleFormat.currencyMinor(it, currency, Locale.getDefault()) }, nameOf = { nameOf(it) ?: "a choice" }).forEach { SettingsNote(it) }
             if (kept != null) SettingsNote(kept)
         }
+        // A run that stopped halfway has shown answers too.
+        if ((result != null || error != null) && steps.any { !it.isTool && it.output.isNotBlank() }) ReportAnswer({ AnswerReport.ofSteps(steps) })
     }
 }
 

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:fonebrew="https://fonebrew.dev/bpmn" id="defs_pattern_debate" targetNamespace="https://fonebrew.dev/loops">
+  <bpmn:process id="pattern_debate" name="Multi-Agent Debate" isExecutable="false">
+    <bpmn:startEvent id="dbt_start" name="Question">
+      <bpmn:extensionElements><fonebrew:meta source="Du et al. 2023, Multi-Agent Debate (arXiv:2305.14325)" summary="N agents answer; over R rounds each revises seeing the others; a judge converges to a verdict." pattern="multi-agent-debate" rounds="3"/></bpmn:extensionElements>
+      <bpmn:outgoing>dbt_e_in</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:parallelGateway id="dbt_fork" name="Open">
+      <bpmn:incoming>dbt_e_in</bpmn:incoming>
+      <bpmn:incoming>dbt_e_loop</bpmn:incoming>
+      <bpmn:outgoing>dbt_e_f0</bpmn:outgoing>
+      <bpmn:outgoing>dbt_e_f1</bpmn:outgoing>
+      <bpmn:outgoing>dbt_e_f2</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:serviceTask id="dbt_d0" name="Debater A">
+      <bpmn:extensionElements><fonebrew:meta role="Debater" diversity="encouraged"/></bpmn:extensionElements>
+      <bpmn:incoming>dbt_e_f0</bpmn:incoming>
+      <bpmn:outgoing>dbt_e_j0</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="dbt_d1" name="Debater B">
+      <bpmn:extensionElements><fonebrew:meta role="Debater" diversity="encouraged"/></bpmn:extensionElements>
+      <bpmn:incoming>dbt_e_f1</bpmn:incoming>
+      <bpmn:outgoing>dbt_e_j1</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="dbt_d2" name="Debater C">
+      <bpmn:extensionElements><fonebrew:meta role="Debater" diversity="encouraged"/></bpmn:extensionElements>
+      <bpmn:incoming>dbt_e_f2</bpmn:incoming>
+      <bpmn:outgoing>dbt_e_j2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:parallelGateway id="dbt_join" name="Exchange">
+      <bpmn:incoming>dbt_e_j0</bpmn:incoming>
+      <bpmn:incoming>dbt_e_j1</bpmn:incoming>
+      <bpmn:incoming>dbt_e_j2</bpmn:incoming>
+      <bpmn:outgoing>dbt_e_more</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:exclusiveGateway id="dbt_more" name="More rounds?">
+      <bpmn:incoming>dbt_e_more</bpmn:incoming>
+      <bpmn:outgoing>dbt_e_loop</bpmn:outgoing>
+      <bpmn:outgoing>dbt_e_judge</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="dbt_judge" name="Judge: agree">
+      <bpmn:extensionElements><fonebrew:meta role="Judge" aggregation="judge"/></bpmn:extensionElements>
+      <bpmn:incoming>dbt_e_judge</bpmn:incoming>
+      <bpmn:outgoing>dbt_e_out</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="dbt_end" name="Verdict">
+      <bpmn:incoming>dbt_e_out</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="dbt_e_in" sourceRef="dbt_start" targetRef="dbt_fork"/>
+    <bpmn:sequenceFlow id="dbt_e_f0" sourceRef="dbt_fork" targetRef="dbt_d0"/>
+    <bpmn:sequenceFlow id="dbt_e_f1" sourceRef="dbt_fork" targetRef="dbt_d1"/>
+    <bpmn:sequenceFlow id="dbt_e_f2" sourceRef="dbt_fork" targetRef="dbt_d2"/>
+    <bpmn:sequenceFlow id="dbt_e_j0" sourceRef="dbt_d0" targetRef="dbt_join"/>
+    <bpmn:sequenceFlow id="dbt_e_j1" sourceRef="dbt_d1" targetRef="dbt_join"/>
+    <bpmn:sequenceFlow id="dbt_e_j2" sourceRef="dbt_d2" targetRef="dbt_join"/>
+    <bpmn:sequenceFlow id="dbt_e_more" sourceRef="dbt_join" targetRef="dbt_more"/>
+    <bpmn:sequenceFlow id="dbt_e_loop" sourceRef="dbt_more" targetRef="dbt_fork" name="another round">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">round &lt; rounds</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="dbt_e_judge" sourceRef="dbt_more" targetRef="dbt_judge" name="conclude">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">round == rounds</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="dbt_e_out" sourceRef="dbt_judge" targetRef="dbt_end"/>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="diagram_pattern_debate">
+    <bpmndi:BPMNPlane id="plane_pattern_debate" bpmnElement="pattern_debate">
+      <bpmndi:BPMNShape id="shape_dbt_start" bpmnElement="dbt_start">
+        <dc:Bounds x="80.0" y="164.0" width="36.0" height="36.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_dbt_fork" bpmnElement="dbt_fork">
+        <dc:Bounds x="224.0" y="157.0" width="50.0" height="50.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_dbt_d0" bpmnElement="dbt_d0">
+        <dc:Bounds x="320.0" y="50.0" width="130.0" height="64.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_dbt_d1" bpmnElement="dbt_d1">
+        <dc:Bounds x="320.0" y="150.0" width="130.0" height="64.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_dbt_d2" bpmnElement="dbt_d2">
+        <dc:Bounds x="320.0" y="250.0" width="130.0" height="64.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_dbt_join" bpmnElement="dbt_join">
+        <dc:Bounds x="480.0" y="157.0" width="50.0" height="50.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_dbt_more" bpmnElement="dbt_more">
+        <dc:Bounds x="608.0" y="157.0" width="50.0" height="50.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_dbt_judge" bpmnElement="dbt_judge">
+        <dc:Bounds x="720.0" y="260.0" width="130.0" height="64.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="shape_dbt_end" bpmnElement="dbt_end">
+        <dc:Bounds x="896.0" y="164.0" width="36.0" height="36.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="edge_dbt_e_in" bpmnElement="dbt_e_in"/>
+      <bpmndi:BPMNEdge id="edge_dbt_e_f0" bpmnElement="dbt_e_f0"/>
+      <bpmndi:BPMNEdge id="edge_dbt_e_f1" bpmnElement="dbt_e_f1"/>
+      <bpmndi:BPMNEdge id="edge_dbt_e_f2" bpmnElement="dbt_e_f2"/>
+      <bpmndi:BPMNEdge id="edge_dbt_e_j0" bpmnElement="dbt_e_j0"/>
+      <bpmndi:BPMNEdge id="edge_dbt_e_j1" bpmnElement="dbt_e_j1"/>
+      <bpmndi:BPMNEdge id="edge_dbt_e_j2" bpmnElement="dbt_e_j2"/>
+      <bpmndi:BPMNEdge id="edge_dbt_e_more" bpmnElement="dbt_e_more"/>
+      <bpmndi:BPMNEdge id="edge_dbt_e_loop" bpmnElement="dbt_e_loop"/>
+      <bpmndi:BPMNEdge id="edge_dbt_e_judge" bpmnElement="dbt_e_judge"/>
+      <bpmndi:BPMNEdge id="edge_dbt_e_out" bpmnElement="dbt_e_out"/>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

@@ -44,11 +44,13 @@ class PdfBoxPages(private val context: Context) : PdfPages {
             }
         }
         val read = PictureText.reader ?: return pages
-        val scans = pages.indices.filter { i -> pages[i].count(Char::isLetterOrDigit) < FEW }.take(MOST_SCANS)
+        val scans = pages.indices.filter { i -> pages[i].count(Char::isLetterOrDigit) < FEW }
         if (scans.isEmpty()) return pages
         val out = pages.toMutableList()
+        // Said where the reading stops, so nobody takes the rest for read.
+        if (scans.size > MOST_SCANS) scans[MOST_SCANS].let { out[it] = (out[it] + "\nThe scans from here on weren't read. Fonebrew reads the first $MOST_SCANS scanned pages of a PDF.").trim() }
         PdfPictures.use(file) { draw ->
-            for (i in scans) draw(i, SCAN_WIDTH)?.let { page ->
+            for (i in scans.take(MOST_SCANS)) draw(i, SCAN_WIDTH)?.let { page ->
                 val words = runCatching { read(page) }.getOrDefault("")
                 if (words.length > out[i].length) out[i] = words
                 page.recycle()
@@ -101,6 +103,7 @@ class PhotoPages : PicturePages {
         val options = BitmapFactory.Options()
         while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize.coerceAtLeast(1) > 3200) options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
         val picture = BitmapFactory.decodeFile(file.path, options) ?: throw UnreadableDocument("That picture couldn't be opened.")
-        return read(picture).also { picture.recycle() }
+        val upright = Upright.of(picture, file.inputStream().use(Upright::turn))
+        return read(upright).also { upright.recycle() }
     }
 }

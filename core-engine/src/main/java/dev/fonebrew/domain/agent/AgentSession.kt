@@ -211,7 +211,7 @@ class AgentSession(
                         val allowed = when (consent) {
                             Consent.AUTO -> true
                             Consent.DENY -> false
-                            Consent.PER_CALL -> gate.approve(ConsentRequest(v.spec.name, v.spec.effect, argsSummary, raw.body)).also { yes ->
+                            Consent.PER_CALL -> gate.approve(ConsentRequest(v.spec.name, v.spec.effect, argsSummary, raw.body, about(v))).also { yes ->
                                 val said = if (yes) ApprovalDecision.ALLOWED_ONCE else ApprovalDecision.REFUSED
                                 observer.onEvent(RunEvent.Approval(v.spec.name, v.spec.effect.name.lowercase(), argsSummary, said, step = n))
                             }
@@ -285,6 +285,15 @@ class AgentSession(
         )
     }
 
+    /** A question is still asked when what belongs beside it can't be found. */
+    private suspend fun about(v: ToolRegistry.Validated.Ok): Asking? = try {
+        v.spec.asking(v.args)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     /** Runs what [opening] names, if it may run without a question, and gives back what the model is told of it. */
     private suspend fun look(opening: Opening): String = buildString {
         if (opening.files.isNotEmpty()) append(ToolResultFormat.wrap("files", "in the project", true, opening.files)).append('\n')
@@ -326,11 +335,13 @@ class AgentSession(
     }
 
     private companion object {
+        /** A name cut short is a different name. */
+        val WHOLE = setOf("path", "dir", "file", "url", "branch")
         const val TRIED = "Your last answer did the same as before, so it isn't repeated here. What the app said to it:"
     }
 
     private fun Wrote.act() = when { before == null -> FileAct.CREATED; after == null -> FileAct.DELETED; else -> FileAct.MODIFIED }
 
     private fun summarizeArgs(c: RawCall): String =
-        c.args.entries.joinToString(", ") { "${it.key}=${it.value.take(60)}" } + if (c.body != null) ", body ${bytes(c.body)} bytes" else ""
+        c.args.entries.joinToString(", ") { "${it.key}=${if (it.key in WHOLE) it.value.take(400) else if (it.value.length > 60) it.value.take(59) + "\u2026" else it.value}" } + if (c.body != null) ", body ${bytes(c.body)} bytes" else ""
 }

@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import dev.fonebrew.service.OnDeviceDictation
+import dev.fonebrew.service.PhoneEars
 
 /** Tap to start, tap to stop. [available] is false where the phone has no offline recognizer. */
 @Stable
@@ -35,6 +36,10 @@ fun appendSpoken(typed: String, spoken: String): String = when {
     else -> typed + " " + spoken.trim()
 }
 
+/** That the phone hasn't got its offline language, and what to do about it: [get] where it can be fetched from here. */
+internal fun noLanguageText(canFetch: Boolean, get: String): String =
+    "This phone hasn't got its offline language for speech yet. " + if (canFetch) get else "Add it in the phone's settings, under voice input."
+
 /**
  * Dictation for a text field, on-device recognizer only. Asks for the microphone the first time it
  * is used and starts listening as soon as the answer is yes, so one tap is enough.
@@ -46,6 +51,8 @@ fun rememberDictation(onText: (String) -> Unit, onProblem: (String) -> Unit): Di
     val problem by rememberUpdatedState(onProblem)
     val engine = remember { OnDeviceDictation(context) }
     val control = remember { DictationControl(available = OnDeviceDictation.isAvailable(context)) }
+    // Set once the offline language is missing: the next tap fetches it, as the words on the screen say.
+    val offered = remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { engine.destroy() } }
 
     fun begin() {
@@ -60,8 +67,16 @@ fun rememberDictation(onText: (String) -> Unit, onProblem: (String) -> Unit): Di
             },
             onError = {
                 control.listening = false
+                // What was on the screen already was heard, whatever came after it.
+                val heard = control.heard
                 control.heard = ""
-                problem(it)
+                if (heard.isNotBlank()) text(heard) else problem(it)
+            },
+            onNoLanguage = {
+                control.listening = false
+                control.heard = ""
+                offered.value = PhoneEars.canFetchLanguage
+                problem(noLanguageText(PhoneEars.canFetchLanguage, "Tap the microphone again to get it."))
             },
         )
     }
@@ -71,6 +86,7 @@ fun rememberDictation(onText: (String) -> Unit, onProblem: (String) -> Unit): Di
     control.toggleImpl = {
         when {
             control.listening -> engine.stop()
+            offered.value -> { offered.value = false; PhoneEars.fetchLanguage(context); problem("Android is getting it. Tap the microphone when it is done.") }
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED -> begin()
             else -> askMic.launch(Manifest.permission.RECORD_AUDIO)

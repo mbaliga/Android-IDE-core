@@ -81,6 +81,15 @@ class DocumentReaderTest {
         assertEquals(2, doc.units)
     }
 
+    @Test fun `a slightly broken file is read or refused, never thrown`() {
+        val book = ok(DocumentReader().read(zip("p.epub",
+            "META-INF/container.xml" to "<container><rootfiles><rootfile full-path=\"c.opf\"/></rootfiles></container>",
+            "c.opf" to "<package><manifest><item id=\"a\" href=\"50%.xhtml\" media-type=\"application/xhtml+xml\"/></manifest><spine><itemref idref=\"a\"/></spine></package>",
+            "50%.xhtml" to "<html><body><p>Half way.</p></body></html>"), "p.epub"))
+        assertEquals("Half way.", book.sections.single().text)
+        assertEquals("NaN", SheetReader.number("NaN", false)); assertEquals("1e999", SheetReader.number("1e999", true))
+    }
+
     @Test fun `open document text and sheets`() {
         val ns = "xmlns:office=\"o\" xmlns:text=\"t\" xmlns:table=\"b\" xmlns:draw=\"d\""
         val text = ok(DocumentReader().read(zip("a.odt", "content.xml" to

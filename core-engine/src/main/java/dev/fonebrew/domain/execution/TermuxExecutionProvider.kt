@@ -192,13 +192,6 @@ class TermuxExecutionProvider(
     private suspend fun supervise(run: Run) {
         var interval = pollMs; var failures = 0; var missingSince: Instant? = null
         while (scope.isActive && run.receipt == null) {
-            // wall-clock budget: ask for a stop (once); the outcome is only concluded when the exit is observed
-            val limit = run.wallClockSeconds
-            if (limit != null && !run.timedOut && Duration.between(run.startedAt, now()).seconds >= limit) {
-                run.timedOut = true
-                val c = runner.cancel(run.jobId, graceSeconds = 3)
-                if (c == CancelOutcome.UNREACHABLE || c == CancelOutcome.UNCONFIRMED) setState(run, ExecutionState.TARGET_STATE_UNKNOWN, "the $limit second limit was reached but the stop could not be confirmed")
-            }
             when (val o = runner.poll(run.jobId, run.outOffset, run.errOffset)) {
                 is PollOutcome.Unreachable -> {
                     failures++
@@ -213,7 +206,17 @@ class TermuxExecutionProvider(
                     val caughtUp = run.outOffset >= p.outSize && run.errOffset >= p.errSize
                     when (p.state) {
                         JobState.STARTING -> if (Duration.between(run.startedAt, now()).toMillis() > startGraceMs) { conclude(run, RunSupervision.Conclusion.Unknown("the job was written but has not started after ${startGraceMs / 1000}s", TerminationCause.PROCESS_DEATH_UNSPECIFIED)); return }
-                        JobState.RUNNING -> { run.lastHeartbeat = now(); run.events.tryEmit(ExecutionEvent.HeartbeatReceived(run.handleId, run.lastHeartbeat)); missingSince = null }
+                        JobState.RUNNING -> {
+                            run.lastHeartbeat = now(); run.events.tryEmit(ExecutionEvent.HeartbeatReceived(run.handleId, run.lastHeartbeat)); missingSince = null
+                            // Only a command that was seen running is stopped for having taken too long. One that ended while the
+                            // app was closed, however long ago it began, ended by itself.
+                            val limit = run.wallClockSeconds
+                            if (limit != null && !run.timedOut && Duration.between(run.startedAt, now()).seconds >= limit) when (runner.cancel(run.jobId, graceSeconds = 3)) {
+                                CancelOutcome.CONFIRMED -> run.timedOut = true
+                                CancelOutcome.UNCONFIRMED -> { run.timedOut = true; setState(run, ExecutionState.TARGET_STATE_UNKNOWN, "the $limit second limit was reached but the stop could not be confirmed") }
+                                CancelOutcome.ALREADY_EXITED, CancelOutcome.UNREACHABLE -> Unit
+                            }
+                        }
                         JobState.EXITED -> if (caughtUp) { conclude(run, concludeExit(run, p.exitCode ?: -1)); return } else { interval = 0 }
                         JobState.LOST -> if (caughtUp) { conclude(run, RunSupervision.Conclusion.Unknown("the job's processes are gone without recording an exit status (the system may have stopped Termux)", TerminationCause.SIGKILL_SUSPECTED)); return } else interval = 0
                         JobState.MISSING -> {
@@ -259,7 +262,8 @@ class TermuxExecutionProvider(
             run.spool.excerpt(4096), run.queuedAt, run.startedAt, finished, "termux-job", run.grantId, run.command,
         )
         run.state = c.state; run.reason = c.reason ?: run.reason; run.since = finished
-        journal.put(entryOf(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code ?: (c as? RunSupervision.Conclusion.Cancelled)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048)))
+        // On a full phone the note is lost, and nothing else.
+        runCatching { journal.put(entryOf(run).copy(finalState = c.state.name, finalReason = c.reason, exitCode = (c as? RunSupervision.Conclusion.Exited)?.code ?: (c as? RunSupervision.Conclusion.Cancelled)?.code, finishedAtMs = finished.toEpochMilli(), excerpt = run.spool.excerpt(2048))) }
         // Publish the receipt LAST: an observer that sees it may reconnect through a fresh provider at once, and must
         // find the final state already durable in the journal (otherwise a finished run reads as 'restarted').
         run.receipt = receipt

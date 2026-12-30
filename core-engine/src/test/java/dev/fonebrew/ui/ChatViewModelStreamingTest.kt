@@ -2,6 +2,8 @@ package dev.fonebrew.ui
 
 import dev.fonebrew.domain.GeneratedToken
 import dev.fonebrew.domain.Role
+import dev.fonebrew.domain.tree.Conversations
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.domain.ledger.Status
 import dev.fonebrew.domain.ledger.Tier
 import dev.fonebrew.domain.thread.MessageConfidence
@@ -114,6 +116,29 @@ class ChatViewModelStreamingTest {
         assertEquals(GenPhase.IDLE, vm.uiState.value.genPhase)
     }
 
+    @Test fun `a second try that comes to nothing leaves the first answer where it was`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.echoA.script = toks("the answer")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.send("hello"); settle()
+        val first = h.nodes().last()
+        assertEquals(Role.ASSISTANT, first.role)
+
+        h.echoA.script = toks("never"); h.echoA.pauseAfter = 0
+        vm.tryAgain(first.id); settle()
+        vm.stopGeneration(); settle()
+
+        assertEquals("the answer is still what the chat stands at", first.id, h.session.activeLeafId.value)
+        assertEquals(2, h.nodes().size)
+        assertFalse(vm.uiState.value.canRegenerate)
+
+        // From the question itself the answer is a tap away, and it isn't called unanswered.
+        vm.branchFrom(first.parentId!!); settle()
+        assertTrue(vm.uiState.value.answered)
+        vm.showAnswer(); settle()
+        assertEquals(first.id, h.session.activeLeafId.value)
+    }
+
     @Test fun `the app is usable after a Stop - the next send streams a fresh complete reply`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         h.echoA.script = toks("a", "b")
@@ -131,24 +156,43 @@ class ChatViewModelStreamingTest {
         assertNull(replies[1].metadata["stopped"])
     }
 
-    @Test fun `an engine failure mid-stream surfaces as an error and never as an assistant answer`() = runTest(main.dispatcher) {
+    @Test fun `an answer that breaks off keeps what had come, marked, with why`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         h.echoA.script = toks("par", "tial")
-        h.echoA.failAfterScript = IllegalStateException("model crashed")
+        h.echoA.failAfterScript = java.net.SocketException("Software caused connection abort")
         val vm = h.newViewModel(); observe(vm); settle()
 
         vm.send("question")
         settle()
 
         val nodes = h.nodes()
-        assertEquals("only the user's turn is persisted - no fake answer", listOf(Role.USER), nodes.map { it.role })
+        assertEquals(listOf("question", "partial"), nodes.map { it.content })
+        assertEquals("true", nodes[1].metadata["stopped"])
+        assertEquals("true", nodes[1].metadata[Conversations.INTERRUPTED_KEY])
+        assertEquals("It broke off here. The connection was lost part of the way. Try again.", CutShort.line(nodes[1].metadata))
         val ui = vm.uiState.value
-        assertEquals("model crashed", ui.error)
-        assertTrue("Retry is offered", ui.canRegenerate)
+        assertNull("it is said beside the answer, not twice", ui.error)
         assertFalse(ui.isGenerating)
         assertEquals(GenPhase.IDLE, ui.genPhase)
         assertTrue(ui.streamingTokens.isEmpty())
-        assertEquals(nodes[0].id, h.session.activeLeafId.value)
+        assertEquals(nodes[1].id, h.session.activeLeafId.value)
+        assertNull("nothing is left to pick up a second time", dev.fonebrew.data.PickUpStore(h.context).unfinished)
+
+        h.echoA.failAfterScript = null; h.echoA.script = toks("the rest")
+        vm.goOn(); settle()
+        assertEquals("the rest", h.nodes().last().content)
+    }
+
+    @Test fun `a failure before the first word is an error and no answer`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.echoA.failAfterScript = IllegalStateException("model crashed")
+        val vm = h.newViewModel(); observe(vm); settle()
+
+        vm.send("question"); settle()
+
+        assertEquals(listOf(Role.USER), h.nodes().map { it.role })
+        assertEquals("The model couldn't answer. Try again, or pick another one.", vm.uiState.value.error)
+        assertTrue("Retry is offered", vm.uiState.value.canRegenerate)
     }
 
     @Test fun `a model load failure is a legible error with no generation attempted`() = runTest(main.dispatcher) {
@@ -158,7 +202,7 @@ class ChatViewModelStreamingTest {
 
         vm.send("hi"); settle()
 
-        assertEquals("cannot map weights", vm.uiState.value.error)
+        assertEquals("The model couldn't answer. Try again, or pick another one.", vm.uiState.value.error)
         assertEquals(0, h.echoA.generateCalls)
         assertEquals(listOf(Role.USER), h.nodes().map { it.role })
     }
@@ -233,5 +277,28 @@ class ChatViewModelStreamingTest {
         assertEquals(2, h.tokenDao.counts.single { it.nodeId == user.id }.count)
         assertEquals(3, h.tokenDao.counts.single { it.nodeId == reply.id }.count)
         assertEquals("echo:a", h.tokenDao.counts.single { it.nodeId == reply.id }.tokenizerId)
+    }
+
+    @Test fun `an answer the provider cut at its length is kept and says so`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel(); observe(vm); settle()
+        h.echoA.script = toks("as far as", " it got") + dev.fonebrew.domain.GeneratedToken("", cut = dev.fonebrew.domain.tree.CutShort.LONGEST)
+        vm.send("tell me all"); settle()
+
+        val answer = h.nodes().last()
+        assertEquals("as far as it got", answer.content)
+        assertEquals("It broke off here. " + dev.fonebrew.domain.tree.CutShort.LONGEST, dev.fonebrew.domain.tree.CutShort.line(answer.metadata))
+    }
+
+    @Test fun `no words at all is no answer, and why is said`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel(); observe(vm); settle()
+        val why = dev.fonebrew.domain.tree.CutShort.blocked("Acme")
+        h.echoA.script = listOf(dev.fonebrew.domain.GeneratedToken("", cut = why))
+        vm.send("tell me"); settle()
+
+        assertEquals(1, h.nodes().size)
+        assertEquals(why, vm.uiState.value.error)
+        assertTrue("it can be asked again", vm.uiState.value.canRegenerate)
     }
 }

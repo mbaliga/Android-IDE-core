@@ -1,5 +1,9 @@
 package dev.fonebrew.ui.develop
 
+import dev.fonebrew.domain.terminal.NamedKey
+import dev.fonebrew.domain.terminal.KeyEvent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -111,6 +115,11 @@ fun TerminalFacet() {
     val pendingTrust by term.pendingTrust.collectAsState()
     val input by term.input.collectAsState()
     val history by term.history.collectAsState()
+    val ending by term.ending.collectAsState()
+    if (ending != null) AskSheet(
+        "End what is running here?", "This session stops, and so does whatever it is still doing.",
+        "End it", { term.answerEnding(true) }, { term.answerEnding(false) }, safeFirst = true,
+    )
 
     // Auto-connect on entering the terminal, and again whenever the target changes — no "Open
     // shell" gate button. The holder no-ops when a session is already live (the common case now
@@ -154,9 +163,16 @@ fun TerminalFacet() {
      */
     fun submit() {
         val line = input
-        if (line.isEmpty()) return
+        // An empty line is an answer too: it is what Enter means to a program that asks.
+        if (line.isEmpty()) { term.sendLine(""); return }
         term.setInput("")
         if (exactSlash != null) exactSlash.run() else term.sendLine(line)
+    }
+
+    /** What is typed goes along first, so Tab completes it and a program that reads single keys gets them. */
+    fun press(key: NamedKey?) {
+        if (input.isNotEmpty()) { term.sendRaw(input); term.setInput("") }
+        if (key != null) term.sendKey(KeyEvent(key))
     }
 
     // Full-bleed dark terminal panel behind the ENTIRE tab — mode toggle, hints, grid, input,
@@ -258,6 +274,13 @@ fun TerminalFacet() {
                             onClick = { term.historyForward() },
                         )
                     }
+                    Spacer(Modifier.height(8.dp))
+                    // The keys a phone's keyboard doesn't have.
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Esc" to NamedKey.ESCAPE, "Tab" to NamedKey.TAB, "Left" to NamedKey.LEFT, "Up" to NamedKey.UP, "Down" to NamedKey.DOWN, "Right" to NamedKey.RIGHT, "Page up" to NamedKey.PAGE_UP, "Page down" to NamedKey.PAGE_DOWN)
+                            .forEach { (label, key) -> TerminalActionButton(label, compact = true, colors = termColors, onClick = { press(key) }) }
+                        TerminalActionButton("Type without Enter", compact = true, enabled = input.isNotEmpty(), colors = termColors, onClick = { press(null) })
+                    }
                     if (slashMatches.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
                         SlashCommandPopup(slashMatches) { cmd -> cmd.run(); term.setInput("") }
@@ -265,11 +288,11 @@ fun TerminalFacet() {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TerminalActionButton(
-                            "Send",
+                            if (input.isEmpty()) "Enter" else "Send",
                             // Enabled unless the input is a partial command the palette is
                             // offering to complete — see submit()'s doc for the absolute-path
                             // bug this replaces.
-                            enabled = input.isNotEmpty() && (slashMatches.isEmpty() || exactSlash != null),
+                            enabled = (slashMatches.isEmpty() || exactSlash != null),
                             selected = true,
                             colors = termColors,
                             onClick = { submit() },
@@ -300,6 +323,7 @@ fun TerminalFacet() {
     pendingTrust?.let { verdict ->
         TrustDialog(
             verdict = verdict,
+            machine = term.remoteAlias.value,
             onAccept = { term.resolveTrust(true) },
             onReject = { term.resolveTrust(false) },
         )

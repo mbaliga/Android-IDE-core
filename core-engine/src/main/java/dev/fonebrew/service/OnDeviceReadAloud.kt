@@ -3,6 +3,7 @@ package dev.fonebrew.service
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import dev.fonebrew.domain.markdown.SpeechPieces
 import java.util.UUID
 
 /**
@@ -69,16 +70,21 @@ class OnDeviceReadAloud(
             onDone()
             return
         }
-        val utteranceId = UUID.randomUUID().toString()
+        // Android refuses a text over its limit, so a long one goes in pieces, one after the other.
+        val pieces = SpeechPieces.of(text, TextToSpeech.getMaxSpeechInputLength() - 100)
+        val turn = UUID.randomUUID().toString()
+        val last = "$turn-${pieces.lastIndex}"
+        var over = false
+        val end = { if (!over) { over = true; onDone() } }
         e.setOnUtteranceProgressListener(
             object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
-                override fun onDone(utteranceId: String?) = onDone()
+                override fun onDone(utteranceId: String?) { if (utteranceId == last) end() }
 
                 @Deprecated("Deprecated in the platform API; the Int-code overload below is what actually fires on modern Android, this one stays only to satisfy the abstract class.")
-                override fun onError(utteranceId: String?) = onDone()
-                override fun onError(utteranceId: String?, errorCode: Int) = onDone()
-                override fun onStop(utteranceId: String?, interrupted: Boolean) = onDone()
+                override fun onError(utteranceId: String?) = end()
+                override fun onError(utteranceId: String?, errorCode: Int) = end()
+                override fun onStop(utteranceId: String?, interrupted: Boolean) { if (utteranceId?.startsWith(turn) == true) end() }
             },
         )
         // Explicit `() -> Unit` — without it, the last statement's Int (TextToSpeech.speak's own
@@ -86,7 +92,8 @@ class OnDeviceReadAloud(
         // fails to assign into the `(() -> Unit)?` pendingSpeak field below.
         val runSpeak: () -> Unit = {
             e.stop()
-            e.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            val said = pieces.withIndex().all { (i, piece) -> e.speak(piece, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "$turn-$i") == TextToSpeech.SUCCESS }
+            if (!said) { e.stop(); end() }
         }
         if (available) {
             runSpeak()

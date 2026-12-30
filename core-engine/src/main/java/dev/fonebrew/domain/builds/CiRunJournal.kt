@@ -26,13 +26,15 @@ data class CiRunRecord(
     val grantId: String,
     val runId: Long? = null,
     val cancelAccepted: Boolean = false,
+    /** Set for a workflow that takes no inputs of ours: its run can't carry our mark, so it is the first one newer than this. */
+    val after: Long? = null,
 ) {
     fun matches(run: WorkflowRun): Boolean =
         run.id > 0 && (runId == null || run.id == runId) &&
             run.workflowId == workflowId && run.repo.equals(repository, ignoreCase = true) &&
             run.actorId == actorId && run.event == "workflow_dispatch" && run.attempt == 1 &&
             run.headBranch == ref && run.headSha.equals(dispatchHeadSha, ignoreCase = true) &&
-            run.workflowName == "Fonebrew $nonce $sourceSha"
+            (if (after == null) run.workflowName == "Fonebrew $nonce $sourceSha" else run.id > after)
 }
 
 interface CiRunJournal {
@@ -74,6 +76,7 @@ class FileCiRunJournal(private val directory: File) : CiRunJournal {
                 queuedAt = Instant.parse(json.getString("queuedAt")),
                 dispatchedAt = Instant.parse(json.getString("dispatchedAt")), grantId = json.getString("grantId"),
                 runId = json.optLong("runId").takeIf { it > 0 }, cancelAccepted = json.optBoolean("cancelAccepted"),
+                after = if (json.has("after")) json.getLong("after") else null,
             )
         }.getOrNull()
     }
@@ -103,6 +106,7 @@ class FileCiRunJournal(private val directory: File) : CiRunJournal {
             put("grantId", record.grantId)
             put("runId", record.runId)
             put("cancelAccepted", record.cancelAccepted)
+            record.after?.let { put("after", it) }
         }.toString().encodeToByteArray()
         require(content.size <= MAX_BYTES)
         directory.mkdirs()

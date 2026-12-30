@@ -104,6 +104,25 @@ Evaluated on the last step output (for a gateway right after a tool step: the to
 | `startsWith(text)` / `startsWith-ci(text)` | output (leading whitespace trimmed) starts with text |
 | `length>N` / `length<N` | length in Unicode code points of the (capped) output |
 | `is-empty` / `is-not-empty` | output is empty or whitespace only / not |
+| `round < N` / `round == N` | how often the run has come to this gateway: go round while there are rounds left / go on once there are none |
+
+The last row is not a test on the output, so the runner decides it itself (`LoopRounds`). What is counted can have any
+name (`layer`, `trial`). `N` is a number or the name of one kept on the start event (`layers="3"`), and 3 when that name
+is nowhere to be found. A way whose count is used up is gone, so a gateway with `approved` and `trial < 4` ends after four
+tries at the latest. The count starts afresh once the run has gone on. `==` alone counts nothing: `evaluation == success`
+compares two words, and no run can check it.
+
+What a step is given to read is decided in one place (`LoopTranscript`): what the loop is for, and what the steps before it
+said. In a counted round a step's new answer takes the place of its last one, and when a round is over only that round goes
+on, so a judge reads where each side of a debate ended up. What was said before the rounds stays. When all that is still
+longer than the step's model reads, the oldest answers are left out, then the middle of the newest, and the prompt says so.
+The run's own record keeps every answer whole.
+
+A **parallel gateway** with several ways out is not a choice (`LoopForks`). Every branch runs, one after another in the
+order they were drawn, up to the first place they have in common. A branch is given what was said before the fork and
+nothing of the others. What follows is given all of it and runs once. A branch may end by itself, and branches that
+never meet each run to their own end. A gateway after the join reads all the branches' last answers and takes them as
+approved only when each of them is.
 
 `text` is literal (no wildcards, no regex), 1-200 characters. The evaluator is total (never throws,
 unparseable -> not evaluable), deterministic and bounded: the output is capped to 65 536 UTF-16 units
@@ -132,18 +151,20 @@ told is data. Honest consequences recorded here: (a) the body is length-capped i
 (c) a gateway can branch on remote content when the user wrote a `contains(...)` condition on it,
 which is the user's explicit design; (d) `search_workspace` and `http_request` results flow into any
 later model step, **including cloud model steps**, so the confirmation sheet says so when the loop
-has a cloud step. Query strings are never shown in logs/summaries (`?...` is elided) because users
+has a cloud step. What a tool gave back that looks like it holds a key or a password is asked about before a cloud
+model reads it, once for each such model (`KeyFound`). After a no it stays out of every later cloud step, and so does an
+answer that quotes it. With nobody to ask, the run stops. Query strings are never shown in logs/summaries (`?...` is elided) because users
 paste tokens there; URLs with userinfo, and query keys that look like credentials (`key`, `token`,
 `api_key`, `secret`, `password`, `auth`, `sig`...), are refused in v1 (best-effort, a named heuristic).
 
 ## Money budget
 
-Unit: minor currency unit (`LedgerEntry.estCostMinor`, `UsagePricing.centsPer1k*`), currency label
+Unit: minor currency unit (`LedgerEntry.estCostMinor`, priced from `UsagePricing`), currency label
 from `CurrencyPref`; no exchange rates, ever. Per step:
 
 - on-device engine (anything that is not a cloud engine): **zero**, exact;
 - cloud step: priced **after** the step from provider-reported usage via the existing path
-  (`UsageReport.toAdviceCost(PricingBook.priceFor(tokenizerId))`), only when the user has set an
+  (`Till.take(usage, PricingBook.priceFor(tokenizerId))`), only when the user has set an
   explicit price for that model (`PricingBook.isExplicit`) - the engine's conservative fallback is
   a placeholder, not a quote, so it does not count as known;
 - no explicit price, or no provider usage reported -> `Unknown`.
@@ -151,8 +172,8 @@ from `CurrencyPref`; no exchange rates, ever. Per step:
 Checked **before the next step starts** (same between-steps semantics as the token budget):
 spend >= cap stops with `budget:spend`; any `Unknown` cloud step while a cap is set stops with
 `cost unknown - cannot enforce the money budget`. Stated plainly in the editor and the summary: **a
-single step can overshoot the cap** (the check cannot interrupt a step in flight), and integer
-pricing truncates, so the figure can be up to one minor unit low per term. Spend is exact only when
+single step can overshoot the cap** (the check cannot interrupt a step in flight). Parts of a cent are
+carried from step to step by one `Till`, so a run's figure is at most one minor unit low however many steps it had. Spend is exact only when
 provider usage and the user's rate are exact; the summary says "from provider usage x your rates" and
 flags anything estimated. A budget set with no way to price (no resolver wired) treats cloud-capable
 steps as Unknown. Tool/HTTP steps cost zero money and zero tokens but still count as steps.

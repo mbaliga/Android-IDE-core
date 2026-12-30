@@ -98,11 +98,11 @@ larger font scales on a launcher whose rows really are that short, the second li
   model once it has proposed) is shown at every size as `⌂` On-device / `☁` Cloud · watched; the small
   layout shows the cloud mark (the watched case) before its as-of time.
 - **Data:** `AgentReviewHolder` (new, `data/AgentReviewHolder.kt`), a process-scoped *mirror* of the
-  Agent tab. The proposal itself still lives in `remember` inside `FilesFacet`, exactly as before: it is
-  reviewed and committed there, against the host it was read from, and it is gone when the tab leaves
-  composition. The tab tells the holder when a run starts (with its model's provenance), what it
-  proposed, when a run failed or was cancelled, and clears it on commit and when the tab is disposed, so
-  the widget never claims a proposal the app no longer has. Agent runs come from `BackgroundJobs` (kind
+  agent's work. The proposal belongs to `AgentWork`, which outlives the tab and keeps it in
+  `agent/suggestion.json` until it is sent or put away: it is reviewed on the tab and committed there,
+  against the host it was read from. `AgentWork` tells the holder when a run starts (with its model's
+  provenance), what it proposed (again after the app was closed), when a run failed or was cancelled, and
+  clears it once it is dealt with, so the widget never claims a proposal the app no longer has. Agent runs come from `BackgroundJobs` (kind
   `agent`). "No Git host" uses the tab's own test (`AgentRepoRunner.hasHost`: the first host has a
   token), checked with `GitHostStore.hasToken`, a presence check that never decrypts the token.
 - **Privacy:** never the objective (it is in the job label; the holder doesn't keep it, and the widget
@@ -208,8 +208,8 @@ Only a device can confirm these; none has been checked.
 - [ ] Model downloads tracks a real multi-GB download, pause, resume and failure without redrawing
       more than about every 2 s.
 - [ ] Agent review shows Working (with the run's ⌂/☁), then "N changes to review" with the right
-      provenance; it clears after commit and when you leave the Develop room's Agent tab (the proposal is
-      gone in the app too); a cloud proposal says "watched".
+      provenance; it stays when you leave the Agent tab and after the app was closed, and clears when the
+      changes are sent or put away; a cloud proposal says "watched".
 - [ ] Loop runs shows a running run, then its finished state and spend.
 - [ ] TalkBack reads each widget's description and each pad's label, not the glyphs.
 - [ ] OEM battery managers (One UI and others) don't block the redraws or the due-boundary alarm.

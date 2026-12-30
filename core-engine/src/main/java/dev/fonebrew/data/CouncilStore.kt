@@ -41,6 +41,15 @@ class CouncilStore(context: Context) {
     private val _participants = MutableStateFlow(load())
     val participants: StateFlow<List<Participant>> = _participants.asStateFlow()
 
+    /** The cloud models that answer along when every model is asked: only ever what the person turned on. */
+    private val _cloudModels = MutableStateFlow(prefs.getStringSet(KEY_CLOUD, null).orEmpty().toSet())
+    val cloudModels: StateFlow<Set<String>> = _cloudModels.asStateFlow()
+
+    fun askCloudModels(ids: Set<String>) {
+        prefs.edit().putStringSet(KEY_CLOUD, ids).apply()
+        _cloudModels.value = ids
+    }
+
     /** Replace the whole roster (the editor saves at once). Empty → the defaults. */
     fun setAll(list: List<Participant>) {
         val clean = list.filter { it.name.isNotBlank() }.ifEmpty { defaults() }
@@ -57,6 +66,14 @@ class CouncilStore(context: Context) {
     /** Keeps one member's changes, adding it when it is new. */
     fun put(p: Participant) {
         val now = _participants.value
+        // Each is called by its name, with @ and in the answers, so no two have the same.
+        val others = now.filter { it.id != p.id }.mapTo(HashSet()) { it.name.trim().lowercase() }
+        val name = p.name.trim()
+        val free = if (name.lowercase() !in others) name else generateSequence(2) { it + 1 }.map { "$name $it" }.first { it.lowercase() !in others }
+        put(now, p.copy(name = free))
+    }
+
+    private fun put(now: List<Participant>, p: Participant) {
         setAll(if (now.any { it.id == p.id }) now.map { if (it.id == p.id) p else it } else now + p)
     }
 
@@ -90,6 +107,7 @@ class CouncilStore(context: Context) {
 
     companion object {
         private const val KEY = "participants"
+        private const val KEY_CLOUD = "cloudModels"
 
         /** The system prompt a member runs with: its instructions plus any long-term memory. */
         fun systemPromptFor(p: Participant): String = buildString {

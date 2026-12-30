@@ -60,6 +60,26 @@ class ChatViewModelPickUpTest {
         assertNull(PickUpStore(h.context).unfinished)
     }
 
+    @Test fun `an answer a full phone can't keep waits, and comes back without being asked for twice`() = runTest(main.dispatcher) {
+        val h = ChatHarness(); val vm = h.newViewModel(); observe(vm); vm.switchModel(ECHO_A.id)
+        h.echoA.script = listOf(GeneratedToken("Forty "), GeneratedToken("two"))
+        h.nodeDao.fullForAnswers = true
+        vm.send("How many?"); settle()
+        assertTrue(vm.uiState.value.error!!.contains("no room to keep it"))
+        assertEquals("Forty two", PickUpStore(h.context).unfinished!!.text)
+
+        // Still full: nothing is asked again, and nothing is lost.
+        vm.regenerate(); settle()
+        assertEquals(1, h.echoA.generateCalls)
+        assertEquals("Forty two", PickUpStore(h.context).unfinished!!.text)
+
+        h.nodeDao.fullForAnswers = false
+        vm.regenerate(); settle()
+        assertEquals(1, h.echoA.generateCalls)
+        assertEquals(listOf("How many?", "Forty two"), vm.uiState.value.pathContents)
+        assertNull(PickUpStore(h.context).unfinished)
+    }
+
     @Test fun `half-typed words stay with their own chat`() = runTest(main.dispatcher) {
         val h = ChatHarness(); val vm = h.newViewModel(); observe(vm); settle()
         assertEquals(PickUpStore.NEW, vm.draftKey.value)
@@ -102,5 +122,17 @@ class ChatViewModelPickUpTest {
         h.cloud.failAfterScript = null
         vm.send("again"); settle()
         assertEquals(1, h.cloud.generateCalls)
+    }
+
+    @Test fun `the box belongs to the open chat before anything shared is put in it`() = runTest(main.dispatcher) {
+        val h = ChatHarness(); val vm = h.newViewModel(); observe(vm); vm.switchModel(ECHO_A.id)
+        h.echoA.script = listOf(GeneratedToken("Hi")); vm.send("Hello"); settle()
+        val root = h.nodes().first().id
+        val back = h.newViewModel(); observe(back)
+        assertEquals("not yet", false, back.settled.value)
+        settle()
+        assertTrue(back.settled.value); assertEquals(root, back.draftKey.value)
+        val fresh = ChatHarness().newViewModel(); settle()
+        assertTrue("also with no chat open", fresh.settled.value)
     }
 }

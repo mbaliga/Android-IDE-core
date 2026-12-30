@@ -32,6 +32,7 @@ object CompactionPreviewPresenter {
         verdicts: Map<String, Verdict>,
         bookmarkedIds: Set<String>,
         versionSpineIds: Set<String>,
+        newestIds: Set<String> = emptySet(),
     ): List<Row> = messages.map { message ->
         val resolution = CompactionContract.resolve(
             msgId = message.id,
@@ -39,6 +40,7 @@ object CompactionPreviewPresenter {
             verdict = verdicts[message.id],
             isBookmarked = message.id in bookmarkedIds,
             isOnVersionSpine = message.id in versionSpineIds,
+            isNewest = message.id in newestIds,
         )
         Row(
             msgId = message.id,

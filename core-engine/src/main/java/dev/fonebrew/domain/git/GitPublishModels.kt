@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.git
 
+import dev.fonebrew.domain.cloud.words
 import org.json.JSONObject
 
 /**
@@ -50,7 +51,7 @@ internal object GitPublishSupport {
     /** Maps a non-success status (and best-effort body) to a typed error. */
     fun error(status: Int, body: String): GitApiError {
         // GitHub, Gitea and GitLab answer { "message": .. }; Bitbucket { "error": { "message": .. } }.
-        val msg = runCatching { JSONObject(body).let { o -> o.optJSONObject("error")?.optString("message") ?: o.optString("message") } }
+        val msg = runCatching { JSONObject(body).let { o -> o.optJSONObject("error")?.words("message") ?: o.words("message") } }
             .getOrDefault("").take(MAX_MESSAGE)
         val kind = when {
             status == 401 -> GitApiErrorKind.UNAUTHORIZED

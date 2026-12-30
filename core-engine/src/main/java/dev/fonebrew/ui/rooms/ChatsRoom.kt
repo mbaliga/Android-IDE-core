@@ -133,7 +133,8 @@ fun ChatsRoom(
     /** Not null while several chats are being chosen. */
     var several by remember { mutableStateOf<BulkSelection?>(null) }
     var runOpen by rememberSaveable { mutableStateOf<String?>(null) }
-    val container = (LocalContext.current.applicationContext as FonebrewApp).container
+    val phone = LocalContext.current.applicationContext
+    val container = (phone as FonebrewApp).container
 
     runOpen?.let { run ->
         RunsScreen(onBack = { runOpen = null }, openAt = run, onOpenChat = { root -> runOpen = null; viewModel.openConversation(root); onClose() })
@@ -159,9 +160,9 @@ fun ChatsRoom(
     }
 
     val current = state.steps.firstOrNull()?.node?.id
-    val busy = state.isGenerating
-    // "Watched" is the model's own flag (binding rule 2), not a guess from its id.
-    val watched = state.models.firstOrNull { it.id == state.activeModelId }?.watched == true
+    val busy = state.genPhase != dev.fonebrew.ui.GenPhase.IDLE
+    // Who is writing now, which isn't the chat's own model when several answer or this phone chose.
+    val watched = state.answeringInCloud
     val tabs = ChatsTab.entries.filter { it != ChatsTab.ARCHIVED || archived.isNotEmpty() }
     // Bringing the last archived chat back takes the tab with it.
     if (tab !in tabs) tab = ChatsTab.ALL
@@ -230,11 +231,23 @@ fun ChatsRoom(
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (several == null) 104.dp else 160.dp),
                     verticalArrangement = Arrangement.spacedBy(if (tab == ChatsTab.IMAGES) 20.dp else 2.dp),
                 ) {
+                    if (busy) item(key = "busy") {
+                        Text(
+                            "Something is still being made in the open chat. The others open when it is done, or when you stop it.",
+                            style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                    if (tab == ChatsTab.ARCHIVED) item(key = "archived") {
+                        Text(
+                            "Hidden from your list. They are still on this phone, in search and in the copies you save.",
+                            style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textMid, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
                     when (tab) {
                         ChatsTab.IMAGES -> items(imageNodes, key = { it.id }) { node ->
                             ImageRow(
                                 node, projects[node.id], node.id in starred, enabled = !busy,
-                                onOpen = { viewModel.branchFrom(node.id); onClose() },
+                                onOpen = { viewModel.openWhere(node.id); onClose() },
                                 onMore = { picked = Picked.Image(node) },
                             )
                         }
@@ -307,7 +320,10 @@ fun ChatsRoom(
                         "loop" -> container.workScope.launch {
                             val tree = container.repository.tree()
                             val path = tree.descendToLeaf(id)?.let(tree::pathToRoot).orEmpty()
-                            (container.documentStore.add(chatAsDocument((p as Picked.Chat).summary.title, path)) as? AddResult.Added)?.let { onLoopFromDocument?.invoke(it.record.id) }
+                            when (val r = container.documentStore.add(chatAsDocument((p as Picked.Chat).summary.title, path))) {
+                                is AddResult.Added -> onLoopFromDocument?.invoke(r.record.id)
+                                is AddResult.Failed -> android.widget.Toast.makeText(phone, r.reason, android.widget.Toast.LENGTH_LONG).show()
+                            }
                         }
                         "archive" -> session.toggleArchived(id)
                     }

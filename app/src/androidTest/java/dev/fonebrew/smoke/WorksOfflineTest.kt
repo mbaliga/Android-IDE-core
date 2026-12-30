@@ -138,8 +138,13 @@ class WorksOfflineTest {
             tap(provider.displayName)
             picture("44-agent-start")
             tap("Start")
+            // On the phone alone the tests run with the app's own reach, so changed code is asked about, even without asking each time.
+            waitFor("the question before changed code is tested", hasText("May it run the tests?"))
+            assertTrue("it says what the tests can reach", present(hasText("your chats included", substring = true)))
+            picture("45-agent-asks")
+            tap("Allow")
             waitFor("the end of the run", hasText("The tests passed on what is there now", substring = true))
-            picture("45-agent-done")
+            picture("46-agent-done")
 
             assertTrue("it committed", present(hasText("Committed", substring = true)))
             val project = container.projectRegistry.projects.value.single { it.name == PracticeProject.NAME }
@@ -157,7 +162,7 @@ class WorksOfflineTest {
             assertNull("still no network at the end", net.activeNetwork)
             tap("Look at the changes")
             waitFor("the changes", hasText("price.sh", substring = true))
-            picture("46-agent-changes")
+            picture("47-agent-changes")
         } finally {
             container.projectAgentWork.clear()
             container.projectRegistry.projects.value.filter { it.name == PracticeProject.NAME }.forEach { container.projectRegistry.remove(it.id) }

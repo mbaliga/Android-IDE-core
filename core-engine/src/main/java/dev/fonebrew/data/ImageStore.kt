@@ -10,7 +10,10 @@ class ImageStore(context: Context) {
 
     fun save(bytes: ByteArray, ext: String = "png"): String {
         val file = File(dir, "${UUID.randomUUID()}.$ext")
-        file.writeBytes(bytes)
+        try { file.writeBytes(bytes) } catch (e: java.io.IOException) {
+            file.delete()
+            throw IllegalStateException("The picture was made, but this phone has no room to keep it. Make room before you ask again.", e)
+        }
         return file.absolutePath
     }
 

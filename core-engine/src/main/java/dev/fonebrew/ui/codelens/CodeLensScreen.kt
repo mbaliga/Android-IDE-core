@@ -33,6 +33,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -72,7 +73,8 @@ import kotlin.math.roundToInt
 fun CodeLensScreen(
     code: String,
     fileName: String,
-    explain: suspend (lines: List<String>, fileExt: String) -> String?,
+    /** Null when there is no model to read it: then there is no glass, and a line says how to get one. */
+    explain: (suspend (lines: List<String>, fileExt: String) -> String?)?,
     modifier: Modifier = Modifier,
     explainerLabel: String? = null,
     watched: Boolean = false,
@@ -81,6 +83,8 @@ fun CodeLensScreen(
     filePath: String? = null,
     /** When supplied, the lens becomes editable: edit → review → this commits. Returns commit id. */
     onCommit: (suspend (newText: String, message: String) -> Result<String>)? = null,
+    /** Whether something written here isn't committed yet. */
+    onUnsaved: (Boolean) -> Unit = {},
 ) {
     val c = LocalHyleColors.current
     val editScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -89,6 +93,8 @@ fun CodeLensScreen(
     var reviewing by remember { mutableStateOf(false) }
     var commitBusy by remember { mutableStateOf(false) }
     var editNote by remember { mutableStateOf<String?>(null) }
+    var dropping by remember { mutableStateOf(false) }
+    LaunchedEffect(editing, draft, code) { onUnsaved(editing && draft != code) }
     val density = LocalDensity.current
     val lines = remember(code) { code.split('\n') }
     val ext = remember(fileName) { fileName.substringAfterLast('.', "") }
@@ -116,11 +122,12 @@ fun CodeLensScreen(
 
     var state by remember { mutableStateOf<LensState>(LensState.Idle) }
     LaunchedEffect(startLine, lines) {
+        if (explain == null) return@LaunchedEffect
         state = LensState.Loading
         delay(SETTLE_MS)
-        state = runCatching { explain(under, ext) }.fold(
+        state = runCatching { explain(under, ext) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.fold(
             onSuccess = { if (it.isNullOrBlank()) LensState.Empty else LensState.Loaded(it) },
-            onFailure = { LensState.Error(it.message ?: "could not read this") },
+            onFailure = { LensState.Error(dev.fonebrew.domain.net.Trouble.of(it, "The model couldn't read this part.")) },
         )
     }
 
@@ -154,10 +161,10 @@ fun CodeLensScreen(
                 if (editing) {
                     HylePill(
             text = "Review",
-            onClick = { reviewing = true },
+            onClick = { editNote = null; reviewing = true },
                         enabled = draft != code, tone = HylePillTone.TEXT,
         )
-                    HylePill("Cancel", { editing = false; draft = code }, tone = HylePillTone.TEXT)
+                    HylePill("Cancel", { if (draft != code) dropping = true else editing = false }, tone = HylePillTone.TEXT)
                 } else {
                     HylePill("Edit", { editing = true; editNote = null }, tone = HylePillTone.TEXT)
                 }
@@ -165,7 +172,15 @@ fun CodeLensScreen(
                 Text("drag the lens", style = MaterialTheme.typography.labelSmall, color = c.textDisabled)
             }
         }
-        editNote?.let {
+        if (dropping) dev.fonebrew.ui.develop.AskSheet(
+            "Drop what you changed?", "What you changed in this file is lost.",
+            "Drop it", { dropping = false; editing = false; draft = code }, { dropping = false }, safeFirst = true,
+        )
+        if (explain == null && !editing) Text(
+            "With a model on this phone, a lens here explains the code in plain words. Get one in Models.",
+            style = MaterialTheme.typography.bodySmall, color = c.textMid, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        editNote?.takeIf { !reviewing }?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = c.violet, modifier = Modifier.padding(horizontal = 16.dp))
         }
 
@@ -189,6 +204,8 @@ fun CodeLensScreen(
                     properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
                 ) {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = c.ink) {
+                        Column(Modifier.fillMaxSize()) {
+                        editNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) }
                         dev.fonebrew.ui.ide.ReviewSheet(
                             changeSet = cs,
                             title = "Review $fileName",
@@ -199,11 +216,11 @@ fun CodeLensScreen(
                                 val nt = approved.effective.firstOrNull()?.newText
                                 val commit = onCommit
                                 if (nt != null && commit != null) {
-                                    commitBusy = true
+                                    commitBusy = true; editNote = null
                                     editScope.launch {
                                         commit(nt, "Edit $fileName").fold(
-                                            { editNote = "committed ($it)"; editing = false; reviewing = false },
-                                            { editNote = "commit failed: ${it.message}" },
+                                            { editNote = "Committed as ${it.take(7)}."; editing = false; reviewing = false },
+                                            { editNote = dev.fonebrew.domain.net.Trouble.of(it, "It wasn't committed. Try again.") },
                                         )
                                         commitBusy = false
                                     }
@@ -212,6 +229,7 @@ fun CodeLensScreen(
                                 }
                             },
                         )
+                        }
                     }
                 }
             }
@@ -255,6 +273,7 @@ fun CodeLensScreen(
                 }
             }
 
+            if (explain == null) return@Box
             // The lens: smart glass — the meaning is shown on its own surface.
             val glassW = with(density) { glassWidthPx(viewportW).toDp() }
             val glassFill = c.violetDim.copy(alpha = 0.96f)
@@ -270,7 +289,7 @@ fun CodeLensScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "lines ${startLine + 1}–$endExclusive",
+                        "Lines ${startLine + 1} to $endExclusive",
                         style = MaterialTheme.typography.labelSmall,
                         color = c.violet,
                         modifier = Modifier.weight(1f),

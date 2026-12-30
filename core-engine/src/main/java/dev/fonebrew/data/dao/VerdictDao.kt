@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import dev.fonebrew.data.entity.VerdictEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -23,4 +24,8 @@ interface VerdictDao {
 
     @Query("SELECT * FROM verdicts")
     fun observeAll(): Flow<List<VerdictEntity>>
+
+    /** All of them or none, in one transaction. */
+    @Transaction
+    suspend fun insertAll(rows: List<VerdictEntity>) = rows.forEach { upsert(it) }
 }

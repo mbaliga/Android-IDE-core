@@ -83,7 +83,7 @@ class DocumentStore(
     /** Copies [input] in, reads it, and keeps both. Nothing is kept when it can't be read. */
     suspend fun add(input: java.io.InputStream, name: String): AddResult = withContext(io) {
         cache.mkdirs()
-        val temp = File.createTempFile("adding", null, cache)
+        val temp = try { File.createTempFile("adding", null, cache) } catch (e: java.io.IOException) { input.close(); return@withContext AddResult.Failed(noRoom(e) ?: "It couldn't be kept on this phone. Try again.") }
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             var size = 0L
@@ -106,8 +106,8 @@ class DocumentStore(
                 is ReadResult.Failed -> AddResult.Failed(r.reason)
                 is ReadResult.Ok -> AddResult.Added(keep(id, r.document, temp, name))
             }
-        } catch (_: java.io.IOException) {
-            AddResult.Failed("That file couldn't be read all the way through.")
+        } catch (e: java.io.IOException) {
+            AddResult.Failed(noRoom(e) ?: "That file couldn't be read all the way through.")
         } finally {
             temp.delete()
         }
@@ -127,8 +127,10 @@ class DocumentStore(
         document.sections.forEach { digest.update(it.label.toByteArray()); digest.update(it.text.toByteArray()) }
         val id = hex(digest)
         val had = _documents.value.firstOrNull { it.id == id }
-        AddResult.Added(if (had != null) touch(had) else keep(id, document, null, null))
+        try { AddResult.Added(if (had != null) touch(had) else keep(id, document, null, null)) } catch (e: java.io.IOException) { AddResult.Failed(noRoom(e) ?: "It couldn't be kept on this phone. Try again.") }
     }
+
+    private fun noRoom(e: java.io.IOException): String? = dev.fonebrew.domain.net.Trouble.words(e.message, "").takeIf { e.message.orEmpty().contains("ENOSPC") || e.message.orEmpty().contains("No space left") }
 
     override suspend fun search(id: String): DocSearch? = withContext(io) {
         lock.withLock { ready[id] } ?: read(id)?.let { DocSearch(id, it) }?.also { lock.withLock { ready[id] = it } }

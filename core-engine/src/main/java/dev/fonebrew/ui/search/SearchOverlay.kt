@@ -130,7 +130,7 @@ fun SearchOverlay(
                 val graph = onLoadThreadGraph()
                 val recall = GraphAdjacentRecall.expand(GraphAdjacentRecallPresenter.seedsFor(row), graph, cap = GraphAdjacentRecallPresenter.DEFAULT_CAP)
                 Related(row.title, GraphAdjacentRecallPresenter.present(recall, graph))
-            }.getOrElse { Related(row.title, problem = it.message ?: "Couldn't look.") }
+            }.getOrElse { Related(row.title, problem = dev.fonebrew.domain.net.Trouble.of(it, "That couldn't be looked up.")) }
         }
     }
     // Esc closes, Ctrl+S saves, Ctrl+Enter opens the first result. Plain Enter and Tab stay the field's.
@@ -253,6 +253,7 @@ private fun AnswerPane(state: AskState, onAgain: () -> Unit, onOpen: (AskSource)
                         ModelMark(cloud = !state.model.isOnDevice)
                         Text(state.model.displayName + if (state.model.isOnDevice) ", on this phone" else ", in the cloud", style = MaterialTheme.typography.bodySmall, color = c.textMid)
                     }
+                    if (state.done && state.text.isNotBlank()) dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.Made(state.text, state.model.displayName) })
                 }
             }
             // While it is being written the places can still change under a finger, so they wait.
@@ -366,7 +367,7 @@ private fun ZeroState(state: SearchPresenter.UiState, onApply: (String) -> Unit,
 private fun NoResults(state: SearchPresenter.UiState, onDropFacets: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
-            if (state.hasFacets) "Nothing matches with these filters." else "No chat, loop or task has these words.",
+            if (state.hasFacets) "Nothing matches with these filters." else "No chat has these words. For a loop or a to-do, type loop: or task: before them.",
             style = MaterialTheme.typography.bodyLarge, color = LocalHyleColors.current.textMid,
         )
         if (state.hasFacets) HylePill("Search without filters", onDropFacets, secondary = true)

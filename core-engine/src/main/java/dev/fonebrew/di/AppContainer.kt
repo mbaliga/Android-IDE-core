@@ -27,7 +27,9 @@ import dev.fonebrew.inference.InferenceEngine
 import dev.fonebrew.inference.ModelRegistry
 import dev.fonebrew.inference.echoDevSpecs
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Manual, constructor-based dependency wiring — deliberately no annotation-
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.map
  * Single instance held by [dev.fonebrew.FonebrewApp].
  */
 class AppContainer(context: Context) {
+    private val app: Context = context.applicationContext
 
     // POLICY (data-loss-fix lane — the #1 blocking bug across two prior audits):
     // fallbackToDestructiveMigration() silently WIPES the user's entire append-only message
@@ -67,7 +70,7 @@ class AppContainer(context: Context) {
     /** Usage ledger (Doc 01 §10 / Doc 07): on-device, append-only; backs the Myself views.
      *  Implements [dev.fonebrew.ui.state.LedgerSource]; capture writer hooks in later. */
     val ledgerStore: dev.fonebrew.data.LedgerStore =
-        dev.fonebrew.data.LedgerStore(database.ledgerDao())
+        dev.fonebrew.data.LedgerStore(database.ledgerDao(), moneySince = { pricingStore.moneySince })
 
     /** Fonebrew handoff-pack WP-2: append-only receipt store (FB-RAT-COM-006). Same on-device,
      *  no-telemetry shape as [ledgerStore] — see docs/ratified/COMMON_CONVENTIONS.md and
@@ -187,12 +190,13 @@ class AppContainer(context: Context) {
             // commands from the app may only run inside project trees and the terminal home (canonical-path checked)
             allowedRoots = listOf(java.io.File(context.applicationContext.filesDir, "projects/trees"), java.io.File(context.applicationContext.filesDir, "terminal/home")),
             journal = runJournal,
-            spillDir = java.io.File(context.applicationContext.filesDir, "runs/logs"),
         )
     }
 
     /** Durable memory of started runs: what lets a relaunched app say what a job is REALLY doing. */
     val runJournal: dev.fonebrew.data.execution.FileRunJournal by lazy {
+        // Every command used to leave all it printed here, up to 8 MB, and nothing ever read it.
+        java.io.File(context.applicationContext.filesDir, "runs/logs").deleteRecursively()
         dev.fonebrew.data.execution.FileRunJournal(java.io.File(context.applicationContext.filesDir, "runs/journal"))
     }
 
@@ -222,15 +226,31 @@ class AppContainer(context: Context) {
 
     /** For the agent and Loops: runs a command under THEIR principal (never the user's), through the same guarded launcher. */
     val commandService: dev.fonebrew.data.execution.ProjectCommandService by lazy {
-        dev.fonebrew.data.execution.ProjectCommandService(projectRegistry, ::projectWorkspace, projectRunner)
+        dev.fonebrew.data.execution.ProjectCommandService(projectRegistry, ::projectWorkspace, projectRunner) { runSessionDriver.grantForOneStart(it) }
+    }
+
+    /** The commands each loop may run, as the person said. On this phone only. */
+    val loopCommandYes: dev.fonebrew.data.loop.LoopCommandYes by lazy {
+        dev.fonebrew.data.loop.LoopCommandYes(java.io.File(context.applicationContext.filesDir, "loops/commands-allowed.json"))
     }
 
     /** Runs a command IN a project (this phone: its directory; Termux: a mirrored per-run copy), only ever through the guarded launcher. */
     val projectRunner: dev.fonebrew.domain.execution.ProjectRunner by lazy {
         dev.fonebrew.domain.execution.ProjectRunner(
             launcher = { req, c -> runSessionDriver.launch(req, c) }, preflight = { req -> runSessionDriver.preflight(req) }, mirror = workspaceMirror,
+            away = awayRuns, hold = ::keepAlive,
         )
     }
+    private val awayRuns by lazy { dev.fonebrew.data.execution.FileAwayRuns(java.io.File(context.applicationContext.filesDir, "runs/away")) }
+
+    /** Files of Termux runs that were still there when the app was closed. With none, this reaches nobody. */
+    fun bringRunsBack() { workScope.launch {
+        if (awayRuns.all().isNotEmpty()) projectRunner.takeUp(
+            projectOf = { id -> projectRegistry.find(id)?.let { dev.fonebrew.domain.execution.ProjectRef(it.name, projectRegistry.directoryOf(it).absolutePath, projectWorkspace(it)) } },
+            endedAs = { id -> runJournal.get(id)?.finalState?.let { s -> runCatching { dev.fonebrew.contracts.execution.ExecutionExitState.valueOf(s) }.getOrNull() } },
+            reconnect = { token -> termuxExecutionProvider.reconnect(dev.fonebrew.contracts.execution.ReconnectTokenHandle(token))?.let { dev.fonebrew.domain.execution.Launch.Started(it, termuxExecutionProvider) } },
+        )
+    } }
 
     // Placeholder until the Phase 2 local embedder lands (§5b). Cold-start
     // logging is live regardless (§5c).
@@ -423,6 +443,7 @@ class AppContainer(context: Context) {
             markSeeded = { sessionStore.setLoopCatalogSeeded() },
             save = { loopStore.save(it) },
         )
+        dev.fonebrew.domain.loop.LoopCatalogSeeder.correct(loopStore.loops.value) { loopStore.save(it) }
     }
 
     /** Loops being worked on, with changes that aren't saved yet. On this phone only. */
@@ -441,14 +462,21 @@ class AppContainer(context: Context) {
     /** For work a person started that goes on after they leave the screen: sending and bringing back chats. */
     val syncScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     val nodePages: dev.fonebrew.domain.sync.NodePages by lazy { dev.fonebrew.data.RoomNodePages(database.nodeSyncDao(), repository) }
-    val gitBackup: dev.fonebrew.data.GitBackup by lazy { dev.fonebrew.data.GitBackup(nodePages, gitMirrors) }
+    val gitBackup: dev.fonebrew.data.GitBackup by lazy { dev.fonebrew.data.GitBackup(nodePages, gitMirrors, chatReaders) }
+    /** Who can read the repository that chats go to, looked at before each send. */
+    val chatReaders: dev.fonebrew.domain.backup.ChatRepoReaders by lazy {
+        val stranger = dev.fonebrew.domain.gitcore.client.GitClient(
+            dev.fonebrew.domain.gitcore.JvmFileSystem(), dev.fonebrew.data.gitcore.GitTransports(credentials = dev.fonebrew.domain.gitcore.transport.CredentialProvider.NONE),
+        )
+        dev.fonebrew.domain.backup.ChatRepoReaders({ r -> gitTransport.execute(r).let { it.code to it.body } }, gitHostStore::agreedReaders) { stranger.lsRemote(it) }
+    }
     val gitBrowse: dev.fonebrew.data.GitBrowse by lazy { dev.fonebrew.data.GitBrowse(gitTransport, gitMirrors) }
     /** HTTPS logins, SSH keys and the pending host-key decision for project Git (Keystore-encrypted). */
     val gitAccessStore: dev.fonebrew.data.project.GitAccessStore by lazy { dev.fonebrew.data.project.GitAccessStore(context) }
 
     /** The real git engine's network facade (clone/fetch/pull/push; docs/design/git-transport.md).
      *  HTTPS credentials come ONLY after a 401, per exact host: first the connected Git hosts' tokens
-     *  ([gitHostStore]), then the saved logins ([gitAccessStore]). SSH uses the saved keys, and a host
+     *  ([gitHostStore]), then the saved logins ([gitAccessStore]), and the next one when one is refused. SSH uses the saved keys, and a host
      *  key is trusted only when pinned in [remoteHostStore]'s known hosts (the same record SSH terminals
      *  use); an unknown or CHANGED key is refused and surfaced through [gitAccessStore.pendingTrust] for
      *  the user to decide. Runtime is owner-verified. */
@@ -472,7 +500,7 @@ class AppContainer(context: Context) {
 
     /** Projects: Git working trees in app-private storage (not shared storage; see ProjectWorkspace). */
     val projectRegistry: dev.fonebrew.data.project.ProjectRegistry by lazy {
-        dev.fonebrew.data.project.ProjectRegistry(java.io.File(context.applicationContext.filesDir, "projects"))
+        dev.fonebrew.data.project.ProjectRegistry(java.io.File(context.applicationContext.filesDir, "projects")).also { r -> r.leftovers().takeIf { it.isNotEmpty() }?.let { old -> workScope.launch(kotlinx.coroutines.Dispatchers.IO) { r.clear(old) } } }
     }
     private val draftsDir = java.io.File(context.applicationContext.filesDir, "projects/drafts")
     /** Crash journal for a project's unsaved editor buffers; lives beside, never inside, the working trees. */
@@ -486,22 +514,41 @@ class AppContainer(context: Context) {
         dev.fonebrew.ui.develop.project.ProjectController(
             workScope, projectRegistry, projectGit, gitAccessStore, ::projectWorkspace, ::draftJournal,
             dev.fonebrew.data.project.ProjectPlaceStore(java.io.File(context.applicationContext.filesDir, "projects/place.json")),
-            filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id) },
+            filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id); projectSuggestions.forget(p); projectAgentWork.forget(p.id) },
+            agentOn = { id -> projectAgentWork.worksOn(id) },
+            hold = { on -> keepAlive("project", on) },
         )
     }
     /** What a person may do by hand to a project's files. Its trash is beside the working trees, where no search or commit sees it. */
     private fun projectFiles(p: dev.fonebrew.data.project.ProjectRecord) = dev.fonebrew.domain.project.ProjectFiles(
         p.id, p.name, projectRegistry.directoryOf(p), dev.fonebrew.domain.workspace.files.Trash(projectRegistry.trashOf(p)), draftJournal(p),
     )
+    /** Android may close an app that is out of sight at any moment, except while [who] is holding this. */
+    fun keepAlive(who: String, on: Boolean) = if (on) dev.fonebrew.service.GenerationService.start(app, who) else dev.fonebrew.service.GenerationService.stop(app, who)
+    /** "Use my own key" was pressed, so Settings opens where a key goes in. */
+    val ownKeyWanted = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** Writing to a board, over the network and over the cable, and publishing what an agent made. */
+    val boardWork by lazy { dev.fonebrew.ui.develop.PageWork<Unit> { keepAlive("board", it) } }
+    val cableWork by lazy { dev.fonebrew.ui.develop.PageWork<Unit> { keepAlive("cable", it) } }
+    val publishWork by lazy { dev.fonebrew.ui.develop.PageWork<dev.fonebrew.ui.develop.Published> { keepAlive("publish", it) } }
+    /** What the Run panel started. It goes on, and stays to be seen, when its page is left. */
+    val panelRun: dev.fonebrew.ui.develop.PanelRun by lazy { dev.fonebrew.ui.develop.PanelRun(workScope) { keepAlive("panel run", it) } }
+    /** What to ask the agent about a project, by its id, until that project's agent page has taken it up. */
+    val forTheAgent = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
     /** How the checks under Develop, Audit went, for as long as the app runs. */
     val auditBook = kotlinx.coroutines.flow.MutableStateFlow(dev.fonebrew.domain.audit.AuditBook())
     /** The single door for project Git: Develop → Project and the agent's git_* tools both call this. */
     val projectGit: dev.fonebrew.domain.project.ProjectGit by lazy { dev.fonebrew.domain.project.ProjectGit(gitClient) }
     fun projectWorkspace(p: dev.fonebrew.data.project.ProjectRecord): dev.fonebrew.domain.project.ProjectWorkspace =
         dev.fonebrew.data.project.PrivateProjectWorkspace(p.id, projectRegistry.directoryOf(p))
+    /** Commits a file changed by hand in the Git host browser. */
+    val gitFileCommit: dev.fonebrew.data.GitFileCommit by lazy {
+        val publisher = dev.fonebrew.data.AgentPublisher(gitTransport, mirrors = gitMirrors)
+        dev.fonebrew.data.GitFileCommit({ h, t -> dev.fonebrew.data.agentRepoFor(gitTransport, gitMirrors, h, t) }, publisher::commitTo)
+    }
     val buildsRepo: BuildsRepo = BuildsRepo(gitTransport, gitHostStore)
     /** Push/pull loop .bpmn files to the user's Git host (P6 made real). */
-    val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo by lazy { dev.fonebrew.data.LoopSyncRepo(gitMirrors, gitHostStore, loopStore) }
+    val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo by lazy { dev.fonebrew.data.LoopSyncRepo(gitMirrors, gitHostStore, loopStore, context.applicationContext.getSharedPreferences("fonebrew.loopsync", Context.MODE_PRIVATE)) { loopCommandYes.forget(it) } }
     /** PARKED (2026-09-15): re-verified still unread — the Project-room Kanban board over a Git
      *  host's issues (domain/pm/IssueBoard.kt) is built + JVM-tested but has no UI reader yet,
      *  awaiting the board surface docs/design/project-management.md names. Lazy so it costs
@@ -606,7 +653,7 @@ class AppContainer(context: Context) {
             isRetryable = { e ->
                 val m = e.message ?: ""
                 // Auth / config problems are permanent — don't hammer; park for the user.
-                !(m.contains("401") || m.contains("403") || m.contains("connect a Git host") || m.contains("no token"))
+                !(m.contains("401") || m.contains("403") || m.contains("connect a Git host", ignoreCase = true) || m.contains("needs a token"))
             },
         )
     }
@@ -615,6 +662,9 @@ class AppContainer(context: Context) {
     val sdModelStore: SdModelStore = SdModelStore(context)
     val sdModelDownloader: ModelDownloader =
         ModelDownloader(sdModelStore.dir) { sdModelStore.refresh() }
+
+    /** Downloads that were under way when the app closed are there again, paused, with what had come of them. */
+    fun bringDownloadsBack() = downloadCenter.comeBack(mapOf("chat" to modelDownloader, "pictures" to sdModelDownloader, "search" to embeddingModelDownloader))
 
     // Echo stand-ins exist only in debug builds; release has no fake engine, and
     // "no model yet" is an explicit UI state rather than an echo default.
@@ -698,7 +748,12 @@ class AppContainer(context: Context) {
     val chatRecords: dev.fonebrew.data.record.ChatRecords by lazy {
         dev.fonebrew.data.record.ChatRecords(
             repository, ledgerStore, receiptStore, threadMarkerStore, runRecords,
-            identify = { id -> identify(id?.let(modelRegistry::byId)).let { if (id != null && it.place == dev.fonebrew.domain.record.Place.UNKNOWN) it.copy(model = id) else it } },
+            identify = { id ->
+                identify(id?.let(modelRegistry::byId)).let {
+                    if (id == null || it.place != dev.fonebrew.domain.record.Place.UNKNOWN) it
+                    else it.copy(model = id, place = when (dev.fonebrew.domain.provenance.MadeWhere.cloud(id)) { true -> dev.fonebrew.domain.record.Place.CLOUD; false -> dev.fonebrew.domain.record.Place.DEVICE; null -> it.place })
+                }
+            },
             currency = { pricingStore.currencyCode.value }, appVersion = appVersion,
         )
     }
@@ -710,12 +765,16 @@ class AppContainer(context: Context) {
     // Agentic repo loop (IA: agentic-ide #1): read repo → model proposes a ChangeSet → review → commit.
     // Graph-wave lane D: `repository` is wired so a successful commit mints a queryable
     // CommitAnchor node into the real message tree (dev.fonebrew.data.AgentRepoRunner's own KDoc).
+    val backgroundTime: dev.fonebrew.data.BackgroundTime = dev.fonebrew.data.BackgroundTime()
     val agentRepoRunner: dev.fonebrew.data.AgentRepoRunner =
         dev.fonebrew.data.AgentRepoRunner(
             gitTransport, gitHostStore, modelRegistry, engineProvider, repository,
             appendLedger = { ledgerStore.append(it) },
+            mayGoOn = { backgroundTime.whenAllowed() },
+            chatIsQuiet = ::modelIsFree,
             priceFor = { pricingStore.book.value.priceFor(it) },
             isPriced = { pricingStore.book.value.isExplicit(it) },
+            till = { pricingStore.till("agent") },
             recordFreeTier = { providerId, tokensIn, tokensOut -> freeTierUsageStore.record(providerId, tokensIn, tokensOut) },
             writeDown = dev.fonebrew.data.AgentRepoRunner.RunWriting(
                 begin = { runRecords.begin(it) }, addTo = { id, events -> runRecords.addTo(id, events) },
@@ -753,9 +812,33 @@ class AppContainer(context: Context) {
             if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "agent")
             else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "agent")
         },
+        kept = dev.fonebrew.data.project.SuggestionFile(java.io.File(context.applicationContext.filesDir, "agent/suggestion.json")),
+        restored = { ask -> if (agentRepoRunner.chosenHostId == null) agentRepoRunner.chosenHostId = ask.from },
     )
 
+    /** The agent suggesting changes to the projects on this phone, and what it suggested. */
+    val projectSuggestions: dev.fonebrew.data.ProjectSuggestions by lazy {
+        dev.fonebrew.data.ProjectSuggestions(
+            workScope,
+            run = { repo, project, ask, cancel, observer ->
+                agentRepoRunner.runAgentOn(
+                    repo, ask.objective, emptyList(), ask.modelId, ask.budgets, cancel, observer, subject = dev.fonebrew.data.AgentRepoRunner.Subject(project.name),
+                )
+            },
+            jobs = backgroundJobs, workspaceOf = ::projectWorkspace, journalOf = ::draftJournal,
+            keptOf = { dev.fonebrew.data.project.SuggestionFile(projectRegistry.suggestionOf(it)) },
+            recordApplied = agentRepoRunner::recordApplied,
+            keepAlive = { on ->
+                if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "agent-suggest")
+                else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "agent-suggest")
+            },
+        )
+    }
+
     val agentChoices: dev.fonebrew.data.AgentChoiceStore by lazy { dev.fonebrew.data.AgentChoiceStore(context) }
+
+    /** The person's currency and every amount typed in it. */
+    val moneySettings: dev.fonebrew.data.MoneySettings by lazy { dev.fonebrew.data.MoneySettings(pricingStore, agentChoices, chatLimitStore) { loopsByThemselves } }
 
     /** Whether a price is set for what [spec] would cost; on this phone nothing has a price. */
     fun isPriced(spec: dev.fonebrew.domain.model.ModelSpec): Boolean =
@@ -777,6 +860,7 @@ class AppContainer(context: Context) {
                 if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "agent-project")
                 else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "agent-project")
             },
+            lastRun = dev.fonebrew.data.project.LastRunFile(java.io.File(context.applicationContext.filesDir, "projects/agent-run.json")), projectOf = projectRegistry::find,
         )
     }
 
@@ -785,23 +869,24 @@ class AppContainer(context: Context) {
         if (spec.isOnDevice) return dev.fonebrew.data.OnPhoneJudge(spec.displayName, engine)
         val here = modelRegistry.allSpecs().firstOrNull { it.isOnDevice && engineProvider.isRunnable(it) && it.modelPath != null } ?: return null
         val local = engineProvider.engineFor(here) ?: return null
-        return try { local.loadModel(here.modelPath!!, here.contextWindow); dev.fonebrew.data.OnPhoneJudge(here.displayName, local) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        return try { local.loadWhenFree(here.modelPath!!, here.contextWindow); dev.fonebrew.data.OnPhoneJudge(here.displayName, local) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
     }
 
     /** Files a cloud model's use that belongs to no turn of a chat: amounts only, under [under]. */
-    private val till = dev.fonebrew.domain.cost.Till()
-
-    private suspend fun countCloud(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine, under: String) {
+    internal suspend fun countCloud(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine, under: String) {
         val u = (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 } ?: return
         spec.providerId?.let { freeTierUsageStore.record(it, u.inputTokens.toLong(), u.outputTokens.toLong()) }
         ledgerStore.append(
             dev.fonebrew.domain.ledger.LedgerCapture.singleTurn(
                 System.currentTimeMillis(), under, java.util.UUID.randomUUID().toString(), null, spec.id, spec.providerId ?: "cloud",
                 dev.fonebrew.domain.ledger.Tier.CLOUD, u.inputTokens.toLong(), u.outputTokens.toLong(),
-                till.take(u, pricingStore.book.value.priceFor(engine.tokenizerId)), 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
+                pricingStore.till(under).take(u, pricingStore.book.value.priceFor(engine.tokenizerId)), 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
             ),
         )
     }
+
+    /** Returns when neither a chat nor a picture needs this phone's one place for a model. */
+    suspend fun modelIsFree() { kotlinx.coroutines.flow.combine(chatBusy, engineProvider.putAway) { chat, picture -> !chat && !picture }.first { it } }
 
     private val chatBusy: kotlinx.coroutines.flow.Flow<Boolean>
         get() = generationStatus.state.map { it.phase != dev.fonebrew.data.GenerationStatus.Phase.IDLE }.distinctUntilChanged()
@@ -828,7 +913,7 @@ class AppContainer(context: Context) {
                 !gitHostStore.canSignIn(h) -> Result.failure(IllegalStateException("it needs a token"))
                 else -> {
                     val token = gitHostStore.token(id).orEmpty()
-                    gitBackup.backUp(h, token).mapCatching { loopSyncRepo.push(h to token).getOrThrow(); Unit }
+                    gitBackup.backUp(h, token, byItself = true).mapCatching { loopSyncRepo.push(h to token).getOrThrow(); Unit }
                 }
             }
         })
@@ -905,11 +990,12 @@ class AppContainer(context: Context) {
                     appendLedger = { ledgerStore.append(it) },
                     onUserNode = { embeddingLogger.onMessageInserted(it) },
                     priceFor = { pricingStore.book.value.priceFor(it) },
+                    tillFor = pricingStore::till,
                     recordFreeTier = { providerId, tokensIn, tokensOut -> freeTierUsageStore.record(providerId, tokensIn, tokensOut) },
                     projectOf = { chatId -> sessionStore.conversationProjects.value[chatId] },
                     kv = dev.fonebrew.data.watch.KvSnapshots(
                         loadPathFor = { nodeId -> if (kvCacheStore.exists(nodeId)) kvCacheStore.pathFor(nodeId) else null },
-                        savePathFor = { nodeId -> kvCacheStore.pathFor(nodeId) },
+                        savePathFor = { nodeId -> kvCacheStore.pathToSave(nodeId) },
                     ),
                     keepAlive = dev.fonebrew.data.watch.ProcessKeepAlive { spec ->
                         if (dev.fonebrew.data.watch.ProcessKeepAlive.needsBoost(spec)) {

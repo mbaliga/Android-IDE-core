@@ -49,6 +49,21 @@ class TaskStoreTest {
     private fun store() = TaskStore(FakeTaskDao())
 
     @Test
+    fun `a swipe that began before an edit doesn't undo the edit`() = runTest {
+        val store = store()
+        val before = store.create("milk", now = 1L)
+        store.rename(before, "oat milk", now = 2L)
+        store.setDueAt(before, 99L, now = 3L)
+        store.toggleDone(before, now = 4L)
+        store.reorder(before, 5.0, 7.0, now = 5L)
+        val now = store.tasks.first().single()
+        assertEquals(listOf("oat milk", 99L, TaskState.DONE), listOf(now.title, now.dueAt, now.state))
+        store.delete(now); assertTrue(store.tasks.first().isEmpty())
+        store.toggleDone(now); assertTrue("one that is gone stays gone", store.tasks.first().isEmpty())
+        store.putBack(now); assertEquals(now, store.tasks.first().single())
+    }
+
+    @Test
     fun `create appends with an ascending order key and default TODO state`() = runTest {
         val store = store()
         val a = store.create("first", now = 1L)
@@ -292,5 +307,15 @@ class TaskStoreTest {
         store.setDependsOn(target, listOf(c.id), now = 6L)
         val updated = store.tasks.first().single { it.id == target.id }
         assertEquals(listOf(c.id), updated.dependsOn)
+    }
+
+    @Test fun `to-dos out of a copy come after the ones here, in their own order and each at a place of its own`() = runTest {
+        val store = TaskStore(FakeTaskDao())
+        val here = listOf(store.create("a", now = 1L), store.create("b", now = 2L))
+        val there = listOf("d" to 1024.0, "c" to 0.0).map { (id, at) -> here[0].copy(id = id, title = id, orderKey = at) }
+        assertEquals(2, store.addMissing(there))
+        val all = store.tasks.first()
+        assertEquals(listOf("a", "b", "c", "d"), all.map { it.title })
+        assertEquals(4, all.map { it.orderKey }.toSet().size)
     }
 }

@@ -28,6 +28,7 @@ import com.asystemofcells.hyle.cells.HyleGlyph
 import com.asystemofcells.hyle.cells.HyleGlyphButton
 import com.asystemofcells.hyle.cells.HyleGlyphIcon
 import com.asystemofcells.hyle.theme.LocalHyleColors
+import dev.fonebrew.domain.council.SeveralModels
 import dev.fonebrew.ui.ChatUiState
 import dev.fonebrew.ui.rooms.MapButton
 import dev.fonebrew.ui.theme.ModelMark
@@ -36,6 +37,10 @@ import dev.fonebrew.ui.theme.ModelMark
 data class ModelLine(val text: String, val cloud: Boolean?)
 
 fun modelLine(state: ChatUiState): ModelLine {
+    // Several answer, so the chat's own model says nothing about where the message goes.
+    if (state.councilEnabled && (state.cloudVoices.isNotEmpty() || !state.offersModel)) {
+        return ModelLine(SeveralModels.header(state.modelDiversity, state.cloudVoices.map { it.name }), state.cloudVoices.isNotEmpty())
+    }
     if (state.noModelActive || (state.standInActive && !state.standInChosen)) return ModelLine("No model yet", null)
     if (state.standInActive) return ModelLine("Test replies, no model", null)
     if (state.onFree) return ModelLine(state.free?.use?.let { "${it.name}, in the cloud, free" } ?: "No free allowance left", state.free?.use?.let { true })

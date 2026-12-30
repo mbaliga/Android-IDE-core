@@ -1,39 +1,30 @@
 package dev.fonebrew.domain.cost
 
 import dev.fonebrew.domain.cloud.CloudProvider
-import dev.fonebrew.domain.cloud.ProviderKind
 
 /**
- * Best-effort association of a configured [CloudProvider] to a [FreeTierProvider] in the catalog,
- * so usage can be shown against the right published limit without making the user hand-link them.
- * Heuristic: match the base URL / name / model against known host keywords, then fall back to the
- * provider kind. Pure → JVM-tested. A miss simply means "no published limit to compare against."
+ * Which published free allowance a [CloudProvider] falls under, so that its use can be held against the right numbers.
+ * Only the server's own address says that. A name is anybody's to choose, and a model of one company is sold by many.
+ * A miss means that no allowance is known, and then nothing counts as free.
  */
 object FreeTierMatch {
 
-    private val HOST_KEYWORDS = linkedMapOf(
-        "groq" to "groq",
-        "deepseek" to "deepseek",
-        "openrouter" to "openrouter",
-        "together" to "together",
-        "cerebras" to "cerebras",
-        "mistral" to "mistral",
-        "cohere" to "cohere",
-        "githubcopilot" to "github_models",
-        "models.github" to "github_models",
-        "generativelanguage" to "google_gemini",
-        "googleapis" to "google_gemini",
-        "anthropic" to "anthropic",
+    private val SERVERS = mapOf(
+        "groq.com" to "groq",
+        "deepseek.com" to "deepseek",
+        "openrouter.ai" to "openrouter",
+        "together.ai" to "together", "together.xyz" to "together",
+        "cerebras.ai" to "cerebras",
+        "mistral.ai" to "mistral",
+        "cohere.com" to "cohere", "cohere.ai" to "cohere",
+        "githubcopilot.com" to "github_models", "models.github.ai" to "github_models", "models.inference.ai.azure.com" to "github_models",
+        "generativelanguage.googleapis.com" to "google_gemini",
+        "anthropic.com" to "anthropic",
         "api.openai.com" to "openai",
     )
 
     fun match(provider: CloudProvider, catalog: FreeTierCatalog): FreeTierProvider? {
-        val hay = "${provider.displayName} ${provider.baseUrl} ${provider.model}".lowercase()
-        HOST_KEYWORDS.entries.firstOrNull { hay.contains(it.key) }?.let { return catalog.byId(it.value) }
-        return when (provider.kind) {
-            ProviderKind.GEMINI -> catalog.byId("google_gemini")
-            ProviderKind.ANTHROPIC -> catalog.byId("anthropic")
-            else -> null
-        }
+        val server = provider.baseUrl.trim().ifEmpty { provider.kind.defaultBaseUrl }.substringAfter("://").substringBefore('/').substringAfter('@').substringBefore(':').trimEnd('.').lowercase()
+        return SERVERS.entries.firstOrNull { server == it.key || server.endsWith("." + it.key) }?.let { catalog.byId(it.value) }
     }
 }

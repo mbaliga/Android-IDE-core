@@ -112,8 +112,8 @@ territory.
 
 ## Conditions aren't a real expression language
 
-Every condition this app writes is a hand-built string like `"trials < 2"` or
-`"layer == 3"` — readable, but evaluated by `GraphRunner`'s own bespoke matching,
+Every condition this app writes is a hand-built string like `"approved"`, `"trial < 2"` or
+`"layer == 3"` (all of them are listed in `loop-tools.md`, "Conditions") — readable, but evaluated by `GraphRunner`'s own bespoke matching,
 not a general expression evaluator. There is no grammar, no operator set beyond
 what each `TopologyBuilder` pattern happens to emit, and no parser shared between
 write and read — the string is opaque cargo that only this app's runner knows how

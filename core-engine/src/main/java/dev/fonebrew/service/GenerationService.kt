@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import dev.fonebrew.core_engine.R
+import dev.fonebrew.domain.service.ForegroundHold
 
 /**
  * A minimal foreground service whose only job is to keep the process alive while
@@ -53,12 +54,20 @@ class GenerationService : Service() {
         }.isSuccess
         if (!promoted) {
             android.util.Log.w("Fonebrew", "foreground promotion refused; running without priority boost")
-            stopSelf()
         }
-        // The work was over before Android got here: a quick loop, an answer that failed at once.
-        val over = synchronized(holders) { waiting = (waiting - 1).coerceAtLeast(0); holders.isEmpty() && waiting == 0 }
-        if (over) stopSelf()
+        // Also when the work was over before Android got here: a quick loop, an answer that failed at once.
+        if (hold.shown() || !promoted) stopSelf(startId)
         return START_NOT_STICKY
+    }
+
+    /**
+     * Android's daily hours for this kind of work are used up. It closes the whole app when this isn't
+     * answered by stopping, within seconds. The work itself pauses at its next step ([dev.fonebrew.data.BackgroundTime]).
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        (application as? dev.fonebrew.FonebrewApp)?.containerOrNull?.backgroundTime?.ranOut()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     /** Swiped away in Recents while an answer was being written: an incognito chat ends with the task. */
@@ -80,32 +89,19 @@ class GenerationService : Service() {
         private const val CHANNEL_ID = "fonebrew.generation"
         private const val NOTIF_ID = 1001
 
-        // Chat, a loop and the agent can overlap; the service stays until the last of them lets go.
-        private val holders = mutableSetOf<String>()
+        /** Chat, a loop and the agent can overlap; the service stays until the last of them lets go. */
+        private val hold = ForegroundHold()
 
-        // Starts Android has been asked for and hasn't delivered. Stopping the service before it has said
-        // it is working makes Android close the whole app, so until then the service stops itself.
-        private var waiting = 0
+        fun start(context: Context, who: String = "chat") = hold.start(who) { ask(context) }
 
-        fun start(context: Context, who: String = "chat") {
-            synchronized(holders) { holders += who; waiting++ }
-            val intent = Intent(context, GenerationService::class.java)
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
-            } catch (t: Throwable) {
-                // Background-start restriction: proceed without the priority boost.
-                synchronized(holders) { waiting = (waiting - 1).coerceAtLeast(0) }
-                android.util.Log.w("Fonebrew", "could not start generation FGS: $t")
-            }
-        }
+        /** The app is open again after Android stopped this: whoever still works gets it back. */
+        fun again(context: Context) = hold.again { ask(context) }
 
-        fun stop(context: Context, who: String = "chat") {
-            synchronized(holders) { holders -= who; if (holders.isNotEmpty() || waiting > 0) return }
-            context.stopService(Intent(context, GenerationService::class.java))
-        }
+        private fun ask(context: Context): Boolean =
+            // A background start can be refused: then the work goes on without the priority boost.
+            runCatching { context.startForegroundService(Intent(context, GenerationService::class.java)) != null }
+                .onFailure { android.util.Log.w("Fonebrew", "could not start generation FGS: $it") }.getOrDefault(false)
+
+        fun stop(context: Context, who: String = "chat") = hold.stop(who) { context.stopService(Intent(context, GenerationService::class.java)) }
     }
 }

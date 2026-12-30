@@ -1,5 +1,7 @@
 package dev.fonebrew.domain.builds
 
+import dev.fonebrew.domain.cloud.words
+
 /**
  * I09: the phone maintains its own Android build/test/install cycle on disposable compute. This file
  * is the pure decision core -- no Android, no I/O -- so every refusal below is JVM-tested.
@@ -174,7 +176,7 @@ object SelfBuild {
         } catch (_: org.json.JSONException) {
             null
         } ?: throw ArtifactVerificationException("Invalid Actions artifact metadata")
-        val named = (0 until list.length()).mapNotNull(list::optJSONObject).filter { it.optString("name") == ARTIFACT_NAME }
+        val named = (0 until list.length()).mapNotNull(list::optJSONObject).filter { it.words("name") == ARTIFACT_NAME }
         val artifact = named.singleOrNull() ?: throw ArtifactVerificationException("Expected exactly one '$ARTIFACT_NAME' artifact for this run, found ${named.size}")
         if (artifact.optBoolean("expired", true)) throw ArtifactDownloadException(410, "Artifact has expired")
         return BuildArtifactRequest(

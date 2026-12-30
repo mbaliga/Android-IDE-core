@@ -1,5 +1,8 @@
 package dev.fonebrew.inference.cloud
 
+import dev.fonebrew.domain.cloud.words
+import dev.fonebrew.domain.tree.CutShort
+import dev.fonebrew.domain.tree.forModel
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.SamplingParams
@@ -71,15 +74,17 @@ class GeminiEngine(
         val parts = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts")
             ?: return null
         val sb = StringBuilder()
-        for (i in 0 until parts.length()) sb.append(parts.getJSONObject(i).optString("text"))
+        for (i in 0 until parts.length()) sb.append(parts.getJSONObject(i).words("text"))
         return sb.toString().orEmptyToNull()
     }
 
     // A mid-stream failure arrives as a data chunk `{"error":{"code":...,"message":...,"status":...}}`.
     override fun streamErrorOf(type: String?, data: String): String? {
         val err = JSONObject(data).optJSONObject("error") ?: return null
-        return "${err.optString("status", "error")}: ${err.optString("message")}"
+        return "${err.words("status", "error")}: ${err.words("message")}"
     }
+
+    override fun cutOf(type: String?, data: String): String? = geminiCutOf(data, provider.displayName)
 
     // Gemini sends usageMetadata per chunk with cumulative counts; the accumulator keeps the max.
     override fun usageOf(type: String?, data: String): dev.fonebrew.domain.cost.UsageReport? =
@@ -94,6 +99,21 @@ class GeminiEngine(
 
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()
+    }
+}
+
+/** The reasons Google gives when its own rules ended an answer. */
+private val GEMINI_BLOCKED = setOf("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "LANGUAGE", "IMAGE_SAFETY")
+
+/** Why an answer from Google ended before it was done, or why the question got none; null for one that was done. */
+internal fun geminiCutOf(data: String, who: String): String? {
+    val o = JSONObject(data)
+    val refused = o.optJSONObject("promptFeedback")?.words("blockReason").orEmpty()
+    if (refused.isNotEmpty()) return CutShort.blocked(who)
+    return when (o.optJSONArray("candidates")?.optJSONObject(0)?.words("finishReason")) {
+        "MAX_TOKENS" -> CutShort.LONGEST
+        in GEMINI_BLOCKED -> CutShort.blocked(who)
+        else -> null
     }
 }
 
@@ -123,8 +143,8 @@ internal fun geminiSourcesOf(type: String?, data: String): List<Source>? {
     val results = mutableListOf<Source>()
     for (i in 0 until items.length()) {
         val web = items.optJSONObject(i)?.optJSONObject("web") ?: continue
-        val url = web.optString("uri").orEmptyToNull() ?: web.optString("url").orEmptyToNull() ?: continue
-        val title = web.optString("title").orEmptyToNull() ?: url
+        val url = web.words("uri").orEmptyToNull() ?: web.words("url").orEmptyToNull() ?: continue
+        val title = web.words("title").orEmptyToNull() ?: url
         results.add(Source(title = title, url = url))
     }
     return results
@@ -162,7 +182,7 @@ internal fun buildGeminiRequestBody(
         contents.put(
             JSONObject()
                 .put("role", role)
-                .put("parts", partsFor(m, supportsVision)),
+                .put("parts", partsFor(m.copy(content = m.forModel()), supportsVision)),
         )
     }
     val body = JSONObject().put("contents", contents)

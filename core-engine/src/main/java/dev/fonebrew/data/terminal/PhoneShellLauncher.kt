@@ -24,8 +24,8 @@ class PhoneShellLauncher(
 
 /**
  * Adapts an SSH [ShellSession] (already open) to a [SessionBackend]. No foreground process and
- * no signals (those are Unknown / unsupported over this channel); exit is not reported by the
- * channel, so [SessionIo.onExit] is never called for it - closing is explicit.
+ * no signals (those are Unknown / unsupported over this channel). Its owner reports the end of the
+ * shell through [SessionIo.onExit], without a status.
  */
 class ShellSessionBackend(
     private val shell: ShellSession,

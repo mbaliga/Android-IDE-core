@@ -9,6 +9,7 @@ import dev.fonebrew.ui.chatharness.MainDispatcherRule
 import dev.fonebrew.ui.chatharness.VISION_SPEC
 import dev.fonebrew.ui.chatharness.observe
 import dev.fonebrew.ui.chatharness.ofRole
+import dev.fonebrew.ui.chatharness.seedNode
 import dev.fonebrew.ui.chatharness.settle
 import dev.fonebrew.ui.chatharness.toks
 import kotlinx.coroutines.test.runTest
@@ -41,6 +42,7 @@ class ChatViewModelVisionAndMediaTest {
         vm.send("what is this?"); settle()
 
         assertEquals("Echo A (dev) can't see images. Switch model or remove the photo.", vm.uiState.value.error)
+        assertTrue("the words go back to the box", !vm.givenBack.value.isNullOrBlank())
         assertTrue(h.nodes().isEmpty())
         assertEquals(0, h.echoA.generateCalls)
         assertTrue("never even loaded the model", h.echoA.loads.isEmpty())
@@ -64,6 +66,38 @@ class ChatViewModelVisionAndMediaTest {
         assertTrue("the stored photo path travels with the node", attached!!.contains("photo-1.jpg"))
         assertTrue(vm.pendingAttachments.value.isEmpty())
         assertEquals("a cat", h.nodes().ofRole(Role.ASSISTANT).single().content)
+    }
+
+    @Test fun `asking again about a photo with a model that can't see it is refused, and the answer that is there stays`() = runTest(main.dispatcher) {
+        val h = ChatHarness(specs = listOf(VISION_SPEC, ECHO_A))
+        h.extraEngines.getValue(VISION_SPEC.id).script = toks("a cat")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.switchModel(VISION_SPEC.id); settle()
+        vm.addPendingAttachmentFromBytes(photo); settle()
+        vm.send("what is this?"); settle()
+
+        vm.switchModel(ECHO_A.id); settle()
+        vm.tryAgain(h.nodes().ofRole(Role.ASSISTANT).single().id); settle()
+
+        assertTrue(vm.uiState.value.error!!.contains("can't see pictures"))
+        assertEquals(0, h.echoA.generateCalls)
+        assertEquals(listOf("a cat"), h.nodes().ofRole(Role.ASSISTANT).map { it.content })
+    }
+
+    @Test fun `a model that can't see is told that there was a photo earlier`() = runTest(main.dispatcher) {
+        val h = ChatHarness(specs = listOf(VISION_SPEC, ECHO_A))
+        val sees = h.extraEngines.getValue(VISION_SPEC.id).also { it.script = toks("a cat") }
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.switchModel(VISION_SPEC.id); settle()
+        vm.addPendingAttachmentFromBytes(photo); settle()
+        vm.send("what is this?"); settle()
+        vm.switchModel(ECHO_A.id); settle()
+        h.echoA.script = toks("hm"); vm.send("what colour is it?"); settle()
+
+        assertEquals("what is this?", sees.prompts.last().last().content)
+        assertEquals("what is this?" + ChatViewModel.UNSEEN, h.echoA.prompts.last().first { it.role == Role.USER }.content)
+        assertEquals("what colour is it?", h.echoA.prompts.last().last().content)
+        assertEquals("the chat keeps the words as they were", "what is this?", h.nodes().ofRole(Role.USER).first().content)
     }
 
     @Test fun `removing a pending photo drops it and deletes its stored file`() = runTest(main.dispatcher) {
@@ -119,9 +153,65 @@ class ChatViewModelVisionAndMediaTest {
         assertEquals(1, vm.pendingAttachments.value.size)
     }
 
+    private fun ChatHarness.addImageProvider(id: String = "p1", name: String = "OpenAI") {
+        val store = dev.fonebrew.data.ImageProviderStore(context)
+        store.upsert(dev.fonebrew.domain.image.ImageProvider(id, name, dev.fonebrew.domain.image.ImageProviderKind.OPENAI_IMAGE, "https://x", "m"), null)
+        // The Keystore isn't here to lock a key with, so one is put where the store looks for it.
+        context.getSharedPreferences("fonebrew.image.providers", android.content.Context.MODE_PRIVATE).edit().putString("key_$id", "locked").apply()
+    }
+
+    @Test fun `a provider with a key is never used until it is picked`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.addImageProvider()
+        val vm = h.newViewModel(); observe(vm); settle()
+
+        assertFalse("who makes it has to be asked", vm.startImage())
+        vm.setComposerMode(ComposerMode.IMAGE)
+        vm.send("a red fox"); settle()
+
+        assertNull(vm.uiState.value.pictureMaker)
+        assertEquals("Choose who makes the image first.", vm.uiState.value.error)
+        assertEquals("a red fox", vm.givenBack.value)
+        assertTrue(h.nodes().isEmpty())
+    }
+
+    @Test fun `a picked provider is named, and a chat that has used its limit sends it nothing`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.addImageProvider()
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.makeImagesWith(dev.fonebrew.domain.image.PictureMakers.from(dev.fonebrew.data.ImageProviderStore(h.context).providers.value.single())); settle()
+        assertEquals("OpenAI" to true, vm.uiState.value.pictureMaker?.let { it.name to it.cloud })
+        vm.setChatLimit(dev.fonebrew.domain.cost.ChatLimit(costMinor = 0), everyChat = true); settle()
+
+        vm.send("a red fox"); settle()
+
+        assertTrue(vm.uiState.value.error!!.startsWith("This chat has used what you allowed it"))
+        assertTrue(h.nodes().isEmpty())
+        assertEquals(0, h.service.starts)
+    }
+
+    @Test fun `a new chat doesn't take the picked provider with it`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.addImageProvider()
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.makeImagesWith(dev.fonebrew.domain.image.PictureMaker("cloud:p1", "OpenAI", cloud = true)); settle()
+        vm.newChat(); settle()
+        assertFalse(vm.uiState.value.imageMode)
+    }
+
     // ── 3D object mode ───────────────────────────────────────────────────────
 
     private val triangleObj = "```object3d\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n```"
+
+    @Test fun `while a service still makes an object, asking again isn't offered, as that would pay twice`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.seed(seedNode("q", null, Role.USER, "a chair", 1))
+        dev.fonebrew.data.Object3dProviderStore(h.context).keepMaking(dev.fonebrew.data.Object3dProviderStore.Making("p", "job", "q", 1))
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.branchFrom("q"); settle()
+        assertTrue(vm.uiState.value.beingMade)
+        assertFalse(vm.uiState.value.canRegenerate)
+    }
 
     @Test fun `an on-device 3D turn runs the active on-device engine and mints a 3D node under the prompt`() = runTest(main.dispatcher) {
         val h = ChatHarness()
@@ -154,7 +244,7 @@ class ChatViewModelVisionAndMediaTest {
         vm.send("a triangle"); settle()
 
         assertEquals(listOf(Role.USER), h.nodes().map { it.role })
-        assertTrue(vm.uiState.value.error!!.startsWith("on-device 3D generation failed"))
+        assertTrue(vm.uiState.value.error!!, vm.uiState.value.error!!.startsWith("The model's answer wasn't a shape that can be drawn."))
         assertTrue("stays in 3D mode so the user can retry", vm.uiState.value.object3dMode)
         assertEquals(GenPhase.IDLE, vm.uiState.value.genPhase)
         assertEquals(1 to 1, h.service.starts to h.service.stops)
@@ -187,5 +277,46 @@ class ChatViewModelVisionAndMediaTest {
         assertNull(h.nodes().ofRole(Role.ASSISTANT).single().metadata[Object3dNodeMeta.KEY_FILE])
         assertEquals(0, h.service.starts)
     }
-}
 
+    @Test fun `trying a failed 3D object again asks for a 3D object, under the same question`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.echoA.script = toks("sorry, I cannot draw")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.enterObject3dMode(Object3dGenScope.ON_DEVICE)
+        vm.send("a triangle"); settle()
+        h.echoA.script = toks(triangleObj)
+
+        vm.regenerate(); settle()
+
+        val nodes = h.nodes()
+        assertEquals("asked once, answered once", listOf(Role.USER, Role.ASSISTANT), nodes.map { it.role })
+        assertTrue(Object3dNodeMeta.isObject3dNode(nodes[1].metadata))
+    }
+
+    @Test fun `another go at a picture or an object is never a text answer`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.echoA.script = toks(triangleObj)
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.enterObject3dMode(Object3dGenScope.ON_DEVICE)
+        vm.send("a triangle"); settle()
+        val calls = h.echoA.generateCalls
+
+        vm.tryAgain(h.nodes().last().id); settle()
+
+        assertEquals("the mode was left, so it waits to be sent", calls, h.echoA.generateCalls)
+        assertEquals("a triangle", vm.givenBack.value)
+        assertTrue(vm.uiState.value.object3dMode)
+        assertEquals(2, h.nodes().size)
+
+        val image = ChatHarness(); image.addImageProvider()
+        val question = dev.fonebrew.ui.chatharness.seedNode("q", null, Role.USER, "a red fox", 1)
+        image.repository.insert(question)
+        image.repository.insert(dev.fonebrew.ui.chatharness.seedNode("a", "q", Role.ASSISTANT, "", 2).copy(metadata = mapOf(dev.fonebrew.domain.tree.Conversations.IMAGE_KEY to "/gone.png")))
+        image.session.setActiveLeafId("a")
+        val vm2 = image.newViewModel(); observe(vm2); settle()
+        vm2.tryAgain("a"); settle()
+        assertEquals("a red fox", vm2.givenBack.value)
+        assertTrue(vm2.uiState.value.imageMode)
+        assertEquals(0, image.echoA.generateCalls + image.cloud.generateCalls)
+    }
+}

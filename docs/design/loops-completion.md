@@ -59,12 +59,21 @@ be about 700 words.
   late and the turn is skipped.
 - Nothing asks to start with the phone, so after a restart the times hold again once Fonebrew is opened.
 - A step with no model of its own turns to a model on the phone first.
+- A loop that doesn't say what it is for is asked about on the way to its time. What is written there is kept with the
+  time (`LoopTiming.purpose`), and the loop itself stays as it is. Without it no model step starts, however the run began.
 - A command is shown whole before a yes, and the yes is for that command only.
 - A step that reaches the network, runs a command or searches your chats waits for a yes each time, with a
   notification. If Android closes the app meanwhile, the list says that the run was cut off.
 - Android gives a job about ten minutes and may refuse to let work go on after that. How long a real phone
   allows has not been tried.
-- The list isn't in a copy of everything, or two phones would both run it.
+- In a copy of everything the list comes back switched off, or two phones would both run it.
+
+## The map
+
+It opens with the whole loop in view. One finger on an empty place moves it, two fingers zoom from a quarter to twice the
+size, and Fit brings the whole loop back. The sums are in `MapSight`. A step's sheet lists each way into and out of it, with
+Remove, and with Change where something decides when it is taken. A step added in Steps goes in just before the end
+(`GraphEdit.addLast`). How it feels on a real phone has not been tried.
 
 ## Not done
 

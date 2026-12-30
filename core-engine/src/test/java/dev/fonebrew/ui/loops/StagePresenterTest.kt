@@ -350,4 +350,26 @@ class StagePresenterTest {
         assertTrue("Nothing leads to Lost, so it never runs." in said)
         for (s in said) for (word in listOf("GraphRunner", "node", "edge", "gateway", "stage", "structur", "param", "\u2014", "unambiguous", "\${")) assertFalse("$word in: $s", s.contains(word, ignoreCase = true))
     }
+
+    @Test
+    fun `a fork is no choice, and neither is where its ways meet`() {
+        val g = dev.fonebrew.domain.council.PatternLibrary.selfConsistency.graph
+        val kinds = StagePresenter.linearize(g).items.filterIsInstance<StagePresenter.StageNarrativeItem.Card>().associate { it.row.nodeId to it.row.kind }
+        assertEquals(StagePresenter.StageKind.FORK, kinds["sc_fork"])
+        assertEquals(StagePresenter.StageKind.JOIN, kinds["sc_join"])
+    }
+
+    @Test
+    fun `ways that no run takes are said before it runs`() {
+        val g = dev.fonebrew.domain.bpmn.BpmnGraph(
+            "g",
+            nodes = listOf(BpmnNode("s", BpmnNodeKind.START_EVENT, "Start"), BpmnNode("a", BpmnNodeKind.TASK, "Write"), BpmnNode("b", BpmnNodeKind.TASK, "Check"), BpmnNode("c", BpmnNodeKind.TASK, "Send"), BpmnNode("e", BpmnNodeKind.END_EVENT, "End")),
+            edges = listOf("s" to "a", "a" to "b", "a" to "c", "b" to "e", "c" to "e").mapIndexed { i, (x, y) -> BpmnEdge("e$i", x, y) },
+        )
+        val said = StagePresenter.validationSummary(g, "do it")
+        assertEquals(listOf("LOOP-WAY-NEVER-TAKEN"), said.findings.map { it.code })
+        assertEquals(LoopWords.neverTaken("Write", "Check", listOf("Send")), said.findings.single().message)
+        assertEquals(false, said.isBlocked)
+        assertEquals(emptyList<Any>(), StagePresenter.validationSummary(g.copy(edges = g.edges.filter { it.targetId != "c" && it.sourceId != "c" }, nodes = g.nodes.filter { it.id != "c" }), "do it").findings)
+    }
 }

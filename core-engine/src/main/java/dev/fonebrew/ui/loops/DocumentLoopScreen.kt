@@ -55,6 +55,7 @@ import dev.fonebrew.domain.docs.PlanResult
 import dev.fonebrew.domain.docs.ProposedLoop
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.model.ModelSpec
+import dev.fonebrew.domain.net.Trouble
 import dev.fonebrew.inference.EngineGenerator
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.SheetRow
@@ -117,6 +118,12 @@ internal fun DocumentLoopScreen(
     }
 }
 
+/** The last loops a model suggested, for as long as the app runs. */
+private object Suggested {
+    var last: Pair<String, PlanResult.Ok>? = null
+    fun of(docId: String) = last?.takeIf { it.first == docId }?.second
+}
+
 @Composable
 private fun ColumnScope.ChooseDocument(documents: List<DocRecord>, onChosen: (DocRecord) -> Unit, onDescribe: () -> Unit) {
     val c = LocalHyleColors.current
@@ -153,7 +160,7 @@ private fun ColumnScope.ChooseDocument(documents: List<DocRecord>, onChosen: (Do
                         scope.launch {
                             val got = if (address) DocumentFetcher().fetch(text) else Result.success(text)
                             val page = got.getOrNull()
-                            if (page == null) problem = "That page couldn't be reached."
+                            if (page == null) problem = Trouble.of(got.exceptionOrNull(), "That page couldn't be reached.")
                             else when (val r = store.addText(page, if (address) "${text.substringAfter("://").substringBefore('/')}.html" else firstWords(text))) {
                                 is AddResult.Added -> { pasted = ""; onChosen(r.record) }
                                 is AddResult.Failed -> problem = r.reason
@@ -191,8 +198,9 @@ private fun ColumnScope.PlanFromDocument(
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val scope = rememberCoroutineScope()
     var wish by rememberSaveable(doc.id) { mutableStateOf("") }
-    var planning by remember(doc.id) { mutableStateOf<Planning>(Planning.Idle) }
-    var kept by remember(doc.id) { mutableStateOf(emptySet<Int>()) }
+    // Suggestions cost time or money to make, so they are still here after a look somewhere else.
+    var planning by remember(doc.id) { mutableStateOf(Suggested.of(doc.id)?.let(Planning::Done) ?: Planning.Idle) }
+    var kept by remember(doc.id) { mutableStateOf(Suggested.of(doc.id)?.loops?.indices?.toSet().orEmpty()) }
     var labels by remember(doc.id) { mutableStateOf(emptyList<String>()) }
     var choosingModel by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -231,9 +239,9 @@ private fun ColumnScope.PlanFromDocument(
                     engine == null -> Planning.Failed("${with.displayName} can't run right now.")
                     else -> {
                         labels = search.document.sections.map { it.label }
-                        val planner = DocumentLoopPlanner(EngineGenerator(engine, with.modelPath, with.contextWindow), roomToRead(with.contextWindow))
+                        val planner = DocumentLoopPlanner(EngineGenerator(engine, with.modelPath, with.contextWindow, counted = { container.countCloud(with, engine, "reading") }), roomToRead(with.contextWindow))
                         when (val r = planner.plan(search, wish) { planning = Planning.Working(it) }) {
-                            is PlanResult.Ok -> { kept = r.loops.indices.toSet(); Planning.Done(r) }
+                            is PlanResult.Ok -> { Suggested.last = doc.id to r; kept = r.loops.indices.toSet(); Planning.Done(r) }
                             is PlanResult.Failed -> Planning.Failed(r.reason)
                         }
                     }
@@ -243,7 +251,7 @@ private fun ColumnScope.PlanFromDocument(
                 planning = Planning.Idle
                 throw e
             } catch (e: Exception) {
-                Planning.Failed(e.message ?: "The model stopped before it finished.")
+                Planning.Failed(Trouble.of(e, "The model stopped before it finished."))
             }
             container.backgroundJobs.finish(jobId, failed = planning is Planning.Failed)
         }
@@ -308,7 +316,7 @@ private fun ColumnScope.PlanFromDocument(
                 { make(kept.sorted().map(done.result.loops::get), spec?.displayName.orEmpty()) },
                 enabled = kept.isNotEmpty(), height = 56.dp,
             )
-            HylePill("Start over", { planning = Planning.Idle }, tone = HylePillTone.TEXT)
+            HylePill("Start over", { Suggested.last = null; planning = Planning.Idle }, tone = HylePillTone.TEXT)
         }
     }
     if (done == null && planning !is Planning.Working && picked.isNotEmpty()) {

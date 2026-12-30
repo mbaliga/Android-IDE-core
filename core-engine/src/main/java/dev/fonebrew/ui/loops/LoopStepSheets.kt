@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +39,7 @@ import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.bpmn.BpmnNode
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.loop.ConditionSyntax
+import dev.fonebrew.domain.loop.LoopCondition
 import dev.fonebrew.domain.loop.LoopParams
 import dev.fonebrew.domain.loop.LoopTools
 import dev.fonebrew.domain.loop.SearchWorkspaceTool
@@ -119,13 +121,26 @@ private fun StepActions(name: String, onConnect: () -> Unit, onDelete: () -> Uni
     if (asking) LoopConfirmSheet("Delete $name?", "Delete", { asking = false; onDelete() }, { asking = false }, listOf("Its connections go with it. Undo brings it all back."))
 }
 
+/** The ways into and out of a step. Undo brings back one that was removed. */
+@Composable
+private fun StepWays(ways: List<StepWay>, onRemove: (LoopEdge) -> Unit, onChange: (LoopEdge) -> Unit) = Column(Modifier.fillMaxWidth()) {
+    ways.forEach { way ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SettingsNote(way.words, Modifier.weight(1f))
+            if (way.canChange) HylePill("Change", { onChange(way.edge) }, Modifier.semantics { contentDescription = "Change when: ${way.words}" }, tone = HylePillTone.TEXT)
+            HylePill("Remove", { onRemove(way.edge) }, Modifier.semantics { contentDescription = "Remove: ${way.words}" }, tone = HylePillTone.TEXT)
+        }
+    }
+}
+
 /** A step a model does, or a choice: what it is called, what it is told, and which model does it. */
 @Composable
 internal fun StepSheet(
     node: LoopNode,
     runnable: List<ModelSpec>,
-    /** What comes before and after it, one line each. */
-    connections: List<String>,
+    ways: List<StepWay>,
+    onRemoveWay: (LoopEdge) -> Unit,
+    onChangeWay: (LoopEdge) -> Unit,
     /** Told on every way out of the sheet. */
     onChange: (name: String, instructions: String, modelId: String?, notes: Map<String, String>) -> Unit,
     onDismiss: () -> Unit,
@@ -142,7 +157,7 @@ internal fun StepSheet(
     WhenAppGoes(::keep)
 
     ChatSheet({ keep(); onDismiss() }) {
-        SheetBody(node.label.ifBlank { if (choice) "Choice" else "Step" }) {
+        SheetBody(node.label.ifBlank { if (node.kind == BpmnNodeKind.PARALLEL_GATEWAY) LoopWords.ALL_OF_THESE else if (choice) "Choice" else "Step" }) {
             HyleField(name, { name = it }, label = "Name", modifier = Modifier.fillMaxWidth())
             if (!choice) {
                 HyleField(told, { told = it }, label = "What it should do", singleLine = false, modifier = Modifier.fillMaxWidth())
@@ -154,7 +169,7 @@ internal fun StepSheet(
                 )
                 StepNotes(notes) { notes = it }
             }
-            connections.forEach { SettingsNote(it) }
+            StepWays(ways, onRemoveWay) { keep(); onChangeWay(it) }
             HylePill("Done", { keep(); onDismiss() }, height = 56.dp, modifier = Modifier.fillMaxWidth())
         }
         StepActions(node.label.ifBlank { "this step" }, { keep(); onConnect() }, onDelete)
@@ -194,6 +209,9 @@ internal const val LONG_TEXT = 200
 @Composable
 internal fun ToolStepSheet(
     node: LoopNode,
+    ways: List<StepWay>,
+    onRemoveWay: (LoopEdge) -> Unit,
+    onChangeWay: (LoopEdge) -> Unit,
     onChange: (name: String, toolExt: Map<String, String>) -> Unit,
     onDismiss: () -> Unit,
     onConnect: () -> Unit,
@@ -223,6 +241,7 @@ internal fun ToolStepSheet(
                     else tool.validate(args)?.let { SettingsNote(ToolWords.problem(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                 }
             }
+            StepWays(ways, onRemoveWay) { keep(); onChangeWay(it) }
             HylePill("Done", { keep(); onDismiss() }, height = 56.dp, modifier = Modifier.fillMaxWidth())
         }
         StepActions(node.label.ifBlank { "this step" }, { keep(); onConnect() }, onDelete)
@@ -246,9 +265,24 @@ private fun ToolBlank(name: String, required: Boolean, args: Map<String, String>
     }
 }
 
-/** The four ways to say when a way out of a choice is taken. The first three are the names the runner knows. */
+/** The ways to say when a way out of a choice is taken. The first three are the names the runner knows. */
 private enum class WayWhen(val name_: String?, val words: String) {
     APPROVED("approve", "It is approved"), NOT_APPROVED("refine", "It isn't approved"), OTHERWISE("else", "Nothing else fits"), TEST(null, "It passes a test"),
+    /** A way that goes by something these can't say, like how often the loop has been round. */
+    AS_IT_IS(null, "Leave it as it is");
+
+    companion object {
+        fun of(way: LoopEdge): WayWhen = if (way.condition.isNullOrBlank()) when (way.label?.trim()?.lowercase()) {
+            "approve", "approved", "yes" -> APPROVED
+            "refine", "reject", "no" -> NOT_APPROVED
+            else -> OTHERWISE
+        } else when (ConditionSyntax.parse(way.condition)) {
+            null -> AS_IT_IS
+            LoopCondition.Approved -> APPROVED
+            LoopCondition.NotApproved -> NOT_APPROVED
+            else -> TEST
+        }
+    }
 }
 
 /** Another way out of the choice being drawn from, to try an answer against. */
@@ -259,9 +293,16 @@ internal data class WayOut(val to: String, val edge: GatewayConditionPresenter.C
  * an answer asks the same policy a run does, so the page can't promise what a run wouldn't do.
  */
 @Composable
-internal fun WaySheet(fromId: String, toId: String, to: String, others: List<WayOut>, onDismiss: () -> Unit, onAdd: (label: String?, condition: String?) -> Unit) {
-    var chosen by remember { mutableStateOf(if (others.any { it.edge.label.equals("approve", ignoreCase = true) }) WayWhen.NOT_APPROVED else WayWhen.APPROVED) }
-    var test by remember { mutableStateOf(ConditionDraft(ConditionKind.CONTAINS)) }
+internal fun WaySheet(
+    fromId: String, toId: String, to: String, others: List<WayOut>, onDismiss: () -> Unit,
+    /** The way as it is, and in words, when it is there already and only its when changes. */
+    was: LoopEdge? = null, wasWords: String = "",
+    onDone: (label: String?, condition: String?) -> Unit,
+) {
+    val before = remember { was?.let(WayWhen::of) }
+    val testBefore = remember { ConditionDraft.from(was?.condition).takeIf { before == WayWhen.TEST } ?: ConditionDraft(ConditionKind.CONTAINS) }
+    var chosen by remember { mutableStateOf(before ?: if (others.any { it.edge.label.equals("approve", ignoreCase = true) }) WayWhen.NOT_APPROVED else WayWhen.APPROVED) }
+    var test by remember { mutableStateOf(testBefore) }
     var sample by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     val condition = if (chosen == WayWhen.TEST) test.build() else null
@@ -275,21 +316,24 @@ internal fun WaySheet(fromId: String, toId: String, to: String, others: List<Way
         if (d.gatewayRequiresCondition) d = (GatewayConditionPresenter.defineCondition(d, text.orEmpty()) as? TouchConnectionGrammar.Result.Advanced)?.draft ?: return null
         return (GatewayConditionPresenter.requestPreview(d) as? TouchConnectionGrammar.Result.Advanced)?.draft
     }
-    fun add() {
+    fun done() {
+        // Left alone, it keeps the name and the test it came with.
+        if (was != null && chosen == before && test == testBefore) { onDone(was.label, was.condition); return }
         val d = drawn()
-        if (d == null || GatewayConditionPresenter.commit(d) !is TouchConnectionGrammar.Result.Advanced) problem = "That way can't be added."
-        else onAdd(d.label, d.conditionExpression)
+        if (d == null || GatewayConditionPresenter.commit(d) !is TouchConnectionGrammar.Result.Advanced) problem = if (was == null) "That way can't be added." else "It can't be changed to that."
+        else onDone(d.label, d.conditionExpression)
     }
 
     ChatSheet(onDismiss) {
         SheetBody("When does it go to $to?") {
             SettingsSection("When the last answer is like this", info = "An answer is approved when it begins with the word APPROVE, so tell the step before to begin that way when it is content. If nothing fits, the way for that is taken, or the first one there is.") {
-                SettingsChoice(null, WayWhen.entries.map { it to it.words }, chosen) { chosen = it; problem = null }
+                if (was != null && wasWords.isNotEmpty()) SettingsNote("Now it goes this way $wasWords.")
+                SettingsChoice(null, WayWhen.entries.filter { it != WayWhen.AS_IT_IS || it == before }.map { it to it.words }, chosen) { chosen = it; problem = null }
                 if (chosen == WayWhen.TEST) AnswerTest(test) { test = it }
             }
-            if (ready) TryAnAnswer(sample, { sample = it }, to, others) { drawn() }
+            if (ready && chosen != WayWhen.AS_IT_IS) TryAnAnswer(sample, { sample = it }, to, others) { drawn() }
             problem?.let { SettingsNote(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-            HylePill("Go this way", ::add, enabled = ready, height = 56.dp, modifier = Modifier.fillMaxWidth())
+            HylePill(if (was == null) "Go this way" else "Done", ::done, enabled = ready, height = 56.dp, modifier = Modifier.fillMaxWidth())
             HylePill("Take me back", onDismiss, tone = HylePillTone.TEXT, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }

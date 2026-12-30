@@ -4,6 +4,11 @@ package dev.fonebrew.ui.loops
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -28,11 +34,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
@@ -44,6 +58,8 @@ import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.loop.LoopTools
 import dev.fonebrew.domain.loop.ToolNodes
 import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -61,15 +77,6 @@ import com.asystemofcells.hyle.cells.HyleRadialMenu
 import com.asystemofcells.hyle.cells.HyleRadialMenuItem
 
 internal enum class NodeStatus { IDLE, ACTIVE, DONE }
-
-/** What a step is called before anyone names it. */
-internal fun newStepName(kind: BpmnNodeKind): String = when (kind) {
-    BpmnNodeKind.START_EVENT -> "Start"
-    BpmnNodeKind.END_EVENT -> "End"
-    BpmnNodeKind.EXCLUSIVE_GATEWAY -> "Choice"
-    BpmnNodeKind.SERVICE_TASK -> "Tool"
-    else -> "New step"
-}
 
 /** On an empty map: what to do first. */
 @Composable
@@ -159,6 +166,9 @@ internal fun LoopCanvas(
     modelName: (String) -> String?,
     status: Map<String, NodeStatus>,
     connectingFrom: String?,
+    /** Which part of the map shows. Read while drawing, so moving the map draws it again without building it again. */
+    sight: () -> MapSight,
+    onSight: ((MapSight) -> MapSight) -> Unit,
     dotColor: Color,
     edgeColor: Color,
     accentEdge: Color,
@@ -169,15 +179,15 @@ internal fun LoopCanvas(
     // gestures (see WireDragGesture).
     onConnect: (from: String, to: String) -> Unit,
     onLongPressNode: (id: String) -> Unit,
-    onAddAt: (Offset) -> Unit,
+    /** An empty place was held: where on screen, and where that is on the map. */
+    onAddAt: (screen: Offset, map: Offset) -> Unit,
 ) {
     val bgColor = MaterialTheme.colorScheme.background
     val density = LocalDensity.current
-    val nodeWidthDp = 148.dp
-    val nodeHeightDp = 62.dp
+    val nodeWidthDp = STEP_WIDTH
     val hwPx = with(density) { nodeWidthDp.toPx() } / 2f
-    val hhPx = with(density) { nodeHeightDp.toPx() } / 2f
-    val startRPx = with(density) { 24.dp.toPx() }
+    val hhPx = with(density) { STEP_HEIGHT.toPx() } / 2f
+    val startRPx = with(density) { EVENT_SIZE.toPx() } / 2f
     // Drag-a-wire's port hotspot radius: how close a drag's touch-down must land to a node's
     // right-edge center (WireDragGesture.isPortStart) to start a wire instead of moving the
     // node. Bigger than the arrow glyph itself so the port is findable without a visible target.
@@ -197,19 +207,32 @@ internal fun LoopCanvas(
     val moveTo by rememberUpdatedState(onMove)
     val connect by rememberUpdatedState(onConnect)
     var wireDrag by remember { mutableStateOf<Pair<String, Offset>?>(null) }
+    val sightNow by rememberUpdatedState(sight)
+    val changeSight by rememberUpdatedState(onSight)
+    fun onMap(at: Offset) = sightNow().toMap(at.x, at.y).let { Offset(it.first, it.second) }
+    // A step sits in the map's own measure, so how far a finger must go before it counts as a drag is put into that measure too.
+    val usual = LocalViewConfiguration.current
+    val scaled = remember(usual) { object : ViewConfiguration by usual { override val touchSlop: Float get() = usual.touchSlop / sightNow().zoom } }
 
     Box(
-        Modifier.fillMaxSize().background(bgColor)
+        Modifier.fillMaxSize().clipToBounds().background(bgColor)
             // Long-press empty canvas → add a node there; tap empty cancels a pending connect.
             .pointerInput(Unit) {
-                detectTapGestures(onLongPress = { addAt(it) }, onTap = { if (connectingNow != null) addAt(it) })
-            },
+                detectTapGestures(onLongPress = { addAt(it, onMap(it)) }, onTap = { if (connectingNow != null) addAt(it, onMap(it)) })
+            }
+            .movesTheMap { change -> changeSight(change) },
     ) {
+        CompositionLocalProvider(LocalViewConfiguration provides scaled) {
+        Box(Modifier.fillMaxSize().graphicsLayer { val s = sight(); scaleX = s.zoom; scaleY = s.zoom; translationX = s.x; translationY = s.y; transformOrigin = TransformOrigin(0f, 0f) }) {
         Canvas(Modifier.fillMaxSize()) {
-            val step = 24.dp.toPx(); val baseR = 1.5.dp.toPx(); val bloom = 150.dp.toPx()
+            val s = sight()
+            // Small, the dots would run together, so every other one goes.
+            val step = 24.dp.toPx() * (if (s.zoom < 0.6f) 2 else 1); val baseR = 1.5.dp.toPx(); val bloom = 150.dp.toPx()
             val centers = nodes.map { Offset(cx(it), cy(it)) }
-            val cols = (size.width / step).toInt() + 2; val rows = (size.height / step).toInt() + 2
-            for (c in 0..cols) for (r2 in 0..rows) {
+            // Only near the steps, and only where the screen is.
+            val (left, top) = s.toMap(0f, 0f); val (right, bottom) = s.toMap(size.width, size.height)
+            val cols = dots(centers.map { it.x }, bloom, left, right, step); val rows = dots(centers.map { it.y }, bloom, top, bottom, step)
+            for (c in cols) for (r2 in rows) {
                 val p = Offset(c * step, r2 * step)
                 val nearest = centers.minOfOrNull { hypot(p.x - it.x, p.y - it.y) } ?: continue
                 val t = (1f - nearest / bloom).coerceIn(0f, 1f)
@@ -238,6 +261,8 @@ internal fun LoopCanvas(
         for (edge in edges) {
             val label = LoopWords.wayName(edge.label ?: continue)
             val from = nodes.find { it.id == edge.from } ?: continue
+            // A fork takes all of its ways, so none of them says when.
+            if (from.kind == BpmnNodeKind.PARALLEL_GATEWAY) continue
             val to = nodes.find { it.id == edge.to } ?: continue
             val mx = (cx(from) + cx(to)) / 2f; val my = (cy(from) + cy(to)) / 2f
             Text(
@@ -273,7 +298,7 @@ internal fun LoopCanvas(
                             val boxHPx = if (isEvent(node.kind)) startRPx * 2f else hhPx * 2f
                             detectDragGestures(
                                 onDragStart = { local ->
-                                    portDragActive = WireDragGesture.isPortStart(local.x, local.y, boxWPx, boxHPx, portHitRadiusPx)
+                                    portDragActive = WireDragGesture.isPortStart(local.x, local.y, boxWPx, boxHPx, sightNow().reach(portHitRadiusPx, boxWPx * 0.3f))
                                     if (portDragActive) {
                                         connectionDraft = WireDragGesture.begin(node.id)
                                         wireDrag = node.id to Offset(here.xPx + local.x, here.yPx + local.y)
@@ -316,7 +341,7 @@ internal fun LoopCanvas(
                         BpmnNodeKind.START_EVENT -> EventCircle(MaterialTheme.colorScheme.primary, "▶", st)
                         BpmnNodeKind.END_EVENT -> EventCircle(MaterialTheme.colorScheme.outline, "■", st)
                         BpmnNodeKind.EXCLUSIVE_GATEWAY, BpmnNodeKind.PARALLEL_GATEWAY, BpmnNodeKind.INCLUSIVE_GATEWAY ->
-                            GatewayDiamond(node.label, st)
+                            GatewayDiamond(node.label.ifBlank { if (node.kind == BpmnNodeKind.PARALLEL_GATEWAY) LoopWords.ALL_OF_THESE else "Choice" }, st)
                         else -> TaskCard(node, modelName, nodeWidthDp, st)
                     }
                     // Port affordance: a small filled dot at the right-edge center, roughly
@@ -366,6 +391,53 @@ internal fun LoopCanvas(
                 )
             }
         }
+        }
+        }
+    }
+}
+
+internal val STEP_WIDTH = 148.dp
+internal val STEP_HEIGHT = 62.dp
+internal val EVENT_SIZE = 48.dp
+
+/** Which rows of dots there are to draw: those on screen that a step is near. */
+private fun dots(steps: List<Float>, near: Float, from: Float, to: Float, apart: Float): IntRange {
+    if (steps.isEmpty()) return IntRange.EMPTY
+    return ceil(maxOf(from, steps.min() - near) / apart).toInt()..floor(minOf(to, steps.max() + near) / apart).toInt()
+}
+
+/**
+ * One finger on an empty place moves the map, and two fingers anywhere make it larger or smaller. A finger that began on a step is
+ * the step's own. No room can be pulled in from the edges while Loops is open, so every drag here may be used up;
+ * the phone's own Back swipe never gets this far.
+ */
+private fun Modifier.movesTheMap(change: ((MapSight) -> MapSight) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val first = awaitFirstDown(requireUnconsumed = false)
+        // The steps are asked first, so by now one of them has taken the finger that landed on it.
+        val onStep = first.isConsumed
+        var two = false
+        var moving = false
+        var gone = Offset.Zero
+        while (true) {
+            // Two fingers are looked at before the steps see them, or the first would drag a step along.
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (e.changes.none { it.pressed }) break
+            if (e.changes.count { it.pressed } > 1) two = true
+            if (two) {
+                val by = e.calculateZoom(); val pan = e.calculatePan(); val at = e.calculateCentroid()
+                if (at.isSpecified) change { it.moved(pan.x, pan.y).zoomed(by, at.x, at.y) }
+                e.changes.forEach { it.consume() }
+                continue
+            }
+            awaitPointerEvent(PointerEventPass.Main)
+            val c = e.changes.firstOrNull { it.id == first.id } ?: continue
+            if (onStep || c.isConsumed) continue
+            val d = c.positionChange()
+            gone += d
+            if (!moving) moving = gone.getDistance() > viewConfiguration.touchSlop
+            if (moving) { change { it.moved(d.x, d.y) }; c.consume() }
+        }
     }
 }
 
@@ -373,7 +445,7 @@ internal fun LoopCanvas(
 private fun EventCircle(color: Color, icon: String, status: NodeStatus) {
     val ring = statusColor(status)
     Box(
-        Modifier.size(48.dp).background(color, CircleShape)
+        Modifier.size(EVENT_SIZE).background(color, CircleShape)
             .then(if (ring != null) Modifier.border(2.dp, ring, CircleShape) else Modifier),
         contentAlignment = Alignment.Center,
     ) { Text(icon, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall) }
@@ -390,7 +462,7 @@ private fun GatewayDiamond(label: String, status: NodeStatus) {
             .padding(6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label.ifBlank { "Choice" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 2)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 2)
     }
 }
 

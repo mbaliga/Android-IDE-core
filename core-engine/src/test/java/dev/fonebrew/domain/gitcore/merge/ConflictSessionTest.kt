@@ -143,4 +143,52 @@ class ConflictSessionTest {
         s.markResolved("g")
         assertEquals("a\nb\nc\n", t.read("g"))
     }
+
+    private fun fork(base: List<Pair<String, String>>, ours: List<Pair<String, String?>>, theirs: List<Pair<String, String?>>) = TestRepo().also { t ->
+        t.commitFiles("base", *base.toTypedArray()); t.branchFrom("topic"); t.commitFiles("ours", *ours.toTypedArray())
+        t.on("topic") { t.commitFiles("theirs", *theirs.toTypedArray()) }
+        t.repo.checkout("main"); t.repo.merge("topic")
+    }
+    private fun TestRepo.about(path: String) = ConflictSession.open(repo).file(path).about
+
+    @Test fun `why a file can't be settled piece by piece is said as it is`() {
+        val t = twoRegionRepo()
+        assertNull("its places say it all", t.about("f"))
+        assertEquals("You changed this file, and theirs deletes it.", t.about("d"))
+        t.write("g", "a\n<<<<<<< HEAD\nOURS\n=======\nTHEIRS\nc\n")
+        assertEquals(FileResolution.UNREADABLE, ConflictSession.open(t.repo).file("g").resolution)
+        assertTrue(t.about("g")!!.startsWith("The marks around the places that clash can't be read"))
+        t.file("g").delete()
+        assertTrue(t.about("g")!!.startsWith("This file isn't in its folder any more"))
+
+        val b = fork(listOf("p" to "x\u0000y", "q" to "words\n"), listOf("p" to "x\u0000mine", "q" to "mine\n"), listOf("p" to "x\u0000theirs", "q" to "\u0000theirs"))
+        assertEquals("This isn't text, so it is one or the other as a whole.", b.about("p"))
+        assertEquals("mine has no marks in it, and that doesn't make it settled", "This isn't text, so it is one or the other as a whole.", b.about("q"))
+        assertEquals(FileResolution.UNRESOLVED, ConflictSession.open(b.repo).file("q").resolution)
+
+        val a = fork(listOf("k" to "k\n"), listOf("n" to "mine\n"), listOf("n" to "theirs\n"))
+        assertEquals("Both of you added a file with this name.", a.about("n"))
+    }
+
+    @Test fun `new names are said as new names, and each of them can be kept or deleted`() {
+        val text = (1..10).joinToString("") { "line $it\n" }
+        val one = fork(listOf("old" to text, "k" to "k\n"), listOf("old" to null, "new" to text), listOf("old" to null))
+        assertEquals("You gave this file another name, and theirs deletes it.", one.about("new"))
+        val other = fork(listOf("old" to text, "k" to "k\n"), listOf("old" to null), listOf("old" to null, "new" to text))
+        assertEquals("You deleted this file, and theirs gives it another name.", other.about("new"))
+
+        val t = fork(listOf("old" to text, "k" to "k\n"), listOf("old" to null, "a" to text), listOf("old" to null, "b" to text))
+        assertEquals("Each of you gave this file another name, so neither has it under this one.", t.about("old"))
+        assertEquals("This is your new name for a file that theirs named differently.", t.about("a"))
+        assertEquals("This is their new name for a file that you named differently.", t.about("b"))
+        ConflictSession.open(t.repo).resolveWith("old", WholeFile.OURS)
+        assertEquals("Only you have a file with this name.", t.about("a"))
+        ConflictSession.open(t.repo).run { resolveWith("a", WholeFile.OURS); resolveWith("b", WholeFile.OURS); assertTrue(isComplete) }
+        t.repo.continueMerge()
+        assertEquals(setOf("a", "k"), t.snapshot().keys)
+
+        // A folder took the place of a file, so that moved aside. Nobody gave it a new name.
+        val f = fork(listOf("k" to "k\n"), listOf("x" to "a file\n"), listOf("x/in" to "a folder\n"))
+        assertEquals("Only you have a file with this name.", f.about(f.repo.readIndex().conflictedPaths().single()))
+    }
 }

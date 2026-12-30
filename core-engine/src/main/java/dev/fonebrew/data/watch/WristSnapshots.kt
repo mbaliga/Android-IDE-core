@@ -163,6 +163,7 @@ object WristSnapshots {
             stoppedBecause.startsWith("budget:") -> StateGlyphKeys.STOPPED
         stoppedBecause.startsWith("missing params:") ||
             stoppedBecause == "no start event" ||
+            stoppedBecause.startsWith("error") || stoppedBecause.startsWith("tool error") ||
             stoppedBecause == "no outgoing edge" -> StateGlyphKeys.FAILED
         else -> ENDED_GLYPH_KEY
     }

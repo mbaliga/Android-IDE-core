@@ -16,7 +16,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.fonebrew.data.AgentPublisher
 import dev.fonebrew.data.AgentRepoRunner
 import dev.fonebrew.domain.agent.DispatchPlanner
 import dev.fonebrew.domain.agent.EngineBadge
@@ -44,15 +43,24 @@ fun AgentPublishSheet(
     summary: String?,
     /** The run these changes came from, so what becomes of them is on its record. */
     recordId: String? = null,
+    /** They are where they were sent, so they no longer wait for anybody. */
+    onSent: () -> Unit,
+    /** Some of them are, and only these still wait. */
+    onSentPart: (ChangeSet) -> Unit,
+    /** Nothing was sent, and the changes go on waiting. */
+    onBack: () -> Unit,
     onDone: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val app = (androidx.compose.ui.platform.LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container
     val model = remember(host, objective) { PublishPlanner.sheet(host, objective, java.util.UUID.randomUUID().toString().take(6)) }
     var choice by remember { mutableStateOf<PublishChoice?>(null) }
-    var branchName by remember { mutableStateOf(model.suggestedBranch) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var outcome by remember { mutableStateOf<AgentPublisher.Outcome?>(null) }
+    // One at a time, also after this page was left and opened again.
+    val work = app.publishWork
+    var busy by work::busy
+    val sent = work.result?.takeIf { it.of === approved }
+    val error = sent?.error; val outcome = sent?.outcome
+    var branchName by remember { mutableStateOf(sent?.branch ?: model.suggestedBranch) }
     var ci by remember { mutableStateOf<CiState?>(null) }
     var ciNote by remember { mutableStateOf<String?>(null) }
     var workflow by remember { mutableStateOf("") }
@@ -84,23 +92,34 @@ fun AgentPublishSheet(
                     enabled = !busy && plan is PublishPlanner.PlanResult.Ready,
                     onClick = {
                         val p = (plan as PublishPlanner.PlanResult.Ready).plan
-                        busy = true; error = null
-                        scope.launch {
-                            runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId).fold(
-                                { outcome = it }, { error = "It was not published. ${it.message}" },
-                            )
-                            busy = false
+                        val before = sent?.branch
+                        busy = true; work.result = null
+                        // Not this page's own: a branch without its commit is what leaving in the middle would make.
+                        app.workScope.launch {
+                            try {
+                                runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId, before).fold(
+                                    { work.result = Published(approved, it, null); onSent() },
+                                    { e ->
+                                        val half = e as? dev.fonebrew.data.AgentPublisher.HalfSent
+                                        val some = half?.arrived?.isEmpty == false
+                                        val left = if (some) half!!.left else approved
+                                        work.result = Published(left, null, "${if (some) "Only a part of it was published." else "It was not published."} ${e.message}", if (half?.made == true) half.branch else before)
+                                        if (some) onSentPart(left)
+                                    },
+                                )
+                            } finally { busy = false }
                         }
                     },
                 )
-                WireButton("Cancel", enabled = !busy, onClick = onDone)
+                WireButton("Back", enabled = !busy, onClick = onBack)
             }
         }
         error?.let { Hint(it) }
         outcome?.let { o ->
             Spacer(Modifier.height(6.dp))
-            Text("Published to ${o.branch}", style = MaterialTheme.typography.labelMedium)
-            Hint((if (o.commitIds.size == 1) "Commit " else "Commits ") + o.commitIds.joinToString(", ") { it.take(10) })
+            Text(if (o.allThere) "It is all on ${o.branch} already" else "Published to ${o.branch}", style = MaterialTheme.typography.labelMedium)
+            if (o.allThere) Hint("Every file reads that way there, so no commit was made.")
+            else Hint((if (o.commitIds.size == 1) "Commit " else "Commits ") + o.commitIds.joinToString(", ") { it.take(10) })
             o.pullRequest?.let { Hint("Pull request ${it.number}${if (it.draft) ", a draft" else ""}: ${it.htmlUrl}") }
             o.pullRequestProblem?.let { Hint(it) }
             Spacer(Modifier.height(6.dp))
@@ -108,10 +127,11 @@ fun AgentPublishSheet(
                 val sha = o.headSha ?: return@WireButton
                 busy = true; ciNote = null
                 scope.launch {
-                    runner.checkCi(host, sha).fold(
-                        { ci = it }, { ciNote = "could not read CI: ${it.message}" },
-                    )
-                    busy = false
+                    try {
+                        runner.checkCi(host, sha).fold(
+                            { ci = it }, { ciNote = "Its checks couldn't be read. ${it.message}" },
+                        )
+                    } finally { busy = false }
                 }
             })
             ci?.let { Hint("${it.glyph} ${it.label}" + if (it.failingNames.isNotEmpty()) ". Failing: " + it.failingNames.joinToString(", ") else "") }
@@ -131,16 +151,17 @@ fun AgentPublishSheet(
                     val req = pending ?: return@AskSheet
                     confirmText = null; pending = null; busy = true
                     scope.launch {
-                        runner.runWorkflow(req, confirmed = true).fold(
-                            { workflowNote = "${req.workflow} was asked to run on ${req.ref}. Look at its checks to follow it." },
-                            { workflowNote = "It was not started. ${it.message}" },
-                        )
-                        busy = false
+                        try {
+                            runner.runWorkflow(req, confirmed = true).fold(
+                                { workflowNote = "${req.workflow} was asked to run on ${req.ref}. Look at its checks to follow it." },
+                                { workflowNote = "It was not started. ${it.message}" },
+                            )
+                        } finally { busy = false }
                     }
                 }, { confirmText = null; pending = null })
             }
             Spacer(Modifier.height(6.dp))
-            WireButton("Done", onClick = onDone)
+            WireButton("Done", onClick = { work.result = null; onDone() })
         }
     }
 }

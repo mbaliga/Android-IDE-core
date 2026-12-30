@@ -12,7 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.fonebrew.data.video.VideoReader
 import dev.fonebrew.service.SpeechInFile
-import dev.fonebrew.ui.video.toGallery
+import dev.fonebrew.ui.components.toGallery
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -54,7 +54,7 @@ class VideoOnAndroidTest {
     }
 
     @Test fun itGoesToTheGalleryWholeAndCanBeShared() = runBlocking {
-        assertEquals("Saved in Movies, Fonebrew.", toGallery(context, clip))
+        assertEquals("Saved in Movies, Fonebrew.", toGallery(context, clip, "video/mp4"))
         val videos = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         context.contentResolver.query(videos, arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.SIZE), "${MediaStore.Video.Media.DISPLAY_NAME} LIKE ?", arrayOf("Fonebrew test-cli%"), null)!!.use { c ->
             assertTrue(c.moveToFirst())

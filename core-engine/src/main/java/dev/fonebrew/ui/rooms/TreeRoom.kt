@@ -151,9 +151,11 @@ fun TreeRoom(
             note = dev.fonebrew.data.kept {
                 val n = context.contentResolver.openOutputStream(to, "wt")!!.use { dev.fonebrew.domain.sync.TreeZip.write(container.nodePages, it) { done -> note = "Saving, $done messages so far" } }
                 "Saved $n messages."
-            }.getOrElse { "That didn't save. " + it.message.orEmpty() }
+            }.getOrElse { "That didn't save. " + dev.fonebrew.domain.net.Trouble.of(it, "Choose another place and try again.") }
         }
     }
+    val gate = rememberChatSendGate()
+    gate.Sheet()
     if (more) {
         val host = hosts.firstOrNull()
         ChatSheet({ more = false }) {
@@ -163,10 +165,12 @@ fun TreeRoom(
                 enabled = host != null,
                 onClick = {
                     more = false
-                    if (host != null) container.syncScope.launch {
-                        note = if (!container.gitHostStore.canSignIn(host)) "Your sign-in for ${host.repo} is missing. Add it again in Settings, Dev."
-                        else container.gitBackup.backUp(host, container.gitHostStore.token(host.id).orEmpty()) { note = "Backing up, $it messages so far" }
-                            .fold({ dev.fonebrew.domain.sync.GitSyncWords.sent(it, 0) }, { dev.fonebrew.domain.sync.GitSyncWords.stopped(it) })
+                    if (host != null && !container.gitHostStore.canSignIn(host)) note = "Your sign-in for ${host.repo} is missing. Add it again in Settings, Dev."
+                    else if (host != null) gate.before(host, { note = it }) {
+                        container.syncScope.launch {
+                            note = container.gitBackup.backUp(host, container.gitHostStore.token(host.id).orEmpty()) { note = "Backing up, $it messages so far" }
+                                .fold({ dev.fonebrew.domain.sync.GitSyncWords.sent(it, 0) }, { dev.fonebrew.domain.sync.GitSyncWords.stopped(it) })
+                        }
                     }
                 },
             )
@@ -222,7 +226,7 @@ private fun buildHandoff(rows: List<TreeOutline.Row>): String = buildString {
             if (r.node.metadata.containsKey(Conversations.IMAGE_KEY)) "(image)" else "…"
         }
         appendLine("## $who")
-        appendLine(body.take(1500))
+        appendLine(if (body.length <= 1500) body else body.take(1500) + "\n(cut here, ${body.length - 1500} more characters)")
         appendLine()
     }
 }

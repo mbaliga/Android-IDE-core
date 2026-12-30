@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.pm
 
+import dev.fonebrew.domain.cloud.words
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitRequest
@@ -67,7 +68,7 @@ object IssueBoardApi {
             o.optJSONArray("labels")?.let { la ->
                 for (j in 0 until la.length()) {
                     val name = when (val v = la.get(j)) {
-                        is JSONObject -> v.optString("name")
+                        is JSONObject -> v.words("name")
                         else -> v.toString()
                     }
                     if (name.isNotBlank()) labels.add(name)
@@ -76,7 +77,7 @@ object IssueBoardApi {
             val assignees = ArrayList<String>()
             o.optJSONArray("assignees")?.let { aa ->
                 for (j in 0 until aa.length()) {
-                    aa.getJSONObject(j).optString("login").takeIf { it.isNotBlank() }?.let(assignees::add)
+                    aa.getJSONObject(j).words("login").takeIf { it.isNotBlank() }?.let(assignees::add)
                 }
             }
             val number = o.optInt("number")
@@ -84,13 +85,13 @@ object IssueBoardApi {
                 BoardCard(
                     id = o.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: number.toString(),
                     number = number,
-                    title = o.optString("title"),
-                    body = o.optString("body"),
-                    isOpen = o.optString("state", "open") != "closed",
+                    title = o.words("title"),
+                    body = o.words("body"),
+                    isOpen = o.words("state", "open") != "closed",
                     labels = labels,
                     assignees = assignees,
-                    updatedAt = o.optString("updated_at"),
-                    url = o.optString("html_url"),
+                    updatedAt = o.words("updated_at"),
+                    url = o.words("html_url"),
                 ),
             )
         }

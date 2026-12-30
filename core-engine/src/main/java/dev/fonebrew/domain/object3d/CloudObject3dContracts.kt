@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.domain.object3d
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 
@@ -34,9 +35,14 @@ enum class Object3dCloudProvider(
     val label: String,
     val apiBaseUrl: String,
     val allowedDownloadHostSuffixes: List<String>,
+    val longestPrompt: Int,
 ) {
-    MESHY("Meshy", "https://api.meshy.ai", listOf("meshy.ai")),
-    TRIPO("Tripo", "https://api.tripo3d.ai", listOf("tripo3d.ai")),
+    MESHY("Meshy", "https://api.meshy.ai", listOf("meshy.ai"), 800),
+    TRIPO("Tripo", "https://openapi.tripo3d.ai/v3", listOf("tripo3d.ai", "tripo3d.com"), 1024);
+
+    /** The address to use for one that was kept: Tripo's first one is where Fonebrew asked before, and it never answered there. */
+    fun address(kept: String): String =
+        if (kept.isBlank() || (this == TRIPO && kept.trimEnd('/') == "https://api.tripo3d.ai")) apiBaseUrl else kept
 }
 
 sealed class DownloadUrlValidation {
@@ -63,64 +69,55 @@ sealed class DownloadUrlValidation {
  */
 object CloudObject3dContracts {
 
-    fun textTo3dCreate(
-        provider: Object3dCloudProvider,
-        apiKey: String,
-        prompt: String,
-        artStyle: String? = null,
-    ): Object3dHttpRequest {
+    /** Each service's own way of asking, as its documentation has it on 30 December 2026. Only the shape is asked for: colours cost more, and nobody chose them. */
+    fun textTo3dCreate(provider: Object3dCloudProvider, apiKey: String, prompt: String): Object3dHttpRequest {
         require(apiKey.isNotBlank()) { "CloudObject3dContracts.textTo3dCreate: apiKey must be non-blank." }
         require(prompt.isNotBlank()) { "CloudObject3dContracts.textTo3dCreate: prompt must be non-blank." }
-        val body = JSONObject().apply {
-            put("mode", "preview")
-            put("prompt", prompt)
-            artStyle?.let { put("art_style", it) }
+        return when (provider) {
+            Object3dCloudProvider.MESHY -> post("${apiBase(provider)}/openapi/v2/text-to-3d", apiKey, plainMeshy().put("prompt", prompt))
+            Object3dCloudProvider.TRIPO -> post("${apiBase(provider)}/generation/text-to-model", apiKey, plainTripo().put("prompt", prompt))
         }
-        return Object3dHttpRequest(
-            method = "POST",
-            url = "${apiBase(provider)}/openapi/v2/text-to-3d",
-            headers = authHeaders(apiKey),
-            body = body.toString(),
-        )
     }
 
-    fun imageTo3dCreate(
-        provider: Object3dCloudProvider,
-        apiKey: String,
-        imageUrlOrDataUri: String,
-    ): Object3dHttpRequest {
+    fun imageTo3dCreate(provider: Object3dCloudProvider, apiKey: String, imageUrlOrDataUri: String): Object3dHttpRequest {
         require(apiKey.isNotBlank()) { "CloudObject3dContracts.imageTo3dCreate: apiKey must be non-blank." }
         require(imageUrlOrDataUri.isNotBlank()) { "CloudObject3dContracts.imageTo3dCreate: imageUrlOrDataUri must be non-blank." }
-        val body = JSONObject().apply {
-            put("mode", "preview")
-            put("image_url", imageUrlOrDataUri)
+        require(provider != Object3dCloudProvider.TRIPO || !imageUrlOrDataUri.startsWith("data:")) { "Tripo takes a picture by its address, not the picture itself." }
+        return when (provider) {
+            Object3dCloudProvider.MESHY -> post("${apiBase(provider)}/openapi/v2/image-to-3d", apiKey, plainMeshy().put("image_url", imageUrlOrDataUri))
+            Object3dCloudProvider.TRIPO -> post("${apiBase(provider)}/generation/image-to-model", apiKey, plainTripo().put("input", imageUrlOrDataUri))
         }
-        return Object3dHttpRequest(
-            method = "POST",
-            url = "${apiBase(provider)}/openapi/v2/image-to-3d",
-            headers = authHeaders(apiKey),
-            body = body.toString(),
-        )
     }
 
-    /** §5: "polling/download in the engine with OkHttp" — this builds the poll request; the
-     *  caller (that future engine) owns the actual polling loop/backoff. */
-    fun pollJob(
-        provider: Object3dCloudProvider,
-        apiKey: String,
-        providerJobId: String,
-        mode: Object3dJobMode,
-    ): Object3dHttpRequest {
+    private fun plainMeshy() = JSONObject().put("should_texture", false).put("target_formats", JSONArray().put("glb"))
+
+    /** Tripo's colours stay off only when both are off. */
+    private fun plainTripo() = JSONObject().put("model", TRIPO_MODEL).put("texture", false).put("pbr", false)
+
+    private fun post(url: String, apiKey: String, body: JSONObject) = Object3dHttpRequest("POST", url, authHeaders(apiKey), body.toString())
+
+    /** §5: "polling/download in the engine with OkHttp": this builds the question, the engine asks it. */
+    fun pollJob(provider: Object3dCloudProvider, apiKey: String, providerJobId: String): Object3dHttpRequest {
         require(apiKey.isNotBlank()) { "CloudObject3dContracts.pollJob: apiKey must be non-blank." }
         require(providerJobId.isNotBlank()) { "CloudObject3dContracts.pollJob: providerJobId must be non-blank." }
-        val kindSegment = if (mode == Object3dJobMode.TEXT_TO_3D) "text-to-3d" else "image-to-3d"
-        return Object3dHttpRequest(
-            method = "GET",
-            url = "${apiBase(provider)}/openapi/v2/$kindSegment/$providerJobId",
-            headers = authHeaders(apiKey),
-            body = null,
-        )
+        val tasks = when (provider) {
+            Object3dCloudProvider.MESHY -> "/openapi/v2/tasks/"
+            Object3dCloudProvider.TRIPO -> "/tasks/"
+        }
+        return Object3dHttpRequest("GET", apiBase(provider) + tasks + providerJobId, authHeaders(apiKey), body = null)
     }
+
+    /** Where a job that was started in Meshy's older way may still be, until March 2027, or null. */
+    fun olderPoll(provider: Object3dCloudProvider, apiKey: String, providerJobId: String): Object3dHttpRequest? =
+        if (provider != Object3dCloudProvider.MESHY) null
+        else Object3dHttpRequest("GET", "${apiBase(provider)}/openapi/v2/text-to-3d/$providerJobId", authHeaders(apiKey), body = null)
+
+    /** Why these words can't be sent, or null. Asked before anything is, because a refusal there says it less plainly. */
+    fun tooLong(provider: Object3dCloudProvider, prompt: String): String? =
+        if (prompt.length <= provider.longestPrompt) null
+        else "${provider.label} takes at most ${provider.longestPrompt} characters, and this is ${prompt.length}. Say it in fewer words."
+
+    private const val TRIPO_MODEL = "v3.5-20261108"
 
     /**
      * Refuses a provider-reported `downloadUrl` whose host is not the declared [provider]'s own

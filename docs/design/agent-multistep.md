@@ -47,7 +47,7 @@ same `InferenceEngine` (no interface change, no provider-native tool calling).
    summary with glyph + label (`✓ ok`, `✗ error`, `⊘ refused`), the engine as `⌂ on-device` or
    `☁ cloud - watched object`, running token and cost figures (estimated flagged `≈ ... (est.)`,
    unknown shown as `unknown`, never as 0), and Stop. The log travels with the proposal and is
-   shown in the review dialog.
+   shown in the review dialog. Both wait on disk (`SuggestionFile`) until the changes are sent or put away.
 6. **Context picker**: before Run the user picks files/folders from the repo tree to seed the
    context; a live size meter (bytes known from the listing; token figure flagged estimated) warns
    past the model's context window (`ContextMeter`, glyph + label). The log states which picked

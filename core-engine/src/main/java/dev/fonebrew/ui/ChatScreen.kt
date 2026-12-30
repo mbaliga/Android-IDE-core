@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -73,6 +74,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -88,11 +90,14 @@ import dev.fonebrew.domain.bridge.BridgeCodec
 import dev.fonebrew.domain.bridge.SummaryBridge
 import dev.fonebrew.domain.cloud.Source
 import dev.fonebrew.domain.gesture.ComposerQuote
+import dev.fonebrew.domain.image.PictureMakers
 import dev.fonebrew.domain.instrument.Confidence
 import dev.fonebrew.domain.prompt.LintSeverity
 import dev.fonebrew.domain.prompt.PromptLinter
+import dev.fonebrew.domain.provenance.MadeWhere
 import dev.fonebrew.domain.tree.Attachments
 import dev.fonebrew.domain.tree.Conversations
+import dev.fonebrew.domain.tree.CutShort
 import dev.fonebrew.domain.tree.PathView
 import dev.fonebrew.domain.tree.Sources
 import com.asystemofcells.hyle.cells.HylePill
@@ -152,6 +157,7 @@ import dev.fonebrew.ui.docs.rememberDocumentAdder
 import dev.fonebrew.ui.chat.ChatComposer
 import dev.fonebrew.ui.chat.ChatHeader
 import dev.fonebrew.ui.chat.ComposerModes
+import dev.fonebrew.ui.chat.cloudAnswerers
 import dev.fonebrew.ui.chat.ComposerNotice
 import dev.fonebrew.ui.chat.ConversationSheet
 import dev.fonebrew.ui.chat.ModelLine
@@ -275,12 +281,13 @@ fun ChatScreen(
     val findResult = remember(state.steps, findQuery, findOptions) {
         InChatFindPresenter.find(state.steps.map { it.node.id to it.node.content }, findQuery, findOptions)
     }
-    LaunchedEffect(findQuery, findOptions) { findIndex = if (findResult.hits.isEmpty()) -1 else 0 }
+    // Also when another chat has come up under the same words, or its messages have only now arrived.
+    LaunchedEffect(findQuery, findOptions, state.steps.firstOrNull()?.node?.id, findResult.hits.isEmpty()) { findIndex = if (findResult.hits.isEmpty()) -1 else 0 }
     // S9 continuity: a search result was opened — carry its text into this chat's find bar.
     LaunchedEffect(findRequest) {
         val incoming = findRequest?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         findQuery = incoming
-        findOptions = InChatFindPresenter.FindOptions()
+        findOptions = InChatFindPresenter.FindOptions(anyWord = true)
         findOpen = true
         onFindRequestConsumed()
     }
@@ -330,7 +337,7 @@ fun ChatScreen(
             SlashCommand("/new", "Start a new chat") { viewModel.newChat() },
             SlashCommand("/models", "Change the model") { open.models = true },
             SlashCommand("/voices", "Choose who answers") { open.participants = true },
-            SlashCommand("/image", "Make an image") { viewModel.setComposerMode(ComposerMode.IMAGE) },
+            SlashCommand("/image", "Make an image") { if (!viewModel.startImage()) open.makingImage = true },
             SlashCommand("/video", "Make a video") { open.makingVideo = true },
             SlashCommand("/running", "See what is running") { open.running = true },
             SlashCommand("/tree", "See this chat's branches") { onOpenTree() },
@@ -364,12 +371,24 @@ fun ChatScreen(
         if (composerRequest) onComposerRequestConsumed()
     }
 
+    // A 3D object a service was still making when the connection went.
+    val screenOwner = LocalLifecycleOwner.current
+    DisposableEffect(screenOwner) {
+        val seen = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) viewModel.carryOn3d() }
+        screenOwner.lifecycle.addObserver(seen)
+        onDispose { screenOwner.lifecycle.removeObserver(seen) }
+    }
+
     // §7: text shared in / selected elsewhere arrives here — prefill the input, and land on
     // the lens that has a composer (the share could arrive while Terminal/Tasks is up).
     val intake by viewModel.intake.collectAsState()
-    LaunchedEffect(intake) {
-        intake?.text?.let {
-            input = it
+    val settled by viewModel.settled.collectAsState()
+    LaunchedEffect(intake, settled) {
+        if (settled) intake?.let { given ->
+            // What was typed already stays, with this under it.
+            given.text?.takeIf { it.isNotBlank() }?.let { input = if (input.isBlank()) it else input.trimEnd() + "\n\n" + it }
+            given.imageUri?.let(viewModel::addSharedPicture)
+            given.fileUri?.let { documentAdder.take(android.net.Uri.parse(it)) }
             viewModel.consumeIntake()
         }
     }
@@ -402,7 +421,9 @@ fun ChatScreen(
             choices = viewModel.modelSizes, preselected = viewModel.preselectedSize, device = viewModel.device,
             downloads = downloads, onDownload = viewModel::downloadModel, onPause = viewModel::pauseDownload,
             onResume = viewModel::resumeDownload, onCancel = viewModel::cancelDownload,
-            onUseKey = { open.models = false; onOpenModels() }, modifier = modifier, title = title,
+            onUseKey = { open.models = false; container0.ownKeyWanted.value = true; onOpenModels() }, onAddFile = { open.models = false; onOpenModels() },
+            cloud = state.cloudOffer?.name, onUseCloud = { state.cloudOffer?.let { viewModel.switchModel(it.modelId) }; open.models = false },
+            modifier = modifier, title = title,
         )
     }
 
@@ -411,7 +432,7 @@ fun ChatScreen(
     LaunchedEffect(state.error) {
         val message = state.error ?: return@LaunchedEffect
         val result = snackbar.showSnackbar(
-            message = message,
+            message = dev.fonebrew.domain.net.Trouble.words(message),
             actionLabel = if (state.canRegenerate) "Retry" else null,
         )
         if (result == SnackbarResult.ActionPerformed) viewModel.regenerate()
@@ -490,6 +511,7 @@ fun ChatScreen(
                                 showPerTurnCost = perTurnCostVisible,
                                 costCurrencyCode = costCurrencyCode,
                                 costLocale = costLocale,
+                                costSince = container0.pricingStore.moneySince.value,
                                 onSwitch = { dir -> viewModel.switchAlternative(step.node.id, dir) },
                                 onLongPress = { open.step = step },
                                 isLast = step.node.id == state.steps.lastOrNull()?.node?.id,
@@ -580,17 +602,18 @@ fun ChatScreen(
                                     phase = state.genPhase,
                                     tokens = state.streamingTokens,
                                     entropyColoring = entropyColoring,
-                                    imageMode = state.imageMode,
+                                    making = if (state.imageMode) PictureMakers.making(state.pictureMaker) else null,
                                     object3dMode = state.object3dMode,
                                     watched = state.answeringInCloud,
                                     deciding = state.deciding,
+                                    summarizing = state.summarizing,
                                 )
                             }
                         }
 
                         // Council panel: the lateral set of voices held simultaneously (§4b).
                         if (state.councilCards.isNotEmpty()) {
-                            items(state.councilCards, key = { "council-${it.agent}" }) { card ->
+                            itemsIndexed(state.councilCards, key = { i, it -> "council-$i-${it.agent}" }) { _, card ->
                                 CouncilCardView(
                                     card = card,
                                     enabled = state.genPhase == GenPhase.IDLE,
@@ -638,17 +661,13 @@ fun ChatScreen(
                     MentionPopup(mentionMatches) { target -> input = applyMention(input, target) }
                 }
 
-                ComposerModes(
-                    state,
-                    onLeaveMode = { viewModel.setComposerMode(ComposerMode.SINGLE) },
-                    onWebSearchOff = { viewModel.toggleWebSearch() },
-                )
+                ModesOfTheChat(viewModel, state, open)
 
                 // "!cmd" runs locally instead of going to a model (Jupyter/IPython convention) —
                 // flag it before Send so it's never a silent surprise which path a message takes.
                 if (isShellEscape(input)) {
                     Text(
-                        "This runs as a command on this phone",
+                        "This runs as a command on this phone. You see it whole before it does.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
@@ -658,7 +677,7 @@ fun ChatScreen(
                 // W1 (vision input): photos picked/captured but not yet sent. State lives on
                 // ChatViewModel, not a bare remember{} here (see the composer-draft-text bug this
                 // deliberately doesn't repeat) — cleared on successful send.
-                ChatDocuments(state.documents, state.activeIsCloud, { open.documents = true }, viewModel::removeDocument)
+                ChatDocuments(state.documents, cloudAnswerers(state), { open.documents = true }, viewModel::removeDocument)
                 AddingLine(documentAdder)
                 if (pendingAttachments.isNotEmpty()) {
                     PendingAttachmentStrip(
@@ -676,16 +695,22 @@ fun ChatScreen(
 
                 when {
                     state.offersModel && !state.standInChosen && state.steps.isNotEmpty() ->
-                        ComposerNotice("There is no model on this phone to answer.", "Get one") { open.models = true }
-                    unanswered != null && unanswered == state.steps.lastOrNull()?.node?.id && state.genPhase == GenPhase.IDLE ->
-                        ComposerNotice("The app was closed before this was answered.", "Ask again") { viewModel.answerNow() }
-                    state.steps.lastOrNull()?.node?.metadata?.get(Conversations.INTERRUPTED_KEY) == "true" && state.genPhase == GenPhase.IDLE && state.engineAvailable ->
-                        ComposerNotice("The app was closed while this was being written.", "Go on") { viewModel.goOn() }
+                        state.cloudOffer.let { offer ->
+                            if (offer == null) ComposerNotice("There is no model on this phone to answer.", "Get one") { open.models = true }
+                            else ComposerNotice("There is no model on this phone to answer. ${offer.name} is in the cloud, with your key.", "Use it") { viewModel.switchModel(offer.modelId) }
+                        }
+                    state.genPhase == GenPhase.IDLE && state.context?.fits == false -> if (!state.newestTooLong)
+                        ComposerNotice("This chat is longer than the model can read at once.", "Shorten it") { viewModel.openCompactionPreview() }
+                        else ComposerNotice("This is longer than the model can read at once. Send less of it, or use one that reads more.", "Choose another model") { open.models = true }
+                    state.beingMade && state.genPhase == GenPhase.IDLE ->
+                        ComposerNotice("Your 3D object is still being made. Looking again costs nothing.", "Look now") { viewModel.carryOn3d(tell = true) }
+                    state.canRegenerate && state.answered && unanswered != state.steps.lastOrNull()?.node?.id -> ComposerNotice("This was answered already. What you write now starts another way on.", "Show the answer") { viewModel.showAnswer() }
+                    state.canRegenerate && state.engineAvailable && !state.imageMode && !state.object3dMode ->
+                        ComposerNotice(if (unanswered == state.steps.lastOrNull()?.node?.id) "The app was closed before this was answered." else "This has no answer yet.", "Ask again") { viewModel.answerNow() }
+                    cutShort(state) != null && !state.imageMode && !state.object3dMode -> ComposerNotice(cutShort(state).orEmpty(), "Go on") { viewModel.goOn() }
                     state.unavailableReason != null ->
                         ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { open.models = true }
                     spending.notice != null -> ComposerNotice(spending.notice, if (spending.reached) "Choose" else "Change") { open.limit = true }
-                    state.context?.fits == false ->
-                        ComposerNotice("This chat is longer than the model can read at once.", "Shorten it") { viewModel.openCompactionPreview() }
                 }
                 ChatComposer(
                     state = state,
@@ -696,6 +721,7 @@ fun ChatScreen(
                     onSend = {
                         // The words stay in the box until there is an answer to where they may go.
                         if (spending.reached) open.limit = true
+                        else if (state.imageMode && state.pictureMaker == null) open.makingImage = true
                         else {
                             viewModel.send(input)
                             // Kept too when the message waits for a video to be read.
@@ -731,7 +757,7 @@ fun ChatScreen(
             )
         }
 
-        LaunchedEffect(givenBack) { givenBack?.let { if (input.isBlank()) input = it; viewModel.tookBack() } }
+        LaunchedEffect(givenBack) { givenBack?.let { back -> if (input.isBlank()) input = back else if (back.trim() !in input) input = back.trimEnd() + "\n\n" + input; viewModel.tookBack() } }
 
         if (open.talking) VoiceScreen(viewModel, onClose = { open.talking = false })
 
@@ -761,10 +787,13 @@ fun ChatScreen(
                     open.plus = false
                 },
                 onCamera = {
-                    cameraLauncher.launch(viewModel.newCameraCaptureUri())
+                    try { cameraLauncher.launch(viewModel.newCameraCaptureUri()) } catch (_: android.content.ActivityNotFoundException) {
+                        viewModel.onCameraCaptureResult(false)
+                        scope.launch { snackbar.showSnackbar("There is no camera app on this phone. Add a photo instead.") }
+                    }
                     open.plus = false
                 },
-                onMakeImage = { viewModel.setComposerMode(ComposerMode.IMAGE); open.plus = false },
+                onMakeImage = { open.plus = false; if (!viewModel.startImage()) open.makingImage = true },
                 onVideo = {
                     videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                     open.plus = false
@@ -778,6 +807,8 @@ fun ChatScreen(
             )
         }
 
+        val videoAgain by viewModel.videoAgain.collectAsState()
+        LaunchedEffect(videoAgain) { if (videoAgain) { open.makingVideo = true; viewModel.videoPageOpened() } }
         if (open.makingVideo) {
             val providers by container0.videoProviderStore.providers.collectAsState()
             dev.fonebrew.ui.video.VideoMakeSheet(
@@ -826,6 +857,8 @@ fun ChatScreen(
 
         NamedVersions(named, viewModel, reading = open.conversation)
 
+        if (open.makingImage) MakerOfTheImage(viewModel, spending, onOpenModels) { open.makingImage = false }
+
         if (open.limit) LimitOfTheChat(viewModel, state, container0, spending, costCurrencyCode) { open.limit = false }
 
         PagesOfTheChat(viewModel, state, container0, open)
@@ -853,7 +886,10 @@ fun ChatScreen(
                 onReply = { input = ComposerQuote.reply(input, step.node.content); close() },
                 onConvertToTask = {
                     scope.launch {
-                        val created = viewModel.convertToTask(step.node.id, step.node.content)
+                        val created = try { viewModel.convertToTask(step.node.id, step.node.content) } catch (e: java.lang.RuntimeException) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            close(); snackbar.showSnackbar(dev.fonebrew.domain.net.Trouble.of(e, "It couldn't be added to your to-dos. Try again.")); return@launch
+                        }
                         close()
                         val result = snackbar.showSnackbar(message = "Added to your to-dos", actionLabel = "Open")
                         if (result == SnackbarResult.ActionPerformed) onOpenProjects(created.id)
@@ -861,6 +897,7 @@ fun ChatScreen(
                 },
                 onRate = { g -> if (g == null) viewModel.clearVerdict(step.node.id) else viewModel.setVerdict(step.node.id, g) },
                 onToggleBookmark = { viewModel.toggleMessageBookmark(step.node.id) },
+                onAskDifferently = { viewModel.askDifferently(step.node.id); close() },
                 onBranch = { viewModel.branchFrom(step.node.id); close() },
                 onFork = { viewModel.forkFrom(step.node.id); close() },
                 onSpawn = { viewModel.spawnFrom(step.node.id); close() },
@@ -948,6 +985,7 @@ private class OpenInChat(me: Boolean = false, makingVideo: Boolean = false) {
     var documents by mutableStateOf(false)
     var places by mutableStateOf<List<DocPlace>?>(null)
     var makingVideo by mutableStateOf(makingVideo)
+    var makingImage by mutableStateOf(false)
     var object3dChooser by mutableStateOf(false)
     /** The 3D object being looked at: its file and its format. */
     var object3d by mutableStateOf<Pair<String, String>?>(null)
@@ -992,6 +1030,13 @@ private fun followTheEnd(viewModel: ChatViewModel, state: ChatUiState, listState
         end.following = true
         if (state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
     }
+    // Somebody who can't see the screen was told that it is thinking, so they are told that it is done.
+    val view = androidx.compose.ui.platform.LocalView.current
+    var wrote by remember { mutableStateOf(false) }
+    LaunchedEffect(state.isGenerating) {
+        if (wrote && !state.isGenerating && state.steps.lastOrNull()?.node?.role == Role.ASSISTANT) @Suppress("DEPRECATION") view.announceForAccessibility("The answer is ready")
+        wrote = state.isGenerating
+    }
     LaunchedEffect(state.streamingTokens.size, state.genPhase, state.councilCards.size) {
         if (end.following && state.steps.isNotEmpty()) listState.requestScrollToItem(PAST_THE_END)
     }
@@ -1018,7 +1063,7 @@ private fun RailOfTheChat(viewModel: ChatViewModel, state: ChatUiState, listStat
     val versionsByTip by viewModel.versionsByTip.collectAsState()
     val compactionDirectives by viewModel.compactionDirectives.collectAsState()
     val threadMarkers by viewModel.threadMarkers.collectAsState()
-    val railView = remember(state.steps, verdicts, messageBookmarks, versionsByTip, compactionDirectives, threadMarkers, state.genPhase, state.activeModelId, state.models) {
+    val railView = remember(state.steps, verdicts, messageBookmarks, versionsByTip, compactionDirectives, threadMarkers, state.genPhase, state.answeringInCloud, state.models) {
         // Provenance per turn, resolved the same way every other provenance-tagged surface in
         // this app does (ModelOption.watched — binding rule 2's own "watched object" flag);
         // a user/system turn ran no model at all, so it's trivially LOCAL (nothing left the
@@ -1030,11 +1075,12 @@ private fun RailOfTheChat(viewModel: ChatViewModel, state: ChatUiState, listStat
                 modelId == null -> dev.fonebrew.domain.provenance.ProvenanceState.LOCAL
                 modelsById[modelId]?.watched == true -> dev.fonebrew.domain.provenance.ProvenanceState.CLOUD
                 modelsById[modelId] != null -> dev.fonebrew.domain.provenance.ProvenanceState.LOCAL
+                MadeWhere.cloud(modelId) != null -> if (MadeWhere.cloud(modelId) == true) dev.fonebrew.domain.provenance.ProvenanceState.CLOUD else dev.fonebrew.domain.provenance.ProvenanceState.LOCAL
                 else -> dev.fonebrew.domain.provenance.ProvenanceState.UNKNOWN // a model no longer in the catalog — honest, not guessed
             }
         }
         val live = if (state.genPhase != GenPhase.IDLE) {
-            dev.fonebrew.ui.state.ThreadRailPresenter.LiveGeneration(watched = modelsById[state.activeModelId]?.watched == true)
+            dev.fonebrew.ui.state.ThreadRailPresenter.LiveGeneration(watched = state.answeringInCloud)
         } else null
         dev.fonebrew.ui.state.ThreadRailPresenter.present(
             steps = state.steps,
@@ -1081,6 +1127,20 @@ private fun gestureToggles(container: dev.fonebrew.di.AppContainer): MessageGest
     }
 }
 
+/** What the next message will do differently, and where to change it. */
+@Composable
+private fun ModesOfTheChat(viewModel: ChatViewModel, state: ChatUiState, open: OpenInChat) = ComposerModes(
+    state,
+    onLeaveMode = viewModel::leaveMaking,
+    onChooseMaker = { open.makingImage = true },
+    onChooseVoices = { open.participants = true },
+    onWebSearchOff = { viewModel.toggleWebSearch() },
+)
+
+/** The newest answer ended before it was done, and the model that would go on with it is there. */
+private fun cutShort(state: ChatUiState): String? =
+    if (state.genPhase != GenPhase.IDLE || !state.engineAvailable) null else state.steps.lastOrNull()?.node?.let { CutShort.notice(it.metadata) }
+
 private class Spending(val spend: ChatViewModel.ChatSpend, val notice: String?, val reached: Boolean, val line: String)
 
 @Composable
@@ -1088,7 +1148,7 @@ private fun spendingOfTheChat(viewModel: ChatViewModel, state: ChatUiState, curr
     val spend by viewModel.chatSpend.collectAsState()
     val money: (Long) -> String = { dev.fonebrew.domain.format.LocaleFormat.currencyMinor(it, currency, locale) }
     // Only a cloud answer can be held back by it; a model on this phone always goes ahead.
-    val notice = if (state.activeIsCloud) dev.fonebrew.domain.cost.ChatLimits.notice(spend.use, spend.limit, money) else null
+    val notice = if (dev.fonebrew.ui.chat.nextIsCloud(state)) dev.fonebrew.domain.cost.ChatLimits.notice(spend.use, spend.limit, money) else null
     val reached = notice != null && spend.state == dev.fonebrew.domain.cost.ChatLimits.State.REACHED
     val used = dev.fonebrew.domain.cost.ChatLimits.used(spend.use, spend.limit, money)
     return Spending(spend, notice, reached, if (spend.limit == null) "Used $used. No limit" else "Used $used")
@@ -1096,15 +1156,31 @@ private fun spendingOfTheChat(viewModel: ChatViewModel, state: ChatUiState, curr
 
 @Composable
 private fun LimitOfTheChat(viewModel: ChatViewModel, state: ChatUiState, container: dev.fonebrew.di.AppContainer, spending: Spending, currency: String, onClose: () -> Unit) {
-    val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }
+    val makers by viewModel.pictureMakers.collectAsState()
+    // What could carry on here is whatever does the same thing, so for an image it is an image model.
+    val maker = makers.firstOrNull { !it.cloud }
+    val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }.takeIf {
+        // Changing the chat's model would leave the other cloud voices where they are.
+        !state.imageMode && !state.object3dMode && (!state.councilEnabled || state.cloudVoices.all { it.modelId == state.activeModelId })
+    }
     val spec = container.modelRegistry.byId(state.activeModelId)
+    val asked = if (state.councilEnabled) state.cloudVoices.mapNotNull { container.modelRegistry.byId(it.modelId) } else listOfNotNull(spec)
     dev.fonebrew.ui.chat.ChatLimitSheet(
         spend = spending.spend, notice = spending.notice, reached = spending.reached, currency = currency,
-        unpriced = spec?.takeIf { !state.onFree && !container.isPriced(it) }?.let { modelName(it.displayName) },
-        here = here?.let { modelName(it.displayName) },
-        onHere = { here?.let { viewModel.switchModel(it.id) }; onClose() },
+        unpriced = asked.firstOrNull { !(state.onFree && it.id == spec?.id) && !container.isPriced(it) }?.let { modelName(it.displayName) },
+        here = if (state.imageMode) maker?.name else here?.let { modelName(it.displayName) },
+        onHere = { if (state.imageMode) maker?.let(viewModel::makeImagesWith) else here?.let { viewModel.switchModel(it.id) }; onClose() },
         onSave = { limit, every -> viewModel.setChatLimit(limit, every); onClose() },
         onDismiss = { onClose() },
+    )
+}
+
+@Composable
+private fun MakerOfTheImage(viewModel: ChatViewModel, spending: Spending, onOpenModels: () -> Unit, onClose: () -> Unit) {
+    val makers by viewModel.pictureMakers.collectAsState()
+    dev.fonebrew.ui.chat.PictureMakerSheet(
+        makers, limited = spending.spend.limit?.isSet == true,
+        onPick = { viewModel.makeImagesWith(it); onClose() }, onOpenModels = { onClose(); onOpenModels() }, onDismiss = onClose,
     )
 }
 
@@ -1155,7 +1231,7 @@ private fun PagesOfTheChat(viewModel: ChatViewModel, state: ChatUiState, contain
 
     if (open.object3dChooser) {
         Object3dScopeChooserDialog(
-            onPick = { scope -> viewModel.enterObject3dMode(scope); open.object3dChooser = false },
+            onPick = { scope, service -> viewModel.enterObject3dMode(scope, service); open.object3dChooser = false },
             onDismiss = { open.object3dChooser = false },
         )
     }
@@ -1186,6 +1262,8 @@ private fun SheetsOfTheChat(viewModel: ChatViewModel, state: ChatUiState) {
     cloudSuggestion?.let { s ->
         dev.fonebrew.ui.chat.CloudSuggestionSheet(s, onGo = viewModel::acceptCloud, onStay = viewModel::stayHere, onDismiss = viewModel::dropSuggestion)
     }
+    val command by viewModel.commandAsked.collectAsState()
+    command?.let { dev.fonebrew.ui.chat.CommandAskSheet(dev.fonebrew.ui.components.shellEscapeCommand(it).orEmpty(), onRun = viewModel::runCommand, onDismiss = viewModel::dropCommand) }
 
     // Who answers is settled once a chat starts (IA §B4): changing it carries on in a new branch.
     val pendingMode by viewModel.pendingInteractionChange.collectAsState()
@@ -1197,7 +1275,7 @@ private fun SheetsOfTheChat(viewModel: ChatViewModel, state: ChatUiState) {
             ) {
                 Text(
                     when (mode) {
-                        ComposerMode.MODELS -> "Carry on with all your models?"
+                        ComposerMode.MODELS -> "Carry on with several models?"
                         ComposerMode.PERSONAS -> "Carry on with your voices?"
                         else -> "Carry on with one model?"
                     },
@@ -1232,7 +1310,7 @@ private fun SheetsOfTheChat(viewModel: ChatViewModel, state: ChatUiState) {
     compactionPreview?.let { rows ->
         CompactionSheet(
             rows = rows,
-            running = compactionRunning,
+            running = compactionRunning, done = viewModel.compactionDone.collectAsState().value, onStop = viewModel::stopCompaction,
             onRun = { viewModel.runCompaction() },
             onDismiss = { viewModel.closeCompactionPreview() },
         )
@@ -1273,7 +1351,7 @@ private fun Object3dViewer(target: Pair<String, String>, store: dev.fonebrew.dat
             }
         }.fold(
             onSuccess = { content = it },
-            onFailure = { loadError = it.message ?: "couldn't open this 3D object" },
+            onFailure = { loadError = dev.fonebrew.domain.net.Trouble.of(it, "This object can't be opened. The file may be damaged.") },
         )
     }
     val shown = content
@@ -1357,6 +1435,7 @@ private fun headerStatus(state: ChatUiState): String? {
         }
         "QUOTA" -> {
             val usage by container.freeTierUsageStore.usage.collectAsState()
+            LaunchedEffect(Unit) { container.freeTierUsageStore.today() }
             usage.values.sumOf { it.requestsToday }.takeIf { it > 0 }?.let { "$it sent today" }
         }
         "TIME" -> dev.fonebrew.ui.rooms.relativeTime(first.createdAt)
@@ -1388,7 +1467,9 @@ private fun NewChatHint(line: ModelLine) {
  * never the sole carrier of "this would leave your device."
  */
 @Composable
-private fun Object3dScopeChooserDialog(onPick: (Object3dGenScope) -> Unit, onDismiss: () -> Unit) {
+private fun Object3dScopeChooserDialog(onPick: (Object3dGenScope, String?) -> Unit, onDismiss: () -> Unit) {
+    val store = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.object3dProviderStore
+    val services = store.providers.collectAsState().value.filter { store.hasApiKey(it.id) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1397,14 +1478,22 @@ private fun Object3dScopeChooserDialog(onPick: (Object3dGenScope) -> Unit, onDis
                     title = "On this phone",
                     subtitle = "Your chat model describes the shapes. Nothing leaves this phone.",
                     provenance = dev.fonebrew.domain.provenance.ProvenanceState.LOCAL,
-                    onClick = { onPick(Object3dGenScope.ON_DEVICE) },
+                    onClick = { onPick(Object3dGenScope.ON_DEVICE, null) },
                 )
-                Object3dScopeRow(
+                if (services.isEmpty()) Object3dScopeRow(
                     title = "In the cloud",
-                    subtitle = "Meshy or Tripo, whichever you set up in Settings. For this one only.",
+                    subtitle = "With Meshy or Tripo, once you set one up in Settings, Models.",
                     provenance = dev.fonebrew.domain.provenance.ProvenanceState.CLOUD,
-                    onClick = { onPick(Object3dGenScope.CLOUD) },
+                    onClick = { onPick(Object3dGenScope.CLOUD, null) },
                 )
+                services.forEach { s ->
+                    Object3dScopeRow(
+                        title = "With ${s.displayName}",
+                        subtitle = "In the cloud, on your account there. For this one only.",
+                        provenance = dev.fonebrew.domain.provenance.ProvenanceState.CLOUD,
+                        onClick = { onPick(Object3dGenScope.CLOUD, s.id) },
+                    )
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     HylePill("Cancel", onDismiss, tone = HylePillTone.TEXT)
                 }
@@ -1457,16 +1546,15 @@ private fun PendingAttachmentStrip(attachments: List<PendingAttachment>, onRemov
                     path = attachment.path,
                     modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)),
                 )
-                Surface(
-                    modifier = Modifier.align(Alignment.TopEnd).size(20.dp)
-                        .clickable { onRemove(attachment.id) },
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                Box(
+                    Modifier.align(Alignment.TopEnd).size(48.dp).clickable(onClickLabel = "Take this picture off", role = androidx.compose.ui.semantics.Role.Button) { onRemove(attachment.id) }
+                        .semantics { contentDescription = "Take this picture off" },
+                    contentAlignment = Alignment.TopEnd,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("✕", style = MaterialTheme.typography.labelSmall)
-                    }
+                    Surface(
+                        modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.surface, shape = CircleShape,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    ) { Box(contentAlignment = Alignment.Center) { Text("✕", style = MaterialTheme.typography.labelSmall) } }
                 }
             }
         }
@@ -1485,14 +1573,18 @@ private fun PendingAttachmentStrip(attachments: List<PendingAttachment>, onRemov
 private fun CompactionSheet(
     rows: List<dev.fonebrew.domain.curation.CompactionPreviewPresenter.Row>,
     running: Boolean,
+    done: Pair<Int, Int>?,
+    onStop: () -> Unit,
     onRun: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val nothing = rows.all { it.fate == dev.fonebrew.domain.curation.MessageFate.KEPT_VERBATIM }
     dev.fonebrew.ui.chat.ChatSheet({ if (!running) onDismiss() }) {
         val c = LocalHyleColors.current
         dev.fonebrew.ui.chat.SheetTitle("Shorten this chat")
         Text(
-            (if (rows.size == 1) "One message" else "${rows.size} messages") + ", and what happens to each. Your model gets them once you say so. Every message stays in the chat; only what the model reads gets shorter.",
+            if (nothing) "There is nothing to shorten yet. The last few messages always stay word for word, and so does what you marked to keep."
+            else (if (rows.size == 1) "One message" else "${rows.size} messages") + ", and what happens to each. Your model gets them once you say so. Every message stays in the chat; only what the model reads gets shorter.",
             style = MaterialTheme.typography.bodyMedium, color = c.textMid, modifier = Modifier.padding(horizontal = 24.dp),
         )
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp).padding(vertical = 12.dp)) {
@@ -1512,9 +1604,10 @@ private fun CompactionSheet(
         Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Shortening it", style = MaterialTheme.typography.bodyMedium, color = c.textMid)
+                Text(done?.let { (n, of) -> "Shortening it, ${minOf(n + 1, of)} of $of" } ?: "Shortening it", style = MaterialTheme.typography.bodyMedium, color = c.textMid, modifier = Modifier.weight(1f))
+                HylePill("Stop", onStop, tone = HylePillTone.TEXT)
             } else {
-                HylePill("Shorten it", onClick = onRun, enabled = rows.isNotEmpty())
+                HylePill("Shorten it", onClick = onRun, enabled = !nothing)
                 HylePill("Take me back", onDismiss, tone = HylePillTone.TEXT)
             }
         }
@@ -1661,18 +1754,21 @@ private fun StreamingBubble(
     phase: GenPhase,
     tokens: List<GeneratedToken>,
     entropyColoring: Boolean,
-    imageMode: Boolean,
+    /** What is said while an image is made; null for anything else. */
+    making: String?,
     object3dMode: Boolean = false,
     watched: Boolean = false,
     deciding: Boolean = false,
+    summarizing: Boolean = false,
 ) {
     val c = LocalHyleColors.current
     val said = remember(tokens.size) { Thinking.split(tokens.joinToString("") { it.text }) }
     // One ramp of strength in one hue, so it reads without telling red from green.
     val low = c.textMid.copy(alpha = 0.55f)
     val waiting = when {
-        imageMode -> "Making the image. On this phone it can take a minute"
+        making != null -> making
         object3dMode -> "Making the 3D object"
+        summarizing -> "Writing the summary"
         deciding -> "Choosing who answers"
         phase == GenPhase.LOADING -> "Getting the model ready. The first time takes longest"
         tokens.isEmpty() -> "Thinking"
@@ -1760,6 +1856,7 @@ private fun MessageTurn(
     showPerTurnCost: Boolean = false,
     costCurrencyCode: String = dev.fonebrew.domain.cost.CurrencyPref.DEFAULT,
     costLocale: java.util.Locale = java.util.Locale.getDefault(),
+    costSince: Long = 0,
     highlighted: Boolean = false,
     verdict: dev.fonebrew.domain.curation.Verdict? = null,
     bookmarked: Boolean = false,
@@ -1807,7 +1904,7 @@ private fun MessageTurn(
     // provenance signal, reused below for both the header glyph and CostLinePresenter's decision
     // rather than adding a second source of truth for the same fact.
     val videoId = step.node.metadata[dev.fonebrew.data.video.VideoJobs.KEY_JOB]
-    val watchedTurn = step.node.metadata["costMinor"] != null || videoId != null
+    val watchedTurn = step.node.metadata["costMinor"] != null || videoId != null || MadeWhere.cloud(step.node.modelId) == true
     Column(modifier = Modifier.fillMaxWidth()) {
         if (bridge != null) {
             SummaryNodeCard(bridge = bridge, onViewFullPrior = onViewFullPrior)
@@ -1827,12 +1924,11 @@ private fun MessageTurn(
                     val format = step.node.metadata[dev.fonebrew.data.Object3dNodeMeta.KEY_FORMAT]
                     if (path != null && format != null) onOpenObject3d(path, format)
                 },
-                stopped = step.node.metadata["stopped"] == "true",
-                interrupted = step.node.metadata[Conversations.INTERRUPTED_KEY] == "true",
+                cut = CutShort.line(step.node.metadata),
                 // costMinor is only ever recorded for a watched-cloud turn that reported usage
                 // (LedgerComponents.kt) — reuse it as the provenance signal rather than adding a
                 // second source of truth for the same fact.
-                watched = watchedTurn || step.node.modelId?.startsWith("cloud:") == true,
+                watched = watchedTurn,
                 isLast = isLast,
                 enabled = enabled,
                 readingAloud = readingAloud,
@@ -1849,7 +1945,8 @@ private fun MessageTurn(
                         step.node.metadata["costMinor"],
                         step.node.metadata["tokensIn"],
                         step.node.metadata["tokensOut"],
-                    ),
+                        step.node.metadata[TurnCostMetadata.EXACT_KEY],
+                    ).takeIf { step.node.createdAt >= costSince }, // what came before was in another currency
                     currencyCode = costCurrencyCode,
                     locale = costLocale,
                 ),
@@ -1925,6 +2022,7 @@ private fun CouncilCardView(card: CouncilCard, enabled: Boolean, onContinue: () 
             style = MaterialTheme.typography.bodyLarge,
             color = if (card.text.isBlank()) c.textMid else c.textHigh,
         )
+        card.cut?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textMid) }
         if (card.places.isNotEmpty() || card.missing.isNotEmpty()) PlacesFooter(card.places, card.missing, onOpenPlaces)
         if (card.done && card.nodeId != null) HylePill("Continue with this", onContinue, enabled = enabled, secondary = true)
     }
@@ -1934,13 +2032,16 @@ private fun CouncilCardView(card: CouncilCard, enabled: Boolean, onContinue: () 
  *  WebGL render inside the message list (that's what the locked-down ObjectViewerRoom is for),
  *  just an honest label naming the format and a button to open it. */
 @Composable
-private fun Object3dTurnCard(format: String?, onOpen: () -> Unit) {
-    Column {
+private fun Object3dTurnCard(path: String, format: String?, onOpen: () -> Unit) {
+    val store = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.object3dStore
+    val file = remember(path) { java.io.File(store.dir, path.substringAfterLast('/')) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "3D object" + (format?.let { ", $it" } ?: ""),
             style = MaterialTheme.typography.bodyLarge,
         )
-        HylePill("Open it", onOpen, secondary = true, glyph = HyleGlyph.SOLID, modifier = Modifier.padding(top = 8.dp))
+        HylePill("Open it", onOpen, secondary = true, glyph = HyleGlyph.SOLID)
+        if (file.isFile) dev.fonebrew.ui.components.KeepOrShare(file)
     }
 }
 
@@ -1952,8 +2053,8 @@ private fun MessageBubble(
     /** W1: user-node photo attachments — a different metadata key and slot from the assistant-
      *  generated-image branch ([imagePath]); the two are never both present on one node. */
     attachments: List<Attachments.Attachment> = emptyList(),
-    stopped: Boolean,
-    interrupted: Boolean = false,
+    /** How it ended before it was done, in words, or null when it was finished. */
+    cut: String?,
     /** costMinor is only ever recorded for a watched-cloud turn that reported usage — reused as
      *  the provenance signal for the "☁"/"⌂" header glyph and Hyle's Radiant/Reflective pulse. */
     watched: Boolean = false,
@@ -2156,15 +2257,12 @@ private fun MessageBubble(
                             }
                             when {
                                 // An image turn: the node's payload is the generated file (§6).
-                                imagePath != null -> FileImage(
-                                    path = imagePath,
-                                    modifier = Modifier.fillMaxWidth(0.8f).heightIn(max = 320.dp),
-                                )
+                                imagePath != null -> dev.fonebrew.ui.components.MadePicture(imagePath)
                                 // A 3D-object turn (docs/design/objects-3d.md §1/§8): no inline
                                 // render (WebGL needs the locked-down ObjectViewerRoom, §3) — a
                                 // tappable card opens it.
                                 video != null -> video()
-                                object3dPath != null -> Object3dTurnCard(format = object3dFormat, onOpen = onOpenObject3d)
+                                object3dPath != null -> Object3dTurnCard(object3dPath, format = object3dFormat, onOpen = onOpenObject3d)
                                 role == Role.SYSTEM -> Text(content, style = MaterialTheme.typography.bodyMedium, color = c.textMid)
                                 fromUser -> Text(content, style = MaterialTheme.typography.bodyLarge)
                                 // Persisted model turns render as markdown (legibility); the
@@ -2180,7 +2278,7 @@ private fun MessageBubble(
                                 }
                             }
                             ApartFromIt {
-                                if (stopped || costLineText != null || sources.isNotEmpty() || searchPaused || places.isNotEmpty() || missingDocuments.isNotEmpty()) {
+                                if (cut != null || costLineText != null || sources.isNotEmpty() || searchPaused || places.isNotEmpty() || missingDocuments.isNotEmpty()) {
                                     Spacer(Modifier.height(10.dp))
                                     PlacesFooter(places, missingDocuments, onOpenPlaces)
                                     // Cost (G1-MODIFIED, Lane G): a small, subdued per-turn line — only
@@ -2195,8 +2293,8 @@ private fun MessageBubble(
                                             color = c.textMid,
                                         )
                                     }
-                                    if (stopped) {
-                                        Text(if (interrupted) "It stopped here" else "You stopped it here", style = MaterialTheme.typography.bodySmall, color = c.textMid)
+                                    if (cut != null) {
+                                        Text(cut, style = MaterialTheme.typography.bodySmall, color = c.textMid)
                                     }
                                     // W2: sources footer — each row opens the link via ACTION_VIEW;
                                     // runCatching covers the no-app-can-handle-this case (e.g. a device

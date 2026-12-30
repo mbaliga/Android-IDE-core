@@ -34,6 +34,17 @@ object GitContentsApi {
         GitHostKind.PLAIN -> error("a plain Git address has no web API")
     }
 
+    /** GET what the host says about the repository itself, which includes who can read it. */
+    fun repository(host: GitHost, token: String): GitRequest = GitRequest(
+        "GET",
+        when (host.kind) {
+            GitHostKind.GITLAB -> "${apiBase(host)}/projects/${enc("${host.owner}/${host.repo}")}"
+            GitHostKind.BITBUCKET -> "${apiBase(host)}/repositories/${host.owner}/${host.repo}"
+            else -> repoBase(host)
+        },
+        commonHeaders(host, token), null,
+    )
+
     /** GET the repo's branches — also the cheapest "does my token/URL work?" probe. */
     fun listBranches(host: GitHost, token: String): GitRequest =
         GitRequest("GET", "${repoBase(host)}/branches", commonHeaders(host, token), null)
@@ -59,18 +70,19 @@ object GitContentsApi {
         )
     }
 
-    /** PUT (create or, with [sha], update) a file. [content] is raw text; we base64 it. */
+    /**
+     * Create or, with [sha], update a file. [content] is raw text; we base64 it. GitHub takes a PUT for both. Gitea and
+     * Forgejo take a PUT only for a file that is there, by its [sha], and a POST for a new one.
+     */
     fun putFile(host: GitHost, path: String, content: String, message: String, sha: String?, token: String): GitRequest {
-        val author = JSONObject().put("name", host.authorName).put("email", host.authorEmail)
         val body = JSONObject()
             .put("message", message)
             .put("content", Base64.getEncoder().encodeToString(content.toByteArray(Charsets.UTF_8)))
             .put("branch", host.branch)
-            .put("author", author)
-            .put("committer", author)
+            .signed(host, "author", "committer")
         if (sha != null) body.put("sha", sha)
         return GitRequest(
-            "PUT",
+            if (sha == null && host.kind == GitHostKind.GITEA) "POST" else "PUT",
             "${repoBase(host)}/contents/${encodePath(path)}",
             commonHeaders(host, token) + ("Content-Type" to "application/json"),
             body.toString(),
@@ -79,19 +91,23 @@ object GitContentsApi {
 
     /** DELETE a file; [sha] is the blob sha being removed (required by both hosts). */
     fun deleteFile(host: GitHost, path: String, message: String, sha: String, token: String): GitRequest {
-        val author = JSONObject().put("name", host.authorName).put("email", host.authorEmail)
         val body = JSONObject()
             .put("message", message)
             .put("sha", sha)
             .put("branch", host.branch)
-            .put("author", author)
-            .put("committer", author)
+            .signed(host, "author", "committer")
         return GitRequest(
             "DELETE",
             "${repoBase(host)}/contents/${encodePath(path)}",
             commonHeaders(host, token) + ("Content-Type" to "application/json"),
             body.toString(),
         )
+    }
+
+    /** Without a name and an address the host signs with whoever the token belongs to, which is right as well. */
+    internal fun JSONObject.signed(host: GitHost, vararg roles: String): JSONObject = apply {
+        if (host.authorName.isBlank() || host.authorEmail.isBlank()) return@apply
+        for (r in roles) put(r, JSONObject().put("name", host.authorName).put("email", host.authorEmail))
     }
 
     private fun repoBase(host: GitHost) = "${apiBase(host)}/repos/${host.owner}/${host.repo}"

@@ -1,10 +1,13 @@
 # Store listing
 
-Copy for the Play listing. Each line describes the code on `main` today. When a feature lands, move
-its line up from "Ready for when it's true".
+Copy for the Play listing. Each line describes the code this file stands beside, so publish it only with
+a build made from the same commit. When a feature lands, move its line up from "Ready for when it's true".
+
+The F-Droid text (`fastlane/metadata/android/en-US`) is the same text with another last paragraph.
+`StoreTextTest` fails when the two part, or when the text promises more than the app's settings do.
 
 - **Title** (≤30): `Fonebrew: agentic coding`
-- **Short description** (≤80): `A coding agent you can check. Your phone, your models, your approval.`
+- **Short description** (≤80): `Open AI models on your phone, and a coding agent you can check. No account.`
 - **Category**: Tools. Contact email required.
 - **Privacy policy URL**: `https://fonebrew.app/privacy` (open it signed out before you submit).
 - News: none. Ads: none. In-app purchases: none in the beta.
@@ -12,22 +15,27 @@ its line up from "Ready for when it's true".
 ## Full description
 
 ```
-Fonebrew is a coding agent you can check. It works from your phone, shows what ran on the phone and what went to the cloud, and changes your code only after you approve it.
-
-REVIEW BEFORE ANYTHING CHANGES
-The agent reads a repository on GitHub or Gitea and proposes changes. You approve or reject each part, and only what you approve is committed.
-
-YOUR CHOICE OF MODEL
-Run open models on the phone, or add your own key for Anthropic, Gemini or any OpenAI-compatible service. Cloud models are always marked, and nothing goes to one unless you choose it.
+Fonebrew runs open AI models on your phone. Use them to chat, read documents, repeat work in loops and write code. Pick a model that fits, download it once, and it works with no connection and no account.
 
 CHATS YOU CAN REWIND
-Every chat is a tree. Go back to any message, try another path and keep both. Tell the model which messages matter more, and compact the chat again from any point.
+Every chat is a tree. Go back to any message, try another path and keep both. Tell the model which messages matter more, and shorten a long chat from any point.
+
+ASK YOUR DOCUMENTS
+Add PDFs, Word files, spreadsheets and photos of pages, and ask about them. Fonebrew can also turn a document into a loop that follows it.
 
 LOOPS YOU CAN SEE
-Draw an agent's steps as a graph and run it. Set limits on steps, time and spending for a run. Loops save as BPMN 2.0, an open standard.
+Draw the steps you repeat as a graph and run it. Set limits on steps, time and spending. Loops save as BPMN 2.0, an open standard.
+
+A CODING AGENT YOU CAN CHECK
+Clone a repository or start a project, edit it yourself, or give the agent a task. You decide how much it may do. It can only suggest changes for you to approve, ask before each step, or change files, run your tests and commit without asking. Whichever you pick, it asks before it pulls, pushes or runs any other command, and before it tests changed code inside Fonebrew itself. Afterwards you see every change it made and choose what to keep.
+
+The phone alone has a basic shell. For Python, Node or a compiler, Fonebrew uses Termux, a separate free app, and shows you how to set it up. Termux from F-Droid works. The one on Google Play doesn't.
+
+YOUR CHOICE OF MODEL
+Bring your own model file, or add your own key for Anthropic, Gemini or any OpenAI-compatible service. Cloud models are always marked and never the default.
 
 YOURS
-No account and no Fonebrew server. Your keys are encrypted on the phone and go only to the provider they belong to. Export everything, or back it up to your own Git host.
+There is no Fonebrew server, no analytics and no advertising. Settings, About, What leaves this phone lists every connection the app can make. Save a copy of your chats, loops, to-dos, notes, documents and pictures whenever you like, and save a code project with its history to a file.
 
 Fonebrew is in beta. Models on a phone suit small steps, and bigger changes usually need a cloud model with your own key.
 ```

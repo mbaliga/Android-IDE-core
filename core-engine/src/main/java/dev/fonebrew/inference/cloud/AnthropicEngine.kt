@@ -1,5 +1,8 @@
 package dev.fonebrew.inference.cloud
 
+import dev.fonebrew.domain.cloud.words
+import dev.fonebrew.domain.tree.CutShort
+import dev.fonebrew.domain.tree.forModel
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.SamplingParams
@@ -63,14 +66,14 @@ class AnthropicEngine(
     override fun streamErrorOf(type: String?, data: String): String? {
         if (type != "error") return null
         val err = runCatching { JSONObject(data).optJSONObject("error") }.getOrNull()
-            ?: return "unparseable error event"
-        return "${err.optString("type", "error")}: ${err.optString("message")}"
+            ?: return "error: "
+        return "${err.words("type", "error")}: ${err.words("message")}"
     }
 
     override fun parseDelta(type: String?, data: String): String? {
         if (type != "content_block_delta") return null
         val delta = JSONObject(data).optJSONObject("delta") ?: return null
-        return delta.optString("text").orEmptyToNull()
+        return delta.words("text").orEmptyToNull()
     }
 
     // input_tokens arrive on message_start, output_tokens on message_delta.
@@ -83,6 +86,8 @@ class AnthropicEngine(
     override fun sourcesOf(type: String?, data: String): List<Source>? = anthropicSourcesOf(type, data)
 
     override fun isPaused(type: String?, data: String): Boolean = anthropicIsPaused(type, data)
+
+    override fun cutOf(type: String?, data: String): String? = anthropicCutOf(type, data, provider.displayName)
 
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()
@@ -118,14 +123,14 @@ internal const val ANTHROPIC_WEB_SEARCH_TOOL_LEGACY = "web_search_20250305"
 internal fun anthropicSourcesOf(type: String?, data: String): List<Source>? {
     if (type != "content_block_start") return null
     val block = JSONObject(data).optJSONObject("content_block") ?: return null
-    if (block.optString("type") != "web_search_tool_result") return null
+    if (block.words("type") != "web_search_tool_result") return null
 
     val items = block.optJSONArray("content") ?: return emptyList()
     val results = mutableListOf<Source>()
     for (i in 0 until items.length()) {
         val item = items.optJSONObject(i) ?: continue
-        val url = item.optString("url").orEmptyToNull() ?: continue
-        val title = item.optString("title").orEmptyToNull() ?: url
+        val url = item.words("url").orEmptyToNull() ?: continue
+        val title = item.words("title").orEmptyToNull() ?: url
         results.add(Source(title = title, url = url))
     }
     return results
@@ -140,8 +145,19 @@ internal fun anthropicSourcesOf(type: String?, data: String): List<Source>? {
  */
 internal fun anthropicIsPaused(type: String?, data: String): Boolean {
     if (type != "message_delta") return false
-    val stopReason = JSONObject(data).optJSONObject("delta")?.optString("stop_reason")
+    val stopReason = JSONObject(data).optJSONObject("delta")?.words("stop_reason")
     return stopReason == "pause_turn"
+}
+
+/** Why an answer from Anthropic ended before it was done, from the event that ends it; null for one that was done. */
+internal fun anthropicCutOf(type: String?, data: String, who: String): String? {
+    if (type != "message_delta") return null
+    return when (JSONObject(data).optJSONObject("delta")?.words("stop_reason")) {
+        "max_tokens" -> CutShort.LONGEST
+        "model_context_window_exceeded" -> CutShort.FULL
+        "refusal" -> CutShort.blocked(who)
+        else -> null
+    }
 }
 
 /**
@@ -172,7 +188,7 @@ internal fun buildAnthropicRequestBody(
     val msgs = JSONArray()
     for (m in messages) {
         if (m.role == Role.SYSTEM) continue
-        msgs.put(JSONObject().put("role", m.role.wire).put("content", contentOf(m, supportsVision)))
+        msgs.put(JSONObject().put("role", m.role.wire).put("content", contentOf(m.copy(content = m.forModel()), supportsVision)))
     }
     val body = JSONObject()
         .put("model", model)

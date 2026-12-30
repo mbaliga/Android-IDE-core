@@ -38,14 +38,15 @@ class ProjectFiles(private val id: String, name: String, root: File, private val
     private val workspace = Workspace(WorkspaceSnapshot(listOf(WorkspaceRoot(id, name, root.path))))
     private val ops = FileOperations(workspace, trash)
 
-    fun newFile(folder: String, name: String): FileAnswer = at(join(folder, name), { ops.createFile(it) })
+    fun newFile(folder: String, name: String): FileAnswer = odd(name) ?: at(join(folder, name), { ops.createFile(it) })
 
-    fun newFolder(folder: String, name: String): FileAnswer = at(join(folder, name), ops::createDirectory)
+    fun newFolder(folder: String, name: String): FileAnswer = odd(name) ?: at(join(folder, name), ops::createDirectory)
 
     fun rename(path: String, newName: String): FileAnswer {
         val name = newName.trim()
         if (name == path.substringAfterLast('/')) return FileAnswer.Done(path)
         if (isGit(name)) return GIT
+        odd(name)?.let { return it }
         return at(path) { p ->
             ops.rename(p, name).also { r -> if (r is FileOpResult.Done) moveDrafts(path, r.path!!.rel) }
         }
@@ -102,6 +103,9 @@ class ProjectFiles(private val id: String, name: String, root: File, private val
         val above = (workspace.resolve(p.parent!!) as? Guarded.Ok)?.path ?: return false
         return top.relativize(above).any { isGit(it.toString()) }
     }
+
+    /** Signs that the editor and Git can't have in a name. */
+    private fun odd(name: String): FileAnswer.No? = if (name.any { it == '\\' || it.isISOControl() }) FileAnswer.No("A name can't have \\ in it. For a folder in between, use /.") else null
 
     private fun isGit(name: String) = name.equals(".git", ignoreCase = true)
 

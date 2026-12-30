@@ -279,7 +279,7 @@ internal object SheetReader {
     }
 
     internal fun number(raw: String, date: Boolean): String {
-        val d = raw.trim().toDoubleOrNull() ?: return raw
+        val d = raw.trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: return raw
         if (date && d >= 1 && d < 2_958_466) {
             // Day 60 is a 29 February 1900 that never was, so the count starts a day early after it.
             val day = java.time.LocalDate.of(1899, 12, 30).plusDays(d.toLong())
@@ -413,7 +413,7 @@ internal object BookReader {
         val dir = root.substringBeforeLast('/', "")
         var chapter = 0
         val sections = spine.mapNotNull { items[it] }.flatMap { href ->
-            val path = DocPackage.resolve(dir, java.net.URLDecoder.decode(href.substringBefore('#').replace("+", "%2B"), "UTF-8"))
+            val path = DocPackage.resolve(dir, href.substringBefore('#').let { h -> runCatching { java.net.URLDecoder.decode(h.replace("+", "%2B"), "UTF-8") }.getOrDefault(h) })
             val html = pkg.bytes(path)?.let(TextSplit::decode) ?: return@flatMap emptyList()
             val parts = HtmlSections.read(html)
             if (parts.isEmpty()) return@flatMap emptyList()

@@ -325,6 +325,7 @@ fun TurnActionsSheet(
     onConvertToTask: () -> Unit,
     onRate: (Int?) -> Unit,
     onToggleBookmark: () -> Unit,
+    onAskDifferently: () -> Unit,
     onBranch: () -> Unit,
     onFork: () -> Unit,
     onSpawn: () -> Unit,
@@ -375,6 +376,7 @@ fun TurnActionsSheet(
         }
         SheetHeading("Go another way from here")
         if (onVersions != null) SheetRow("See its versions", HyleGlyph.COPY, "Every one, with any two side by side", onClick = onVersions)
+        if (step.node.role == dev.fonebrew.domain.Role.USER) SheetRow("Change the question", detail = if (step.node.parentId == null) "Its words go back to the box, for a new chat. This one stays as it is" else "Its words go back to the box. This one stays on its own branch", onClick = onAskDifferently)
         SheetRow("Branch", HyleGlyph.TREE, "Same chat, different route", onClick = onBranch)
         SheetRow("Copy to a new chat", detail = "With everything before it", onClick = onFork)
         SheetRow("Start a new chat from a summary", onClick = onSpawn)

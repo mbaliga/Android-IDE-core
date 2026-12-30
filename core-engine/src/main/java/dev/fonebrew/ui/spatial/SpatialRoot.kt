@@ -279,7 +279,7 @@ fun SpatialRoot() {
     // own intake handler switches its tab row to the Chat lens, the one with a composer.)
     val intake by chatViewModel.intake.collectAsState()
     LaunchedEffect(intake) {
-        if (intake != null) controller.closeAll()
+        if (intake != null) { searchOpen = false; mapOpen = false; controller.closeAll() }
     }
 
     // Home-screen widget taps (docs/widgets.md): MainActivity parks the route in the container;
@@ -658,8 +658,8 @@ fun SpatialRoot() {
             SearchOverlay(
                 viewModel = searchViewModel,
                 onOpenConversation = { rootId, findText ->
-                    chatViewModel.openConversation(rootId)
-                    pendingFind = findText.takeIf { it.isNotBlank() }
+                    // While an answer is being written its chat stays open, and so there is nothing to find in it.
+                    if (chatViewModel.openConversation(rootId, words = findText)) pendingFind = findText.takeIf { it.isNotBlank() }
                     searchOpen = false
                     controller.closeAll()
                 },

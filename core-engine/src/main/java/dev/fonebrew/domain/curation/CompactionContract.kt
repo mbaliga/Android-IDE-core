@@ -22,6 +22,12 @@ package dev.fonebrew.domain.curation
  */
 object CompactionContract {
 
+    /** The last two questions and their answers stay word for word. */
+    const val NEWEST_KEPT = 4
+
+    /** The ids of the last of [messages], which come oldest first. */
+    fun newestOf(messages: List<dev.fonebrew.domain.MessageNode>): Set<String> = messages.takeLast(NEWEST_KEPT).mapTo(HashSet()) { it.id }
+
     /**
      * @param msgId the message being resolved.
      * @param directive an explicit user directive for [msgId], if one has been set.
@@ -38,6 +44,8 @@ object CompactionContract {
         verdict: Verdict?,
         isBookmarked: Boolean,
         isOnVersionSpine: Boolean,
+        /** One of the last messages: the model needs those as they were said to go on from them. */
+        isNewest: Boolean = false,
     ): ResolvedFidelity {
         if (directive != null) {
             return ResolvedFidelity(
@@ -67,6 +75,9 @@ object CompactionContract {
         }
         if (verdict != null && verdict.grade == VerdictGrade.REFERENCE.value) {
             raiseTo(Fidelity.F3, FidelityReason.VERDICT_POSITIVE)
+        }
+        if (isNewest) {
+            raiseTo(Fidelity.F3, FidelityReason.NEWEST)
         }
         if (isBookmarked) {
             raiseTo(Fidelity.F2, FidelityReason.BOOKMARKED)
@@ -99,6 +110,7 @@ enum class FidelityReason {
     VERDICT_POSITIVE,
     BOOKMARKED,
     VERSION_SPINE,
+    NEWEST,
     DEFAULT_ORDINARY,
 }
 

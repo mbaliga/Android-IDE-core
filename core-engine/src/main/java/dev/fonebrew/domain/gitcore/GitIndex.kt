@@ -153,7 +153,7 @@ class GitIndex private constructor(private val map: java.util.TreeMap<Key, Index
 
     fun write(fs: FileSystemPort, path: String) {
         val lock = "$path.lock"
-        if (!fs.createExclusive(lock, ByteArray(0))) throw GitException(GitErrorKind.LOCKED, "index is locked by another writer")
+        if (!fs.lock(lock)) throw GitException(GitErrorKind.LOCKED, "index is locked by another writer")
         try {
             fs.writeAtomic(path, toBytes())
         } finally { fs.delete(lock) }
