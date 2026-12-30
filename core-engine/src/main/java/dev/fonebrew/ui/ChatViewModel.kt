@@ -42,6 +42,8 @@ import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.council.Council
 import dev.fonebrew.domain.image.ImageParams
+import dev.fonebrew.domain.image.PictureMaker
+import dev.fonebrew.domain.image.PictureMakers
 import dev.fonebrew.domain.object3d.Object3dFormat
 import dev.fonebrew.domain.object3d.Object3dFormatSniffer
 import dev.fonebrew.domain.object3d.ProceduralSceneCodec
@@ -212,6 +214,8 @@ data class ChatUiState(
     val modelDiversity: Boolean = false,
     /** Image mode (§6): send generates an image turn instead of a text turn. */
     val imageMode: Boolean = false,
+    /** Who makes the next image; null while nobody has been picked and no model on this phone can. */
+    val pictureMaker: PictureMaker? = null,
     /** 3D-object mode (docs/design/objects-3d.md §1): send generates/imports a 3D-object turn
      *  instead of a text turn, against [object3dScope]. */
     val object3dMode: Boolean = false,
@@ -278,6 +282,7 @@ private data class Transient(
     val councilMode: Boolean = false,
     val modelDiversity: Boolean = false,
     val imageMode: Boolean = false,
+    val pictureMaker: PictureMaker? = null,
     val object3dMode: Boolean = false,
     val object3dScope: Object3dGenScope = Object3dGenScope.ON_DEVICE,
     /** Live per-agent streaming during a council fan-out; null when not fanning. */
@@ -612,6 +617,8 @@ class ChatViewModel(
             error = null,
             promptSuggestion = null,
             documents = null,
+            // A provider is picked for the chat it was picked in.
+            imageMode = transient.value.imageMode && transient.value.pictureMaker?.cloud != true,
         )
     }
 
@@ -740,9 +747,11 @@ class ChatViewModel(
     }
 
     /** Read afresh, not from [chatSpend]: nothing may slip out because a screen hadn't caught up. */
-    private suspend fun limitReached(spec: ModelSpec): Boolean {
+    private suspend fun limitReached(spec: ModelSpec): Boolean = !spec.isOnDevice && limitReached()
+
+    /** For anything that goes to the cloud, a chat model or not. */
+    private suspend fun limitReached(): Boolean {
         val limits = chatLimits?.limits?.value ?: return false
-        if (spec.isOnDevice) return false
         val root = activeLeafId.value?.let { Conversations.rootOf(repository.tree(), it) }
         val limit = limits.of(root) ?: return false
         return ChatLimits.state(ChatLimits.useOf(ledgerStore.entries().first(), root), limit) == ChatLimits.State.REACHED
@@ -824,8 +833,34 @@ class ChatViewModel(
     val entropyColoring: StateFlow<Boolean> get() = session.entropyColoring
     fun setEntropyColoring(enabled: Boolean) = session.setEntropyColoring(enabled)
 
+    /** The image models on this phone, then the providers there is a key for. */
+    private fun makersNow() = PictureMakers.all(
+        sdModels.models.value.map { it.name }, imageProviders.providers.value.filter { imageProviders.hasApiKey(it.id) },
+    )
+    val pictureMakers: StateFlow<List<PictureMaker>> =
+        combine(sdModels.models, imageProviders.providers) { _, _ -> makersNow() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** An image or a 3D object is being made: the line that says who makes it has to stay true until it is done. */
+    private val making: Boolean get() = transient.value.let { it.genPhase != GenPhase.IDLE && (it.imageMode || it.object3dMode) }
+
+    /** The next message makes an image. False when who makes it has to be asked first. */
+    fun startImage(): Boolean {
+        if (PictureMakers.mustChoose(makersNow())) return false
+        setComposerMode(ComposerMode.IMAGE)
+        return true
+    }
+
+    /** The next message makes an image, and [maker] makes it: the one way a provider ever comes to do it. */
+    fun makeImagesWith(maker: PictureMaker) {
+        if (transient.value.genPhase != GenPhase.IDLE) return
+        setComposerMode(ComposerMode.IMAGE)
+        transient.value = transient.value.copy(pictureMaker = maker)
+    }
+
     fun setComposerMode(mode: ComposerMode) {
+        if (making || mode == ComposerMode.IMAGE && transient.value.genPhase != GenPhase.IDLE) return
         transient.value = transient.value.copy(
+            pictureMaker = if (mode == ComposerMode.IMAGE) PictureMakers.unpicked(makersNow()) else null,
             councilMode = mode == ComposerMode.PERSONAS || mode == ComposerMode.MODELS,
             modelDiversity = mode == ComposerMode.MODELS,
             imageMode = mode == ComposerMode.IMAGE,
@@ -839,6 +874,7 @@ class ChatViewModel(
     /** docs/design/objects-3d.md §1: enter 3D-object composer mode against the mini-chooser's
      *  [scope] pick. Exit the same way image mode does — [setComposerMode] to any other mode. */
     fun enterObject3dMode(scope: Object3dGenScope) {
+        if (transient.value.genPhase != GenPhase.IDLE) return
         transient.value = transient.value.copy(
             councilMode = false,
             modelDiversity = false,
@@ -1053,6 +1089,7 @@ class ChatViewModel(
                 councilCards = councilCards,
                 modelDiversity = t.modelDiversity,
                 imageMode = t.imageMode,
+                pictureMaker = t.pictureMaker,
                 object3dMode = t.object3dMode,
                 object3dScope = t.object3dScope,
                 activeSupportsVision = if (choosing(modelId)) chooser?.seats().orEmpty().any { it.seesPictures } else spec?.supportsVision ?: false,
@@ -1065,7 +1102,7 @@ class ChatViewModel(
                 choosing = choosing(modelId),
                 canChoose = chooser?.ready() == true,
                 deciding = t.deciding,
-                answeringInCloud = t.genPhase != GenPhase.IDLE && !t.deciding && (t.answering?.let { registry.byId(it) } ?: spec)?.isOnDevice == false,
+                answeringInCloud = t.genPhase != GenPhase.IDLE && !t.deciding && if (t.imageMode) t.pictureMaker?.cloud == true else if (t.object3dMode) t.object3dScope == Object3dGenScope.CLOUD else (t.answering?.let { registry.byId(it) } ?: spec)?.isOnDevice == false,
             )
         }.stateIn(
             viewModelScope,
@@ -1233,6 +1270,7 @@ class ChatViewModel(
         if (transient.value.genPhase != GenPhase.IDLE) return
         val picture = _pendingAttachments.value.firstOrNull()?.takeIf { ask.picture != null }
         viewModelScope.launch {
+            if (limitReached()) { sayLimitReached(); _givenBack.value = ask.prompt; return@launch }
             try {
                 val parent = activeLeafId.value?.let { repository.node(it) }
                 val asked = Nodes.child(
@@ -1827,16 +1865,23 @@ class ChatViewModel(
     /**
      * Image turn (§6): the prompt becomes a user node, the generated image an
      * assistant node tagged [Conversations.IMAGE_KEY] — every turn is a node,
-     * including image turns. On-device SD is preferred (binding rule 2); a cloud
-     * image provider with a key is the explicit fallback; neither → error.
+     * including image turns. Made by whoever the line above the box names, and by nobody
+     * else: a provider only when it was picked, never because the phone has no model.
      */
     private fun sendImage(prompt: String) {
-        val sdModel = sdModels.models.value.firstOrNull()
-        val cloud = imageProviders.providers.value.firstOrNull { imageProviders.hasApiKey(it.id) }
+        val makers = makersNow()
+        val maker = transient.value.pictureMaker
+        val sdModel = if (maker?.cloud == false) sdModels.models.value.firstOrNull { PictureMakers.here(it.name).id == maker.id } else null
+        val cloud = if (maker?.cloud == true) imageProviders.providers.value.firstOrNull { PictureMakers.from(it).id == maker.id && imageProviders.hasApiKey(it.id) } else null
         if (sdModel == null && cloud == null) {
             transient.value = transient.value.copy(
-                error = "There is no image model. Download one in Models, or add an image service in Settings.",
+                error = when {
+                    makers.isEmpty() -> "There is no image model. Download one in Models, or add an image service in Settings."
+                    maker == null -> "Choose who makes the image first."
+                    else -> "${maker.name} isn't here any more. Choose who makes the image."
+                },
             )
+            _givenBack.value = prompt
             return
         }
         // W1: image mode is text-to-image only — [ImageParams] has no image-input field at
@@ -1851,6 +1896,7 @@ class ChatViewModel(
         }
         viewModelScope.launch {
             transient.value = transient.value.copy(error = null)
+            if (cloud != null && limitReached()) { sayLimitReached(); _givenBack.value = prompt; return@launch }
             val parent = activeLeafId.value?.let { repository.node(it) }
             val userNode = Nodes.child(parent, Role.USER, prompt, System.currentTimeMillis())
             try {
@@ -1881,7 +1927,7 @@ class ChatViewModel(
                     val key = imageProviders.apiKey(cloud!!.id)
                         ?: throw IllegalStateException("no key for ${cloud.displayName}")
                     val engine = ImageEngineFactory.create(cloud, key, imageStore)
-                    engine.generate(prompt, ImageParams()) to "image:${cloud.id}"
+                    engine.generate(prompt, ImageParams()) to "cloud:image:${cloud.kind.name.lowercase()}"
                 }
                 val imageNode = Nodes.child(
                     parent = userNode,
@@ -1924,6 +1970,7 @@ class ChatViewModel(
     private fun sendObject3d(prompt: String, scope: Object3dGenScope) {
         viewModelScope.launch {
             transient.value = transient.value.copy(error = null)
+            if (scope == Object3dGenScope.CLOUD && limitReached()) { sayLimitReached(); _givenBack.value = prompt; return@launch }
             val parent = activeLeafId.value?.let { repository.node(it) }
             val userNode = Nodes.child(parent, Role.USER, prompt, System.currentTimeMillis())
             try {

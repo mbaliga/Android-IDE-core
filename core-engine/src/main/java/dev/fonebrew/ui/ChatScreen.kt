@@ -88,9 +88,11 @@ import dev.fonebrew.domain.bridge.BridgeCodec
 import dev.fonebrew.domain.bridge.SummaryBridge
 import dev.fonebrew.domain.cloud.Source
 import dev.fonebrew.domain.gesture.ComposerQuote
+import dev.fonebrew.domain.image.PictureMakers
 import dev.fonebrew.domain.instrument.Confidence
 import dev.fonebrew.domain.prompt.LintSeverity
 import dev.fonebrew.domain.prompt.PromptLinter
+import dev.fonebrew.domain.provenance.MadeWhere
 import dev.fonebrew.domain.tree.Attachments
 import dev.fonebrew.domain.tree.Conversations
 import dev.fonebrew.domain.tree.PathView
@@ -330,7 +332,7 @@ fun ChatScreen(
             SlashCommand("/new", "Start a new chat") { viewModel.newChat() },
             SlashCommand("/models", "Change the model") { open.models = true },
             SlashCommand("/voices", "Choose who answers") { open.participants = true },
-            SlashCommand("/image", "Make an image") { viewModel.setComposerMode(ComposerMode.IMAGE) },
+            SlashCommand("/image", "Make an image") { if (!viewModel.startImage()) open.makingImage = true },
             SlashCommand("/video", "Make a video") { open.makingVideo = true },
             SlashCommand("/running", "See what is running") { open.running = true },
             SlashCommand("/tree", "See this chat's branches") { onOpenTree() },
@@ -580,7 +582,7 @@ fun ChatScreen(
                                     phase = state.genPhase,
                                     tokens = state.streamingTokens,
                                     entropyColoring = entropyColoring,
-                                    imageMode = state.imageMode,
+                                    making = if (state.imageMode) PictureMakers.making(state.pictureMaker) else null,
                                     object3dMode = state.object3dMode,
                                     watched = state.answeringInCloud,
                                     deciding = state.deciding,
@@ -641,6 +643,7 @@ fun ChatScreen(
                 ComposerModes(
                     state,
                     onLeaveMode = { viewModel.setComposerMode(ComposerMode.SINGLE) },
+                    onChooseMaker = { open.makingImage = true },
                     onWebSearchOff = { viewModel.toggleWebSearch() },
                 )
 
@@ -696,6 +699,7 @@ fun ChatScreen(
                     onSend = {
                         // The words stay in the box until there is an answer to where they may go.
                         if (spending.reached) open.limit = true
+                        else if (state.imageMode && state.pictureMaker == null) open.makingImage = true
                         else {
                             viewModel.send(input)
                             // Kept too when the message waits for a video to be read.
@@ -764,7 +768,7 @@ fun ChatScreen(
                     cameraLauncher.launch(viewModel.newCameraCaptureUri())
                     open.plus = false
                 },
-                onMakeImage = { viewModel.setComposerMode(ComposerMode.IMAGE); open.plus = false },
+                onMakeImage = { open.plus = false; if (!viewModel.startImage()) open.makingImage = true },
                 onVideo = {
                     videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                     open.plus = false
@@ -825,6 +829,8 @@ fun ChatScreen(
         }
 
         NamedVersions(named, viewModel, reading = open.conversation)
+
+        if (open.makingImage) MakerOfTheImage(viewModel, spending, onOpenModels) { open.makingImage = false }
 
         if (open.limit) LimitOfTheChat(viewModel, state, container0, spending, costCurrencyCode) { open.limit = false }
 
@@ -948,6 +954,7 @@ private class OpenInChat(me: Boolean = false, makingVideo: Boolean = false) {
     var documents by mutableStateOf(false)
     var places by mutableStateOf<List<DocPlace>?>(null)
     var makingVideo by mutableStateOf(makingVideo)
+    var makingImage by mutableStateOf(false)
     var object3dChooser by mutableStateOf(false)
     /** The 3D object being looked at: its file and its format. */
     var object3d by mutableStateOf<Pair<String, String>?>(null)
@@ -1018,7 +1025,7 @@ private fun RailOfTheChat(viewModel: ChatViewModel, state: ChatUiState, listStat
     val versionsByTip by viewModel.versionsByTip.collectAsState()
     val compactionDirectives by viewModel.compactionDirectives.collectAsState()
     val threadMarkers by viewModel.threadMarkers.collectAsState()
-    val railView = remember(state.steps, verdicts, messageBookmarks, versionsByTip, compactionDirectives, threadMarkers, state.genPhase, state.activeModelId, state.models) {
+    val railView = remember(state.steps, verdicts, messageBookmarks, versionsByTip, compactionDirectives, threadMarkers, state.genPhase, state.answeringInCloud, state.models) {
         // Provenance per turn, resolved the same way every other provenance-tagged surface in
         // this app does (ModelOption.watched — binding rule 2's own "watched object" flag);
         // a user/system turn ran no model at all, so it's trivially LOCAL (nothing left the
@@ -1030,11 +1037,12 @@ private fun RailOfTheChat(viewModel: ChatViewModel, state: ChatUiState, listStat
                 modelId == null -> dev.fonebrew.domain.provenance.ProvenanceState.LOCAL
                 modelsById[modelId]?.watched == true -> dev.fonebrew.domain.provenance.ProvenanceState.CLOUD
                 modelsById[modelId] != null -> dev.fonebrew.domain.provenance.ProvenanceState.LOCAL
+                MadeWhere.cloud(modelId) != null -> if (MadeWhere.cloud(modelId) == true) dev.fonebrew.domain.provenance.ProvenanceState.CLOUD else dev.fonebrew.domain.provenance.ProvenanceState.LOCAL
                 else -> dev.fonebrew.domain.provenance.ProvenanceState.UNKNOWN // a model no longer in the catalog — honest, not guessed
             }
         }
         val live = if (state.genPhase != GenPhase.IDLE) {
-            dev.fonebrew.ui.state.ThreadRailPresenter.LiveGeneration(watched = modelsById[state.activeModelId]?.watched == true)
+            dev.fonebrew.ui.state.ThreadRailPresenter.LiveGeneration(watched = state.answeringInCloud)
         } else null
         dev.fonebrew.ui.state.ThreadRailPresenter.present(
             steps = state.steps,
@@ -1088,7 +1096,7 @@ private fun spendingOfTheChat(viewModel: ChatViewModel, state: ChatUiState, curr
     val spend by viewModel.chatSpend.collectAsState()
     val money: (Long) -> String = { dev.fonebrew.domain.format.LocaleFormat.currencyMinor(it, currency, locale) }
     // Only a cloud answer can be held back by it; a model on this phone always goes ahead.
-    val notice = if (state.activeIsCloud) dev.fonebrew.domain.cost.ChatLimits.notice(spend.use, spend.limit, money) else null
+    val notice = if (dev.fonebrew.ui.chat.nextIsCloud(state)) dev.fonebrew.domain.cost.ChatLimits.notice(spend.use, spend.limit, money) else null
     val reached = notice != null && spend.state == dev.fonebrew.domain.cost.ChatLimits.State.REACHED
     val used = dev.fonebrew.domain.cost.ChatLimits.used(spend.use, spend.limit, money)
     return Spending(spend, notice, reached, if (spend.limit == null) "Used $used. No limit" else "Used $used")
@@ -1096,15 +1104,27 @@ private fun spendingOfTheChat(viewModel: ChatViewModel, state: ChatUiState, curr
 
 @Composable
 private fun LimitOfTheChat(viewModel: ChatViewModel, state: ChatUiState, container: dev.fonebrew.di.AppContainer, spending: Spending, currency: String, onClose: () -> Unit) {
-    val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }
+    val makers by viewModel.pictureMakers.collectAsState()
+    // What could carry on here is whatever does the same thing, so for an image it is an image model.
+    val maker = makers.firstOrNull { !it.cloud }
+    val here = state.models.firstOrNull { !it.watched && !it.standIn && it.runnable }.takeIf { !state.imageMode && !state.object3dMode }
     val spec = container.modelRegistry.byId(state.activeModelId)
     dev.fonebrew.ui.chat.ChatLimitSheet(
         spend = spending.spend, notice = spending.notice, reached = spending.reached, currency = currency,
         unpriced = spec?.takeIf { !state.onFree && !container.isPriced(it) }?.let { modelName(it.displayName) },
-        here = here?.let { modelName(it.displayName) },
-        onHere = { here?.let { viewModel.switchModel(it.id) }; onClose() },
+        here = if (state.imageMode) maker?.name else here?.let { modelName(it.displayName) },
+        onHere = { if (state.imageMode) maker?.let(viewModel::makeImagesWith) else here?.let { viewModel.switchModel(it.id) }; onClose() },
         onSave = { limit, every -> viewModel.setChatLimit(limit, every); onClose() },
         onDismiss = { onClose() },
+    )
+}
+
+@Composable
+private fun MakerOfTheImage(viewModel: ChatViewModel, spending: Spending, onOpenModels: () -> Unit, onClose: () -> Unit) {
+    val makers by viewModel.pictureMakers.collectAsState()
+    dev.fonebrew.ui.chat.PictureMakerSheet(
+        makers, limited = spending.spend.limit?.isSet == true,
+        onPick = { viewModel.makeImagesWith(it); onClose() }, onOpenModels = { onClose(); onOpenModels() }, onDismiss = onClose,
     )
 }
 
@@ -1661,7 +1681,8 @@ private fun StreamingBubble(
     phase: GenPhase,
     tokens: List<GeneratedToken>,
     entropyColoring: Boolean,
-    imageMode: Boolean,
+    /** What is said while an image is made; null for anything else. */
+    making: String?,
     object3dMode: Boolean = false,
     watched: Boolean = false,
     deciding: Boolean = false,
@@ -1671,7 +1692,7 @@ private fun StreamingBubble(
     // One ramp of strength in one hue, so it reads without telling red from green.
     val low = c.textMid.copy(alpha = 0.55f)
     val waiting = when {
-        imageMode -> "Making the image. On this phone it can take a minute"
+        making != null -> making
         object3dMode -> "Making the 3D object"
         deciding -> "Choosing who answers"
         phase == GenPhase.LOADING -> "Getting the model ready. The first time takes longest"
@@ -1807,7 +1828,7 @@ private fun MessageTurn(
     // provenance signal, reused below for both the header glyph and CostLinePresenter's decision
     // rather than adding a second source of truth for the same fact.
     val videoId = step.node.metadata[dev.fonebrew.data.video.VideoJobs.KEY_JOB]
-    val watchedTurn = step.node.metadata["costMinor"] != null || videoId != null
+    val watchedTurn = step.node.metadata["costMinor"] != null || videoId != null || MadeWhere.cloud(step.node.modelId) == true
     Column(modifier = Modifier.fillMaxWidth()) {
         if (bridge != null) {
             SummaryNodeCard(bridge = bridge, onViewFullPrior = onViewFullPrior)
@@ -1832,7 +1853,7 @@ private fun MessageTurn(
                 // costMinor is only ever recorded for a watched-cloud turn that reported usage
                 // (LedgerComponents.kt) — reuse it as the provenance signal rather than adding a
                 // second source of truth for the same fact.
-                watched = watchedTurn || step.node.modelId?.startsWith("cloud:") == true,
+                watched = watchedTurn,
                 isLast = isLast,
                 enabled = enabled,
                 readingAloud = readingAloud,

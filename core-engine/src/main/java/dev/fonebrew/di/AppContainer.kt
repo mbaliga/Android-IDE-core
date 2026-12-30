@@ -698,7 +698,12 @@ class AppContainer(context: Context) {
     val chatRecords: dev.fonebrew.data.record.ChatRecords by lazy {
         dev.fonebrew.data.record.ChatRecords(
             repository, ledgerStore, receiptStore, threadMarkerStore, runRecords,
-            identify = { id -> identify(id?.let(modelRegistry::byId)).let { if (id != null && it.place == dev.fonebrew.domain.record.Place.UNKNOWN) it.copy(model = id) else it } },
+            identify = { id ->
+                identify(id?.let(modelRegistry::byId)).let {
+                    if (id == null || it.place != dev.fonebrew.domain.record.Place.UNKNOWN) it
+                    else it.copy(model = id, place = when (dev.fonebrew.domain.provenance.MadeWhere.cloud(id)) { true -> dev.fonebrew.domain.record.Place.CLOUD; false -> dev.fonebrew.domain.record.Place.DEVICE; null -> it.place })
+                }
+            },
             currency = { pricingStore.currencyCode.value }, appVersion = appVersion,
         )
     }

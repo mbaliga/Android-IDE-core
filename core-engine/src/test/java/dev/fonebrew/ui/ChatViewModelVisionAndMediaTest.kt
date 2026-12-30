@@ -119,6 +119,52 @@ class ChatViewModelVisionAndMediaTest {
         assertEquals(1, vm.pendingAttachments.value.size)
     }
 
+    private fun ChatHarness.addImageProvider(id: String = "p1", name: String = "OpenAI") {
+        val store = dev.fonebrew.data.ImageProviderStore(context)
+        store.upsert(dev.fonebrew.domain.image.ImageProvider(id, name, dev.fonebrew.domain.image.ImageProviderKind.OPENAI_IMAGE, "https://x", "m"), null)
+        // The Keystore isn't here to lock a key with, so one is put where the store looks for it.
+        context.getSharedPreferences("fonebrew.image.providers", android.content.Context.MODE_PRIVATE).edit().putString("key_$id", "locked").apply()
+    }
+
+    @Test fun `a provider with a key is never used until it is picked`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.addImageProvider()
+        val vm = h.newViewModel(); observe(vm); settle()
+
+        assertFalse("who makes it has to be asked", vm.startImage())
+        vm.setComposerMode(ComposerMode.IMAGE)
+        vm.send("a red fox"); settle()
+
+        assertNull(vm.uiState.value.pictureMaker)
+        assertEquals("Choose who makes the image first.", vm.uiState.value.error)
+        assertEquals("a red fox", vm.givenBack.value)
+        assertTrue(h.nodes().isEmpty())
+    }
+
+    @Test fun `a picked provider is named, and a chat that has used its limit sends it nothing`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.addImageProvider()
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.makeImagesWith(dev.fonebrew.domain.image.PictureMakers.from(dev.fonebrew.data.ImageProviderStore(h.context).providers.value.single())); settle()
+        assertEquals("OpenAI" to true, vm.uiState.value.pictureMaker?.let { it.name to it.cloud })
+        vm.setChatLimit(dev.fonebrew.domain.cost.ChatLimit(costMinor = 0), everyChat = true); settle()
+
+        vm.send("a red fox"); settle()
+
+        assertTrue(vm.uiState.value.error!!.startsWith("This chat has used what you allowed it"))
+        assertTrue(h.nodes().isEmpty())
+        assertEquals(0, h.service.starts)
+    }
+
+    @Test fun `a new chat doesn't take the picked provider with it`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.addImageProvider()
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.makeImagesWith(dev.fonebrew.domain.image.PictureMaker("cloud:p1", "OpenAI", cloud = true)); settle()
+        vm.newChat(); settle()
+        assertFalse(vm.uiState.value.imageMode)
+    }
+
     // ── 3D object mode ───────────────────────────────────────────────────────
 
     private val triangleObj = "```object3d\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n```"

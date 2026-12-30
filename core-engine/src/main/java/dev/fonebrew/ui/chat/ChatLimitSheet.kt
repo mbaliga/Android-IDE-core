@@ -70,7 +70,7 @@ fun ChatLimitSheet(
                 tokens, { t -> tokens = t.filter { it.isDigit() }.take(12) }, label = "Cloud tokens", singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
-            Text("Leave one empty for no limit of that kind. Models on this phone never count.", style = MaterialTheme.typography.bodySmall, color = c.textMid)
+            Text("Leave one empty for no limit of that kind. Models on this phone never count. Images, videos and 3D objects from the cloud can't be counted, but none is asked for once the limit is reached.", style = MaterialTheme.typography.bodySmall, color = c.textMid)
             if (spend.rootId != null) SheetToggle("Start every new chat with this", every) { every = it }
             HylePill(
                 "Save", { onSave(ChatLimit(MoneyText.toMinor(money), tokens.toLongOrNull()?.takeIf { it > 0 }), every) },
