@@ -253,6 +253,7 @@ private fun AnswerPane(state: AskState, onAgain: () -> Unit, onOpen: (AskSource)
                         ModelMark(cloud = !state.model.isOnDevice)
                         Text(state.model.displayName + if (state.model.isOnDevice) ", on this phone" else ", in the cloud", style = MaterialTheme.typography.bodySmall, color = c.textMid)
                     }
+                    if (state.done && state.text.isNotBlank()) dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.Made(state.text, state.model.displayName) })
                 }
             }
             // While it is being written the places can still change under a finger, so they wait.

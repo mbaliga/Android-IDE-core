@@ -38,7 +38,7 @@ data.** There is no Fonebrew server, and Fonebrew has no analytics of its own.
   it directly.
 - **API keys** are encrypted at rest with Android Keystore and are sent only to
   the provider they belong to.
-- **Reports you send**: flagging an output prepares an email/share that you
+- **Reports you send**: "Report this answer" gets an email or a share ready that you
   send yourself; nothing is transmitted automatically.
 
 Contact: the contact page at `https://asystemofcells.com/contact`.

@@ -138,6 +138,7 @@ fun AgentFacet() {
             if (showLog) AgentRunLogView(log, format)
         }
         if (approved == null) WireButton("Look at the changes", enabled = !p.changeSet.isEmpty, onClick = { reviewing = true })
+        dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.ofChanges(p.rawModelOutput, p.changeSet, p.log?.engine?.name ?: badge?.name) })
     }
 
     val ap = approved

@@ -286,6 +286,7 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     if (files > 0) { WireButton("Look at the changes", onClick = { looking = true }); Spacer(Modifier.height(8.dp)) }
     WireButton(if (steps) "Hide the steps" else "Show the steps", onClick = { steps = !steps })
     if (steps) AgentRunLogView(engineOf(now), emptyList(), now.steps, now.totals, o.words, money())
+    if (files > 0 || !o.summary.isNullOrBlank()) dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.ofChanges(o.summary, o.changes, now.ask?.modelId) })
     Spacer(Modifier.height(8.dp))
     if (o.stop != dev.fonebrew.domain.agent.StopReason.FINISHED && !o.undone) { HylePill("Go on from here", onClick = { work.goOn() }); Spacer(Modifier.height(8.dp)) }
     HylePill("Ask for something else", secondary = true, onClick = { work.clear(); c.refresh() })

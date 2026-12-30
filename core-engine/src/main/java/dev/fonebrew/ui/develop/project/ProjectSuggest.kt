@@ -73,6 +73,7 @@ internal fun SuggestPanel(c: ProjectController, project: ProjectRecord, ws: Proj
     status?.let { Spacer(Modifier.height(6.dp)); Hint(it) }
     if (steps.isNotEmpty() && engine != null) AgentRunLogView(engine, emptyList(), steps, totals, null) { it.toString() }
     proposal?.let { p -> if (applied.isEmpty() && !p.changeSet.isEmpty) WireButton("Look at the changes", onClick = { reviewing = true }) }
+    proposal?.let { p -> dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.ofChanges(p.rawModelOutput, p.changeSet, engine?.name) }) }
     applied.forEach { Hint(it) }
 
     if (reviewing) WholePage({ reviewing = false }) {
