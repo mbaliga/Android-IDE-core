@@ -35,7 +35,52 @@ class ProjectRegistryTest {
         assertNull(ProjectRegistry(dir).find(p.id))
     }
 
-    @Test fun `a corrupt registry file is an empty list not a crash and credentials in a url are refused`() {
+    private fun ProjectRegistry.add(name: String, url: String? = null) = reserve(name, url).also { File(directoryOf(it), ".git").mkdirs(); File(directoryOf(it), "f").writeText("x"); commit(it) }
+    private fun File.damaged() = list()!!.filter { it.startsWith("projects.damaged") }
+
+    @Test fun `a list that cannot be read is put aside and made again from the one before and the folders`() {
+        val dir = root()
+        val r = ProjectRegistry(dir)
+        val one = r.add("My App"); val gone = r.add("Gone"); r.remove(gone.id); val last = r.add("The last", "https://h.test/o/shop.git")
+        File(r.directoryOf(last), ".git/config").writeText("[remote \"origin\"]\n\turl = https://h.test/o/shop.git\n")
+        File(dir, "drafts/${last.id}").mkdirs()
+        File(dir, "projects.json").writeText("")
+        // What was being saved when the phone died. The one before doesn't know the last project yet.
+        val again = ProjectRegistry(dir)
+        assertEquals(one, again.find(one.id))
+        assertEquals(setOf("My App", "shop"), again.projects.value.map { it.name }.toSet())
+        assertEquals("its drafts are still its own", last.dirName, again.find(last.id)!!.dirName)
+        assertEquals(1, dir.damaged().size)
+        assertEquals(again.projects.value, ProjectRegistry(dir).projects.value)
+        again.add("Another")
+        assertEquals(3, ProjectRegistry(dir).projects.value.size)
+    }
+
+    @Test fun `with no list left at all the folders still say which projects there are`() {
+        val dir = root()
+        ProjectRegistry(dir).add("Garden bot")
+        File(dir, "projects.before.json").delete(); File(dir, "projects.json").writeText("[{\"name\":")
+        assertEquals(listOf("garden-bot"), ProjectRegistry(dir).projects.value.map { it.name })
+        assertEquals("[{\"name\":", File(dir, dir.damaged().single()).readText())
+    }
+
+    @Test fun `one damaged entry costs nothing and a phone that died between two files is fine`() {
+        val dir = root()
+        val r = ProjectRegistry(dir); val a = r.add("A"); val b = r.add("B")
+        File(dir, "projects.json").writeText(File(dir, "projects.json").readText().replace(b.id, ""))
+        assertEquals(setOf(a.dirName, b.dirName), ProjectRegistry(dir).projects.value.map { it.dirName }.toSet())
+        File(dir, "projects.json").delete()
+        assertEquals(setOf(a.dirName, b.dirName), ProjectRegistry(dir).projects.value.map { it.dirName }.toSet())
+        assertEquals(1, dir.damaged().size)
+    }
+
+    @Test fun `a folder nobody listed is left alone while the list is fine`() {
+        val dir = root()
+        val r = ProjectRegistry(dir); r.add("A"); File(dir, "trees/half-a-clone").mkdirs(); File(dir, "trees/half-a-clone/x").writeText("x")
+        assertEquals(1, ProjectRegistry(dir).projects.value.size)
+    }
+
+    @Test fun `a corrupt registry file with no project is an empty list not a crash and credentials in a url are refused`() {
         val dir = root(); File(dir, "projects.json").writeText("{not json")
         val r = ProjectRegistry(dir)
         assertTrue(r.projects.value.isEmpty())

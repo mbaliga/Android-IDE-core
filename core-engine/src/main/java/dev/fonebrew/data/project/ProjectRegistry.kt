@@ -1,5 +1,6 @@
 package dev.fonebrew.data.project
 
+import dev.fonebrew.domain.gitcore.GitConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,11 +22,13 @@ data class ProjectRecord(
 
 /**
  * The list of projects, persisted as one JSON file written atomically (no Room: nothing here needs a
- * migration story, and a corrupt/missing file just means an empty list, never a crash). The working
- * trees live in `<root>/<dirName>`; [dirName] is generated so a hostile project name can never be a path.
+ * migration story). The list as it was before the last change is kept beside it. A list that can't be read is
+ * put aside, never written over, and made again from the one before and from the folders that are there, so
+ * no project gets out of reach. The working trees live in `<root>/<dirName>`; [dirName] is generated so a hostile project name can never be a path.
  */
 class ProjectRegistry(private val root: File, private val clock: () -> Long = System::currentTimeMillis) {
     private val file = File(root, "projects.json")
+    private val before = File(root, "projects.before.json")
     private val state = MutableStateFlow(load())
     val projects: StateFlow<List<ProjectRecord>> = state.asStateFlow()
 
@@ -39,7 +42,7 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
         val clean = name.trim().ifEmpty { "project" }.take(80)
         checkAddress(remoteUrl)
         val id = UUID.randomUUID().toString()
-        val dir = slug(clean) + "-" + id.take(6)
+        val dir = slug(clean) + "-" + id.take(MARK)
         return ProjectRecord(id, clean, dir, remoteUrl, clock())
     }
 
@@ -58,21 +61,52 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
 
     fun find(id: String): ProjectRecord? = state.value.firstOrNull { it.id == id }
 
-    private fun load(): List<ProjectRecord> = runCatching {
-        val a = JSONArray(file.readText())
-        (0 until a.length()).map { a.getJSONObject(it) }.mapNotNull { o ->
-            val dir = o.optString("dir")
-            if (dir.isEmpty() || dir.contains('/') || dir.contains("..")) null
-            else ProjectRecord(o.getString("id"), o.optString("name", dir), dir, o.optString("remote").takeIf { it.isNotEmpty() }, o.optLong("created"))
-        }.sortedBy { it.name.lowercase() }
-    }.getOrDefault(emptyList())
+    /** [whole] is false when something in it couldn't be read, so a project may be missing. */
+    private class Read(val list: List<ProjectRecord>, val whole: Boolean)
+
+    private fun load(): List<ProjectRecord> {
+        if (!file.isFile && !before.isFile) return emptyList()
+        read(file)?.takeIf { it.whole }?.let { return it.list }
+        val damaged = read(file)?.list.orEmpty()
+        if (file.exists()) file.renameTo(File(root, "projects.damaged-${clock()}.json"))
+        // The one before can still name a project that was deleted since, and miss one that was added.
+        val known = (damaged + read(before)?.list.orEmpty()).distinctBy { it.dirName }.filter { directoryOf(it).isDirectory }
+        val names = known.map { it.dirName }.toSet()
+        val found = File(root, "trees").listFiles().orEmpty().filter { it.isDirectory && it.name !in names && !it.list().isNullOrEmpty() }.map(::recognise)
+        return (known + found).sortedBy { it.name.lowercase() }.also { runCatching { save(it) } }
+    }
+
+    private fun read(from: File): Read? = runCatching {
+        val a = JSONArray(from.readText())
+        var whole = true
+        val list = (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i)
+            val id = o?.optString("id").orEmpty(); val dir = o?.optString("dir").orEmpty()
+            if (o == null || id.isEmpty() || dir.isEmpty()) { whole = false; return@mapNotNull null }
+            if (dir.contains('/') || dir.contains("..")) return@mapNotNull null
+            ProjectRecord(id, o.optString("name", dir), dir, o.optString("remote").takeIf { it.isNotEmpty() }, o.optLong("created"))
+        }
+        Read(list.sortedBy { it.name.lowercase() }, whole)
+    }.getOrNull()
+
+    /** A project known only by its folder: named after where it was cloned from, or else after the folder. */
+    private fun recognise(dir: File): ProjectRecord {
+        val url = runCatching { GitConfig.parseText(File(dir, ".git/config").readText()).run { remoteUrl("origin") ?: remoteNames().firstNotNullOfOrNull(::remoteUrl) } }.getOrNull()
+            ?.takeIf { runCatching { checkAddress(it) }.isSuccess }
+        val mark = dir.name.substringAfterLast('-', "")
+        // Its unsaved changes and its trash are kept under its id, which the folder's name ends with the start of.
+        val id = listOf("drafts", "trash").flatMap { File(root, it).list().orEmpty().toList() }.firstOrNull { mark.length == MARK && it.length > MARK && it.startsWith(mark) }
+        return ProjectRecord(id ?: UUID.randomUUID().toString(), url?.let(::nameFromUrl) ?: dir.name.removeSuffix("-$mark").ifEmpty { dir.name }, dir.name, url, dir.lastModified())
+    }
 
     private fun save(list: List<ProjectRecord>) {
         root.mkdirs()
         val a = JSONArray()
         list.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("dir", it.dirName).put("remote", it.remoteUrl ?: "").put("created", it.createdAtMs)) }
         val tmp = File(root, "projects.json.tmp")
-        tmp.writeText(a.toString())
+        // On disk before it takes the other's place, or a phone that dies now could be left with an empty file.
+        java.io.FileOutputStream(tmp).use { it.write(a.toString().toByteArray()); it.fd.sync() }
+        if (read(file)?.whole == true) { before.delete(); file.renameTo(before) }
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
     }
 
@@ -84,6 +118,9 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
     }
 
     companion object {
+        /** How much of a project's id its folder's name ends with. */
+        private const val MARK = 6
+
         /** An address is kept in the open, so it can't carry a password. */
         fun checkAddress(url: String?) = require(url == null || !url.contains('@') || url.startsWith("ssh://") || url.substringAfter("://").substringBefore('/').let { !it.contains('@') }) {
             "Put your sign-in under Git access, not in the address."
