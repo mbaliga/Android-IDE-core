@@ -116,6 +116,7 @@ class CopyHoldsEverythingTest {
         "\"projects/drafts\"" to Out(LeftOut.UNFINISHED, "changes to a project's files that aren't saved"),
         "\"terminal\"" to Out(LeftOut.TERMINAL, "can hold whole programs"), "\"terminal/home\"" to Out(LeftOut.TERMINAL, "can hold whole programs"),
         "\"terminal/tmp\"" to NotTheirs("emptied by itself"), "\"terminal/bin\"" to NotTheirs("the app's own"), "\"terminal/fonebrew.rc\"" to NotTheirs("the app's own"),
+        "\"loops/commands-allowed.json\"" to Out(LeftOut.THIS_PHONE, "which commands a loop was allowed to run, which is asked again on each phone"),
         "\"runs/logs\"" to Out(LeftOut.THIS_PHONE, "what commands printed"), "\"runs/journal\"" to Out(LeftOut.THIS_PHONE, "which commands are running"),
         "\"ci-runs\"" to Out(LeftOut.THIS_PHONE, "builds followed on a Git host, which has them"), "\"build-artifacts\"" to Out(LeftOut.THIS_PHONE, "builds fetched from a Git host, which has them"),
         "BenchmarkHistoryStore.FILE_NAME" to Out(LeftOut.THIS_PHONE, "speed tests of this phone"),
