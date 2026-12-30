@@ -23,6 +23,8 @@ data class LastRun(
     val changes: RunChanges,
     /** Null while the run is going, so one found on disk like that was cut off. */
     val ended: Ended? = null,
+    /** The branch the run's own one was made from. */
+    val home: String? = null,
 ) {
     data class Ended(val words: String, val stop: String?, val summary: String?, val recordId: String?)
 }
@@ -49,7 +51,7 @@ class LastRunFile(private val file: File) {
             .put("orders", with(r.orders) {
                 JSONObject().put("edits", editsAllowed).put("test", testCommand).put("target", testTarget).put("tests", testsAllowed).put("commits", commitsAllowed).put("wait", waitSeconds)
             })
-            .put("steps", r.maxSteps).put("spend", r.maxSpendMinor).put("judge", r.askJudge).put("branch", r.branch)
+            .put("steps", r.maxSteps).put("spend", r.maxSpendMinor).put("judge", r.askJudge).put("branch", r.branch).put("home", r.home)
             .put("files", JSONArray().also { a ->
                 r.changes.asFound.forEach { (p, was) -> a.put(JSONObject().put("path", p).put("was", was).put("now", r.changes.now[p])) }
             })
@@ -72,6 +74,7 @@ class LastRunFile(private val file: File) {
                     if (o.has("passed") && !o.isNull("passed")) o.getBoolean("passed") else null, o.optJSONArray("unseen")?.strings().orEmpty(), o.optBoolean("pulled"), saved,
                 ),
                 o.optJSONObject("ended")?.let { LastRun.Ended(it.getString("words"), it.text("stop"), it.text("summary"), it.text("record")) },
+                o.text("home"),
             )
         }
 

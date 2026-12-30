@@ -250,17 +250,38 @@ class ProjectGit(
                 val branch = r.currentBranch() ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached")
                 val upRemote = r.config.branchRemote(branch) ?: remote
                 val mergeRef = (r.config.branchMerge(branch) ?: "refs/heads/$branch").removePrefix("refs/heads/")
-                val target = "refs/remotes/$upRemote/$mergeRef"
-                val subject = "Merge branch '$mergeRef' of $upRemote into $branch"
-                when (val m = r.merge(target, MergeOptions(message = subject, identity = identity, style = MarkerStyle.DIFF3))) {
-                    is MergeOutcome.Clean -> PullResult.Merged(m.commit?.hex ?: r.headCommitId()!!.hex)
-                    is MergeOutcome.Conflicted -> PullResult.Conflicts(m.conflicts.map { it.path }.distinct().sorted())
-                    is MergeOutcome.FastForward -> PullResult.FastForwarded(m.head.hex)
-                    MergeOutcome.UpToDate -> PullResult.UpToDate
-                    else -> PullResult.UpToDate
-                }
+                join(r, "refs/remotes/$upRemote/$mergeRef", "Merge branch '$mergeRef' of $upRemote into $branch", identity)
             }
         }
+
+    private fun join(r: Repository, target: String, subject: String, identity: Identity?): PullResult =
+        when (val m = r.merge(target, MergeOptions(message = subject, identity = identity, style = MarkerStyle.DIFF3))) {
+            is MergeOutcome.Clean -> PullResult.Merged(m.commit?.hex ?: r.headCommitId()!!.hex)
+            is MergeOutcome.Conflicted -> PullResult.Conflicts(m.conflicts.map { it.path }.distinct().sorted())
+            is MergeOutcome.FastForward -> PullResult.FastForwarded(m.head.hex)
+            else -> PullResult.UpToDate
+        }
+
+    /**
+     * Joins [branch] into [into], or into the branch that is open. It goes to [into] first, which refuses with
+     * nothing changed when that would overwrite something. A clash is left to settle the way one from a pull is.
+     */
+    suspend fun bringIn(path: String, branch: String, into: String? = null, identity: Identity? = null): PullResult = repo(path) { r ->
+        if (into != null && r.currentBranch() != into) r.checkout(into)
+        val here = r.currentBranch() ?: throw GitException(GitErrorKind.INVALID_ARGUMENT, "HEAD is detached")
+        join(r, "refs/heads/$branch", "Merge branch '$branch' into $here", identity)
+    }
+
+    /** Opens a branch of the Git host, such as `origin/feature`, as one of the same name here that goes on following it. */
+    suspend fun openRemote(path: String, remoteBranch: String) {
+        repo(path) { r ->
+            val remote = remoteBranch.substringBefore('/'); val name = remoteBranch.substringAfter('/')
+            r.checkoutNewBranch(name, "refs/remotes/$remoteBranch")
+            r.config.set("branch", name, "remote", remote)
+            r.config.set("branch", name, "merge", "refs/heads/$name")
+            r.saveConfig()
+        }
+    }
 
     /** Pushes a project that was started here to [url] for the first time, and has it go there from now on. When that fails, what was set before stays. */
     suspend fun firstPush(path: String, url: String, onEvent: (TransferEvent) -> Unit = {}): PushResult {

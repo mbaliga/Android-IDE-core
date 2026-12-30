@@ -360,6 +360,19 @@ class ProjectController(
     // ------------------------------------------------------------------ branches / network
 
     fun checkout(branch: String) = move("Switching to $branch") { git.checkout(it, branch) }
+    fun openRemote(remoteBranch: String) = move("Opening ${remoteBranch.substringAfter('/')}") { git.openRemote(it, remoteBranch) }
+
+    /** Joins [branch] into [into], or into the open branch. */
+    fun bringIn(branch: String, into: String? = null) = move("Joining $branch") { p ->
+        val here = into ?: _status.value?.branch.orEmpty()
+        _message.value = when (val r = git.bringIn(p, branch, into, identity)) {
+            PullResult.UpToDate -> "Everything on $branch is in $here already."
+            is PullResult.FastForwarded, is PullResult.Merged -> "$branch is in $here now. You're on $here."
+            is PullResult.Conflicts -> clash(r.paths.size)
+        }
+    }
+    private fun clash(n: Int) = "${if (n == 1) "1 file clashes" else "$n files clash"} with yours. Settle that below. Nothing is lost, and you can still go back."
+
     fun createBranch(name: String) = move("Creating $name") { git.createBranch(it, name.trim()) }
     fun fetch() = act("Fetching") { git.fetch(it) { e -> _progress.value = transferText(e) }; _message.value = "Fetched." }
     fun push() = act("Pushing") { git.push(it, onEvent = { e -> _progress.value = transferText(e) }); _message.value = "Pushed." }
@@ -383,7 +396,7 @@ class ProjectController(
                 PullResult.UpToDate -> "Already up to date."
                 is PullResult.FastForwarded -> "Up to date with the newest, ${r.head.take(10)}."
                 is PullResult.Merged -> "Yours and theirs are joined, ${r.head.take(10)}. Push when you're ready."
-                is PullResult.Conflicts -> "${if (r.paths.size == 1) "1 file clashes" else "${r.paths.size} files clash"} with yours. Settle that below. Nothing is lost, and you can still go back."
+                is PullResult.Conflicts -> clash(r.paths.size)
             }
         }
     }

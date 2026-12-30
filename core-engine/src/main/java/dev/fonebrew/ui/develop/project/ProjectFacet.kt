@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
@@ -372,16 +373,37 @@ private fun ChangesSection(c: ProjectController, st: ProjectStatus?) {
 }
 
 @Composable
+private fun BranchRow(name: String, actions: @Composable () -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    actions()
+}
+
+@Composable
 private fun BranchesSection(c: ProjectController, b: dev.fonebrew.domain.project.BranchList?, idle: Boolean) {
     if (b == null) { Hint("Reading"); return }
     var name by remember { mutableStateOf("") }
+    var joining by remember { mutableStateOf<String?>(null) }
     Text("On this phone", style = MaterialTheme.typography.labelMedium)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        b.local.forEach { br -> WireButton(br, selected = br == b.current, enabled = idle, onClick = { if (br != b.current) c.checkout(br) }) }
+    b.local.sortedByDescending { it == b.current }.forEach { br ->
+        BranchRow(br) {
+            if (br == b.current) Hint("Open")
+            else {
+                WireButton("Switch to it", enabled = idle, onClick = { c.checkout(br) })
+                if (b.current != null) WireButton("Bring it in", enabled = idle, onClick = { joining = br })
+            }
+        }
+    }
+    joining?.let { br ->
+        AskSheet(
+            "Bring $br into ${b.current}?", "The commits on $br become part of ${b.current}. $br stays as it is. If both changed the same lines, you choose which to keep.",
+            "Bring it in", { c.bringIn(br); joining = null }, { joining = null },
+        )
     }
     if (b.remote.isNotEmpty()) {
         Spacer(Modifier.height(6.dp)); Text("At your Git host, when last asked", style = MaterialTheme.typography.labelMedium)
-        Hint(b.remote.joinToString(", "))
+        b.remote.filter { !it.endsWith("/HEAD") }.forEach { br ->
+            BranchRow(br) { if (br.substringAfter('/') in b.local) Hint("Also here") else WireButton("Open it here", enabled = idle, onClick = { c.openRemote(br) }) }
+        }
     }
     Spacer(Modifier.height(8.dp))
     HyleField(name, { name = it }, label = "New branch from here", modifier = Modifier.fillMaxWidth())

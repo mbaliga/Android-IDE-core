@@ -33,6 +33,7 @@ import dev.fonebrew.domain.project.ProjectAgentRepo
 import dev.fonebrew.domain.project.ProjectEditApplier
 import dev.fonebrew.domain.project.ProjectGit
 import dev.fonebrew.domain.project.ProjectWork
+import dev.fonebrew.domain.project.PullResult
 import dev.fonebrew.domain.project.RunChanges
 import dev.fonebrew.domain.project.WorkOrders
 import dev.fonebrew.domain.record.ApprovalDecision
@@ -384,6 +385,36 @@ class ProjectWorkTest {
         assertEquals(git.status(dir.path).files.map { it.path }.sorted(), GitTestSupport.git(dir, "status", "--porcelain").lines().filter { it.isNotBlank() }.map { it.drop(3) }.sorted())
         git.stage(dir.path, listOf("."))
         assertEquals(listOf(".gitignore", "keep.log"), git.status(dir.path).files.filter { it.staged != null }.map { it.path }.sorted())
+    }
+
+    @Test fun `the agent's branch is brought into the one it came from, and a clash is left to settle`() = runBlocking {
+        git.createBranch(dir.path, "agent/x")
+        File(dir, "new.txt").writeText("new\n"); git.stage(dir.path, listOf(".")); git.commit(dir.path, "New", me)
+        assertTrue(git.bringIn(dir.path, "agent/x", "main", me) is PullResult.FastForwarded)
+        assertEquals("main", git.status(dir.path).branch); assertTrue(File(dir, "new.txt").exists())
+        assertTrue(git.bringIn(dir.path, "agent/x", null, me) is PullResult.UpToDate)
+
+        File(dir, "new.txt").writeText("mine\n"); git.stage(dir.path, listOf(".")); git.commit(dir.path, "Mine", me)
+        git.checkout(dir.path, "agent/x"); File(dir, "new.txt").writeText("theirs\n"); git.stage(dir.path, listOf(".")); git.commit(dir.path, "Theirs", me)
+        assertEquals(PullResult.Conflicts(listOf("new.txt")), git.bringIn(dir.path, "agent/x", "main", me))
+        git.abortOperation(dir.path)
+        assertEquals("mine\n", File(dir, "new.txt").readText())
+        assertTrue(git.branches(dir.path).local.containsAll(listOf("agent/x", "main")))
+    }
+
+    @Test fun `a branch of the Git host opens here and goes on following it`() = runBlocking {
+        GitTestSupport.git(dir, "update-ref", "refs/remotes/origin/feature/a", "HEAD"); GitTestSupport.git(dir, "remote", "add", "origin", "https://example.test/x.git")
+        git.openRemote(dir.path, "origin/feature/a")
+        assertEquals("feature/a", git.status(dir.path).branch)
+        assertEquals("origin/feature/a", git.status(dir.path).upstream)
+    }
+
+    @Test fun `what may hold a key isn't brought along to the start of a run`() {
+        File(dir, ".env").writeText("K=1\n"); File(dir, "node_modules").mkdirs(); File(dir, "node_modules/a.js").writeText("a\n")
+        go(finish, phone = true, budgets = AgentBudgets(maxSteps = 1))
+        assertTrue(told[1].contains(".env")); assertFalse(told[1].contains("K=1")); assertFalse(told[1].contains("a.js"))
+        go(finish, phone = true, objective = "Tidy up .env", budgets = AgentBudgets(maxSteps = 1))
+        assertTrue(told[1].contains("K=1"))
     }
 
     @Test fun `what the tests write is shown, and says nothing against them`() {

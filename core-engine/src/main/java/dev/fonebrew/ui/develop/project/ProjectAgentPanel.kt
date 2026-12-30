@@ -147,7 +147,7 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     )
     SettingsSwitch(
         "Keep to its own branch", choices.ownBranch, { container.agentChoices.set(choices.copy(ownBranch = it)) },
-        info = "Your branch stays as it is, and you join the two when you're happy with the work.",
+        info = "Your branch stays as it is, and you bring the work into it when you're happy with it.",
     )
     SettingsSwitch(
         "Check that it stays on the task", choices.askJudge, { container.agentChoices.set(choices.copy(askJudge = it)) },
@@ -231,6 +231,8 @@ private fun AllowPanel(r: ConsentRequest, orders: WorkOrders?, onAnswer: (Boolea
         ProjectWork.TEST -> "May it run the tests?"
         ProjectWork.COMMAND -> "May it run this command?"
         ProjectWork.COMMIT -> "May it commit?"
+        dev.fonebrew.data.AgentRepoRunner.READ_PRIVATE -> "May this file go to the cloud?"
+        ProjectAgentWork.CLOUD_MODEL -> "May a cloud model do this?"
         "git_push" -> "May it push to your Git host?"
         "git_pull" -> "May it pull from your Git host?"
         else -> "May it use ${r.tool}?"
@@ -274,6 +276,7 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     var steps by remember { mutableStateOf(false) }
     var undoing by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    var joining by remember { mutableStateOf(false) }
     val files = o.changes.effective.size
     Text(now.ask?.objective.orEmpty(), style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(4.dp))
@@ -317,6 +320,15 @@ private fun OutcomePanel(c: ProjectController, work: ProjectAgentWork, now: Proj
     if (o.stop != dev.fonebrew.domain.agent.StopReason.FINISHED && !o.undone) { HylePill("Go on from here", onClick = { work.goOn() })
         now.ask?.budgets?.maxSpendMinor?.takeIf { it > 0 }?.let { SettingsNote("That may spend up to ${money()(it)} more.") }
         Spacer(Modifier.height(8.dp))
+    }
+    val home = now.home; val made = now.branch
+    if (home != null && made != null && o.commits.isNotEmpty()) {
+        HylePill("Bring it into $home", onClick = { joining = true })
+        Spacer(Modifier.height(8.dp))
+        if (joining) dev.fonebrew.ui.develop.AskSheet(
+            "Bring this into $home?", "The agent's commits on $made become part of $home, and $home opens. If both changed the same lines, you choose which to keep.",
+            "Bring it in", { joining = false; c.bringIn(made, home) }, { joining = false },
+        )
     }
     HylePill("Ask for something else", secondary = true, onClick = { if (o.waits) leaving = true else { work.clear(); c.refresh() } })
     if (leaving) LetGo(null, { leaving = false; work.clear(); c.refresh() }) { leaving = false }

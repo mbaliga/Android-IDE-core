@@ -269,7 +269,11 @@ class AgentRepoRunner(
         if (spec.isOnDevice) chatIsQuiet()
         engine.loadWhenFree(spec.modelPath ?: "(dev)", spec.contextWindow)
         val fitting = budgets.fitting(spec.contextWindow)
-        val ws = AgentWorkspace(repo, fitting)
+        // What would leave this phone is asked about when it may hold a key; the files the person picked for the run are their own word.
+        val seen = if (spec.isOnDevice) repo else dev.fonebrew.domain.agent.PrivateFiles.guard(repo, picks.filter { !it.isDir }.mapTo(HashSet()) { it.path }) { path, why ->
+            gate.approve(dev.fonebrew.domain.agent.ConsentRequest(READ_PRIVATE, dev.fonebrew.domain.agent.SideEffect.NETWORK, "path=$path", null, dev.fonebrew.domain.agent.Asking(path, "$why ${spec.displayName.removePrefix("☁").trim()} runs in the cloud and would get all of it.")))
+        }
+        val ws = AgentWorkspace(seen, fitting)
         val tools = toolsFor(ws)
         val record = writeDown.begin(
             RunStart(
@@ -344,6 +348,9 @@ class AgentRepoRunner(
     }
 
     companion object {
+        /** Not a tool: the question before a file that may hold a key goes to a model in the cloud. */
+        const val READ_PRIVATE = "read_private_file"
+
         private const val AGENT_SYSTEM =
             "You are a precise coding agent working on the user's own repository. You make the " +
                 "smallest change that fully meets the objective. You output complete file bodies " +

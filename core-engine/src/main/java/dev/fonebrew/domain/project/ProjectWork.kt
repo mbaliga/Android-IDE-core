@@ -102,7 +102,7 @@ class ProjectWork(
         val dirs = ArrayDeque(listOf(""))
         while (dirs.isNotEmpty() && files.size < OPENING_FILES) {
             val here = (view.listDir(dirs.removeFirst()) as? RepoOutcome.Ok)?.value ?: continue
-            here.sortedBy { it.name.lowercase() }.forEach { if (!it.isDir) files += it else if (!it.name.startsWith(".")) dirs += it.path }
+            here.sortedBy { it.name.lowercase() }.forEach { if (!it.isDir) files += it else if (!it.name.startsWith(".") && it.name !in MADE) dirs += it.path }
         }
         val shown = files.take(OPENING_FILES)
         val names = shown.joinToString("\n") { it.path } + if (files.size > shown.size || dirs.isNotEmpty()) "\n(there are more; use list_dir)" else ""
@@ -111,7 +111,8 @@ class ProjectWork(
         val calls = ArrayList<RawCall>()
         var left = room - names.length
         for (f in shown.sortedWith(compareByDescending<RepoEntry> { it.name.lowercase() in lower }.thenBy { it.size ?: Long.MAX_VALUE })) {
-            if ((f.size ?: 0) > left) continue
+            // Nobody asked for these, so they aren't brought along unless the person named them.
+            if ((f.size ?: 0) > left || (dev.fonebrew.domain.agent.PrivateFiles.byName(f.path) && f.name.lowercase() !in lower)) continue
             val text = (view.fetch(f.path) as? Fetch.Text)?.text ?: continue
             if (text.isBlank() || text.length > left) continue
             left -= text.length + 160
@@ -411,6 +412,8 @@ class ProjectWork(
             "conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "setup.py", "pyproject.toml", "package.json", "Makefile", "makefile", "build.rs",
             "Cargo.toml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradlew", "pom.xml",
         )
+        /** Folders a build or an install fills. */
+        private val MADE = setOf("node_modules", "build", "dist", "target", "out", "venv", "__pycache__", "vendor")
         private const val OPENING_FILES = 60
         private const val OPENING_CHARS = 16_000
         private const val SMALL_FILE = 4_000

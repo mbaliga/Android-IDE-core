@@ -49,7 +49,7 @@ internal fun ChooserPage(
         SettingsSection(
             "Choosing",
             info = "A model on this phone reads each message and picks who answers, going by what you write about each model below. The answer says who was picked and why. " +
-                "It stays on this phone when it isn't sure, and anything that looks like a key or a password always does. " +
+                "It stays on this phone when it isn't sure, and a message that looks like it holds a key or a password always does. The agent asks before a model in the cloud reads a file like that. " +
                 "Pick \"Let this phone choose\" as a chat's model to use it. Steps of a loop that name no model use it too, and the agent can.",
         ) {
             SettingsSwitch("Let this phone choose", choices.on, onOn)

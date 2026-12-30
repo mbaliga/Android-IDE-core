@@ -645,4 +645,10 @@ everything a person made (`CopyHoldsEverythingTest`); everything the agent chang
 changed is in the review (`CommandTraces`), and it commits only on its own branch; a chat no longer cuts the agent off or
 answers for it with another model (`LoadedModelSlot.withModel`). Projects now keep to their `.gitignore`.
 
+A third reading found nine more, fixed as well: no piece of an answer is lost when the screen is busy, and what had come stays when
+one breaks off; several models at once include a cloud one only when it was turned on, and say so; prices are for a million
+tokens with decimals and limits follow the currency; a model file can be added from the phone; one guard keeps every service's
+start and stop in order; a loop's commands are allowed one by one and the yes is kept; a cloud model gets a file that may hold a
+key only after a yes (`PrivateFiles`); the agent's branch can be brought into yours, and a branch of the Git host opened.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

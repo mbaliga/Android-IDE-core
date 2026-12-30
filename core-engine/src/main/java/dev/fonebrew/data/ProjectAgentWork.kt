@@ -113,6 +113,8 @@ class ProjectAgentWork(
         val busy: Boolean = false,
         val status: String? = null,
         val branch: String? = null,
+        /** The person's own branch that [branch] was made from, or null when the work is on that one itself. */
+        val home: String? = null,
         /** How the model was come to, when this phone chose it. */
         val chosen: String? = null,
         val steps: List<AgentStep> = emptyList(),
@@ -141,7 +143,7 @@ class ProjectAgentWork(
             )
             val words = r.ended?.words ?: "Fonebrew was closed before it finished. What it had changed is still here."
             _state.value = State(
-                ask = ask, status = words, branch = r.branch,
+                ask = ask, status = words, branch = r.branch, home = r.home,
                 outcome = Outcome(
                     changes.all(), changes.commits, changes.lastTestPassed, r.ended?.stop?.let { s -> StopReason.entries.firstOrNull { it.name == s } },
                     words, r.ended?.summary, r.ended?.recordId, cutOff = r.ended == null, unseen = changes.unseen.toList(), pulled = changes.pulled,
@@ -159,7 +161,7 @@ class ProjectAgentWork(
             lastRun?.write(
                 LastRun(
                     ask.project.id, ask.objective, ask.modelId, ask.onDevice, ask.orders, ask.budgets.maxSteps, ask.budgets.maxSpendMinor, ask.askJudge, s.branch, c,
-                    s.outcome?.takeIf { !s.busy && !it.cutOff }?.let { LastRun.Ended(it.words, it.stop?.name, it.summary, it.recordId) },
+                    s.outcome?.takeIf { !s.busy && !it.cutOff }?.let { LastRun.Ended(it.words, it.stop?.name, it.summary, it.recordId) }, s.home,
                 ),
             )
         }
@@ -170,6 +172,7 @@ class ProjectAgentWork(
         if (_state.value.busy) return false
         val token = CancelToken(); cancel = token; work = null
         val stood = _state.value.branch
+        val home = _state.value.home
         if (!ask.goesOn) changes = RunChanges(saved = ::save)
         _state.value = State(ask = ask, busy = true, status = "Starting")
         val short = ask.objective.lineSequence().first().take(40)
@@ -178,7 +181,7 @@ class ProjectAgentWork(
         job = scope.launch {
             var failed = true
             try {
-                failed = !go(ask, token, jobId, stood)
+                failed = !go(ask, token, jobId, stood, home)
             } catch (e: CancellationException) {
                 _state.update { it.copy(status = "Stopped") }
                 throw e
@@ -200,7 +203,7 @@ class ProjectAgentWork(
         if (changes.asFound.isEmpty() && changes.commits.isEmpty()) null
         else Outcome(changes.all(), changes.commits, changes.lastTestPassed, null, words, null, null, unseen = changes.unseen.toList(), pulled = changes.pulled)
 
-    private suspend fun go(asked: Ask, token: CancelToken, jobId: String, stood: String?): Boolean {
+    private suspend fun go(asked: Ask, token: CancelToken, jobId: String, stood: String?, home: String?): Boolean {
         var choice: dev.fonebrew.domain.record.RunEvent.Choice? = null
         val ask = if (asked.modelId != Chooser.MODEL_ID) asked else {
             _state.update { it.copy(status = "Choosing a model") }
@@ -208,6 +211,15 @@ class ProjectAgentWork(
             val spec = checkNotNull(chooser.spec(v)) { v.why }
             choice = v.toChoice("the model for the run")
             _state.update { it.copy(chosen = v.line) }
+            if (!spec.isOnDevice && chooser.choices.value.askFirst) {
+                val name = spec.displayName.removePrefix("☁").trim()
+                val yes = wait(Question.Allow(ConsentRequest(CLOUD_MODEL, dev.fonebrew.domain.agent.SideEffect.NETWORK, "", null, dev.fonebrew.domain.agent.Asking(name, "${v.why.trimEnd('.')}. It runs in the cloud and gets your task and the files the agent reads."))), jobId)
+                if (!yes) {
+                    val here = checkNotNull(chooser.standIn()) { "There is no model on this phone to do it instead. Choose a model yourself." }
+                    _state.update { it.copy(chosen = "You kept it on this phone, so ${here.displayName} does it.") }
+                    return go(asked.copy(modelId = here.id, onDevice = true, budgets = asked.budgets.copy(maxSpendMinor = null)), token, jobId, stood, home)
+                }
+            }
             asked.copy(modelId = spec.id, onDevice = spec.isOnDevice, budgets = if (spec.isOnDevice) asked.budgets.copy(maxSpendMinor = null) else asked.budgets)
         }
         _state.update { it.copy(ask = ask) }
@@ -217,7 +229,7 @@ class ProjectAgentWork(
         check(before.files.none { it.staged != null }) { "You have changes ready to commit. Commit them or take them back first, so they don't end up in the agent's commit." }
         if (ask.goesOn) check(stood == null || before.branch == stood) { "That work is on $stood. Switch to it under Branches first." }
         val branch = if (ask.ownBranch && !ask.goesOn) ProjectWork.branchName(ask.objective, git.branches(path).local).also { git.createBranch(path, it) } else before.branch
-        _state.update { it.copy(branch = branch) }
+        _state.update { it.copy(branch = branch, home = if (ask.goesOn) home else before.branch.takeIf { b -> b != branch }) }
         save(changes)
         if (ask.orders.testsAllowed && ask.orders.testCommand != null) allowCommands(ask.orders.testTarget)
 
@@ -330,6 +342,8 @@ class ProjectAgentWork(
     }
 
     companion object {
+        /** Not a tool: the question before a model in the cloud that this phone picked is used. */
+        const val CLOUD_MODEL = "cloud_model"
         const val MAX_CONTEXT_BYTES = 2_000_000
     }
 }
