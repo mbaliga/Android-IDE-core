@@ -38,9 +38,9 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ### A model downloads
 
-- When: You tap Download or Resume.
+- When: You tap Download or Resume. On a connection that counts how much you use, Fonebrew says how big it is and asks first.
 - To: The address shown for that model, mostly huggingface.co and the file servers it points to, or an address you typed.
-- What: The name of the file. Nothing about you.
+- What: The name of the file, and when a download goes on, where it stopped and which version of the file that was. Nothing about you.
 
 ### A newer list of models
 

@@ -1,5 +1,8 @@
 package dev.fonebrew.ui.rooms
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +39,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -49,6 +55,7 @@ import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.data.DownloadCenter
 import dev.fonebrew.domain.catalog.CatalogNews
 import dev.fonebrew.domain.device.FitVerdict
+import dev.fonebrew.domain.model.OwnModel
 import dev.fonebrew.ui.ImagesViewModel
 import dev.fonebrew.ui.ModelsViewModel
 import kotlinx.coroutines.launch
@@ -75,13 +82,11 @@ import kotlin.math.absoluteValue
 @Composable
 fun ChatOnDeviceShelf(
     downloads: DownloadCenter,
-    onCustomUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
     modelsViewModel: ModelsViewModel = viewModel(factory = ModelsViewModel.Factory),
 ) {
     val downloaded by modelsViewModel.downloaded.collectAsState()
     val active by downloads.active.collectAsState()
-    var customUrl by remember { mutableStateOf("") }
 
     Column(modifier) {
         DeviceFitLine()
@@ -105,14 +110,11 @@ fun ChatOnDeviceShelf(
         }
         Spacer(Modifier.height(16.dp))
         BringYourOwnCard(
-            hint = "Point at any GGUF and it downloads to this device. Bigger files need " +
-                "more RAM to run; the fit check applies once it lands.",
-            label = "GGUF URL",
-            placeholder = "https://huggingface.co/…/file.gguf",
-            url = customUrl,
-            onUrlChange = { customUrl = it },
-            enabled = customUrl.endsWith(".gguf"),
-            onDownload = { onCustomUrl(customUrl); customUrl = "" },
+            hint = "Any chat model that comes as one .gguf file. Bigger ones need more memory to run.",
+            onItsWay = active.values.filter { it.request.id.startsWith(ModelsViewModel.OWN) },
+            downloads = downloads,
+            onFile = modelsViewModel::bringFile,
+            onAddress = modelsViewModel::downloadCustom,
         )
         if (downloaded.isNotEmpty()) {
             OnThisDeviceHeading()
@@ -134,13 +136,11 @@ fun ChatOnDeviceShelf(
 @Composable
 fun ImageOnDeviceShelf(
     downloads: DownloadCenter,
-    onCustomUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
     imagesViewModel: ImagesViewModel = viewModel(factory = ImagesViewModel.Factory),
 ) {
     val sdDownloaded by imagesViewModel.sdModels.collectAsState()
     val active by downloads.active.collectAsState()
-    var customUrl by remember { mutableStateOf("") }
 
     Column(modifier) {
         DeviceFitLine()
@@ -159,7 +159,7 @@ fun ImageOnDeviceShelf(
                 available = m.downloadUrl != null,
                 // Never coerce a null downloadUrl into a download call — SdCatalogModel's own
                 // honesty contract (see its KDoc): callers must gate on it being non-null.
-                onDownload = { m.downloadUrl?.let { url -> imagesViewModel.downloadSdModel(url) } },
+                onDownload = { m.downloadUrl?.let { url -> imagesViewModel.downloadSdModel(url, m.sizeBytes) } },
                 onPause = { downloads.pause(id) },
                 onResume = { downloads.retry(id) },
                 onCancel = { downloads.cancel(id) },
@@ -167,14 +167,11 @@ fun ImageOnDeviceShelf(
         }
         Spacer(Modifier.height(16.dp))
         BringYourOwnCard(
-            hint = "Point at a Stable Diffusion checkpoint (GGUF) and it downloads to this " +
-                "device. Bigger files need more RAM to run; the fit check applies once it lands.",
-            label = "Checkpoint URL",
-            placeholder = "https://huggingface.co/…/file.gguf",
-            url = customUrl,
-            onUrlChange = { customUrl = it },
-            enabled = customUrl.endsWith(".gguf"),
-            onDownload = { onCustomUrl(customUrl); customUrl = "" },
+            hint = "Any Stable Diffusion model that comes as one .gguf file. Bigger ones need more memory to run.",
+            onItsWay = active.values.filter { it.request.id.startsWith(ImagesViewModel.OWN) },
+            downloads = downloads,
+            onFile = imagesViewModel::bringFile,
+            onAddress = imagesViewModel::downloadOwnSdModel,
         )
         if (sdDownloaded.isNotEmpty()) {
             OnThisDeviceHeading()
@@ -258,14 +255,26 @@ private fun DeviceFitLine() {
 @Composable
 private fun BringYourOwnCard(
     hint: String,
-    label: String,
-    placeholder: String,
-    url: String,
-    onUrlChange: (String) -> Unit,
-    enabled: Boolean,
-    onDownload: () -> Unit,
+    /** The ones that are being fetched or copied now. */
+    onItsWay: List<DownloadCenter.State>,
+    downloads: DownloadCenter,
+    /** Brings in a picked file, and says why when it can't. */
+    onFile: suspend (Uri) -> String?,
+    onAddress: (OwnModel.Address.Found) -> Unit,
 ) {
     val c = LocalHyleColors.current
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf("") }
+    var said by remember { mutableStateOf<String?>(null) }
+    var looking by remember { mutableStateOf(false) }
+    val found = remember(address) { OwnModel.address(address) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            looking = true
+            said = null
+            try { said = onFile(uri) } finally { looking = false }
+        }
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = c.inset),
@@ -299,21 +308,44 @@ private fun BringYourOwnCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(14.dp))
+                // Any file: Android knows no kind of its own for .gguf, and what is picked is looked at.
+                HylePill(if (looking) "Looking at it" else "Use a file on this phone", { pick.launch(arrayOf("*/*")) }, enabled = !looking)
+                said?.let { SettingsNote(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                onItsWay.forEach { OwnOnItsWay(it, downloads) }
+                Spacer(Modifier.height(14.dp))
                 HyleField(
-                    value = url,
-                    onValueChange = onUrlChange,
-                    label = label,
-                    placeholder = placeholder,
+                    value = address,
+                    onValueChange = { address = it },
+                    label = "Or its address",
+                    placeholder = "https://huggingface.co/…/file.gguf",
+                    // Said all the time the button is off, so nobody has to guess why.
+                    supportingText = (found as? OwnModel.Address.No)?.why,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 HylePill(
-                    "Download from URL",
-                    onClick = onDownload,
-                    enabled = enabled,
+                    "Download",
+                    onClick = { (found as? OwnModel.Address.Found)?.let { onAddress(it); address = "" } },
+                    enabled = found is OwnModel.Address.Found,
+                    secondary = true,
                     modifier = Modifier.padding(top = 10.dp),
                 )
             }
         }
+    }
+}
+
+/** One model of the person's own while it is fetched or copied. */
+@Composable
+private fun OwnOnItsWay(state: DownloadCenter.State, downloads: DownloadCenter) {
+    val id = state.request.id
+    val copying = state.request.picked != null
+    Column(Modifier.padding(top = 12.dp)) {
+        Text((if (copying) "Copying " else "") + state.request.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        DownloadAction(
+            state, downloaded = false, available = true, FitVerdict.FITS, onDownload = {},
+            // A copy starts again from the beginning, so there is nothing to pause.
+            onPause = { downloads.pause(id) }.takeIf { !copying }, onResume = { downloads.retry(id) }, onCancel = { downloads.cancel(id) },
+        )
     }
 }
 
@@ -531,7 +563,7 @@ private fun DownloadAction(
     available: Boolean,
     fitVerdict: FitVerdict,
     onDownload: () -> Unit,
-    onPause: () -> Unit,
+    onPause: (() -> Unit)?,
     onResume: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -580,7 +612,7 @@ private fun DownloadAction(
                     },
                     style = MaterialTheme.typography.labelSmall,
                 )
-                HylePill("Pause", onPause, tone = HylePillTone.TEXT)
+                onPause?.let { HylePill("Pause", it, tone = HylePillTone.TEXT) }
                 HylePill("Cancel", onCancel, tone = HylePillTone.TEXT)
             }
         }

@@ -16,6 +16,7 @@ import dev.fonebrew.domain.curation.Verdict
 import dev.fonebrew.domain.curation.Version
 import dev.fonebrew.domain.ledger.InteractionModel
 import dev.fonebrew.domain.ledger.LedgerEntry
+import dev.fonebrew.domain.ledger.LedgerMoney
 import dev.fonebrew.domain.ledger.Provenance
 import dev.fonebrew.domain.ledger.Status
 import dev.fonebrew.domain.ledger.Tier
@@ -57,7 +58,7 @@ class CopyMoreTest {
         branchNotes = mapOf("m" to BranchNote("It worked", "m", null)),
         tags = mapOf("r" to listOf("trip", "Pune")), tidied = mapOf("r" to 14L), opened = mapOf("r" to 3),
         chatLimits = mapOf("r" to ChatLimit(100, null)), limitForEach = ChatLimit(500, 9_000),
-        prices = CopiedPrices("INR", PricingBook(mapOf("cloud:claude" to UsagePricing(4, 20)), UsagePricing(2, 6))),
+        prices = CopiedPrices("INR", PricingBook(mapOf("cloud:claude" to UsagePricing.perThousand(4, 20)), UsagePricing.perThousand(2, 6))),
         spending = listOf(spent(20), spent(21)), schedules = listOf(timing),
         settings = mapOf("tabBarPosition" to "BOTTOM"),
     )
@@ -81,14 +82,14 @@ class CopyMoreTest {
         val here = CopyMore(
             ratings = listOf(Verdict("m", -2, 99)), marks = listOf(MessageBookmark("own", MessageRef("m"), BookmarkKind.REVISIT, at = 99)), tags = mapOf("r" to listOf("mine")),
             chatLimits = mapOf("r" to ChatLimit(1, null)), limitForEach = ChatLimit(2, null), schedules = listOf(timing.copy(hour = 9, on = true)), spending = listOf(spent(20)),
-            prices = CopiedPrices("INR", PricingBook(mapOf("cloud:claude" to UsagePricing(1, 1)))),
+            prices = CopiedPrices("INR", PricingBook(mapOf("cloud:claude" to UsagePricing.perThousand(1, 1)))),
         )
-        val got = full.copy(prices = full.prices.copy(book = full.prices.book.with("cloud:other", UsagePricing(3, 3)))).onto(here)
+        val got = full.copy(prices = full.prices.copy(book = full.prices.book.with("cloud:other", UsagePricing.perThousand(3, 3)))).onto(here)
         assertTrue(got.ratings.isEmpty() && got.tags.isEmpty() && got.chatLimits.isEmpty() && got.limitForEach == null && got.schedules.isEmpty() && got.settings.isEmpty())
         // One mark on a whole message, however many copies it comes from. The one on a part of it is another mark.
         assertEquals(listOf("b2"), got.marks.map { it.id })
         assertEquals(listOf(spent(21)), got.spending)
-        assertEquals(PricingBook(mapOf("cloud:claude" to UsagePricing(1, 1), "cloud:other" to UsagePricing(3, 3))), got.prices.book)
+        assertEquals(PricingBook(mapOf("cloud:claude" to UsagePricing.perThousand(1, 1), "cloud:other" to UsagePricing.perThousand(3, 3))), got.prices.book)
     }
 
     @Test fun whatBelongsToAMessageOrLoopThatIsNotHereStaysOut() {
@@ -98,7 +99,7 @@ class CopyMoreTest {
     }
 
     @Test fun moneyInAnotherCurrencyIsNeverPutBesideTheMoneyHere() {
-        val here = CopyMore(prices = CopiedPrices("USD", PricingBook(mapOf("cloud:x" to UsagePricing(1, 2)))))
+        val here = CopyMore(prices = CopiedPrices("USD", PricingBook(mapOf("cloud:x" to UsagePricing.perThousand(1, 2)))))
         assertFalse(full.sameMoney(here))
         val got = full.onto(here)
         assertEquals(here.prices, got.prices)
@@ -115,5 +116,26 @@ class CopyMoreTest {
             "schedules":[{"loop":"l","every":"HOUR","hour":1,"minute":0,"from":1},{"loop":"l","every":"DAY","hour":25,"minute":0,"from":1}],"tags":{"r":"x"},"currency":"nope","shortened":[{"id":"o","schema":"1","producer":"p","payload":"not json"}]}"""
         assertEquals(CopyMore(ratings = listOf(Verdict("m", 1, 0))), CopyMore.fromJson(odd))
         assertEquals(CopyMore(), CopyMore.fromJson("{}"))
+    }
+
+    /** A copy as it was written before December 2026: whole cents for a thousand tokens, and limits with two decimals in every currency. */
+    private fun older(currency: String) = """{"currency":"$currency","prices":{"fallback":{"in":1,"out":3},"models":{"cloud:claude":{"in":4,"out":20}}},
+        "chatLimits":{"r":"100000,"},"limitForEach":"50000,9000","schedules":[{"loop":"l","name":"Brief","every":"DAY","hour":7,"minute":0,"from":1,"spend":20000}]}"""
+
+    @Test fun anOlderCopyBringsItsPricesAndLimitsAsTheyWereMeant() {
+        val inr = CopyMore.fromJson(older("INR"))
+        assertEquals(CopiedPrices("INR", PricingBook(mapOf("cloud:claude" to UsagePricing.perThousand(4, 20)))), inr.prices)
+        assertEquals(ChatLimit(100_000, null), inr.chatLimits["r"]); assertEquals(20_000L, inr.schedules.single().spendLimitMinor)
+        // 1000 yen were kept as 100,000.
+        val jpy = CopyMore.fromJson(older("JPY"))
+        assertEquals(ChatLimit(1_000, null), jpy.chatLimits["r"]); assertEquals(ChatLimit(500, 9_000), jpy.limitForEach); assertEquals(200L, jpy.schedules.single().spendLimitMinor)
+        // Written again, they are not put right a second time.
+        assertEquals(jpy, CopyMore.fromJson(jpy.toJson()))
+    }
+
+    @Test fun useThatIsHereAlreadyIsNotAddedAgainWhenItsMoneyIsNoLongerCounted() {
+        val here = CopyMore(prices = CopiedPrices("USD"), spending = LedgerMoney.countedFrom(full.spending, since = 1_000))
+        assertTrue(here.spending.all { it.estCostMinor == 0L && it.estimated })
+        assertTrue(full.onto(here).spending.isEmpty())
     }
 }

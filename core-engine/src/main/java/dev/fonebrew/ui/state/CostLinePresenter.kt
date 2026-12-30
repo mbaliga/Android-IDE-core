@@ -28,8 +28,17 @@ enum class TurnProvenance {
  * recorded a cost for this turn — `docs/design/cost.md`'s binding sovereignty stance: **the
  * engine never invents the numbers**, so a render-time guess is not an option this type allows.
  */
-data class TurnCostMetadata(val costMinor: Long, val tokensIn: Long, val tokensOut: Long) {
+data class TurnCostMetadata(
+    val costMinor: Long,
+    val tokensIn: Long,
+    val tokensOut: Long,
+    /** The cost of this turn alone in millionths of the smallest unit. [costMinor] is whole units with what
+     *  earlier turns had over, so it can be nothing for a turn that did cost something. */
+    val exact: Long? = null,
+) {
     companion object {
+        const val EXACT_KEY = "costExact"
+
         /**
          * Parses the raw `metadata["costMinor"]` / `["tokensIn"]` / `["tokensOut"]` strings a
          * [dev.fonebrew.domain.tree.MessageNode] carries into a [TurnCostMetadata], or `null` if
@@ -38,11 +47,11 @@ data class TurnCostMetadata(val costMinor: Long, val tokensIn: Long, val tokensO
          * if one ever showed up corrupted) is treated the same as no record at all, rather than
          * rendering a line with a placeholder in it.
          */
-        fun from(costMinorRaw: String?, tokensInRaw: String?, tokensOutRaw: String?): TurnCostMetadata? {
+        fun from(costMinorRaw: String?, tokensInRaw: String?, tokensOutRaw: String?, exactRaw: String? = null): TurnCostMetadata? {
             val costMinor = costMinorRaw?.toLongOrNull() ?: return null
             val tokensIn = tokensInRaw?.toLongOrNull() ?: return null
             val tokensOut = tokensOutRaw?.toLongOrNull() ?: return null
-            return TurnCostMetadata(costMinor, tokensIn, tokensOut)
+            return TurnCostMetadata(costMinor, tokensIn, tokensOut, exactRaw?.toLongOrNull())
         }
     }
 }
@@ -96,9 +105,16 @@ object CostLinePresenter {
         if (!showPerTurnCost) return null
         if (provenance != TurnProvenance.CLOUD) return null
         val meta = metadata ?: return null
-        val amount = LocaleFormat.currencyMinor(meta.costMinor, currencyCode, locale)
+        fun money(minor: Long) = LocaleFormat.currencyMinor(minor, currencyCode, locale)
+        val amount = when (val exact = meta.exact) {
+            null -> "≈ ${money(meta.costMinor)}"
+            in 1 until MILLION -> "less than ${money(1)}"
+            else -> "≈ ${money(exact / MILLION + if (exact % MILLION >= MILLION / 2) 1 else 0)}"
+        }
         val tokensIn = LocaleFormat.tokens(meta.tokensIn, locale)
         val tokensOut = LocaleFormat.tokens(meta.tokensOut, locale)
-        return "≈ $amount · in $tokensIn / out $tokensOut tok"
+        return "$amount · in $tokensIn / out $tokensOut tok"
     }
+
+    private const val MILLION = 1_000_000L
 }

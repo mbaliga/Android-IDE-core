@@ -1,6 +1,8 @@
 package dev.fonebrew.ui.state
 
+import dev.fonebrew.domain.cost.MoneyText
 import dev.fonebrew.domain.cost.PricingBook
+import dev.fonebrew.domain.cost.TokenPrice
 import dev.fonebrew.domain.cost.UsagePricing
 
 /**
@@ -23,7 +25,7 @@ enum class PriceOrigin {
     DEFAULT_PLACEHOLDER,
 }
 
-/** One row of the Provider-pricing form: a priceable model, its current effective per-1k rates,
+/** One row of the Provider-pricing form: a priceable model, its current effective prices,
  *  and where that price came from. */
 data class PricingRow(
     /** The exact key [PricingBook.priceFor] uses — an engine's [dev.fonebrew.domain.model.
@@ -34,13 +36,14 @@ data class PricingRow(
     val label: String,
     val pricing: UsagePricing,
     val origin: PriceOrigin,
+    /** An older version kept a bare 0 here. Nobody has said whether that means free. */
+    val asksIfFree: Boolean = false,
 )
 
-/** One parsed numeric form field: the raw text, the parsed value (non-negative whole number),
- *  and a human error when [raw] didn't parse. Blank is rejected too, same as garbage — never
- *  silently coerced to 0, which would read as a real "this model is free" price the user never
- *  typed. */
-data class RateField(val raw: String, val value: Long?, val error: String?) {
+/** One parsed price field: the raw text, the price, and what is wrong with it in words. A blank is no price
+ *  and nothing wrong. A zero is turned back: that a model is free is said with its own choice, never by a
+ *  number, because a limit can't stop a model that seems to cost nothing. */
+data class RateField(val raw: String, val value: TokenPrice?, val error: String?) {
     val isValid: Boolean get() = error == null && value != null
 }
 
@@ -67,6 +70,7 @@ object PricingFormPresenter {
                 label = label,
                 pricing = book.priceFor(tokenizerId),
                 origin = originFor(book, tokenizerId),
+                asksIfFree = book.asksIfFree(tokenizerId),
             )
         }
 
@@ -78,24 +82,31 @@ object PricingFormPresenter {
         else -> PriceOrigin.DEFAULT_PLACEHOLDER
     }
 
-    /** Parse one rate field the user typed — a per-1,000-token minor-currency-unit integer.
-     *  Never coerces blank/garbage/negative to 0. */
-    fun parseRate(raw: String): RateField {
-        val trimmed = raw.trim()
-        val n = trimmed.toLongOrNull()
+    /** One price for a million tokens, as the person typed it in [currency]. Never rounded: a price with more
+     *  decimals than can be kept is turned back. */
+    fun parseRate(raw: String, currency: String): RateField {
+        val n = MoneyText.number(raw)
+        val places = TokenPrice.PLACES + MoneyText.digits(currency)
         return when {
-            trimmed.isEmpty() -> RateField(raw, null, "required")
-            n == null -> RateField(raw, null, "whole number only")
-            n < 0 -> RateField(raw, null, "can't be negative")
-            else -> RateField(raw, n, null)
+            raw.isBlank() -> RateField(raw, null, null)
+            MoneyText.groupedByComma(raw) -> RateField(raw, null, MoneyText.NO_GROUPS)
+            n == null -> RateField(raw, null, "Write a number.")
+            n.signum() == 0 -> RateField(raw, null, "If it costs nothing, choose Free.")
+            n.scale() > places -> RateField(raw, null, "Write it with $places decimals at most.")
+            else -> runCatching { TokenPrice(n.movePointRight(places).longValueExact()) }
+                .fold({ RateField(raw, it, null) }, { RateField(raw, null, "That is too much.") })
         }
     }
 
-    /** Both fields parsed together into a [UsagePricing], or `null` while either is invalid —
-     *  the form's Save action stays disabled until this is non-null. */
-    fun parsePricing(inputRaw: String, outputRaw: String): UsagePricing? {
-        val input = parseRate(inputRaw)
-        val output = parseRate(outputRaw)
-        return if (input.isValid && output.isValid) UsagePricing(input.value!!, output.value!!) else null
+    /** What the form would save: both prices, or [UsagePricing.FREE] when the person said so. Null while there
+     *  is nothing to save, which keeps Save off. */
+    fun parsePricing(inputRaw: String, outputRaw: String, free: Boolean, currency: String): UsagePricing? {
+        if (free) return UsagePricing.FREE
+        val input = parseRate(inputRaw, currency).value ?: return null
+        val output = parseRate(outputRaw, currency).value ?: return null
+        return UsagePricing(input, output)
     }
+
+    /** What a field starts with: a price the person set, or nothing. A guess is never put in their mouth. */
+    fun draft(price: TokenPrice?, currency: String): String = price?.takeIf { !it.isZero }?.text(currency).orEmpty()
 }

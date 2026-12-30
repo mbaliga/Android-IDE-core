@@ -40,8 +40,15 @@ object ServerAddress {
     }
 
     /** What to know before using it, or null. */
-    fun caution(address: String): String? =
-        if (reach(address) == Reach.NEARBY && !isThisPhone(parse(address)!!.host)) "This address isn't encrypted. Anyone on the same network could read what you send, the answers, and the key if you give one." else null
+    fun caution(address: String): String? {
+        val host = parse(address)?.host ?: return null
+        return when {
+            reach(address) != Reach.NEARBY || isThisPhone(host) -> null
+            v4(host)?.let(::isShared) == true -> "Addresses that begin like this are Tailscale's, and what you send through it is encrypted on the way. Some mobile networks use them too. " +
+                "There, others could read what you send, the answers, and the key if you give one."
+            else -> "This address isn't encrypted. Anyone on the same network could read what you send, the answers, and the key if you give one."
+        }
+    }
 
     /** What to say when nothing answered. */
     fun silent(address: String): String = if (keyOptional(address)) {
@@ -55,14 +62,19 @@ object ServerAddress {
         if (':' in h) return isNearbyV6(h)
         val v4 = v4(h)
         if (v4 != null) return isPrivate(v4)
+        // A name without a dot, such as "nas", is one a home network gives. It is only used if it leads to a private number.
+        if ('.' !in h) return h.any { it.isLetter() }
         return HOME_NAMES.any { h.endsWith(it) && h.length > it.length }
     }
+
+    /** 100.64.0.0 to 100.127.255.255: what Tailscale gives its machines, and some mobile networks their phones. */
+    private fun isShared(v4: ByteArray): Boolean = v4[0].toInt() == 100 && (v4[1].toInt() and 0xc0) == 0x40
 
     /** The same for the number a name led to, 4 or 16 bytes. */
     fun isPrivate(address: ByteArray): Boolean {
         fun at(i: Int) = address[i].toInt() and 0xff
         return when (address.size) {
-            4 -> at(0) == 10 || at(0) == 127 || (at(0) == 172 && at(1) in 16..31) || (at(0) == 192 && at(1) == 168) || (at(0) == 169 && at(1) == 254)
+            4 -> at(0) == 10 || at(0) == 127 || (at(0) == 172 && at(1) in 16..31) || (at(0) == 192 && at(1) == 168) || (at(0) == 169 && at(1) == 254) || isShared(address)
             16 -> (0..14).all { at(it) == 0 } && at(15) == 1 || at(0) == 0xfe && (at(1) and 0xc0) == 0x80 || (at(0) and 0xfe) == 0xfc
             else -> false
         }

@@ -609,7 +609,7 @@ class ChatViewModel(
 
     fun downloadModel(model: CatalogModel) {
         val url = model.downloadUrl ?: return
-        downloadCenter.enqueue(model.id, url, model.fileName, downloader)
+        downloadCenter.enqueue(model.id, url, model.fileName, downloader, model.sizeBytes)
     }
 
     fun pauseDownload(id: String) = downloadCenter.pause(id)
@@ -774,13 +774,11 @@ class ChatViewModel(
     }
 
     /** What the provider says one request used, counted against its free allowance. Null for anything on this phone. */
-    private class CloudBill(val usage: dev.fonebrew.domain.cost.UsageReport, val costMinor: Long, val estimated: Boolean) {
+    private class CloudBill(val usage: dev.fonebrew.domain.cost.UsageReport, val costMinor: Long, val exact: Long, val estimated: Boolean) {
         /** Shown under the answer, so only what the provider said and never an estimate. */
         val metadata: Map<String, String> get() = if (estimated) emptyMap() else
-            mapOf("costMinor" to "$costMinor", "tokensIn" to "${usage.inputTokens}", "tokensOut" to "${usage.outputTokens}")
+            mapOf("costMinor" to "$costMinor", "tokensIn" to "${usage.inputTokens}", "tokensOut" to "${usage.outputTokens}", dev.fonebrew.ui.state.TurnCostMetadata.EXACT_KEY to "$exact")
     }
-
-    private val till = dev.fonebrew.domain.cost.Till()
 
     /**
      * Many providers say what a request used only once it is over, so one that was stopped or broke off
@@ -794,8 +792,9 @@ class ChatViewModel(
         } ?: return null
         spec.providerId?.let { freeTierUsage.record(it, usage.inputTokens.toLong(), usage.outputTokens.toLong()) }
         // On a free allowance no money changes hands, whatever the price list says the model costs.
-        val cost = if (free) 0L else till.take(usage, pricingStore.book.value.priceFor(engine.tokenizerId))
-        return CloudBill(usage, cost, estimated = told == null)
+        val price = if (free) dev.fonebrew.domain.cost.UsagePricing.FREE else pricingStore.book.value.priceFor(engine.tokenizerId)
+        val till = pricingStore.till(activeLeafId.value?.let { rootIdFor(it) } ?: "chat")
+        return CloudBill(usage, till.take(usage, price), price.millionthsFor(usage), estimated = told == null)
     }
 
     /** One line in the usage record for something other than the plain turn, such as one voice of several. Never fails the turn. */

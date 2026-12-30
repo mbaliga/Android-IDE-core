@@ -138,12 +138,12 @@ paste tokens there; URLs with userinfo, and query keys that look like credential
 
 ## Money budget
 
-Unit: minor currency unit (`LedgerEntry.estCostMinor`, `UsagePricing.centsPer1k*`), currency label
+Unit: minor currency unit (`LedgerEntry.estCostMinor`, priced from `UsagePricing`), currency label
 from `CurrencyPref`; no exchange rates, ever. Per step:
 
 - on-device engine (anything that is not a cloud engine): **zero**, exact;
 - cloud step: priced **after** the step from provider-reported usage via the existing path
-  (`UsageReport.toAdviceCost(PricingBook.priceFor(tokenizerId))`), only when the user has set an
+  (`Till.take(usage, PricingBook.priceFor(tokenizerId))`), only when the user has set an
   explicit price for that model (`PricingBook.isExplicit`) - the engine's conservative fallback is
   a placeholder, not a quote, so it does not count as known;
 - no explicit price, or no provider usage reported -> `Unknown`.
@@ -151,8 +151,8 @@ from `CurrencyPref`; no exchange rates, ever. Per step:
 Checked **before the next step starts** (same between-steps semantics as the token budget):
 spend >= cap stops with `budget:spend`; any `Unknown` cloud step while a cap is set stops with
 `cost unknown - cannot enforce the money budget`. Stated plainly in the editor and the summary: **a
-single step can overshoot the cap** (the check cannot interrupt a step in flight), and integer
-pricing truncates, so the figure can be up to one minor unit low per term. Spend is exact only when
+single step can overshoot the cap** (the check cannot interrupt a step in flight). Parts of a cent are
+carried from step to step by one `Till`, so a run's figure is at most one minor unit low however many steps it had. Spend is exact only when
 provider usage and the user's rate are exact; the summary says "from provider usage x your rates" and
 flags anything estimated. A budget set with no way to price (no resolver wired) treats cloud-capable
 steps as Unknown. Tool/HTTP steps cost zero money and zero tokens but still count as steps.

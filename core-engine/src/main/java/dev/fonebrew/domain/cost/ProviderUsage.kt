@@ -21,27 +21,12 @@ data class UsageReport(val inputTokens: Long, val outputTokens: Long) {
         LlmAdvice.cost(
             tokensIn = inputTokens,
             tokensOut = outputTokens,
-            moneyPer1kIn = pricing.centsPer1kInput,
-            moneyPer1kOut = pricing.centsPer1kOutput,
+            pricing = pricing,
             readingMinutes = readingMinutes,
         )
 
     companion object {
         val ZERO = UsageReport(0, 0)
-    }
-}
-
-/**
- * Per-1k-token price, in the minor currency unit. **Not** a baked-in authoritative price
- * table — provider prices change and are the user's to set (sovereignty: don't invent the
- * numbers). [CONSERVATIVE_DEFAULT] is a clearly-labelled placeholder, not a quote.
- */
-data class UsagePricing(val centsPer1kInput: Long, val centsPer1kOutput: Long) {
-    companion object {
-        /** A rough stand-in until the user sets real per-model prices. */
-        val CONSERVATIVE_DEFAULT = UsagePricing(centsPer1kInput = 1, centsPer1kOutput = 3)
-        /** On-device: no money changes hands (time/energy is the real cost, not money). */
-        val ON_DEVICE = UsagePricing(0, 0)
     }
 }
 

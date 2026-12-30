@@ -3,6 +3,7 @@ package dev.fonebrew.domain.backup
 
 import dev.fonebrew.domain.cost.ChatLimit
 import dev.fonebrew.domain.cost.CurrencyPref
+import dev.fonebrew.domain.cost.MoneyText
 import dev.fonebrew.domain.cost.PricingBook
 import dev.fonebrew.domain.cost.PricingCodec
 import dev.fonebrew.domain.curation.CompactionDirective
@@ -100,7 +101,8 @@ data class CopyMore(
                 countsMoney || fresh -> prices
                 else -> here.prices
             },
-            spending = if (!money) emptyList() else spending.new(here.spending) { it },
+            // What a use cost can read differently here, if the currency changed since. It is the same use all the same.
+            spending = if (!money) emptyList() else spending.new(here.spending) { it.copy(estCostMinor = 0, estimated = false) },
             schedules = schedules.filter { it.loopId in loops }.new(here.schedules) { it.loopId }.map { it.copy(on = false, handled = now, startedAt = 0, lastAt = 0, outcome = CAME_BACK, went = true, spendLimitMinor = it.spendLimitMinor.takeIf { money }) },
             settings = if (fresh) settings else emptyMap(),
         )
@@ -134,6 +136,7 @@ data class CopyMore(
         .put("branchNotes", obj(branchNotes) { JSONObject().put("text", it.text).put("leaf", it.leafId).put("by", it.by ?: NONE) })
         .put("tags", obj(tags) { JSONArray(it) }).put("tidied", obj(tidied) { it }).put("opened", obj(opened) { it })
         .put("chatLimits", obj(chatLimits) { it.encode() }).put("limitForEach", limitForEach?.encode() ?: NONE)
+        .put(OWN_UNITS, true)
         .put("currency", prices.currency).put("prices", if (prices.untouched) NONE else JSONObject(PricingCodec.encode(prices.book)))
         .put("spending", arr(spending) { o ->
             o.put("at", timestampMillis).put("project", projectId ?: NONE).put("chat", chatId).put("message", nodeId).put("model", model).put("provider", provider)
@@ -149,10 +152,16 @@ data class CopyMore(
     companion object {
         const val CAME_BACK = "It came back from a copy. Switch it on if it should run on this phone."
         private val NONE = JSONObject.NULL
+        /** Says that limits are in the currency's own smallest unit. Copies from before December 2026 have two decimals for every currency. */
+        private const val OWN_UNITS = "limitsInOwnUnits"
 
         /** Reads what this version wrote and what a later one added to. A damaged item is passed over, and so is one this version doesn't know. */
         fun fromJson(json: String): CopyMore {
             val o = JSONObject(json)
+            val currency = CurrencyPref.normalize(o.optString("currency"))
+            val asKept = o.optBoolean(OWN_UNITS) || MoneyText.digits(currency) == 2
+            fun limit(kept: Long) = if (asKept) kept else MoneyText.fromTwoDecimals(kept, currency)
+            fun ChatLimit.read() = costMinor?.let { copy(costMinor = limit(it)) } ?: this
             return CopyMore(
                 ratings = o.list("ratings") { Verdict(it.getString("message"), it.getInt("grade"), it.optLong("at")) },
                 marks = o.list("marks") { MessageBookmark(it.getString("id"), MessageRef(it.getString("message"), if (it.isNull("block")) null else it.getInt("block")), enumValueOf(it.getString("kind")), it.text("note"), it.text("label"), it.optLong("at")) },
@@ -174,9 +183,9 @@ data class CopyMore(
                 tags = o.map("tags") { m, k -> m.getJSONArray(k).strings() }.filterValues { it.isNotEmpty() },
                 tidied = o.map("tidied") { m, k -> m.getLong(k) },
                 opened = o.map("opened") { m, k -> m.getInt(k) },
-                chatLimits = o.map("chatLimits") { m, k -> ChatLimit.decode(m.getString(k))!! },
-                limitForEach = ChatLimit.decode(o.text("limitForEach"))?.takeIf { it.isSet },
-                prices = CopiedPrices(CurrencyPref.normalize(o.optString("currency")), o.optJSONObject("prices")?.let { p -> runCatching { PricingCodec.decode(p.toString()) }.getOrNull() } ?: PricingBook()),
+                chatLimits = o.map("chatLimits") { m, k -> ChatLimit.decode(m.getString(k))!!.read() },
+                limitForEach = ChatLimit.decode(o.text("limitForEach"))?.read()?.takeIf { it.isSet },
+                prices = CopiedPrices(currency, o.optJSONObject("prices")?.let { p -> runCatching { PricingCodec.decode(p.toString()) }.getOrNull() } ?: PricingBook()),
                 spending = o.list("spending") {
                     LedgerEntry(
                         it.getLong("at"), it.text("project"), it.getString("chat"), it.getString("message"), it.getString("model"), it.getString("provider"),
@@ -189,7 +198,7 @@ data class CopyMore(
                     require(hour in 0..23 && minute in 0..59)
                     LoopTiming(
                         it.getString("loop"), it.optString("name"), enumValueOf(it.getString("every")), hour, minute, it.getLong("from"), on = false,
-                        params = it.map("params") { m, k -> m.getString(k) }, spendLimitMinor = if (it.isNull("spend")) null else it.getLong("spend"),
+                        params = it.map("params") { m, k -> m.getString(k) }, spendLimitMinor = if (it.isNull("spend")) null else limit(it.getLong("spend")),
                     )
                 },
                 settings = o.map("settings") { m, k -> m.getString(k) },

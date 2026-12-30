@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.core_engine.R
+import dev.fonebrew.domain.service.ForegroundHold
 import dev.fonebrew.domain.terminal.ForegroundServiceController
 import dev.fonebrew.domain.terminal.ServiceKeeper
 import kotlinx.coroutines.CoroutineScope
@@ -42,14 +43,15 @@ class TerminalSessionService : Service() {
         val holder = (application as FonebrewApp).container.terminalSession
         if (intent?.action == ServiceKeeper.ACTION_CLOSE_ALL) {
             holder.sessions.closeAll()
-            stopSelfSafely()
+            stopSelfSafely(startId)
             return START_NOT_STICKY
         }
         ensureChannel()
         val promoted = runCatching {
             startForeground(NOTIF_ID, notification(holder.sessions.liveCount.value), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         }.isSuccess
-        if (!promoted) { stopSelfSafely(); return START_NOT_STICKY }
+        // Also when the last session closed before Android got here, such as an SSH server that wasn't there.
+        if (hold.shown() || !promoted) { stopSelfSafely(startId); return START_NOT_STICKY }
         watcher?.cancel()
         watcher = scope.launch {
             holder.sessions.liveCount.collect { n ->
@@ -66,9 +68,9 @@ class TerminalSessionService : Service() {
         super.onDestroy()
     }
 
-    private fun stopSelfSafely() {
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+    /** Does nothing when a newer start waits, which then keeps the service. */
+    private fun stopSelfSafely(startId: Int) {
+        if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
     private fun notification(live: Int): Notification {
@@ -96,6 +98,7 @@ class TerminalSessionService : Service() {
     companion object {
         private const val CHANNEL_ID = "fonebrew.terminal"
         private const val NOTIF_ID = 1004
+        internal val hold = ForegroundHold()
     }
 }
 
@@ -109,12 +112,16 @@ class TerminalServiceController(private val context: Context) : ForegroundServic
 
     override fun start() {
         if (!declared) return
-        runCatching { context.startForegroundService(Intent(context, TerminalSessionService::class.java)) }
-            .onFailure { android.util.Log.w("Fonebrew", "terminal service start refused; running without it") }
+        TerminalSessionService.hold.start(WHO) {
+            runCatching { context.startForegroundService(Intent(context, TerminalSessionService::class.java)) != null }
+                .onFailure { android.util.Log.w("Fonebrew", "terminal service start refused; running without it") }.getOrDefault(false)
+        }
     }
 
     override fun stop() {
         if (!declared) return
-        runCatching { context.stopService(Intent(context, TerminalSessionService::class.java)) }
+        TerminalSessionService.hold.stop(WHO) { runCatching { context.stopService(Intent(context, TerminalSessionService::class.java)) } }
     }
+
+    private companion object { const val WHO = "terminal" }
 }

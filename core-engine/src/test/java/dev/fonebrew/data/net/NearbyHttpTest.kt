@@ -52,6 +52,13 @@ class NearbyHttpTest {
         assertTrue(seen.isEmpty())
     }
 
+    @Test fun `a bare name is used when it leads to this network, and never when it leads out`() = server({ HttpResp(200, body = "hi".toByteArray()) }) { port, seen ->
+        get(NearbyHttp.client("http://nas:$port/v1", base) { here }, "http://nas:$port/v1").use { assertEquals("hi", it.body!!.string()) }
+        assertEquals(1, seen.size)
+        assertThrows(IOException::class.java) { get(NearbyHttp.client("http://nas:$port/v1", base) { outThere }, "http://nas:$port/v1") }
+        assertEquals(1, seen.size)
+    }
+
     @Test fun `it is for one server, and is not led elsewhere`() = server({ HttpResp.redirect("http://other.local/", 307) }) { port, seen ->
         val c = NearbyHttp.client("http://desk.local:$port/v1", base) { here }
         for (u in listOf("http://other.local:$port/", "http://example.com:$port/", "http://desk.local:${port + 1}/", "https://desk.local:$port/", "http://localhost:$port/")) assertThrows(u, IOException::class.java) { get(c, u) }

@@ -53,7 +53,7 @@ class UsageAccumulatorTest {
     @Test fun `captured usage prices into advice cost`() {
         val acc = UsageAccumulator()
         acc.merge(ProviderUsage.fromOpenAi("""{"usage":{"prompt_tokens":1000,"completion_tokens":1000}}"""))
-        val cost = acc.current.toAdviceCost(UsagePricing(centsPer1kInput = 2, centsPer1kOutput = 6))
+        val cost = acc.current.toAdviceCost(UsagePricing.perThousand(2, 6))
         // 1k in @2 + 1k out @6 = 8 minor units
         assertEquals(8, cost.moneyMinor)
         assertEquals(2000, cost.tokens)

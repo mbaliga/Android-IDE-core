@@ -232,7 +232,6 @@ private fun LocalModels(kind: String) {
                 viewModel(factory = dev.fonebrew.ui.ImagesViewModel.Factory)
             ImageOnDeviceShelf(
                 downloads = container.downloadCenter,
-                onCustomUrl = { imagesVm.downloadSdModel(it) },
                 imagesViewModel = imagesVm,
             )
         }
@@ -241,7 +240,6 @@ private fun LocalModels(kind: String) {
                 viewModel(factory = dev.fonebrew.ui.ModelsViewModel.Factory)
             ChatOnDeviceShelf(
                 downloads = container.downloadCenter,
-                onCustomUrl = { modelsVm.downloadCustom(it) },
                 modelsViewModel = modelsVm,
             )
         }
@@ -583,7 +581,7 @@ private fun TextSettings(viewModel: SettingsViewModel) {
  * prices against — so a rate set here is guaranteed to be the rate that turn actually gets
  * charged, never a parallel number that silently drifts from what
  * [dev.fonebrew.domain.cost.PricingBook.priceFor] resolves at generation time. Plus one
- * fallback-rate row (used for any priced-elsewhere model with no row of its own) and a
+ * fallback-price row (used for any priced-elsewhere model with no row of its own) and a
  * display-currency preference — a plain ISO-4217 code; this never fetches an exchange rate
  * (binding rule 1). Also hosts the **"Per-turn cost in chat"** toggle (Lane G / owner ruling
  * 2026-09-06, item G G1-MODIFIED) — same region, since it governs how the currency/rates below
@@ -602,8 +600,8 @@ private fun ProviderPricingSection(viewModel: SettingsViewModel, providers: List
 
     SettingsSection(
         "What it costs",
-        info = "Fonebrew never looks up a price. Enter your provider's own rate for 1,000 tokens, in the smallest unit " +
-            "of your currency (cents for USD), and every figure in the app is worked out from the number you typed.",
+        info = "Fonebrew never looks up a price. Enter what your provider charges for a million tokens, the way its price page " +
+            "lists it, such as 3 and 15. Every figure in the app is worked out from what you typed. Without a price, a spending limit can't be kept.",
     ) {
         // Lane G / owner ruling 2026-09-06 (open-ux-decisions.md item G, G1-MODIFIED): the per-turn
         // line exists only behind this intentional, default-OFF toggle.
@@ -615,155 +613,106 @@ private fun ProviderPricingSection(viewModel: SettingsViewModel, providers: List
         )
     }
 
-    var currencyDraft by remember(currencyCode) { mutableStateOf(currencyCode) }
-    val currencyPlausible = dev.fonebrew.domain.cost.CurrencyPref.isValid(currencyDraft)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DesktopHyleField(
-            value = currencyDraft,
-            onValueChange = { currencyDraft = it.take(3) },
-            label = "Currency code",
-            isError = currencyDraft.isNotBlank() && !currencyPlausible,
-            supportingText = if (currencyDraft.isNotBlank() && !currencyPlausible) "Not a recognised code" else null,
-            modifier = Modifier.width(180.dp),
-        )
-        HylePill(
-            "Set",
-            onClick = { viewModel.setDisplayCurrency(currencyDraft) },
-            enabled = currencyPlausible,
-        )
-    }
-    SettingsNote("Costs are labelled $currencyCode. Changing it doesn't convert the rates below.")
+    CurrencyChoice(currencyCode)
 
     val rows = dev.fonebrew.ui.state.PricingFormPresenter.rows(
         book,
         providers.map { "cloud:${it.model}" to "${it.displayName} · ${it.model}" },
     )
+    SettingsNote("Prices are in $currencyCode for a million tokens. Input is what you send, output is what it answers.")
     rows.forEach { row ->
-        PricingRowEditor(
-            row = row,
+        val own = row.origin == dev.fonebrew.ui.state.PriceOrigin.EXPLICIT
+        PriceEditor(
+            title = row.label, from = if (row.asksIfFree) "Is it free?" else priceOriginBadge(row.origin),
+            price = row.pricing.takeIf { own }, currency = currencyCode,
             onSave = { pricing -> viewModel.setModelPrice(row.tokenizerId, pricing) },
-            onClear = { viewModel.clearModelPrice(row.tokenizerId) },
+            onClear = { viewModel.clearModelPrice(row.tokenizerId) }.takeIf { own },
         )
     }
 
     Text("Any other cloud model", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-    val fallbackIsPlaceholder = book.fallback == UsagePricing.CONSERVATIVE_DEFAULT
-    FallbackPricingEditor(
-        pricing = book.fallback,
-        isPlaceholder = fallbackIsPlaceholder,
-        onSave = { pricing -> viewModel.setFallbackPrice(pricing) },
+    val guess = book.fallback == UsagePricing.CONSERVATIVE_DEFAULT
+    PriceEditor(
+        title = "Its price", from = if (guess) "A guess. Set your own" else "Set by you",
+        price = book.fallback, currency = currencyCode, onSave = viewModel::setFallbackPrice,
+        onClear = { viewModel.setFallbackPrice(UsagePricing.CONSERVATIVE_DEFAULT) }.takeIf { !guess },
     )
+}
+
+/** The currency every amount is typed and shown in. Changing it takes off what was typed in the old one, so it asks first. */
+@Composable
+private fun CurrencyChoice(currencyCode: String) {
+    val money = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.moneySettings
+    var draft by remember(currencyCode) { mutableStateOf(currencyCode) }
+    var asking by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val known = dev.fonebrew.domain.cost.CurrencyPref.isValid(draft)
+    val to = draft.trim().uppercase(java.util.Locale.ROOT)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DesktopHyleField(
+            value = draft,
+            onValueChange = { draft = it.take(3) },
+            label = "Currency code",
+            isError = draft.isNotBlank() && !known,
+            supportingText = if (draft.isNotBlank() && !known) "Not a recognised code" else null,
+            modifier = Modifier.width(180.dp),
+        )
+        HylePill("Set", onClick = { asking = to to money.atStake().words(to) }, enabled = known && to != currencyCode)
+    }
+    asking?.let { (code, words) ->
+        dev.fonebrew.ui.develop.AskSheet("Change to $code?", words, "Change to $code", { asking = null; money.changeCurrency(code) }, { asking = null })
+    }
 }
 
 /** Where a price comes from, in words. */
 private fun priceOriginBadge(origin: dev.fonebrew.ui.state.PriceOrigin): String = when (origin) {
     dev.fonebrew.ui.state.PriceOrigin.EXPLICIT -> "Set by you"
-    dev.fonebrew.ui.state.PriceOrigin.CUSTOM_FALLBACK -> "Your price for any other"
-    dev.fonebrew.ui.state.PriceOrigin.DEFAULT_PLACEHOLDER -> "A guess. Set your own"
+    dev.fonebrew.ui.state.PriceOrigin.CUSTOM_FALLBACK -> "No price. Counted as any other"
+    dev.fonebrew.ui.state.PriceOrigin.DEFAULT_PLACEHOLDER -> "No price yet"
 }
 
-/** One editable [dev.fonebrew.ui.state.PricingRow]: input/output per-1k rate fields, a Save
- *  (disabled until both parse), and — only when [PricingRow.origin] is EXPLICIT — a Clear that
- *  drops back to the fallback. */
+/** One model's two prices for a million tokens, or that it is free. [price] is null while none is set, and
+ *  then the fields are empty: a guess is never shown as if it had been typed. */
 @Composable
-private fun PricingRowEditor(
-    row: dev.fonebrew.ui.state.PricingRow,
+private fun PriceEditor(
+    title: String,
+    from: String,
+    price: UsagePricing?,
+    currency: String,
     onSave: (UsagePricing) -> Unit,
-    onClear: () -> Unit,
+    onClear: (() -> Unit)?,
 ) {
-    var inputDraft by remember(row.tokenizerId) { mutableStateOf(row.pricing.centsPer1kInput.toString()) }
-    var outputDraft by remember(row.tokenizerId) { mutableStateOf(row.pricing.centsPer1kOutput.toString()) }
-    val inputField = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(inputDraft)
-    val outputField = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(outputDraft)
-    val parsed = dev.fonebrew.ui.state.PricingFormPresenter.parsePricing(inputDraft, outputDraft)
+    val form = dev.fonebrew.ui.state.PricingFormPresenter
+    var input by remember(price, currency) { mutableStateOf(form.draft(price?.input, currency)) }
+    var output by remember(price, currency) { mutableStateOf(form.draft(price?.output, currency)) }
+    var free by remember(price, currency) { mutableStateOf(price?.saidFree == true) }
+    val parsed = form.parsePricing(input, output, free, currency)
 
     HylePanel(modifier = Modifier.padding(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(row.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(
-                priceOriginBadge(row.origin),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(from, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DesktopHyleField(
-                value = inputDraft,
-                onValueChange = { inputDraft = it },
-                label = "In, for 1,000",
-                isError = inputField.error != null,
-                supportingText = inputField.error,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
-            DesktopHyleField(
-                value = outputDraft,
-                onValueChange = { outputDraft = it },
-                label = "Out, for 1,000",
-                isError = outputField.error != null,
-                supportingText = outputField.error,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
+        if (!free) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PriceField(input, { input = it }, "Input, per million", currency, Modifier.weight(1f))
+            PriceField(output, { output = it }, "Output, per million", currency, Modifier.weight(1f))
         }
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HylePill("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null)
-            if (row.origin == dev.fonebrew.ui.state.PriceOrigin.EXPLICIT) {
-                HylePill("Clear", onClear, tone = HylePillTone.TEXT)
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.asystemofcells.hyle.cells.HyleChoicePill(free, { free = !free }, "Free")
+            HylePill("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null && parsed != price)
+            onClear?.let { HylePill("Clear", it, tone = HylePillTone.TEXT) }
         }
     }
 }
 
-/** The fallback rate's own editor — same shape as [PricingRowEditor] but with no Clear (there
- *  is always a fallback; [UsagePricing.CONSERVATIVE_DEFAULT] is what "cleared" looks like). */
 @Composable
-private fun FallbackPricingEditor(
-    pricing: UsagePricing,
-    isPlaceholder: Boolean,
-    onSave: (UsagePricing) -> Unit,
-) {
-    var inputDraft by remember { mutableStateOf(pricing.centsPer1kInput.toString()) }
-    var outputDraft by remember { mutableStateOf(pricing.centsPer1kOutput.toString()) }
-    val inputField = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(inputDraft)
-    val outputField = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(outputDraft)
-    val parsed = dev.fonebrew.ui.state.PricingFormPresenter.parsePricing(inputDraft, outputDraft)
-
-    HylePanel {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Its price", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text(
-                if (isPlaceholder) "A guess. Set your own" else "Set by you",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DesktopHyleField(
-                value = inputDraft,
-                onValueChange = { inputDraft = it },
-                label = "In, for 1,000",
-                isError = inputField.error != null,
-                supportingText = inputField.error,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
-            DesktopHyleField(
-                value = outputDraft,
-                onValueChange = { outputDraft = it },
-                label = "Out, for 1,000",
-                isError = outputField.error != null,
-                supportingText = outputField.error,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        HylePill("Save", onClick = { parsed?.let(onSave) }, enabled = parsed != null)
-    }
+private fun PriceField(value: String, onValue: (String) -> Unit, label: String, currency: String, modifier: Modifier) {
+    val wrong = dev.fonebrew.ui.state.PricingFormPresenter.parseRate(value, currency).error
+    DesktopHyleField(
+        value = value, onValueChange = onValue, label = label, isError = wrong != null, supportingText = wrong,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = modifier,
+    )
 }
 
 @Composable

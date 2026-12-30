@@ -87,7 +87,7 @@ class GraphRunLedgerTest {
 
     @Test fun `on-device step never carries a cost even when the model would otherwise price`() {
         nextId = 0
-        val book = PricingBook().with("cloud:qwen", UsagePricing(centsPer1kInput = 100, centsPer1kOutput = 200))
+        val book = PricingBook().with("cloud:qwen", UsagePricing.perThousand(100, 200))
         val entries = GraphRunLedger.toEntries(
             result(), treeNodes(), "loop-7", "run-1", null, 5000L,
             pricingBook = book,
@@ -99,7 +99,7 @@ class GraphRunLedgerTest {
 
     @Test fun `cloud step prices through the same PricingBook path a chat turn uses`() {
         nextId = 0
-        val book = PricingBook().with("cloud:claude-x", UsagePricing(centsPer1kInput = 300, centsPer1kOutput = 1500))
+        val book = PricingBook().with("cloud:claude-x", UsagePricing.perThousand(300, 1500))
         val entries = GraphRunLedger.toEntries(
             result(), treeNodes(), "loop-7", "run-1", null, 5000L,
             pricingBook = book,
@@ -130,7 +130,7 @@ class GraphRunLedgerTest {
         // would for an id with no per-node override. Previously this resolved to null and the
         // step was silently priced as UsagePricing.ON_DEVICE despite being real cloud usage.
         nextId = 0
-        val book = PricingBook().withFallback(UsagePricing(centsPer1kInput = 300, centsPer1kOutput = 1500))
+        val book = PricingBook().withFallback(UsagePricing.perThousand(300, 1500))
         val entries = GraphRunLedger.toEntries(
             nullModelResult(), nullModelTreeNodes(), "loop-7", "run-1", null, 5000L,
             pricingBook = book,
@@ -148,7 +148,7 @@ class GraphRunLedgerTest {
         // itself doesn't resolve to a cloud tokenizer id, PricingBook.priceFor honestly treats it
         // as on-device (never invents a price) even though this step's tier is CLOUD.
         nextId = 0
-        val book = PricingBook().withFallback(UsagePricing(centsPer1kInput = 300, centsPer1kOutput = 1500))
+        val book = PricingBook().withFallback(UsagePricing.perThousand(300, 1500))
         val entries = GraphRunLedger.toEntries(
             nullModelResult(), nullModelTreeNodes(), "loop-7", "run-1", null, 5000L,
             pricingBook = book,
@@ -217,7 +217,7 @@ class GraphRunLedgerTest {
             now = 1000L, idGen = { "n${nextId++}" },
         )
         nextId = 0
-        val book = PricingBook().with("cloud:claude-x", UsagePricing(centsPer1kInput = 300, centsPer1kOutput = 1500))
+        val book = PricingBook().with("cloud:claude-x", UsagePricing.perThousand(300, 1500))
         val entries = GraphRunLedger.toEntries(
             result, nodes, loopId = "loop-9", runId = runId, projectId = null, timestampMillis = 5000L,
             pricingBook = book,

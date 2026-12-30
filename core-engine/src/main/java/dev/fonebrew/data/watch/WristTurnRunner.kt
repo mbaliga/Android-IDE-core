@@ -5,6 +5,7 @@ import dev.fonebrew.domain.GeneratedToken
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.SamplingParams
+import dev.fonebrew.domain.cost.Till
 import dev.fonebrew.domain.cost.UsagePricing
 import dev.fonebrew.domain.ledger.LedgerCapture
 import dev.fonebrew.domain.ledger.LedgerEntry
@@ -83,6 +84,8 @@ class WristTurnRunner(
     private val appendLedger: suspend (LedgerEntry) -> Unit,
     private val onUserNode: suspend (MessageNode) -> Unit = {},
     private val priceFor: (tokenizerId: String) -> UsagePricing = { UsagePricing.ON_DEVICE },
+    /** The till a chat is priced through, so that several small answers add up. */
+    private val tillFor: (chatId: String) -> Till = { Till() },
     private val recordFreeTier: (providerId: String, inputTokens: Long, outputTokens: Long) -> Unit = { _, _, _ -> },
     private val projectOf: (chatId: String) -> String? = { null },
     private val kv: KvSnapshots? = null,
@@ -90,8 +93,6 @@ class WristTurnRunner(
     private val clock: () -> Long = System::currentTimeMillis,
     private val idGen: () -> String = { UUID.randomUUID().toString() },
 ) : WristTurns {
-    private val till = dev.fonebrew.domain.cost.Till()
-
     override suspend fun run(prompt: String, emit: suspend (WristTurnEvent) -> Unit) {
         val ready = when (val resolution = resolver.resolve()) {
             is EngineResolution.Unavailable -> {
@@ -188,11 +189,12 @@ class WristTurnRunner(
             val cloudUsage = cloudEngine?.lastUsage?.takeIf { it.totalTokens > 0 }
             val costMinor: Long? = cloudUsage?.let { reported ->
                 spec.providerId?.let { recordFreeTier(it, reported.inputTokens, reported.outputTokens) }
-                till.take(reported, priceFor(engine.tokenizerId))
+                tillFor(fullPath.firstOrNull()?.id ?: userNode.id).take(reported, priceFor(engine.tokenizerId))
             }
             val costMeta = if (cloudUsage != null) {
                 mapOf(
                     "costMinor" to costMinor.toString(),
+                    dev.fonebrew.ui.state.TurnCostMetadata.EXACT_KEY to priceFor(engine.tokenizerId).millionthsFor(cloudUsage).toString(),
                     "tokensIn" to cloudUsage.inputTokens.toString(),
                     "tokensOut" to cloudUsage.outputTokens.toString(),
                 )

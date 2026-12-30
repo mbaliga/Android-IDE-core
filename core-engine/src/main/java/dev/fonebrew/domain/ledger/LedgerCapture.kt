@@ -63,7 +63,7 @@ object LedgerCapture {
      *
      * [estCostMinor] is priced by the **caller** — [dev.fonebrew.domain.loop.GraphRunLedger],
      * which runs a cloud step's tokens through the same `PricingBook` path a chat turn uses
-     * (`ChatViewModel`'s `usage.toAdviceCost(pricingStore.book.value.priceFor(...))` pattern) —
+     * (`ChatViewModel`'s `till.take(usage, pricingStore.book.value.priceFor(...))` pattern) —
      * this builder just records whatever it's handed, floored to 0 like every other figure
      * here. It defaults to 0 so an on-device step (never priced) or a caller that hasn't wired
      * pricing yet still gets the honest "no money changed hands" record, never an invented one.

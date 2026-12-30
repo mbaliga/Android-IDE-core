@@ -1,6 +1,7 @@
 package dev.fonebrew.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,11 +18,13 @@ import dev.fonebrew.data.LocalModelStore
 import dev.fonebrew.data.ModelCatalogStore
 import dev.fonebrew.data.ModelCatalogUpdater
 import dev.fonebrew.data.ModelDownloader
+import dev.fonebrew.data.PickedModels
 import dev.fonebrew.domain.catalog.CatalogModel
 import dev.fonebrew.domain.catalog.ModelCatalogMapper
 import dev.fonebrew.domain.device.DeviceSpec
 import dev.fonebrew.domain.device.FitResult
 import dev.fonebrew.domain.device.ModelFit
+import dev.fonebrew.domain.model.OwnModel
 import dev.fonebrew.flavor.InvocationFeatures
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -61,21 +64,21 @@ class ModelsViewModel(
 
     fun fit(sizeBytes: Long): FitResult = ModelFit.check(sizeBytes, device)
 
-    fun download(id: String, url: String, fileName: String) =
-        center.enqueue(id, url, fileName, downloader)
+    fun download(id: String, url: String, fileName: String, sizeBytes: Long? = null) =
+        center.enqueue(id, url, fileName, downloader, sizeBytes)
 
     /** No-op when the catalog has no verified mirror for this model yet (null downloadUrl) —
      *  the UI gates the download action on that, per the catalog's own honesty rule. */
     fun downloadCatalog(model: CatalogModel) {
         val url = model.downloadUrl ?: return
-        download(model.id, url, model.fileName)
+        download(model.id, url, model.fileName, model.sizeBytes)
     }
 
-    fun downloadCustom(url: String) {
-        val name = url.substringAfterLast('/').ifBlank { "model.gguf" }
-            .let { if (it.endsWith(".gguf")) it else "$it.gguf" }
-        download("custom:$name", url, name)
-    }
+    fun downloadCustom(at: OwnModel.Address.Found) = download(OWN + at.fileName, at.url, at.fileName)
+
+    /** Brings in a file the person picked. Returns why it can't be, or null when it is on its way. */
+    suspend fun bringFile(uri: Uri): String? =
+        PickedModels.bring(getApplication<Application>(), uri, OWN, center, downloader, downloaded.value.map { it.name })
 
     fun retry(id: String) = center.retry(id)
 
@@ -95,6 +98,9 @@ class ModelsViewModel(
         ModelCatalogMapper.chatModels(catalogStore.catalog(), InvocationFeatures.CATALOG_POLICY_SAFE_ONLY)
 
     companion object {
+        /** What the id of a model of one's own begins with, downloaded or copied. */
+        const val OWN = "custom:"
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as FonebrewApp

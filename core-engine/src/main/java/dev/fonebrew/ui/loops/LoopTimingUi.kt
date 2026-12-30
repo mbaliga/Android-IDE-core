@@ -45,7 +45,7 @@ import dev.fonebrew.domain.loop.LoopTools
 import dev.fonebrew.domain.loop.RunCommandTool
 import dev.fonebrew.domain.loop.RunPlan
 import dev.fonebrew.ui.chat.ChatSheet
-import dev.fonebrew.ui.develop.MoneyText
+import dev.fonebrew.domain.cost.MoneyText
 import dev.fonebrew.ui.rooms.OverRoomPage
 import dev.fonebrew.ui.rooms.SettingsChoice
 import dev.fonebrew.ui.rooms.SettingsLink
@@ -77,7 +77,7 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
     var day by remember { mutableStateOf(before?.let { nearest(LocalDate.ofEpochDay(it.from), today) } ?: today) }
     var time by remember { mutableStateOf(before?.let { "%02d:%02d".format(Locale.ENGLISH, it.hour, it.minute) } ?: "08:00") }
     var values by remember { mutableStateOf(before?.params.orEmpty()) }
-    var limit by remember { mutableStateOf(MoneyText.of(before?.spendLimitMinor)) }
+    var limit by remember { mutableStateOf(MoneyText.of(before?.spendLimitMinor, currency)) }
 
     ChatSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -94,7 +94,7 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
             val now = System.currentTimeMillis()
             val made = LoopTiming(
                 loop.id, loop.name, every, at?.first ?: 0, at?.second ?: 0, (if (every == LoopEvery.ONCE || every == LoopEvery.WEEK) day else today).toEpochDay(),
-                params = values.filterKeys { it in keys }, spendLimitMinor = MoneyText.toMinor(limit).takeIf { cloud.isNotEmpty() },
+                params = values.filterKeys { it in keys }, spendLimitMinor = MoneyText.toMinor(limit, currency).takeIf { cloud.isNotEmpty() },
             )
             // A yes to an address is asked for on the way. One to a command is settled here, so no turn is spent on a run that would stop at it.
             val asks = RunPlan.of(graph, LoopTools.describeOnly, made.params).toolUses.filter { it.toolId != RunCommandTool.ID }
@@ -120,7 +120,7 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
                 SettingsNote("☁ ${cloud.joinToString(", ") { it.displayName }} will get what its steps read, each time.")
                 HyleField(
                     limit, { limit = it }, label = "Most each run may spend ($currency)", modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), error = MoneyText.problem(limit, currency),
                 )
                 if (!priced) SettingsNote("This model has no price yet, so a limit can't be kept and the run would stop. Set one in Settings, Models.")
             }

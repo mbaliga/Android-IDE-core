@@ -38,7 +38,7 @@ fun runningLine(downloads: Collection<DownloadCenter.State>, jobs: List<Backgrou
     val live = downloads.filter { it.running }
     val stopped = downloads.filter { !it.running }
     return when {
-        live.size == 1 && runningJobs.isEmpty() -> "Downloading, ${(live.first().progress.fraction * 100).toInt()}%"
+        live.size == 1 && runningJobs.isEmpty() -> "${if (live.first().request.picked != null) "Copying" else "Downloading"}, ${(live.first().progress.fraction * 100).toInt()}%"
         live.isEmpty() && runningJobs.size == 1 -> runningJobs.first().label
         live.size + runningJobs.size > 1 -> "${live.size + runningJobs.size} things running"
         stopped.any { it.failed } -> "A download stopped"

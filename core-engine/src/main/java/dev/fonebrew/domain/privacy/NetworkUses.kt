@@ -74,9 +74,9 @@ object NetworkUses {
         ),
         NetworkUse(
             "model-download", "A model downloads",
-            "You tap Download or Resume.",
+            "You tap Download or Resume. On a connection that counts how much you use, Fonebrew says how big it is and asks first.",
             "The address shown for that model, mostly huggingface.co and the file servers it points to, or an address you typed.",
-            "The name of the file. Nothing about you.",
+            "The name of the file, and when a download goes on, where it stopped and which version of the file that was. Nothing about you.",
             Reach.INTERNET,
         ),
         NetworkUse(

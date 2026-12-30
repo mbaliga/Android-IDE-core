@@ -93,7 +93,7 @@ class SemanticSettingsViewModel(app: Application, private val container: dev.fon
     fun download(entryId: String) {
         val e = EmbeddingModelCatalog.entries.firstOrNull { it.id == entryId } ?: return
         models.expectVerification(e.fileName, e.sha256)
-        container.downloadCenter.enqueue(DL_PREFIX + e.id, e.url, e.fileName, container.embeddingModelDownloader)
+        container.downloadCenter.enqueue(DL_PREFIX + e.id, e.url, e.fileName, container.embeddingModelDownloader, e.sizeBytes)
     }
 
     fun cancelDownload(entryId: String) = container.downloadCenter.cancel(DL_PREFIX + entryId)

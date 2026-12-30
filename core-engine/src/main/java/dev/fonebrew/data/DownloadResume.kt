@@ -10,12 +10,42 @@ import dev.fonebrew.domain.net.Trouble
 object DownloadResume {
 
     /** What to ask the server for, given how much of the file we already have. */
-    data class Plan(val rangeHeader: String?) {
+    data class Plan(
+        val rangeHeader: String?,
+        /** Sent as If-Range: the rest is wanted only of the very same file, and otherwise the whole new one. */
+        val ifRange: String? = null,
+        /** What is here came from another address, so it is no beginning of this file. */
+        val startOver: Boolean = false,
+    ) {
         val resuming: Boolean get() = rangeHeader != null
     }
 
-    fun plan(partBytes: Long): Plan =
-        if (partBytes > 0) Plan("bytes=$partBytes-") else Plan(null)
+    fun plan(partBytes: Long, from: Origin? = null, url: String? = null): Plan = when {
+        partBytes <= 0 -> Plan(null)
+        from != null && url != null && from.url != url -> Plan(null, startOver = true)
+        else -> Plan("bytes=$partBytes-", from?.mark)
+    }
+
+    /** Where a `.part` came from, kept beside it: its address, and the mark the server gave that version of the file. */
+    data class Origin(val url: String, val mark: String?) {
+        fun encode(): String = url + "\n" + mark.orEmpty()
+
+        companion object {
+            fun decode(kept: String): Origin? = kept.split('\n').takeIf { it.size == 2 && it[0].isNotEmpty() }?.let { Origin(it[0], it[1].ifEmpty { null }) }
+
+            /** The server's own name for this version. A weak one (W/) doesn't promise the same bytes, and the date stands in for it. */
+            fun mark(etag: String?, lastModified: String?): String? =
+                etag?.trim()?.takeIf { it.startsWith('"') } ?: lastModified?.trim()?.ifEmpty { null }
+        }
+    }
+
+    /** True when the server went on with a file that isn't the one [from] was the beginning of. Not every server looks at If-Range. */
+    fun changed(httpCode: Int, from: Origin?, etag: String?, lastModified: String?): Boolean {
+        if (httpCode != 206 && httpCode != 416) return false
+        val before = from?.mark ?: return false
+        val now = (if (before.startsWith('"')) etag else lastModified)?.trim()?.ifEmpty { null } ?: return false
+        return now != before && !now.startsWith("W/")
+    }
 
     /**
      * How to treat the server's answer.
@@ -40,9 +70,11 @@ object DownloadResume {
             val start = parseRangeStart(contentRange)
             if (start != null && start == partBytes) {
                 Outcome(startAt = partBytes)
-            } else {
-                // The server answered a different range than we hold — restart clean.
+            } else if (start == 0L || partBytes == 0L) {
                 Outcome(startAt = 0)
+            } else {
+                // Another part of the file than was asked for. Written down as the beginning it would be no file at all.
+                Outcome(startAt = 0, askAgain = true)
             }
         }
         httpCode == 200 -> Outcome(startAt = 0) // range ignored; full body follows

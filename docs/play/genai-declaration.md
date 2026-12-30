@@ -15,7 +15,7 @@ the user adds with their own key. None of those is on by default.
 **Play catalog**: official instruct releases only (Qwen 2.5/3 instruct,
 Gemma 3 IT, Llama 3.1 Instruct, Phi-4) — standard safety-tuned models. No
 policy-restricted fine-tunes are listed or marketed in the Play build.
-Users may import any GGUF by URL — user-supplied content, like any file the
+Users may import any GGUF by URL or from a file on the phone — user-supplied content, like any file the
 user loads into a viewer.
 
 **In-app reporting (policy requirement)**: the Play build has a "Report this

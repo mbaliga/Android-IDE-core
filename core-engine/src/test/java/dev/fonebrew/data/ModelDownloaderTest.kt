@@ -3,6 +3,7 @@ package dev.fonebrew.data
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -22,9 +23,10 @@ class ModelDownloaderTest {
     private val dir: File = Files.createTempDirectory("models").toFile()
     private val file = ByteArray(5_000) { (it % 251).toByte() }
     private val ranges = mutableListOf<String?>()
+    private val ifRanges = mutableListOf<String?>()
     private var answer: (HttpExchange, String?) -> Unit = ::likeAServer
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
-        createContext("/m") { x -> val r = x.requestHeaders.getFirst("Range"); ranges += r; answer(x, r); x.close() }
+        createContext("/m") { x -> val r = x.requestHeaders.getFirst("Range"); ranges += r; ifRanges += x.requestHeaders.getFirst("If-Range"); answer(x, r); x.close() }
         start()
     }
     private var saved = 0
@@ -85,5 +87,88 @@ class ModelDownloaderTest {
     @Test fun anAddressThatIsNotOneSaysSo() {
         val end = runBlocking { downloader.download("not an address", "m.gguf").toList() }.last()
         assertTrue(end.error!!, "address" in end.error!!); assertNull(dir.list()!!.firstOrNull())
+    }
+
+    /** Sends [now] marked [mark], and stops halfway the first time. */
+    private fun versions(now: () -> Pair<ByteArray, String>, looksAtIfRange: Boolean = true) {
+        var first = true
+        answer = { x, range ->
+            val (bytes, mark) = now()
+            x.responseHeaders.add("ETag", mark)
+            val same = !looksAtIfRange || x.requestHeaders.getFirst("If-Range")?.let { it == mark } ?: true
+            if (first) { first = false; x.sendResponseHeaders(200, bytes.size.toLong()); runCatching { x.responseBody.write(bytes, 0, 2_000); x.responseBody.flush() } }
+            else if (range != null && same) {
+                val from = range.removePrefix("bytes=").removeSuffix("-").toInt()
+                send(x, 206, bytes.copyOfRange(from, bytes.size), "Content-Range" to "bytes $from-${bytes.size - 1}/${bytes.size}")
+            } else send(x, 200, bytes)
+        }
+    }
+
+    @Test fun aBrokenDownloadGoesOnWhenTheFileIsStillTheSame() {
+        versions({ file to "\"v1\"" })
+        assertFalse(get().done)
+        val here = File(dir, "m.gguf.part").length()
+        assertTrue("some of it is kept", here in 1..2_000)
+        assertTrue(get().done)
+        assertArrayEquals(file, model.readBytes())
+        assertEquals(listOf(null, "bytes=$here-"), ranges); assertEquals(listOf(null, "\"v1\""), ifRanges)
+        assertEquals("nothing is left beside it", listOf("m.gguf"), dir.list()!!.toList())
+    }
+
+    @Test fun aFileThatChangedInTheMeantimeIsFetchedFromTheStart() {
+        for (looks in listOf(true, false)) {
+            val new = ByteArray(6_000) { 9 }
+            var now = file to "\"v1\""
+            versions({ now }, looks)
+            assertFalse(get().done)
+            now = new to "\"v2\""
+            assertTrue(get().done)
+            assertArrayEquals("If-Range looked at: $looks", new, model.readBytes())
+        }
+    }
+
+    @Test fun halfAFileFromAnotherAddressIsNotGoneOnWith() {
+        part(ByteArray(100) { 7 })
+        File(dir, "m.gguf.part.from").writeText(DownloadResume.Origin("https://elsewhere.org/m.gguf", null).encode())
+        assertTrue(get().done)
+        assertArrayEquals(file, model.readBytes()); assertEquals(listOf<String?>(null), ranges)
+    }
+
+    // ---- a file that is on this phone already -------------------------------------------------
+
+    private val gguf = "GGUF".toByteArray() + byteArrayOf(3, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0) + ByteArray(20_000_000) { it.toByte() }
+    private fun copy(size: Long = gguf.size.toLong(), open: () -> java.io.InputStream?) = runBlocking { downloader.copyIn(ModelDownloader.Picked(size, open), "own.gguf").toList() }
+    private val left get() = dir.list()!!.toList()
+
+    @Test fun aPickedFileIsCopiedInWhole() {
+        val seen = copy { gguf.inputStream() }
+        assertTrue(seen.last().done); assertTrue("it shows how far it is", seen.size > 2)
+        assertArrayEquals(gguf, File(dir, "own.gguf").readBytes()); assertEquals(listOf("own.gguf"), left); assertEquals(1, saved)
+        assertTrue("not saying how big it is is fine", copy(-1) { gguf.inputStream() }.last().done)
+    }
+
+    @Test fun nothingStaysOfACopyThatBreaksOff() {
+        val breaks = object : java.io.InputStream() {
+            private val from = gguf.inputStream(); private var n = 0
+            override fun read(): Int = from.read()
+            override fun read(b: ByteArray, off: Int, len: Int): Int { n += len; if (n > 9_000_000) throw java.io.IOException("gone"); return from.read(b, off, len) }
+        }
+        assertTrue("couldn't be read" in copy { breaks }.last().error!!); assertTrue(left.isEmpty())
+        assertTrue("couldn't be read" in copy { gguf.copyOf(5_000).inputStream() }.last().error!!); assertTrue(left.isEmpty())
+        assertTrue("couldn't be read" in copy { null }.last().error!!)
+        assertTrue("isn't a model file" in copy { ByteArray(500).inputStream() }.last().error!!)
+        assertTrue("free" in copy(Long.MAX_VALUE / 4) { gguf.inputStream() }.last().error!!)
+        assertTrue(left.isEmpty()); assertEquals(0, saved)
+    }
+
+    @Test fun nothingStaysOfACopyThatIsStopped() = runBlocking {
+        downloader.copyIn(ModelDownloader.Picked(gguf.size.toLong()) { gguf.inputStream() }, "own.gguf").first()
+        assertTrue(left.toString(), left.isEmpty()); assertEquals(0, saved)
+    }
+
+    @Test fun whatAClosedAppLeftOfACopyIsCleared() {
+        File(dir, "x.gguf.copying").writeText("half"); File(dir, "y.gguf").writeText("whole"); part(ByteArray(3))
+        ModelDownloader.clearHalfCopies(dir)
+        assertEquals(setOf("y.gguf", "m.gguf.part"), left.toSet())
     }
 }

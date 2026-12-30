@@ -35,7 +35,7 @@ class ProviderUsageTest {
 
     @Test fun `usage prices into advice cost — money and raw tokens`() {
         val usage = UsageReport(inputTokens = 1000, outputTokens = 500)
-        val cost = usage.toAdviceCost(UsagePricing(centsPer1kInput = 30, centsPer1kOutput = 60))
+        val cost = usage.toAdviceCost(UsagePricing.perThousand(30, 60))
         // 1000*30/1000 + 500*60/1000 = 30 + 30 = 60; tokens 1500
         assertEquals(CostVector(moneyMinor = 60, minutes = 0, tokens = 1500), cost)
     }

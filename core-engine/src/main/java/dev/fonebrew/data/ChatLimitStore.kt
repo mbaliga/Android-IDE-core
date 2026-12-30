@@ -32,5 +32,18 @@ class ChatLimitStore(context: Context) {
         _limits.value = next
     }
 
+    /** Every limit in money, changed by [to]; null takes it off. Limits in tokens stay. */
+    fun changeMoney(to: (Long) -> Long?) {
+        fun ChatLimit.new() = costMinor?.let { copy(costMinor = to(it)) } ?: this
+        val old = _limits.value
+        val next = Limits(old.forEach?.new()?.takeIf { it.isSet }, old.byChat.mapValues { it.value.new() })
+        if (next == old) return
+        val e = prefs.edit()
+        if (next.forEach != old.forEach) e.putString(EACH, (next.forEach ?: ChatLimit()).encode())
+        next.byChat.forEach { (id, l) -> if (l != old.byChat[id]) e.putString(id, l.encode()) }
+        e.apply()
+        _limits.value = next
+    }
+
     private companion object { const val EACH = "each" }
 }

@@ -60,7 +60,7 @@ class AgentEngineTurnSourceTest {
         val engine = ScriptedEngine(replies)
         val src = AgentEngineTurnSource(
             engine, spec(cloud), cancel, clock = { 1_000L }, idGen = { "run-${rows.size}" },
-            appendLedger = { rows += it }, priceFor = { UsagePricing(100L, 200L) },
+            appendLedger = { rows += it }, priceFor = { UsagePricing.perThousand(100L, 200L) },
         )
         val ws = AgentWorkspace(FakeRepo(mapOf("a.txt" to "hello\n")), budgets)
         AgentSession(BuiltinTools.registry(ws), src, budgets, cancel = cancel).run("o", emptyMap(), ws)
@@ -159,7 +159,7 @@ class AgentEngineTurnSourceTest {
 
     @Test fun `a ledger failure never fails the step`() = runTest {
         val engine = ScriptedEngine(listOf(block("finish", "summary" to "x")))
-        val src = AgentEngineTurnSource(engine, spec(true), CancelToken(), appendLedger = { error("disk full") }, priceFor = { UsagePricing(1, 1) })
+        val src = AgentEngineTurnSource(engine, spec(true), CancelToken(), appendLedger = { error("disk full") }, priceFor = { UsagePricing.perThousand(1, 1) })
         val r = src.next(listOf(AgentMessage(Role.USER, "u")), TurnLimits(10_000, 1_000))
         assertTrue(r.text.contains("finish"))
     }

@@ -456,7 +456,7 @@ class WristTurnRunnerTest {
         val port = serve(200, "text/event-stream", sseWithUsage)
         val fx = TreeFixture()
         val free = mutableListOf<Triple<String, Long, Long>>()
-        val pricing = UsagePricing(centsPer1kInput = 10, centsPer1kOutput = 20)
+        val pricing = UsagePricing.perThousand(10, 20)
         val expectedCost = UsageReport(1000, 2000).toAdviceCost(pricing).moneyMinor
         assertTrue(expectedCost > 0)
 

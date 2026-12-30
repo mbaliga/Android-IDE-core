@@ -68,7 +68,7 @@ class AppContainer(context: Context) {
     /** Usage ledger (Doc 01 §10 / Doc 07): on-device, append-only; backs the Myself views.
      *  Implements [dev.fonebrew.ui.state.LedgerSource]; capture writer hooks in later. */
     val ledgerStore: dev.fonebrew.data.LedgerStore =
-        dev.fonebrew.data.LedgerStore(database.ledgerDao())
+        dev.fonebrew.data.LedgerStore(database.ledgerDao(), moneySince = { pricingStore.moneySince })
 
     /** Fonebrew handoff-pack WP-2: append-only receipt store (FB-RAT-COM-006). Same on-device,
      *  no-telemetry shape as [ledgerStore] — see docs/ratified/COMMON_CONVENTIONS.md and
@@ -740,6 +740,7 @@ class AppContainer(context: Context) {
             chatIsQuiet = ::modelIsFree,
             priceFor = { pricingStore.book.value.priceFor(it) },
             isPriced = { pricingStore.book.value.isExplicit(it) },
+            till = { pricingStore.till("agent") },
             recordFreeTier = { providerId, tokensIn, tokensOut -> freeTierUsageStore.record(providerId, tokensIn, tokensOut) },
             writeDown = dev.fonebrew.data.AgentRepoRunner.RunWriting(
                 begin = { runRecords.begin(it) }, addTo = { id, events -> runRecords.addTo(id, events) },
@@ -802,6 +803,9 @@ class AppContainer(context: Context) {
 
     val agentChoices: dev.fonebrew.data.AgentChoiceStore by lazy { dev.fonebrew.data.AgentChoiceStore(context) }
 
+    /** The person's currency and every amount typed in it. */
+    val moneySettings: dev.fonebrew.data.MoneySettings by lazy { dev.fonebrew.data.MoneySettings(pricingStore, agentChoices, chatLimitStore) { loopsByThemselves } }
+
     /** Whether a price is set for what [spec] would cost; on this phone nothing has a price. */
     fun isPriced(spec: dev.fonebrew.domain.model.ModelSpec): Boolean =
         spec.isOnDevice || engineProvider.engineFor(spec)?.let { pricingStore.book.value.isExplicit(it.tokenizerId) } == true
@@ -835,8 +839,6 @@ class AppContainer(context: Context) {
     }
 
     /** Files a cloud model's use that belongs to no turn of a chat: amounts only, under [under]. */
-    private val till = dev.fonebrew.domain.cost.Till()
-
     private suspend fun countCloud(spec: dev.fonebrew.domain.model.ModelSpec, engine: dev.fonebrew.inference.InferenceEngine, under: String) {
         val u = (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 } ?: return
         spec.providerId?.let { freeTierUsageStore.record(it, u.inputTokens.toLong(), u.outputTokens.toLong()) }
@@ -844,7 +846,7 @@ class AppContainer(context: Context) {
             dev.fonebrew.domain.ledger.LedgerCapture.singleTurn(
                 System.currentTimeMillis(), under, java.util.UUID.randomUUID().toString(), null, spec.id, spec.providerId ?: "cloud",
                 dev.fonebrew.domain.ledger.Tier.CLOUD, u.inputTokens.toLong(), u.outputTokens.toLong(),
-                till.take(u, pricingStore.book.value.priceFor(engine.tokenizerId)), 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
+                pricingStore.till(under).take(u, pricingStore.book.value.priceFor(engine.tokenizerId)), 0, dev.fonebrew.domain.ledger.Status.COMPLETE, false,
             ),
         )
     }
@@ -954,6 +956,7 @@ class AppContainer(context: Context) {
                     appendLedger = { ledgerStore.append(it) },
                     onUserNode = { embeddingLogger.onMessageInserted(it) },
                     priceFor = { pricingStore.book.value.priceFor(it) },
+                    tillFor = pricingStore::till,
                     recordFreeTier = { providerId, tokensIn, tokensOut -> freeTierUsageStore.record(providerId, tokensIn, tokensOut) },
                     projectOf = { chatId -> sessionStore.conversationProjects.value[chatId] },
                     kv = dev.fonebrew.data.watch.KvSnapshots(

@@ -83,6 +83,8 @@ class AgentRepoRunner(
     private val priceFor: (String) -> UsagePricing = { PricingBook().priceFor(it) },
     /** Whether that price is one the person set, by the same id. */
     private val isPriced: (String) -> Boolean = { true },
+    /** Keeps the parts of a cent from one step and one run to the next. */
+    private val till: () -> dev.fonebrew.domain.cost.Till = { dev.fonebrew.domain.cost.Till() },
     /** Counts a cloud call against the provider's free tier, as chat does. */
     private val recordFreeTier: (providerId: String, tokensIn: Long, tokensOut: Long) -> Unit = { _, _, _ -> },
     /** Where a run is written down as it goes. The default keeps nothing. */
@@ -181,6 +183,7 @@ class AgentRepoRunner(
                 appendLedger = appendLedger,
                 priceFor = priceFor,
                 recordFreeTier = recordFreeTier,
+                till = till(),
             )
         }
         val changes = parseFileBlocks(raw).map { (path, newText) ->
@@ -285,7 +288,7 @@ class AgentRepoRunner(
             for ((path, text) in seed.files) record.record(RunEvent.ContextPart(part = "file", name = path, fate = Fate.INCLUDED, bytesAfter = text.toByteArray().size.toLong(), text = Words.of(text)))
             seed.notes.forEach { record.record(RunEvent.Note(Words.of(it))) }
             val model = AgentEngineTurnSource(
-                engine, spec, cancel, clock, idGen, appendLedger, priceFor, isPriced, recordFreeTier, chatIsQuiet,
+                engine, spec, cancel, clock, idGen, appendLedger, priceFor, isPriced, recordFreeTier, chatIsQuiet, till(),
             )
             val turns = dev.fonebrew.domain.agent.AgentTurnSource { messages, limits -> mayGoOn(); model.next(messages, limits) }
             val outcome = AgentSession(tools, turns, fitting, policy, gate, cancel, writing, mode, course?.invoke(spec, engine), clock, oneCall = spec.isOnDevice)

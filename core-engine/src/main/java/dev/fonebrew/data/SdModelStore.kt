@@ -12,7 +12,7 @@ import java.io.File
  * on-device image engine.
  */
 class SdModelStore(context: Context) {
-    val dir: File = File(context.filesDir, "sd-models").apply { mkdirs() }
+    val dir: File = File(context.filesDir, "sd-models").apply { mkdirs(); ModelDownloader.clearHalfCopies(this) }
 
     private val _models = MutableStateFlow(scan())
     val models: StateFlow<List<LocalModel>> = _models.asStateFlow()

@@ -5,6 +5,8 @@ import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNode
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.cost.PricingBook
+import dev.fonebrew.domain.cost.Till
+import dev.fonebrew.domain.cost.TokenPrice
 import dev.fonebrew.domain.cost.UsagePricing
 import dev.fonebrew.domain.cost.UsageReport
 import dev.fonebrew.domain.council.Generator
@@ -33,30 +35,30 @@ class MoneyBudgetTest {
 
     // ── pricing: the existing path, only with an explicit price ──────────────────
 
-    private val book = PricingBook().with("cloud:m", UsagePricing(centsPer1kInput = 10, centsPer1kOutput = 30))
+    private val book = PricingBook().with("cloud:m", UsagePricing.perThousand(10, 30))
 
     @Test fun `on-device costs exactly zero`() {
-        assertEquals(StepCost.Free, StepPricing.price(false, UsageReport(5000, 5000), "local", book))
-        assertEquals(StepCost.Free, StepPricing.price(false, null, null, book))
+        assertEquals(StepCost.Free, StepPricing.price(false, UsageReport(5000, 5000), "local", book, Till()))
+        assertEquals(StepCost.Free, StepPricing.price(false, null, null, book, Till()))
     }
 
     @Test fun `cloud is priced from provider usage through UsageReport toAdviceCost`() {
         val usage = UsageReport(2000, 1000)
-        val expected = usage.toAdviceCost(UsagePricing(10, 30)).moneyMinor   // the ledger's own path
-        assertEquals(StepCost.Priced(expected), StepPricing.price(true, usage, "cloud:m", book))
+        val expected = usage.toAdviceCost(UsagePricing.perThousand(10, 30)).moneyMinor   // the ledger's own path
+        assertEquals(StepCost.Priced(expected), StepPricing.price(true, usage, "cloud:m", book, Till()))
         assertEquals(50L, expected)
     }
 
     @Test fun `cloud with no explicit price is unknown - the fallback placeholder is not a quote`() {
-        val c = StepPricing.price(true, UsageReport(1000, 1000), "cloud:other", book)
+        val c = StepPricing.price(true, UsageReport(1000, 1000), "cloud:other", book, Till())
         assertTrue(c is StepCost.Unknown)
         assertTrue((c as StepCost.Unknown).reason.contains("no price"))
     }
 
     @Test fun `cloud with no or zero usage is unknown`() {
-        assertTrue(StepPricing.price(true, null, "cloud:m", book) is StepCost.Unknown)
-        assertTrue(StepPricing.price(true, UsageReport(0, 0), "cloud:m", book) is StepCost.Unknown)
-        assertTrue(StepPricing.price(true, UsageReport(1, 1), null, book) is StepCost.Unknown)
+        assertTrue(StepPricing.price(true, null, "cloud:m", book, Till()) is StepCost.Unknown)
+        assertTrue(StepPricing.price(true, UsageReport(0, 0), "cloud:m", book, Till()) is StepCost.Unknown)
+        assertTrue(StepPricing.price(true, UsageReport(1, 1), null, book, Till()) is StepCost.Unknown)
     }
 
     // ── enforcement ──────────────────────────────────────────────────────────────
@@ -172,4 +174,19 @@ class MoneyBudgetTest {
 
     private fun step(cost: StepCost) = GraphStep(0, "n", "r", null, "o", cost = cost)
     private fun assertFalse(b: Boolean) = org.junit.Assert.assertFalse(b)
+
+    @Test fun `a run of steps that each cost less than a cent stops at its limit`() = runTest {
+        val cheap = PricingBook().with("cloud:m", UsagePricing(TokenPrice(300_000_000), TokenPrice(1_500_000_000))) // $3 and $15 a million
+        val till = Till()
+        val steps = (1..60).map { StepPricing.price(true, UsageReport(500, 100), "cloud:m", cheap, till) } // 0.3 of a cent each
+        val r = runner(steps).run(seq(60), "x", hardCap = 100, budget = LoopBudget(maxSpendMinor = 3))
+        assertEquals("budget:spend", r.stoppedBecause)
+        assertEquals(10, r.steps.size)
+    }
+
+    @Test fun `a bare zero is no price, so a limit can't pretend to be kept`() {
+        val usage = UsageReport(1000, 1000)
+        assertTrue(StepPricing.price(true, usage, "cloud:z", PricingBook().with("cloud:z", UsagePricing.perThousand(0, 0)), Till()) is StepCost.Unknown)
+        assertEquals(StepCost.Priced(0), StepPricing.price(true, usage, "cloud:z", PricingBook().with("cloud:z", UsagePricing.FREE), Till()))
+    }
 }
