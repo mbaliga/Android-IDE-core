@@ -92,13 +92,13 @@ internal fun TermuxSetupSheet(seen: MutableState<TermuxSeen>, command: String, o
                 TermuxStep.OTHER_BUILD -> "This Termux can't be used" to "It is the one from Google Play, which can't take commands from other apps. Remove it and get the one from F-Droid. Anything you keep inside it goes when you remove it, so copy that out first."
                 TermuxStep.PERMISSION -> "Let Fonebrew use Termux" to "Android asks once whether Fonebrew may run commands in Termux. Those commands can reach your files there and the network."
                 TermuxStep.ALLOW -> "Let Termux listen" to "Termux takes commands from other apps only after you say so inside it. Copy this line, paste it there and press Enter."
-                TermuxStep.READY -> "Termux is ready" to (TermuxSetup.packageFor(command)?.let { "Your tests need one more thing. Paste this in Termux if you haven't got it yet." } ?: "Commands and tests can run there now.")
+                TermuxStep.READY -> "Termux is ready" to (TermuxSetup.lineFor(command)?.let { "Your tests need one more thing. Paste this line in Termux and press Enter, unless you did so before. It can take a few minutes." } ?: "Commands and tests can run there now.")
             }
             Text(title, style = MaterialTheme.typography.headlineSmall, color = c.textHigh)
             Text(words, style = MaterialTheme.typography.bodyMedium, color = c.textMid)
             val line = when (step) {
                 TermuxStep.ALLOW -> TermuxSetup.ALLOW
-                TermuxStep.READY -> TermuxSetup.packageFor(command)?.let { "pkg install $it" }
+                TermuxStep.READY -> TermuxSetup.lineFor(command)
                 else -> null
             }
             if (line != null) {

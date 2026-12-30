@@ -28,9 +28,19 @@ class TermuxSetupTest {
     }
 
     @Test fun whatTheTestsNeed() {
-        assertEquals("python", TermuxSetup.packageFor("python3 -m unittest"))
-        assertEquals("nodejs-lts", TermuxSetup.packageFor("npm test"))
-        assertNull(TermuxSetup.packageFor("sh test.sh"))
-        assertNull(TermuxSetup.packageFor(""))
+        assertEquals("pkg install -y python python-pip", TermuxSetup.lineFor("python3 -m unittest"))
+        assertEquals("pkg install -y nodejs-lts npm", TermuxSetup.lineFor("npm test"))
+        assertEquals("pkg install -y openjdk-17", TermuxSetup.lineFor("./gradlew test"))
+        assertEquals("pkg install -y nodejs-lts npm python python-pip && pip install pytest", TermuxSetup.lineFor("CI=1 npm run build && python -m pytest -q"))
+        assertNull(TermuxSetup.lineFor("sh test.sh"))
+        assertNull(TermuxSetup.lineFor(""))
+    }
+
+    @Test fun everyPresetHasItsLine() {
+        for (manifest in listOf("gradlew", "package.json", "pyproject.toml", "Cargo.toml", "go.mod", "Makefile")) {
+            val command = dev.fonebrew.domain.execution.RunCommandPresets.detect(listOf(manifest))!!
+            assertTrue(command, TermuxSetup.lineFor(command)!!.startsWith("pkg install -y "))
+        }
+        assertEquals("pkg install -y python python-pip && pip install pytest", TermuxSetup.lineFor(dev.fonebrew.domain.execution.RunCommandPresets.detect(listOf("pyproject.toml"))!!))
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import dev.fonebrew.domain.execution.Confirmation
 import dev.fonebrew.domain.execution.Launch
 import dev.fonebrew.domain.execution.LaunchRequest
 import dev.fonebrew.domain.execution.LaunchSource
+import dev.fonebrew.domain.execution.MissingTool
 import dev.fonebrew.domain.execution.Preflight
 import dev.fonebrew.domain.execution.ProjectLaunch
 import dev.fonebrew.domain.execution.ProjectRef
@@ -115,7 +117,7 @@ fun RunPanel() {
     fun request(t: RunTarget) = LaunchRequest(LaunchSource.RUN_PANEL, t, command.trim(), projectLabel = project?.name, wallClockSeconds = 1800)
 
     /** Collects a started run's events into the screen (also used to REATTACH to a run after leaving the app). */
-    suspend fun follow(l: Launch.Started, t: RunTarget?, wb: kotlinx.coroutines.flow.StateFlow<WriteBackState>?) {
+    suspend fun follow(l: Launch.Started, t: RunTarget?, wb: kotlinx.coroutines.flow.StateFlow<WriteBackState>?, missing: (String) -> MissingTool? = { null }) {
         live = l; busy = true
         val wbJob = wb?.let { scope.launch { it.collect { s -> writeBack = s } } }
         try {
@@ -123,7 +125,7 @@ fun RunPanel() {
                 when (event) {
                     is ExecutionEvent.OutputChunk -> output = (output + event.text).takeLast(60_000)
                     is ExecutionEvent.StateChanged -> { status = event.newState.name.lowercase().replace('_', ' ') + (event.reason?.let { ". $it" } ?: ""); }
-                    is ExecutionEvent.ReceiptReady -> outcome = RunOutcomes.from(event.receipt, t ?: RunTarget.Local, command)
+                    is ExecutionEvent.ReceiptReady -> outcome = RunOutcomes.from(event.receipt, t ?: RunTarget.Local, command, missing)
                     is ExecutionEvent.HeartbeatReceived -> {}
                 }
             }
@@ -144,7 +146,7 @@ fun RunPanel() {
                 is Launch.Unavailable -> ProjectLaunch.Unavailable(l.reason)
             }
             when (r) {
-                is ProjectLaunch.Started -> follow(r.started, t, r.writeBack)
+                is ProjectLaunch.Started -> follow(r.started, t, r.writeBack, r.missing)
                 is ProjectLaunch.Refused -> { gate = r.why; busy = false }
                 is ProjectLaunch.Unavailable -> {
                     error = r.reason + (if (t is RunTarget.Ci) ". Add a token for this host in Settings, Dev." else "")
@@ -179,7 +181,7 @@ fun RunPanel() {
         if (termux.value.step != dev.fonebrew.domain.runtime.termux.TermuxStep.READY && (target is RunTarget.Termux || !termuxInstalled && target is RunTarget.Local))
             SettingsLink(if (termuxInstalled) "Finish setting up Termux" else "Set up Termux", { settingUp = true }, "For Python, Node and compilers")
         if (settingUp) TermuxSetupSheet(termux, command) { settingUp = false }
-        if (target is RunTarget.Termux) Hint("Each run works on a copy. New and changed files come back when it succeeds, never over one you edited meanwhile.")
+        if (target is RunTarget.Termux) Hint("Each run works on a copy. New and changed files come back when it succeeds, never over one you edited meanwhile. Packages it installs, such as node_modules, stay in Termux for the next run.")
         if (usesProject) {
             if (projects.isEmpty()) Hint("Clone a project under Projects first.")
             else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -236,10 +238,7 @@ fun RunPanel() {
     error?.let { Spacer(Modifier.height(8.dp)); Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     outcome?.let { o ->
         Spacer(Modifier.height(8.dp))
-        WireBox {
-            Text(if (o.succeeded) "It worked" else "It did not work: " + o.exitState.name.lowercase().replace('_', ' '), style = MaterialTheme.typography.bodyMedium)
-            Text(o.targetLabel + (o.durationMs?.let { ", ${it / 1000.0} s" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        OutcomeBox(o)
     }
     writeBack?.let { wb ->
         Spacer(Modifier.height(6.dp))
@@ -247,7 +246,7 @@ fun RunPanel() {
             WriteBackState.NotApplicable -> ""
             WriteBackState.Pending -> "Files: waiting for the run to finish before copying results back."
             is WriteBackState.Skipped -> "Files: ${wb.why}."
-            is WriteBackState.Failed -> "Files: could not be copied back. ${wb.why}."
+            is WriteBackState.Failed -> "Files: could not be copied back. ${wb.why.trimEnd('.')}."
             is WriteBackState.Done -> "Files: ${wb.report.updated.size} updated, ${wb.report.created.size} new" +
                 (if (wb.report.conflicts.isNotEmpty()) ", ${wb.report.conflicts.size} not written, because you changed them meanwhile (${wb.report.conflicts.take(3).joinToString()})" else "") +
                 (if (wb.report.skipped.isNotEmpty()) ", ${wb.report.skipped.size} skipped" else "") + "."
@@ -280,4 +279,16 @@ fun RunPanel() {
             }
         }
     }
+}
+
+/** How a run ended. One that lacked a program says so, with the line that brings it, since the code was never reached. */
+@Composable
+private fun OutcomeBox(o: RunOutcome) = WireBox {
+    val gone = o.missing
+    Text(
+        when { o.succeeded -> "It worked"; gone != null -> "It couldn't run"; else -> "It did not work: " + o.exitState.name.lowercase().replace('_', ' ') },
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    if (gone != null) SelectionContainer { Text(gone.words, style = MaterialTheme.typography.bodyMedium) }
+    Text(o.targetLabel + (o.durationMs?.let { ", ${it / 1000.0} s" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

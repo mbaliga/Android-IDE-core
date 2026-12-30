@@ -39,6 +39,9 @@ interface ProjectWorkspace {
 
     fun mkdirs(path: String)
 
+    /** Whether the file may be run as a program, which Git keeps too. Does nothing where there is no such mark. */
+    fun setExecutable(path: String, executable: Boolean) {}
+
     /** Moves a file or directory within the root. Refuses to overwrite unless [overwrite]. */
     fun rename(from: String, to: String, overwrite: Boolean = false)
 
@@ -57,6 +60,8 @@ data class WsEntry(
     val size: Long,
     val modifiedMs: Long,
     val isSymlink: Boolean = false,
+    /** Whether the file may be run as a program. Never set for a directory or a link. */
+    val executable: Boolean = false,
 ) {
     val name: String get() = path.substringAfterLast('/')
 }
