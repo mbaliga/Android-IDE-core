@@ -47,8 +47,9 @@ fun AgentFacet() {
     val format: (Long) -> String = { LocaleFormat.currencyMinor(it, currencyCode, Locale.getDefault()) }
 
     var objective by rememberSaveable { mutableStateOf(now.ask?.objective.orEmpty()) }
-    var modelId by remember { mutableStateOf(dev.fonebrew.domain.agent.AgentModelDefault.defaultModelId(runnable, ::bytesOf)) }
-    var maxSteps by remember { mutableStateOf(AgentBudgets.DEFAULT_STEPS) }
+    // While it works, the one that works. A cloud model is never picked again for a new run by itself.
+    var modelId by remember { mutableStateOf(now.ask?.takeIf { a -> (now.busy || a.onDevice) && runnable.any { it.id == a.modelId } }?.modelId ?: dev.fonebrew.domain.agent.AgentModelDefault.defaultModelId(runnable, ::bytesOf)) }
+    var maxSteps by rememberSaveable { mutableStateOf(AgentBudgets.DEFAULT_STEPS) }
     val picks = remember { mutableStateListOf<ContextPick>() }
     val status = now.status
     val proposal = now.proposal
@@ -123,7 +124,8 @@ fun AgentFacet() {
     }
     val settled = CloudSpend.settled(cloud, choices.spendLimitMinor, choices.noSpendLimit, priced)
     Spacer(Modifier.height(6.dp))
-    if (!busy) AgentContextPicker(if (resolvedHost != null) runner.repoView() else null, picks, spec?.contextWindow ?: 4096)
+    val repo = remember(resolvedHost, busy) { if (resolvedHost != null) runner.repoView() else null }
+    if (!busy) AgentContextPicker(repo, picks, spec?.contextWindow ?: 4096)
     Spacer(Modifier.height(8.dp))
     fun go() {
         val s = spec ?: return
@@ -148,7 +150,8 @@ fun AgentFacet() {
     if (startingOver) StartOver({ startingOver = false; go() }, { startingOver = false })
     if (busy) Hint("You can leave. It carries on, and the changes wait here for you.")
     status?.let { Spacer(Modifier.height(8.dp)); Hint(it) }
-    val badge = spec?.let { EngineBadge(it.displayName.removePrefix("☁").trim(), cloud = !it.isOnDevice) }
+    // Named after the model that was asked, whatever the page has picked since.
+    val badge = (now.ask?.let { a -> runnable.firstOrNull { it.id == a.modelId } } ?: spec)?.let { EngineBadge(it.displayName.removePrefix("☁").trim(), cloud = !it.isOnDevice) }
     if (busy && badge != null) AgentRunLogView(badge, emptyList(), now.steps, now.totals, null, format)
     proposal?.let { p ->
         Spacer(Modifier.height(6.dp))

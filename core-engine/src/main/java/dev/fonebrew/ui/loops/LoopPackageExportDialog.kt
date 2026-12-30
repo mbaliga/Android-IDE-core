@@ -141,7 +141,9 @@ fun ExportLoopPackageDialog(
                         appVersion = appVersionName,
                         readme = note.ifBlank { null },
                     )
-                    working = true; problem = null
+                    problem = LoopPackageCodec.notToShare(request)
+                    if (problem != null) return@HylePill
+                    working = true
                     scope.launch {
                         // The key store can take a moment, the first time above all.
                         val made = withContext(Dispatchers.Default) { runCatching { LoopPackageCodec.encode(request, if (sign) keys.signer() else null) } }

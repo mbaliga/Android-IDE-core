@@ -85,27 +85,29 @@ fun RunPanel() {
     val project = projects.firstOrNull { it.id == projectId }
     val usesProject = target is RunTarget.Local || target is RunTarget.Termux
 
-    var command by remember(target?.targetId) {
+    val run = container.panelRun
+    var guess by remember(target?.targetId, project?.id) {
         mutableStateOf(when (target) { is RunTarget.Ci -> RunCommandPresets.DEFAULT_CI_WORKFLOW; null -> ""; else -> RunCommandPresets.DEFAULT_SHELL_COMMAND })
     }
+    val command = target?.let { run.typed[it.targetId] } ?: guess
+    fun type(words: String) { target?.let { run.typed[it.targetId] = words } }
     // Detection only pre-fills the editable field; it never runs anything.
     LaunchedEffect(target?.targetId, project?.id) {
         if (target == null || target is RunTarget.Ci) return@LaunchedEffect
         if (project != null) {
             val names = runCatching { container.projectWorkspace(project).list("").map { it.name } }.getOrDefault(emptyList())
-            RunCommandPresets.detect(names)?.let { command = it }
+            RunCommandPresets.detect(names)?.let { guess = it }
             return@LaunchedEffect
         }
         val host = container.gitHostStore.hosts.value.firstOrNull() ?: return@LaunchedEffect
         // Looking would mean fetching the whole branch there, and nobody asked for that yet.
         if (host.kind.usesGitForFiles) return@LaunchedEffect
         val token = container.gitHostStore.token(host.id) ?: return@LaunchedEffect
-        container.gitBrowse.list(host, token, "").onSuccess { entries -> RunCommandPresets.detect(entries.map { it.name })?.let { command = it } }
+        container.gitBrowse.list(host, token, "").onSuccess { entries -> RunCommandPresets.detect(entries.map { it.name })?.let { guess = it } }
     }
 
     var allowing by remember { mutableStateOf(false) }
     var gate by remember { mutableStateOf<Preflight?>(null) }
-    val run = container.panelRun
     var busy by run::busy
     var status by run::status
     var error by run::error
@@ -170,11 +172,11 @@ fun RunPanel() {
                 projects.forEach { p -> WireButton(p.name, selected = p.id == projectId, enabled = !busy, onClick = { projectId = p.id }) }
             }
         }
-        com.asystemofcells.hyle.cells.HyleField(command, { command = it }, label = if (target is RunTarget.Ci) "Workflow file" else "Command", placeholder = if (target is RunTarget.Ci) "ci.yml" else null, modifier = Modifier.fillMaxWidth())
+        com.asystemofcells.hyle.cells.HyleField(command, { type(it) }, label = if (target is RunTarget.Ci) "Workflow file" else "Command", placeholder = if (target is RunTarget.Ci) "ci.yml" else null, modifier = Modifier.fillMaxWidth())
         if (target is RunTarget.Ci) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WireButton("ci.yml", selected = command == RunCommandPresets.DEFAULT_CI_WORKFLOW, enabled = !busy, onClick = { command = RunCommandPresets.DEFAULT_CI_WORKFLOW })
-                WireButton("Build Fonebrew", selected = command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW, enabled = !busy, onClick = { command = dev.fonebrew.domain.builds.SelfBuild.WORKFLOW })
+                WireButton("ci.yml", selected = command == RunCommandPresets.DEFAULT_CI_WORKFLOW, enabled = !busy, onClick = { type(RunCommandPresets.DEFAULT_CI_WORKFLOW) })
+                WireButton("Build Fonebrew", selected = command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW, enabled = !busy, onClick = { type(dev.fonebrew.domain.builds.SelfBuild.WORKFLOW) })
             }
             if (command != dev.fonebrew.domain.builds.SelfBuild.WORKFLOW) Hint("Any workflow that may be started by hand, on: workflow_dispatch in its file.")
             if (command == dev.fonebrew.domain.builds.SelfBuild.WORKFLOW) Hint("Builds, tests and signs this app at the latest commit of ${(target as RunTarget.Ci).host.branch}. It never publishes. Find it under Builds when it finishes.")
@@ -200,7 +202,7 @@ fun RunPanel() {
                 WireButton("Allow the agent", onClick = { driver.grant(target, LaunchSource.AGENT); status = "For a day, or until Fonebrew closes, the agent may ask to run commands on ${target.label}. It still asks you before each one." })
             }
         }
-        RecipesSection(termuxReady = target is RunTarget.Termux, onRunStep = { command = it }, onMessage = { status = it })
+        RecipesSection(termuxReady = target is RunTarget.Termux, onRunStep = { type(it) }, onMessage = { status = it })
     }
     if (busy || output.isNotBlank() || outcome != null) run.title?.let { Hint(if (busy) "Running: $it" else it) }
     status?.let { Hint(it) }

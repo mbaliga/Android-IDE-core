@@ -942,9 +942,9 @@ private fun GitHostActionsSheet(
                 HylePill("Take me back", onDismiss, tone = HylePillTone.TEXT)
             }
         } else {
-            dev.fonebrew.ui.chat.SheetRow("Save my chats and loops there", HyleGlyph.UP, "Only what isn't there yet. Names, tags and ratings stay here", onClick = onBackUp)
+            dev.fonebrew.ui.chat.SheetRow("Save my chats and loops there", HyleGlyph.UP, "Only what isn't there yet. Names, tags, ratings, photos, pictures and documents stay here", onClick = onBackUp)
             dev.fonebrew.ui.chat.SheetRow("Save there by itself", HyleGlyph.LOOP, GIT_TIMES.first { it.first == byItself }.second, onClick = { timing = true })
-            dev.fonebrew.ui.chat.SheetRow("Bring chats and loops from there", HyleGlyph.DOWN, "Changes nothing you have here", onClick = onPull)
+            dev.fonebrew.ui.chat.SheetRow("Bring chats and loops from there", HyleGlyph.DOWN, "Your chats stay as they are. A loop that changed only there takes the place of yours", onClick = onPull)
             dev.fonebrew.ui.chat.SheetRow("Look through its files", HyleGlyph.SEARCH, onClick = onBrowse)
             if (hasBuilds) dev.fonebrew.ui.chat.SheetRow("Its builds and checks", HyleGlyph.LOOP, onClick = onCi)
             dev.fonebrew.ui.chat.SheetRow("Check the connection", HyleGlyph.INFO, onClick = onTest)

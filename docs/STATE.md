@@ -797,4 +797,11 @@ small ones: the line beside a clone or a pull showed names out of the code (`Tra
 look at another chat, a sum-up wasn't kept going when the app was left, a photo was passed over without a word when a 3D object was made, a
 notice could stay up, and a branch that was merged and deleted at the host was called never pushed.
 
+A twenty-first, short reading looked at those fixes and at the pages the last one had left out. It found the fixes sound, and two serious and six
+small faults elsewhere, all fixed. Serious: the Agent page, opened again while a cloud model worked, named the model on the phone and a cost of
+nothing; and a loop with Hindi, Persian or a joined emoji in it was saved to a file that no phone would open, while a key in it went out
+unmentioned (`LoopPackageCodec.notToShare`). The small ones: a typed command was replaced by a guessed one, an incognito answer longer than the
+screen couldn't be read as it came, a theme on a full phone closed the app, every letter typed on the Agent page asked the Git host again, and two
+sentences about saving chats to a Git host said too little.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

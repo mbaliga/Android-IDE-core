@@ -1568,10 +1568,12 @@ class ChatViewModel(
         if (transient.value.genPhase != GenPhase.IDLE) { if (chosen != null) giveBack(text) else _givenBack.value = text; return }
         if (activeLeafId.value == null) carryDraft = true
         if (waiting == null) pickUp?.let { p -> if (p.draft(_draftKey.value).trim() == trimmed) p.setDraft(_draftKey.value, "") }
+        // Something else was picked while it was chosen who answers. Then these words go there, and nothing waits for the choice any more.
+        if (chosen != null && transient.value.let { it.imageMode || it.object3dMode || it.councilMode }) doneWaiting()
         if (dev.fonebrew.ui.components.isShellEscape(trimmed)) { sendShellEscape(trimmed); return }
         if (transient.value.imageMode) { sendImage(trimmed); return }
         if (transient.value.object3dMode) { sendObject3d(trimmed, transient.value.object3dScope); return }
-        if (_pendingVideo.value?.let { it.note == null } == true) { transient.value = transient.value.copy(error = "The video is still being read. Send it in a moment."); return }
+        if (_pendingVideo.value?.let { it.note == null } == true) { transient.value = transient.value.copy(error = "The video is still being read. Send it in a moment."); if (chosen != null) giveBack(trimmed); return }
         val content = _pendingVideo.value?.note?.let { "$trimmed\n\n$it" } ?: trimmed
         if (transient.value.councilMode) { sendCouncil(content); return }
         if (chosen == null && choosing()) {

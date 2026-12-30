@@ -96,7 +96,14 @@ private fun IncognitoScreen(chat: IncognitoChat, state: IncognitoChat.State, mod
             HyleGlyphButton(HyleGlyph.CLOSE, "Close this incognito chat", { leave() })
         }
         val list = rememberLazyListState()
-        LaunchedEffect(state.turns.size, state.writing?.length) { list.requestScrollToItem(Int.MAX_VALUE / 2) }
+        // It follows what is written for as long as nobody scrolls away from the end.
+        var following by remember { mutableStateOf(true) }
+        LaunchedEffect(list) { androidx.compose.runtime.snapshotFlow { list.isScrollInProgress }.collect { if (!it) following = !list.canScrollForward } }
+        LaunchedEffect(state.turns.size) { following = true }
+        LaunchedEffect(state.turns.size, state.writing?.length) {
+            val last = state.turns.size + (if (state.writing != null) 1 else 0) - 1
+            if (last >= 0 && following && !list.isScrollInProgress) list.requestScrollToItem(last, Int.MAX_VALUE / 2)
+        }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),

@@ -105,7 +105,10 @@ internal fun ThemeFiles(session: SessionStore, installed: InstalledThemes, added
         SettingsLink("Save this look as a file", { said = null; naming = true }, said)
     }
 
-    looking?.let { o -> ThemeLookSheet(o, added, { installed.add(it) ; session.use(it.pack); looking = null }) { looking = null } }
+    looking?.let { o -> ThemeLookSheet(o, added, { good ->
+        runCatching { installed.add(good) }.onSuccess { session.use(good.pack) }.onFailure { said = if (dev.fonebrew.domain.net.Trouble.isFull(it)) "The theme wasn't added. This phone is full." else "The theme wasn't added. Try again." }
+        looking = null
+    }) { looking = null } }
 
     open?.let { t ->
         ChatSheet({ open = null }) {

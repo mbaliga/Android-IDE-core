@@ -88,6 +88,16 @@ object LoopPackageCodec {
     // Encode
     // =====================================================================================
 
+    /** Why nobody could open the file that [request] makes, or why it shouldn't leave this phone; null when it may. */
+    fun notToShare(request: ExportRequest): String? {
+        val graph = LoopProvenance.cleaned(request.graph)
+        val spots = listOf("the purpose" to request.objective, "your notes" to request.readme.orEmpty(), "the licence" to request.licenseText.orEmpty()) +
+            graph.nodes.flatMap { n -> listOf("the name of a step" to n.name) + n.ext.values.map { "the step \"${n.name}\"" to it } }
+        spots.firstOrNull { (_, t) -> SECRET_PATTERNS.any { it.containsMatchIn(t) } }?.let { return "There is something like a key or a password in ${it.first}. Take it out before you share this loop." }
+        spots.firstOrNull { (_, t) -> INVISIBLE_UNICODE.containsMatchIn(withoutJoiners(t)) }?.let { return "There are hidden characters in ${it.first}, and Fonebrew opens no file with those. Type that part again." }
+        return null
+    }
+
     fun encode(request: ExportRequest, signer: LoopSigner? = null): ByteArray {
         // Where this phone got the loop from, and whose signature it had then, is no part of what is sent on.
         val graph = LoopProvenance.cleaned(request.graph)
@@ -445,6 +455,24 @@ object LoopPackageCodec {
     // precedent (GlassWorm, Rules-File-Backdoor) actually used.
     private val INVISIBLE_UNICODE = Regex("[\\u202A-\\u202E\\u2066-\\u2069\\u200B-\\u200F\\uFEFF\\uE000-\\uF8FF]|[\\x{E0000}-\\x{E007F}]")
 
+    /**
+     * Hindi, Kannada, Persian and joined emoji are written with joiners, which nobody sees and which belong there. Those
+     * are left out of the search for hidden characters. One after a Latin letter, or a second in a row, isn't.
+     */
+    private fun withoutJoiners(text: String): String {
+        if ('\u200C' !in text && '\u200D' !in text) return text
+        return buildString {
+            text.forEachIndexed { i, c -> if ((c == '\u200C' || c == '\u200D') && i > 0 && takesJoiner(text, i - 1)) Unit else append(c) }
+        }
+    }
+
+    private fun takesJoiner(text: String, at: Int): Boolean = when (val c = text[at]) {
+        in '\u0600'..'\u08FF', in '\u0900'..'\u0DFF', in '\u1000'..'\u109F', in '\u1780'..'\u18AF', in '\uFB50'..'\uFEFC' -> true
+        '\uFE0F', in '\u2190'..'\u2BFF' -> true
+        // The second half of an emoji, or of a skin tone.
+        else -> c.isLowSurrogate() && at > 0 && text[at - 1] in '\uD83C'..'\uD83E'
+    }
+
     private val SECRET_PATTERNS = listOf(
         Regex("AKIA[0-9A-Z]{16}"),
         Regex("sk-[A-Za-z0-9]{20,}"),
@@ -475,7 +503,8 @@ object LoopPackageCodec {
         }
         for (c in manifest.capabilityRequests) c.justification?.let { locations += "capabilityRequest '${c.capabilityId}'.justification" to it }
 
-        for ((where, text) in locations) {
+        for ((where, written) in locations) {
+            val text = withoutJoiners(written)
             if (text.isBlank()) continue
             if (SECRET_PATTERNS.any { it.containsMatchIn(text) }) {
                 findings += finding("LOOP-PKG-001", FindingSeverity.ERROR, "string", "String at '$where' matches a secret-like pattern (API key, private key, token).")
