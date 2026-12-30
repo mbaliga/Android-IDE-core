@@ -442,6 +442,7 @@ class AppContainer(context: Context) {
             markSeeded = { sessionStore.setLoopCatalogSeeded() },
             save = { loopStore.save(it) },
         )
+        dev.fonebrew.domain.loop.LoopCatalogSeeder.correct(loopStore.loops.value) { loopStore.save(it) }
     }
 
     /** Loops being worked on, with changes that aren't saved yet. On this phone only. */

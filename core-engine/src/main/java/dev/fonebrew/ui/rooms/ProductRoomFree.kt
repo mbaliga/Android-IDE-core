@@ -286,7 +286,14 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
         TaskSheet(
             task,
             onRename = { name -> change { store.rename(task, name) }; editing = null },
-            onDue = { at -> change { store.setDueAt(task, at) }; editing = null },
+            // Picking a day closes the sheet, so words changed before it are kept as well.
+            onDue = { name, at ->
+                change {
+                    if (name.isNotEmpty() && name != task.title) store.rename(task, name)
+                    store.setDueAt(task, at)
+                }
+                editing = null
+            },
             onDelete = {
                 editing = null
                 change {
@@ -305,7 +312,7 @@ private fun TodoTab(highlightTaskId: String? = null, onHighlightConsumed: () -> 
 private fun TaskSheet(
     task: TaskEntity,
     onRename: (String) -> Unit,
-    onDue: (Long?) -> Unit,
+    onDue: (name: String, at: Long?) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -318,7 +325,7 @@ private fun TaskSheet(
                 "Due",
                 listOf(0 to "Today", 1 to "Tomorrow", 7 to "In a week", null to "No date"),
                 selected = if (task.dueAt == null) null else -1,
-                onSelect = { days -> onDue(days?.let(::endOfDayIn)) },
+                onSelect = { days -> onDue(name.trim(), days?.let(::endOfDayIn)) },
             )
         }
         SheetRow("Delete this task", HyleGlyph.DELETE, onClick = onDelete)

@@ -55,6 +55,7 @@ import dev.fonebrew.domain.docs.PlanResult
 import dev.fonebrew.domain.docs.ProposedLoop
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.model.ModelSpec
+import dev.fonebrew.domain.net.Trouble
 import dev.fonebrew.inference.EngineGenerator
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.SheetRow
@@ -159,7 +160,7 @@ private fun ColumnScope.ChooseDocument(documents: List<DocRecord>, onChosen: (Do
                         scope.launch {
                             val got = if (address) DocumentFetcher().fetch(text) else Result.success(text)
                             val page = got.getOrNull()
-                            if (page == null) problem = "That page couldn't be reached."
+                            if (page == null) problem = Trouble.of(got.exceptionOrNull(), "That page couldn't be reached.")
                             else when (val r = store.addText(page, if (address) "${text.substringAfter("://").substringBefore('/')}.html" else firstWords(text))) {
                                 is AddResult.Added -> { pasted = ""; onChosen(r.record) }
                                 is AddResult.Failed -> problem = r.reason
@@ -250,7 +251,7 @@ private fun ColumnScope.PlanFromDocument(
                 planning = Planning.Idle
                 throw e
             } catch (e: Exception) {
-                Planning.Failed(dev.fonebrew.domain.net.Trouble.of(e, "The model stopped before it finished."))
+                Planning.Failed(Trouble.of(e, "The model stopped before it finished."))
             }
             container.backgroundJobs.finish(jobId, failed = planning is Planning.Failed)
         }

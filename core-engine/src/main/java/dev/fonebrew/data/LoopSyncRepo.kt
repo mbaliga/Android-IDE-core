@@ -3,6 +3,7 @@ package dev.fonebrew.data
 import dev.fonebrew.domain.bpmn.BpmnArchive
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.loop.Loop
+import dev.fonebrew.domain.loop.LoopCatalog
 import dev.fonebrew.domain.loop.LoopConfigBpmn
 import dev.fonebrew.domain.sync.LoopSync
 
@@ -36,8 +37,8 @@ class LoopSyncRepo(
         for (loop in loopStore.loops.value) {
             val xml = loop.bpmnXml?.toByteArray() ?: continue
             val path = LoopSync.pathFor(loop.id)
-            val there = mirror.read(path)?.let(::sum); val here = sum(xml)
-            when (if (there == null) LoopSync.Move.SEND else LoopSync.move(here, there, last(host, loop.id), asItCame(loop))) {
+            val file = mirror.read(path); val there = file?.let(::sum); val here = sum(xml)
+            when (if (file == null) LoopSync.Move.SEND else move(host, loop, here, file)) {
                 LoopSync.Move.NOTHING -> if (there == here) sent += loop.id to here
                 LoopSync.Move.SEND -> { changed[path] = xml; sent += loop.id to here }
                 LoopSync.Move.TAKE -> Unit // only theirs is new, and sending would undo it
@@ -52,8 +53,14 @@ class LoopSyncRepo(
     }
 
     private fun sum(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
-    private val came by lazy { dev.fonebrew.domain.loop.LoopCatalog.reference().associate { it.id to it.bpmnXml } }
-    private fun asItCame(l: Loop) = l.bpmnXml != null && came[l.id] == l.bpmnXml
+    private fun move(host: GitHost, mine: Loop, here: String, file: ByteArray): LoopSync.Move {
+        val there = sum(file)
+        // One that came with an older version is nobody's work, and taking it would bring back what was wrong with it.
+        if (here != there && LoopCatalog.isOutdated(mine.id, file.toString(Charsets.UTF_8))) return LoopSync.Move.SEND
+        return LoopSync.move(here, there, last(host, mine.id), LoopCatalog.asItCame(mine))
+    }
+    /** A loop counts as here, and as agreed on, only once this phone has it. */
+    private fun save(loop: Loop) { if (!loopStore.save(loop)) error("This phone is full. Make some room and try again.") }
     private fun last(host: GitHost, id: String) = agreed.getString("${host.id}/$id", null)?.split(' ')?.takeIf { it.size == 2 }?.let { it[0] to it[1] }
     private fun keep(host: GitHost, id: String, here: String, there: String) = agreed.edit().putString("${host.id}/$id", "$here $there").apply()
 
@@ -68,7 +75,7 @@ class LoopSyncRepo(
             val there = sum(bytes); val xml = bytes.toString(Charsets.UTF_8)
             val mine = loopStore.loops.value.firstOrNull { it.id == id }
             val here = mine?.bpmnXml?.let { sum(it.toByteArray()) }
-            val move = if (mine == null) LoopSync.Move.TAKE else if (here == null) LoopSync.Move.NOTHING else LoopSync.move(here, there, last(host, id), asItCame(mine))
+            val move = if (mine == null) LoopSync.Move.TAKE else if (here == null) LoopSync.Move.NOTHING else move(host, mine, here, bytes)
             if (here == there) keep(host, id, there, there)
             if (move == LoopSync.Move.NOTHING || move == LoopSync.Move.SEND) continue
             // A file that isn't a loop diagram stays where it is.
@@ -77,12 +84,13 @@ class LoopSyncRepo(
             val clean = dev.fonebrew.domain.loop.LoopProvenance.unsigned(graph)
             val kept = if (clean === graph) xml else BpmnArchive.write(clean)
             if (move == LoopSync.Move.BOTH) {
-                loopStore.save(Loop(id = java.util.UUID.randomUUID().toString(), name = name.ifBlank { id } + ", the other one", bpmnXml = kept))
+                save(Loop(id = java.util.UUID.randomUUID().toString(), name = name.ifBlank { id } + ", the other one", bpmnXml = kept))
                 keep(host, id, "", there) // theirs is here now, so ours may be sent
             } else {
                 forgetYes(id)
-                loopStore.save(mine?.copy(name = name.ifBlank { id }, bpmnXml = kept) ?: Loop(id = id, name = name.ifBlank { id }, bpmnXml = kept))
-                keep(host, id, sum(kept.toByteArray()), there)
+                val now = LoopCatalog.corrected(mine?.copy(name = name.ifBlank { id }, bpmnXml = kept) ?: Loop(id = id, name = name.ifBlank { id }, bpmnXml = kept))
+                save(now)
+                keep(host, id, sum(now.bpmnXml.orEmpty().toByteArray()), there)
             }
             n++
         }

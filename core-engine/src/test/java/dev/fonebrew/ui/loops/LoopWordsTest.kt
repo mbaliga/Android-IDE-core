@@ -63,6 +63,8 @@ class LoopWordsTest {
         assertEquals("when the answer isn't approved", LoopWords.way("refine", null))
         assertEquals("when nothing else fits", LoopWords.way("else", null))
         assertEquals("when nothing else fits", LoopWords.way(null, ""))
+        assertEquals("until it has gone round 3 times", LoopWords.way("another round", "round < 3"))
+        assertEquals("when it has gone round as often as “layers” says", LoopWords.way("final", "layer == layers"))
         assertTrue(LoopWords.way("approve", "score > 0.8").contains("can't be checked"))
     }
 

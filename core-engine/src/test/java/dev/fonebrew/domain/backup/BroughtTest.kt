@@ -24,4 +24,10 @@ class BroughtTest {
 
     @Test fun moneyThatStayedOutIsSaid() =
         assertTrue(Brought(1, 1, 0, 0, 0, 0, 0, otherMoney = "INR" to "USD").toString().endsWith("Its prices and spending were counted in INR and this phone counts in USD, so they stayed out."))
+
+    @Test fun whatStayedOutIsSaid() {
+        assertEquals("Nothing in that copy was missing here. The copy's look and settings stayed out, because this phone already has its own.", Brought(0, 0, 0, 0, 0, 0, 0, otherLook = true, otherSettings = true).toString())
+        assertEquals("Brought back 1 loop and 2 personas. 1 persona is set up differently here and stayed as it is. The copy's look stayed out, because this phone already has its own.", Brought(0, 0, 1, 0, 0, 0, 0, personas = 2, otherPersonas = 1, otherLook = true).toString())
+        assertTrue(Brought(0, 0, 0, 0, 0, 0, 0, otherPersonas = 2, otherSettings = true).toString().endsWith("2 personas are set up differently here and stayed as they are. The copy's settings stayed out, because this phone already has its own."))
+    }
 }

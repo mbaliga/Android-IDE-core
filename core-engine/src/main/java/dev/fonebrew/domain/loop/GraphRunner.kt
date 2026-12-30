@@ -19,6 +19,9 @@ import kotlin.coroutines.coroutineContext
  * The interpreter walks the graph from its start event, executing each task by calling the
  * [Generator] resolved for that node (its model/role/prompt ride in [BpmnNode.ext]), threading
  * a running transcript as context, and resolving gateways with a pluggable [GatewayPolicy].
+ * A parallel gateway with several ways out is no choice: every branch runs, one after another in the
+ * order they were drawn, and what follows runs once they have come together ([LoopForks]). A way out
+ * that counts rounds, `round < rounds`, is decided here and not by the policy ([LoopRounds]).
  * A hard step cap bounds loops so a refine cycle always terminates (cost legibility, rule B).
  *
  * CORE_PHASES.md P3 additive extension: `${key}` **params**, a per-run [LoopBudget], and a live
@@ -57,6 +60,8 @@ data class GraphStep(
     val truncated: Boolean = false,
     /** A tool step that failed: [output] then holds the reason, and the run stopped there. */
     val failed: Boolean = false,
+    /** One of several asked side by side, or in rounds that the loop counts. Such steps are meant to come to agree. */
+    val planned: Boolean = false,
 ) {
     val isTool: Boolean get() = toolId != null
 }
@@ -147,6 +152,9 @@ fun interface GatewayPolicy {
  * Anything more elaborate is a custom [GatewayPolicy]. No regular expressions anywhere.
  */
 object ConditionGatewayPolicy : GatewayPolicy {
+    /** The names that say something about the answer by themselves. Any other is only a name. */
+    internal val JUDGED = setOf("approve", "approved", "yes", "refine", "reject", "no")
+
     private fun approved(lastOutput: String) =
         lastOutput.trimStart().startsWith("APPROVE", ignoreCase = true)
 
@@ -309,11 +317,28 @@ class GraphRunner(
 
         suspend fun isActive(): Boolean = coroutineContext[Job]?.isActive ?: true
 
-        suspend fun advance(from: BpmnNode, lastOutput: String): BpmnNode? {
+        val rounds = LoopRounds(graph, params)
+        // What the last step answered. After a fork it is what each branch ended with.
+        var last = ""
+        // Why the last way on was no way on, when that was a count.
+        var spent: String? = null
+
+        suspend fun take(edge: BpmnEdge): BpmnNode? {
+            emit(RunProgress.EdgeTaken(now(), edge.id, edge.sourceId, edge.targetId))
+            val target = graph.node(edge.targetId)
+            if (target != null) emit(RunProgress.NodeEntered(now(), target.id, target.kind, edge.id))
+            return target
+        }
+
+        suspend fun advance(from: BpmnNode): BpmnNode? {
             val out = graph.outgoing(from.id)
-            val choice = gatewayPolicy.decide(from, lastOutput, out)
-            if (out.size > 1) decisions += RecordedGatewayDecision(from.id, choice.edge?.id, choice.reason)
-            val edge = choice.edge ?: return null
+            val round = rounds.at(from.id, out)
+            spent = if (round != null && round.open.isEmpty()) "reached its limit of ${round.limit} rounds" else null
+            val choice = gatewayPolicy.decide(from, last, round?.open ?: out)
+            val edge = choice.edge?.let { c -> out.firstOrNull { it.id == c.id && it.targetId == c.targetId } ?: c }
+            if (round != null && !round.goesAgain(edge)) rounds.leave(from.id)
+            if (out.size > 1) decisions += RecordedGatewayDecision(from.id, edge?.id, edge?.let { round?.because(it) } ?: choice.reason)
+            if (edge == null) return null
             if (out.size > 1) {
                 emit(
                     RunProgress.GatewayDecided(
@@ -322,163 +347,214 @@ class GraphRunner(
                     ),
                 )
             }
-            emit(RunProgress.EdgeTaken(now(), edge.id, from.id, edge.targetId))
-            val target = graph.node(edge.targetId)
-            if (target != null) emit(RunProgress.NodeEntered(now(), target.id, target.kind, edge.id))
-            return target
+            return take(edge)
         }
 
-        var current: BpmnNode? = advance(start, "")
+        suspend fun stop(reason: String): Went = Went.Stopped(finish(reason, reachedEnd = false))
 
-        while (current != null) {
-            if (!isActive()) return finish("cancelled", reachedEnd = false)
+        /** Runs from [from] until it comes to one of [until], an end, or a reason to stop. */
+        suspend fun walk(from: BpmnNode?, until: Set<String>): Went {
+            var current = from
+            val ran = HashSet<String>()
+            while (current != null) {
+                if (!isActive()) return stop("cancelled")
+                if (current.id in until) return Went.To(current)
 
-            when (current.kind) {
-                BpmnNodeKind.END_EVENT -> return finish("reached end", reachedEnd = true)
+                when (current.kind) {
+                    BpmnNodeKind.END_EVENT -> return Went.Over(reachedEnd = true)
 
-                BpmnNodeKind.START_EVENT,
-                BpmnNodeKind.EXCLUSIVE_GATEWAY,
-                BpmnNodeKind.INCLUSIVE_GATEWAY,
-                BpmnNodeKind.PARALLEL_GATEWAY ->
-                    current = advance(current, steps.lastOrNull()?.output ?: "")
-
-                else -> {
-                    try { mayGoOn() } catch (c: CancellationException) { return finish("cancelled", reachedEnd = false) }
-                    if (steps.size >= hardCap) return finish("hit step cap ($hardCap)", reachedEnd = false)
-                    budgetStop()?.let { return finish(it, reachedEnd = false) }
-
-                    if (ToolNodes.isToolNode(current)) {
-                        val toolId = ToolNodes.toolId(current)!!
-                        val tool = tools.find(toolId)
-                            ?: return finish("unsupported in this version: node \"${current.id}\" uses tool \"$toolId\"", reachedEnd = false)
-                        val args = ToolNodes.args(current, params)
-                        // Call-time re-check (defence in depth): the host actually about to be
-                        // contacted must be one the user confirmed, whatever path got us here.
-                        val gaps = tool.hosts(args).filterNot { it in confirmed.hosts } +
-                            (if (toolId in confirmed.toolIds) emptyList() else listOf(toolId)) +
-                            listOfNotNull(tool.detail(args)?.takeIf { it !in confirmed.details }?.let { "command ${it.take(80)}" })
-                        if (gaps.isNotEmpty()) {
-                            val ask = mayUse ?: return finish("egress not confirmed: ${gaps.joinToString(", ")}", reachedEnd = false)
-                            tool.validate(args)?.let { return finish("tool node \"${current.id}\" is invalid: $it", reachedEnd = false) }
-                            val use = ToolUse(current.id, current.name.ifBlank { current.id }, toolId, tool.sideEffect, tool.hosts(args), tool.summarize(args), tool.detail(args))
-                            val yes = try { ask(use) } catch (c: CancellationException) { return finish("cancelled", reachedEnd = false) }
-                            if (!yes) return finish("$REFUSED ${use.nodeName}", reachedEnd = false)
-                            confirmed = RunConfirmation(confirmed.toolIds + toolId, confirmed.hosts + use.hosts, confirmed.details + listOfNotNull(use.detail))
+                    BpmnNodeKind.PARALLEL_GATEWAY -> {
+                        val ways = graph.outgoing(current.id)
+                        if (ways.size < 2) { current = advance(current); continue }
+                        // Side by side, as far as each branch can tell: it is given what was said before the fork and
+                        // nothing of the other branches. Those that follow are given all of it, in this same order.
+                        val fork = current.id
+                        val join = LoopForks.join(graph, fork, until)
+                        val before = transcript.toString()
+                        val lastBefore = last
+                        val said = StringBuilder()
+                        val answers = ArrayList<String>()
+                        val went = ArrayList<Went>()
+                        for (way in ways) {
+                            transcript.setLength(0); transcript.append(before)
+                            last = lastBefore
+                            val had = steps.size
+                            val w = walk(take(way), until + fork + listOfNotNull(join))
+                            if (w is Went.Stopped) return w
+                            said.append(transcript, before.length, transcript.length)
+                            if (steps.size > had) answers += last
+                            went += w
                         }
+                        transcript.setLength(0); transcript.append(before).append(said)
+                        // One that isn't approved comes first, so that a choice after the fork counts them as approved only when all are.
+                        last = if (answers.isEmpty()) lastBefore else answers.sortedBy { ConditionEvaluator.evaluate(LoopCondition.Approved, it) }.joinToString("\n\n")
+                        // A branch that went back to the fork has them all go again. Otherwise it goes on from where they met.
+                        val on = went.filterIsInstance<Went.To>().map { it.node }
+                        current = on.firstOrNull { it.id == fork } ?: on.firstOrNull { it.id == join } ?: on.firstOrNull()
+                            ?: return Went.Over(went.any { it is Went.Over && it.reachedEnd })
+                    }
 
-                        val role = "tool:$toolId"
-                        emit(RunProgress.StepStarted(now(), steps.size, current.id, role, null))
-                        val stepStart = now()
-                        val outcome = try {
-                            tool.invoke(args)
-                        } catch (c: CancellationException) {
-                            return finish("cancelled", reachedEnd = false)
-                        } catch (e: Exception) {
-                            // Class name only: an exception message can echo a URL.
-                            ToolOutcome.Failed("tool crashed (${e.javaClass.simpleName})")
-                        }
-                        val duration = now() - stepStart
-                        val hosts = tool.hosts(args)
-                        val summary = tool.summarize(args)
-                        val step = when (outcome) {
-                            is ToolOutcome.Ok -> {
-                                val cut = outcome.text.length > tool.maxResultChars
-                                val text = if (cut) outcome.text.substring(0, tool.maxResultChars) + "\n[result truncated at ${tool.maxResultChars} characters]" else outcome.text
-                                GraphStep(
-                                    index = steps.size, nodeId = current.id, role = role, model = null, output = text,
+                    BpmnNodeKind.START_EVENT,
+                    BpmnNodeKind.EXCLUSIVE_GATEWAY,
+                    BpmnNodeKind.INCLUSIVE_GATEWAY ->
+                        current = advance(current)
+
+                    else -> {
+                        try { mayGoOn() } catch (c: CancellationException) { return stop("cancelled") }
+                        if (steps.size >= hardCap) return stop("hit step cap ($hardCap)")
+                        budgetStop()?.let { return stop(it) }
+
+                        if (ToolNodes.isToolNode(current)) {
+                            val toolId = ToolNodes.toolId(current)!!
+                            val tool = tools.find(toolId)
+                                ?: return stop("unsupported in this version: node \"${current.id}\" uses tool \"$toolId\"")
+                            val args = ToolNodes.args(current, params)
+                            // Call-time re-check (defence in depth): the host actually about to be
+                            // contacted must be one the user confirmed, whatever path got us here.
+                            val gaps = tool.hosts(args).filterNot { it in confirmed.hosts } +
+                                (if (toolId in confirmed.toolIds) emptyList() else listOf(toolId)) +
+                                listOfNotNull(tool.detail(args)?.takeIf { it !in confirmed.details }?.let { "command ${it.take(80)}" })
+                            if (gaps.isNotEmpty()) {
+                                val ask = mayUse ?: return stop("egress not confirmed: ${gaps.joinToString(", ")}")
+                                tool.validate(args)?.let { return stop("tool node \"${current.id}\" is invalid: $it") }
+                                val use = ToolUse(current.id, current.name.ifBlank { current.id }, toolId, tool.sideEffect, tool.hosts(args), tool.summarize(args), tool.detail(args))
+                                val yes = try { ask(use) } catch (c: CancellationException) { return stop("cancelled") }
+                                if (!yes) return stop("$REFUSED ${use.nodeName}")
+                                confirmed = RunConfirmation(confirmed.toolIds + toolId, confirmed.hosts + use.hosts, confirmed.details + listOfNotNull(use.detail))
+                            }
+
+                            val role = "tool:$toolId"
+                            emit(RunProgress.StepStarted(now(), steps.size, current.id, role, null))
+                            val stepStart = now()
+                            val outcome = try {
+                                tool.invoke(args)
+                            } catch (c: CancellationException) {
+                                return stop("cancelled")
+                            } catch (e: Exception) {
+                                // Class name only: an exception message can echo a URL.
+                                ToolOutcome.Failed("tool crashed (${e.javaClass.simpleName})")
+                            }
+                            val duration = now() - stepStart
+                            val hosts = tool.hosts(args)
+                            val summary = tool.summarize(args)
+                            val step = when (outcome) {
+                                is ToolOutcome.Ok -> {
+                                    val cut = outcome.text.length > tool.maxResultChars
+                                    val text = if (cut) outcome.text.substring(0, tool.maxResultChars) + "\n[result truncated at ${tool.maxResultChars} characters]" else outcome.text
+                                    GraphStep(
+                                        index = steps.size, nodeId = current.id, role = role, model = null, output = text,
+                                        tokensIn = 0L, tokensOut = 0L, durationMs = duration, estimated = false,
+                                        cost = StepCost.Free, toolId = toolId, argsSummary = summary, hosts = hosts,
+                                        sideEffect = tool.sideEffect, resultChars = text.length,
+                                        truncated = cut || text.contains("[response truncated"),
+                                    )
+                                }
+                                is ToolOutcome.Failed -> GraphStep(
+                                    index = steps.size, nodeId = current.id, role = role, model = null, output = outcome.reason,
                                     tokensIn = 0L, tokensOut = 0L, durationMs = duration, estimated = false,
                                     cost = StepCost.Free, toolId = toolId, argsSummary = summary, hosts = hosts,
-                                    sideEffect = tool.sideEffect, resultChars = text.length,
-                                    truncated = cut || text.contains("[response truncated"),
+                                    sideEffect = tool.sideEffect, resultChars = outcome.reason.length, failed = true,
                                 )
                             }
-                            is ToolOutcome.Failed -> GraphStep(
-                                index = steps.size, nodeId = current.id, role = role, model = null, output = outcome.reason,
-                                tokensIn = 0L, tokensOut = 0L, durationMs = duration, estimated = false,
-                                cost = StepCost.Free, toolId = toolId, argsSummary = summary, hosts = hosts,
-                                sideEffect = tool.sideEffect, resultChars = outcome.reason.length, failed = true,
-                            )
+                            steps += step
+                            onStep?.invoke(step)
+                            if (step.failed) {
+                                emit(RunProgress.StepFailed(now(), step.index, step.nodeId, step.output))
+                            } else {
+                                emit(RunProgress.StepCompleted(now(), step))
+                            }
+                            if (step.failed) return stop("tool error: $toolId: ${step.output}")
+                            transcript.append('\n').append(role).append(":\n")
+                                .append(ToolTranscript.wrap(tool, args, step.output)).append('\n')
+                            last = step.output
+                            current = advance(current)
+                            continue
                         }
+
+                        val role = current.ext["role"]?.ifBlank { null } ?: current.name.ifBlank { current.id }
+                        val systemRaw = current.ext["systemPrompt"]?.ifBlank { null } ?: current.name
+                        val system = LoopParams.substitute(systemRaw, params)
+                        val user = transcript.toString() + "\nProduce your contribution as $role."
+                        val stepIndex = steps.size
+                        val nodeModel = current.ext["model"]?.ifBlank { null }
+
+                        emit(RunProgress.StepStarted(now(), stepIndex, current.id, role, nodeModel))
+                        val stepStart = now()
+                        val nodeId = current.id
+                        val output = try {
+                            val gen = generatorFor(current)
+                            val raw = if (gen is StreamingGenerator && onEvent != null) {
+                                gen.stream(system, user) { delta ->
+                                    if (delta.isNotEmpty()) emit(RunProgress.StepDelta(now(), stepIndex, nodeId, delta))
+                                }
+                            } else {
+                                gen.complete(system, user)
+                            }
+                            raw.trim()
+                        } catch (c: CancellationException) {
+                            return stop("cancelled")
+                        } catch (t: Throwable) {
+                            emit(RunProgress.StepFailed(now(), stepIndex, nodeId, t.message ?: t::class.java.simpleName))
+                            finish("error: ${t.message ?: t::class.java.simpleName}", reachedEnd = false)
+                            throw t
+                        }
+                        val duration = now() - stepStart
+
+                        val tokens = tokenCounter?.invoke(system, user, output)
+                        if (tokens != null) {
+                            totalIn += tokens.inputTokens
+                            totalOut += tokens.outputTokens
+                        }
+
+                        val cost = stepCost?.costOf(current, tokens) ?: StepCost.NotMeasured
+                        when (cost) {
+                            is StepCost.Priced -> spendMinor += cost.minor
+                            is StepCost.Unknown -> if (unknownCostReason == null) unknownCostReason = cost.reason
+                            StepCost.NotMeasured -> if (unknownCostReason == null) unknownCostReason = "money was not measured for this run"
+                            StepCost.Free -> Unit
+                        }
+
+                        val step = GraphStep(
+                            index = stepIndex,
+                            nodeId = current.id,
+                            role = role,
+                            model = nodeModel,
+                            output = output,
+                            tokensIn = tokens?.inputTokens,
+                            tokensOut = tokens?.outputTokens,
+                            durationMs = duration,
+                            estimated = tokens?.estimated ?: true,
+                            cost = cost,
+                            planned = (until.isNotEmpty() && ran.add(current.id)) || current.id in rounds.planned,
+                        )
                         steps += step
                         onStep?.invoke(step)
-                        if (step.failed) {
-                            emit(RunProgress.StepFailed(now(), step.index, step.nodeId, step.output))
-                        } else {
-                            emit(RunProgress.StepCompleted(now(), step))
-                        }
-                        if (step.failed) return finish("tool error: $toolId: ${step.output}", reachedEnd = false)
-                        transcript.append('\n').append(role).append(":\n")
-                            .append(ToolTranscript.wrap(tool, args, step.output)).append('\n')
-                        current = advance(current, step.output)
-                        continue
+                        emit(RunProgress.StepCompleted(now(), step))
+                        transcript.append('\n').append(role).append(":\n").append(output).append('\n')
+                        val off = try { course?.invoke(step) } catch (c: CancellationException) { return stop("cancelled") }
+                        if (off != null) return stop("$OFF_COURSE $off")
+                        last = output
+                        current = advance(current)
                     }
-
-                    val role = current.ext["role"]?.ifBlank { null } ?: current.name.ifBlank { current.id }
-                    val systemRaw = current.ext["systemPrompt"]?.ifBlank { null } ?: current.name
-                    val system = LoopParams.substitute(systemRaw, params)
-                    val user = transcript.toString() + "\nProduce your contribution as $role."
-                    val stepIndex = steps.size
-                    val nodeModel = current.ext["model"]?.ifBlank { null }
-
-                    emit(RunProgress.StepStarted(now(), stepIndex, current.id, role, nodeModel))
-                    val stepStart = now()
-                    val nodeId = current.id
-                    val output = try {
-                        val gen = generatorFor(current)
-                        val raw = if (gen is StreamingGenerator && onEvent != null) {
-                            gen.stream(system, user) { delta ->
-                                if (delta.isNotEmpty()) emit(RunProgress.StepDelta(now(), stepIndex, nodeId, delta))
-                            }
-                        } else {
-                            gen.complete(system, user)
-                        }
-                        raw.trim()
-                    } catch (c: CancellationException) {
-                        return finish("cancelled", reachedEnd = false)
-                    } catch (t: Throwable) {
-                        emit(RunProgress.StepFailed(now(), stepIndex, nodeId, t.message ?: t::class.java.simpleName))
-                        finish("error: ${t.message ?: t::class.java.simpleName}", reachedEnd = false)
-                        throw t
-                    }
-                    val duration = now() - stepStart
-
-                    val tokens = tokenCounter?.invoke(system, user, output)
-                    if (tokens != null) {
-                        totalIn += tokens.inputTokens
-                        totalOut += tokens.outputTokens
-                    }
-
-                    val cost = stepCost?.costOf(current, tokens) ?: StepCost.NotMeasured
-                    when (cost) {
-                        is StepCost.Priced -> spendMinor += cost.minor
-                        is StepCost.Unknown -> if (unknownCostReason == null) unknownCostReason = cost.reason
-                        StepCost.NotMeasured -> if (unknownCostReason == null) unknownCostReason = "money was not measured for this run"
-                        StepCost.Free -> Unit
-                    }
-
-                    val step = GraphStep(
-                        index = stepIndex,
-                        nodeId = current.id,
-                        role = role,
-                        model = nodeModel,
-                        output = output,
-                        tokensIn = tokens?.inputTokens,
-                        tokensOut = tokens?.outputTokens,
-                        durationMs = duration,
-                        estimated = tokens?.estimated ?: true,
-                        cost = cost,
-                    )
-                    steps += step
-                    onStep?.invoke(step)
-                    emit(RunProgress.StepCompleted(now(), step))
-                    transcript.append('\n').append(role).append(":\n").append(output).append('\n')
-                    val off = try { course?.invoke(step) } catch (c: CancellationException) { return finish("cancelled", reachedEnd = false) }
-                    if (off != null) return finish("$OFF_COURSE $off", reachedEnd = false)
-                    current = advance(current, output)
                 }
             }
+            return Went.Over(reachedEnd = false)
         }
-        return finish("no outgoing edge", reachedEnd = false)
+
+        return when (val went = walk(advance(start), emptySet())) {
+            is Went.Stopped -> went.result
+            is Went.Over -> if (went.reachedEnd) finish("reached end", reachedEnd = true) else finish(spent ?: "no outgoing edge", reachedEnd = false)
+            is Went.To -> finish("no outgoing edge", reachedEnd = false) // never: a walk with nowhere to stop doesn't stop there
+        }
+    }
+
+    /** How a walk along a part of the graph came out. */
+    private sealed interface Went {
+        /** It came to a place that the walk around it goes on from. */
+        data class To(val node: BpmnNode) : Went
+        data class Over(val reachedEnd: Boolean) : Went
+        /** The whole run is over, and has been reported. */
+        data class Stopped(val result: GraphRunResult) : Went
     }
 
     companion object {

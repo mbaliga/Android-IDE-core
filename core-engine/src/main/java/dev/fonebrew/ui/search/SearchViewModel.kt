@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -100,7 +101,7 @@ class SearchViewModel(
                 // Parsed here (not inside the repository) so the exact tree the UI is painting
                 // chips and diagnostics from is the one that gets executed.
                 emit(if (text.isBlank()) emptyList() else repository.search(QueryParser.parse(text, now, zone), now, zone = zone))
-            }
+            }.catch { emit(emptyList()) } // A search that can't be run finds nothing. The next one starts afresh.
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 

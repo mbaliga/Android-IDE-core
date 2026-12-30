@@ -102,9 +102,7 @@ fun voiceLine(phase: VoicePhase, loading: Boolean): String = when {
 /** Why it can't go on, in words that say what to do about it. */
 internal fun problemText(problem: VoiceProblem, canFetchLanguage: Boolean): String = when (problem) {
     VoiceProblem.NO_EARS -> "This phone can't turn speech into text by itself. Fonebrew won't send your voice anywhere, so voice mode needs an app like Speech Services by Google, with its offline language installed."
-    VoiceProblem.LANGUAGE_MISSING ->
-        if (canFetchLanguage) "This phone hasn't got its offline language for speech yet. Get it once and voice mode works without a connection."
-        else "This phone hasn't got its offline language for speech yet. Add it in the phone's settings, under voice input."
+    VoiceProblem.LANGUAGE_MISSING -> dev.fonebrew.ui.chat.noLanguageText(canFetchLanguage, "Get it once and voice mode works without a connection.")
     VoiceProblem.NO_MICROPHONE -> "Fonebrew needs the microphone for this. It listens only while this screen is open."
     VoiceProblem.HEARING -> "It couldn't hear you just then."
     VoiceProblem.REPLY -> "The model didn't answer."

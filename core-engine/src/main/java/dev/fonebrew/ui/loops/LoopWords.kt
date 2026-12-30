@@ -7,6 +7,7 @@ import dev.fonebrew.domain.loop.GraphRunner
 import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.LoopCondition
 import dev.fonebrew.domain.loop.LoopProvenance
+import dev.fonebrew.domain.loop.RoundCount
 import dev.fonebrew.domain.loop.StepPricing
 import dev.fonebrew.domain.loop.ToolSideEffect
 import dev.fonebrew.domain.loop.ToolWords
@@ -90,6 +91,7 @@ internal object LoopWords {
     /** When a way out of a choice is taken, by its name and its test. */
     fun way(label: String?, condition: String?): String {
         if (!condition.isNullOrBlank()) {
+            RoundCount.parse(condition)?.let { return counted(it) }
             val c = ConditionSyntax.parse(condition) ?: return "when nothing else fits. Its own test, “$condition”, can't be checked"
             return "when ${test(c)}"
         }
@@ -98,6 +100,12 @@ internal object LoopWords {
             "refine", "reject", "no" -> "when the answer isn't approved"
             else -> "when nothing else fits"
         }
+    }
+
+    /** A way out that goes by how often the loop has been round. */
+    private fun counted(c: RoundCount): String {
+        val times = when (val n = c.limit.toIntOrNull()) { null -> "as often as “${c.limit}” says"; 1 -> "once"; 2 -> "twice"; else -> "$n times" }
+        return if (c.again) "until it has gone round $times" else "when it has gone round $times"
     }
 
     /** Where a loop opened from a file came from, and what its signature is worth now. [who] names a key. */

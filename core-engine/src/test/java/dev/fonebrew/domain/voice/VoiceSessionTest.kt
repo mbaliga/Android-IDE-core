@@ -91,6 +91,38 @@ class VoiceSessionTest {
         assertEquals(VoicePhase.MUTED, phase)
     }
 
+    @Test fun `interrupting while muted stops the speech and leaves the microphone closed`() {
+        session.begin(); ears.heard!!.finished("Hello")
+        session.reply("One. Two. ", false); session.mute(true)
+        val late = mouth.queue.first().third; val opens = ears.opens
+        session.tap()
+        assertEquals(1, chat.stops); assertTrue(mouth.queue.isEmpty())
+        assertEquals(VoicePhase.MUTED, phase); assertTrue(session.muted)
+        late(); session.reply("One. Two. Three.", true)
+        assertEquals(VoicePhase.MUTED, phase); assertEquals(opens, ears.opens)
+        session.tap()
+        assertEquals(VoicePhase.LISTENING, phase); assertFalse(session.muted)
+    }
+
+    @Test fun `interrupting before the first word while muted ends muted too`() {
+        session.begin(); ears.heard!!.finished("Hello"); session.mute(true); session.tap()
+        assertEquals(VoicePhase.MUTED, phase); assertEquals(1, ears.opens)
+    }
+
+    @Test fun `a reply that fails while muted is explained, and the tap after it doesn't open the microphone`() {
+        session.begin(); ears.heard!!.finished("Hello"); session.mute(true); session.replyFailed()
+        assertEquals(VoiceProblem.REPLY, session.state.problem); assertTrue(session.muted)
+        session.tap()
+        assertEquals(VoicePhase.MUTED, phase); assertEquals(1, ears.opens)
+        session.mute(false)
+        assertEquals(VoicePhase.LISTENING, phase); assertFalse(session.muted)
+    }
+
+    @Test fun `starting again after an end forgets an old mute`() {
+        session.begin(); ears.heard!!.finished("Hello"); session.mute(true); session.end(); session.begin()
+        assertEquals(VoicePhase.LISTENING, phase); assertFalse(session.muted)
+    }
+
     @Test fun `a reply spoken after leaving isn't followed by listening`() {
         session.begin(); val first = ears.heard; first!!.finished("Hello")
         session.reply("Hi there. ", true); session.leave(); mouth.finishOne()

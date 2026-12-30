@@ -1,8 +1,10 @@
 package dev.fonebrew.data.backup
 
+import dev.fonebrew.data.Participant
 import dev.fonebrew.di.AppContainer
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.backup.Brought
+import dev.fonebrew.domain.backup.CopiedLoops
 import dev.fonebrew.domain.backup.CopyFile
 import dev.fonebrew.domain.backup.CopyMore
 import dev.fonebrew.domain.sync.TreeArchive
@@ -20,8 +22,9 @@ import java.io.OutputStream
 import java.util.zip.ZipException
 
 /**
- * Saves everything to one file, and brings one back. Bringing back only ever adds: a message, loop, to-do
- * or document that is already on this phone stays as it is here.
+ * Saves everything to one file, and brings one back. Bringing back only ever adds: a message, to-do, persona
+ * or document that is already on this phone stays as it is here. A loop that differs comes in beside the one
+ * here ([CopiedLoops]). What stayed out is said.
  *
  * Left out on purpose: keys and tokens (they never leave the Keystore), downloaded models (they can be
  * downloaded again), code projects, which are saved one by one from Develop
@@ -91,7 +94,7 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         val documents = container.documentStore.documents.value
         val profile = CopyProfile(
             filesDir = filesDir.absolutePath,
-            looks = mapOf("mode" to s.themeMode.value, "accent" to s.accentColor.value, "texture" to s.textureIntensity.value.toString(), "gradient" to s.gradientColor.value, "colors" to s.themeColors.value),
+            looks = looks(),
             starred = s.bookmarkedRoots.value, archived = s.archivedRoots.value,
             titles = s.conversationTitles.value, projects = s.conversationProjects.value,
             notes = container.notesStore.notes.value, incidents = container.incidentsStore.incidents.value,
@@ -155,12 +158,20 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
 
         container.repository.insertAll(plan.toInsert.map { it.movedFrom(p.filesDir, filesDir.absolutePath) })
 
-        val loops = p.loops.filter { container.loopStore.get(it.id) == null }.onEach { container.loopCommandYes.forget(it.id); container.loopStore.save(it) }.size
+        val loops = CopiedLoops.toBring(p.loops, container.loopStore.loops.value)
+        for (loop in loops) {
+            container.loopCommandYes.forget(loop.id)
+            if (!container.loopStore.save(loop)) error("This phone is full. Make some room and bring the copy back again.")
+        }
         val tasks = container.taskStore.addMissing(p.tasks)
         val notes = container.notesStore.addMissing(p.notes)
         container.incidentsStore.addMissing(p.incidents)
         val documents = container.documentStore.bringIn(p.documents)
-        // Looks and the council are choices, so a phone already in use keeps its own.
+        // Looks and which personas there are, and how, are choices, so a phone already in use keeps its own. Personas it hasn't got are added.
+        val looksHere = looks()
+        val personas = if (had.isEmpty()) emptyList() else missingPersonas(p.council, container.councilStore.participants.value)
+        val otherPersonas = if (had.isEmpty()) 0 else container.councilStore.participants.value.associateBy { it.id }.let { here -> p.council.count { c -> here[c.id]?.let { it != c } == true } }
+        personas.forEach(container.councilStore::put)
         if (had.isEmpty()) {
             p.looks["mode"]?.let(s::setThemeMode); p.looks["accent"]?.let(s::setAccentColor); p.looks["gradient"]?.let(s::setGradientColor)
             p.looks["texture"]?.toFloatOrNull()?.let(s::setTextureIntensity)
@@ -173,8 +184,15 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         if (new != null) more.add(new)
         container.runRecords.refresh()
         container.installedThemes.refresh()
-        return Brought(newRoots.size, plan.toInsert.size, loops, tasks, notes, documents, plan.orphans.size, aroundChats = new?.aroundChats ?: 0, schedules = new?.schedules?.size ?: 0, besides = new?.addsTo(here) ?: false,
-            otherMoney = rest?.takeIf { !it.sameMoney(here) }?.let { it.prices.currency to here.prices.currency })
+        return Brought(newRoots.size, plan.toInsert.size, loops.size, tasks, notes, documents, plan.orphans.size, aroundChats = new?.aroundChats ?: 0, schedules = new?.schedules?.size ?: 0, besides = new?.addsTo(here) ?: false,
+            otherMoney = rest?.takeIf { !it.sameMoney(here) }?.let { it.prices.currency to here.prices.currency },
+            personas = personas.size, otherPersonas = otherPersonas,
+            otherLook = had.isNotEmpty() && p.looks.any { (k, v) -> looksHere[k] != v },
+            otherSettings = had.isNotEmpty() && rest?.settings.orEmpty().any { (k, v) -> here.settings[k] != v })
+    }
+
+    private fun looks(): Map<String, String> = container.sessionStore.let { s ->
+        mapOf("mode" to s.themeMode.value, "accent" to s.accentColor.value, "texture" to s.textureIntensity.value.toString(), "gradient" to s.gradientColor.value, "colors" to s.themeColors.value)
     }
 
     /** Written beside and swapped in; a file already here is left as it is. */
@@ -198,6 +216,10 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         val FOLDERS = (FLAT + DOCUMENTS).toSet()
     }
 }
+
+/** The personas of a copy that a phone with [here] hasn't got. Each phone gives the first ones ids of its own, so one that is the same in all but that is here already. */
+internal fun missingPersonas(copied: List<Participant>, here: List<Participant>): List<Participant> =
+    copied.filter { c -> here.none { it.id == c.id || it == c.copy(id = it.id) } }.distinctBy { it.id }
 
 /** A picture's path includes this app's own folder, which is different on another phone or in another build. */
 internal fun MessageNode.movedFrom(old: String, new: String): MessageNode {

@@ -44,4 +44,11 @@ class CopyProfileTest {
         assertEquals("/new/files/images/a.png", m["image"]); assertEquals("""["\/new\/files\/attachments\/b.jpg"]""", m["list"]); assertEquals("/older/files/c", m["x"])
         assertEquals(n, n.movedFrom("", "/new/files"))
     }
+
+    @Test fun `personas this phone hasn't got come in, and one that is here in all but its number doesn't`() {
+        val skeptic = Participant("p", "Skeptic", "Doubt"); val editor = Participant("e", "Editor", "Cut", memory = "Short words")
+        assertEquals(listOf(editor), missingPersonas(listOf(skeptic, editor, editor), listOf(skeptic.copy(id = "other"))))
+        assertEquals(emptyList<Participant>(), missingPersonas(listOf(skeptic), listOf(skeptic.copy(instructions = "Agree"))))
+        assertEquals("one that has learned something is another one", listOf(skeptic.copy(memory = "x")), missingPersonas(listOf(skeptic.copy(memory = "x")), listOf(skeptic.copy(id = "other"))))
+    }
 }

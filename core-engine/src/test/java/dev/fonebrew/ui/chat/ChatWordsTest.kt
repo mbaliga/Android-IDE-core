@@ -125,4 +125,12 @@ class ChatWordsTest {
         assertEquals("Waiting for your answer, in Loops", waitingLine("loop"))
         assertEquals("Waiting for your answer, in Develop", waitingLine("agent-project"))
     }
+
+    @Test fun `a missing offline language is explained the same way wherever somebody talks`() {
+        val said = noLanguageText(canFetch = true, get = "Tap the microphone again to get it.")
+        assertEquals("This phone hasn't got its offline language for speech yet. Tap the microphone again to get it.", said)
+        val voice = dev.fonebrew.ui.voice.problemText(dev.fonebrew.domain.voice.VoiceProblem.LANGUAGE_MISSING, canFetchLanguage = false)
+        assertEquals(voice, noLanguageText(canFetch = false, get = "anything"))
+        assertFalse(said.any { it.isDigit() })
+    }
 }

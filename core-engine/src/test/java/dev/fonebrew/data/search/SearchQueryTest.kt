@@ -61,6 +61,22 @@ class SearchQueryTest {
         assertTrue(compiled.contains("\"-foo\"*") || compiled.contains("\"foo\"*")) // tokenizeQuery may drop the bare hyphen
     }
 
+    // ---- brackets ----
+
+    @Test fun `a choice in brackets beside another word finds what has both`() {
+        val db = SearchDriverFactory.createInMemory().database
+        index(db, listOf(row("c1", "trains and the bus", "x", 0), row("c2", "trains and a taxi", "x", 0), row("c3", "trains alone", "x", 0), row("c4", "a taxi alone", "x", 0)))
+        assertEquals(setOf("c1", "c2"), SearchQuery.search(db, "trains (bus or taxi)", NOW).map { it.doc.id }.toSet())
+        assertEquals(setOf("c1"), SearchQuery.search(db, "trains (bus or taxi) -taxi", NOW).map { it.doc.id }.toSet())
+    }
+
+    @Test fun `no way of putting words, brackets and signs together stops the search`() {
+        val db = SearchDriverFactory.createInMemory().database
+        index(db, listOf(row("c1", "trains and the bus", "x", 0)))
+        val parts = listOf("trains", "\"the bus\"", "tra*", "(bus or taxi)", "((bus or taxi) trains)", "-taxi", "-(bus or taxi)", "or", "&", "(", "\"", "?bus", "is:starred")
+        for (a in parts) for (b in parts) for (c in parts) SearchQuery.search(db, "$a $b $c", NOW)
+    }
+
     // ---- search: no results / blank ----
 
     @Test fun `blank query returns no results`() {

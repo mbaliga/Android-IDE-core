@@ -25,7 +25,9 @@ import dev.fonebrew.domain.bpmn.BpmnNodeKind
  * Naming (CLAUDE.md §3): council / experts / loop — never "MoE". "Mixture of Agents"
  * is a real paper title and is fine; what we never do is rebrand our own council.
  *
- * Pure Kotlin; JVM-tested. Execution stays with the graph runner.
+ * Pure Kotlin; JVM-tested. Execution stays with the graph runner, and `PatternRunTest` runs each of the
+ * four. A change to a graph here also reaches installs that hold it unchanged: see [LoopCatalog.corrected]
+ * in `domain/loop`, which has to be told what the loop was before.
  */
 data class ReferencePattern(
     /** Stable short id, e.g. "moa". */
@@ -85,7 +87,11 @@ object PatternLibrary {
         val proposers = (0..2).map { i ->
             task(
                 "moa_p$i", "Proposer ${('A' + i)}", COL * 2, lanes[i],
-                linkedMapOf("role" to "Proposer", "diversity" to "encouraged"),
+                linkedMapOf(
+                    "role" to "Proposer",
+                    "systemPrompt" to "Answer the objective directly and in full. When there are answers from an earlier layer, use what is best in them and put right what is wrong.",
+                    "diversity" to "encouraged",
+                ),
             )
         }
         val nodes = buildList {
@@ -101,7 +107,11 @@ object PatternLibrary {
             add(fork("moa_fork", "Fan out", COL * 1.4))
             addAll(proposers)
             add(fork("moa_join", "Gather", COL * 3))
-            add(task("moa_agg", "Aggregator", COL * 3.7, ROW, linkedMapOf("role" to "Aggregator", "aggregation" to "synthesize")))
+            add(task("moa_agg", "Aggregator", COL * 3.7, ROW, linkedMapOf(
+                "role" to "Aggregator",
+                "systemPrompt" to "Put the proposers' latest answers together into one answer that is better than any of them. Check what they claim, keep what holds, and leave out what doesn't.",
+                "aggregation" to "synthesize",
+            )))
             add(xor("moa_more", "More layers?", COL * 4.7))
             add(end("moa_end", "Answer", COL * 5.6))
         }
@@ -130,7 +140,11 @@ object PatternLibrary {
         val samples = (0..2).map { i ->
             task(
                 "sc_s$i", "Reason (sample ${i + 1})", COL * 2, lanes[i],
-                linkedMapOf("role" to "Solver", "note" to "same model, sampled"),
+                linkedMapOf(
+                    "role" to "Solver",
+                    "systemPrompt" to "Work the question out step by step, then give your final answer on a line of its own.",
+                    "note" to "same model, sampled",
+                ),
             )
         }
         val nodes = buildList {
@@ -146,7 +160,10 @@ object PatternLibrary {
             add(fork("sc_fork", "Sample N", COL * 1.4))
             addAll(samples)
             add(fork("sc_join", "Gather", COL * 3))
-            add(rule("sc_vote", "Majority vote", COL * 3.7, ROW, linkedMapOf("aggregation" to "majority")))
+            add(rule("sc_vote", "Majority vote", COL * 3.7, ROW, linkedMapOf(
+                "systemPrompt" to "Look only at the final answer of each solver. Give the one that most of them reached, and say how many did.",
+                "aggregation" to "majority",
+            )))
             add(end("sc_end", "Answer", COL * 4.6))
         }
         val edges = buildList {
@@ -167,30 +184,42 @@ object PatternLibrary {
     val reflexion: ReferencePattern by lazy {
         val src = "Shinn et al. 2023, Reflexion (arXiv:2303.11366)"
         val summary = "Actor attempts; evaluator scores; on failure a self-reflection " +
-            "writes verbal feedback to memory and the actor retries."
+            "writes verbal feedback to memory and the actor retries, up to 4 tries in all."
         val nodes = buildList {
             add(
                 start(
                     "rx_start", "Task", COL * 0.5,
                     linkedMapOf(
                         "source" to src, "summary" to summary,
-                        "pattern" to "reflexion", "memory" to "verbal",
+                        "pattern" to "reflexion", "memory" to "verbal", "trials" to "4",
                     ),
                 ),
             )
-            add(task("rx_actor", "Actor: attempt", COL * 1.4, ROW, linkedMapOf("role" to "Actor")))
-            add(task("rx_eval", "Evaluator: score", COL * 2.5, ROW, linkedMapOf("role" to "Evaluator", "diversity" to "encouraged")))
+            add(task("rx_actor", "Actor: attempt", COL * 1.4, ROW, linkedMapOf(
+                "role" to "Actor",
+                "systemPrompt" to "Do the task and give the whole result. When there is feedback on an earlier attempt, act on it.",
+            )))
+            add(task("rx_eval", "Evaluator: score", COL * 2.5, ROW, linkedMapOf(
+                "role" to "Evaluator",
+                "systemPrompt" to "Check the latest attempt against the task. If it does what was asked, begin your answer with APPROVE. If it doesn't, say what is wrong with it.",
+                "diversity" to "encouraged",
+            )))
             add(xor("rx_gw", "Succeeded?", COL * 3.6))
-            add(task("rx_reflect", "Self-reflection", COL * 2.5, ROW + 120, linkedMapOf("role" to "Reflector", "memory" to "verbal")))
+            add(task("rx_reflect", "Self-reflection", COL * 2.5, ROW + 120, linkedMapOf(
+                "role" to "Reflector",
+                "systemPrompt" to "Say why the latest attempt fell short and what to do differently in the next one. Don't do the task yourself.",
+                "memory" to "verbal",
+            )))
             add(end("rx_end", "Solution", COL * 4.5))
         }
         val edges = buildList {
             add(BpmnEdge("rx_e_in", "rx_start", "rx_actor"))
             add(BpmnEdge("rx_e_eval", "rx_actor", "rx_eval"))
             add(BpmnEdge("rx_e_gw", "rx_eval", "rx_gw"))
-            add(BpmnEdge("rx_e_yes", "rx_gw", "rx_end", name = "yes", condition = "evaluation == success"))
-            add(BpmnEdge("rx_e_no", "rx_gw", "rx_reflect", name = "no", condition = "evaluation == fail"))
-            add(BpmnEdge("rx_e_loop", "rx_reflect", "rx_actor", name = "retry with memory", condition = "trials < max"))
+            add(BpmnEdge("rx_e_yes", "rx_gw", "rx_end", name = "yes", condition = "approved"))
+            // With no tries left this way is gone, and the only one there is leads to the end.
+            add(BpmnEdge("rx_e_no", "rx_gw", "rx_reflect", name = "no", condition = "trial < trials"))
+            add(BpmnEdge("rx_e_loop", "rx_reflect", "rx_actor", name = "retry with memory"))
         }
         ReferencePattern("reflexion", "Reflexion", src, summary, BpmnGraph("pattern_reflexion", "Reflexion", nodes, edges))
     }
@@ -208,7 +237,11 @@ object PatternLibrary {
         val debaters = (0..2).map { i ->
             task(
                 "dbt_d$i", "Debater ${('A' + i)}", COL * 2, lanes[i],
-                linkedMapOf("role" to "Debater", "diversity" to "encouraged"),
+                linkedMapOf(
+                    "role" to "Debater",
+                    "systemPrompt" to "Answer the question and give your reasons. When there are answers from an earlier round, weigh the others' against your own and change yours where they are right.",
+                    "diversity" to "encouraged",
+                ),
             )
         }
         val nodes = buildList {
@@ -225,7 +258,11 @@ object PatternLibrary {
             addAll(debaters)
             add(fork("dbt_join", "Exchange", COL * 3))
             add(xor("dbt_more", "More rounds?", COL * 3.8))
-            add(task("dbt_judge", "Judge: agree", COL * 4.5, ROW + 110, linkedMapOf("role" to "Judge", "aggregation" to "judge")))
+            add(task("dbt_judge", "Judge: agree", COL * 4.5, ROW + 110, linkedMapOf(
+                "role" to "Judge",
+                "systemPrompt" to "Read the debate. Give the answer that the best reasons point to, and say why.",
+                "aggregation" to "judge",
+            )))
             add(end("dbt_end", "Verdict", COL * 5.6))
         }
         val edges = buildList {

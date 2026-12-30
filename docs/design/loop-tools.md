@@ -104,6 +104,18 @@ Evaluated on the last step output (for a gateway right after a tool step: the to
 | `startsWith(text)` / `startsWith-ci(text)` | output (leading whitespace trimmed) starts with text |
 | `length>N` / `length<N` | length in Unicode code points of the (capped) output |
 | `is-empty` / `is-not-empty` | output is empty or whitespace only / not |
+| `round < N` / `round == N` | how often the run has come to this gateway: go round while there are rounds left / go on once there are none |
+
+The last row is not a test on the output, so the runner decides it itself (`LoopRounds`). What is counted can have any
+name (`layer`, `trial`). `N` is a number or the name of one kept on the start event (`layers="3"`), and 3 when that name
+is nowhere to be found. A way whose count is used up is gone, so a gateway with `approved` and `trial < 4` ends after four
+tries at the latest. The count starts afresh once the run has gone on.
+
+A **parallel gateway** with several ways out is not a choice (`LoopForks`). Every branch runs, one after another in the
+order they were drawn, up to the first place they have in common. A branch is given what was said before the fork and
+nothing of the others. What follows is given all of it and runs once. A branch may end by itself, and branches that
+never meet each run to their own end. A gateway after the join reads all the branches' last answers and takes them as
+approved only when each of them is.
 
 `text` is literal (no wildcards, no regex), 1-200 characters. The evaluator is total (never throws,
 unparseable -> not evaluable), deterministic and bounded: the output is capped to 65 536 UTF-16 units
