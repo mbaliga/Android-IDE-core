@@ -37,7 +37,8 @@ object ModelList {
     }
 
     fun headers(kind: ProviderKind, key: String): Map<String, String> = when (kind) {
-        ProviderKind.OPENAI_COMPATIBLE -> mapOf("Authorization" to "Bearer $key")
+        // Many servers at home have no key, and some refuse an empty one.
+        ProviderKind.OPENAI_COMPATIBLE -> if (key.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer $key")
         ProviderKind.ANTHROPIC -> mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01")
         ProviderKind.GEMINI -> mapOf("x-goog-api-key" to key)
     }

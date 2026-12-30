@@ -14,11 +14,11 @@ class NetworkUsesTest {
 
     /** Path after dev/fonebrew/ to the entries that cover it. */
     private val covered = mapOf(
-        "inference/cloud/CloudEngine.kt" to listOf("cloud-model"),
+        "inference/cloud/CloudEngine.kt" to listOf("cloud-model", "own-server"),
         "inference/image/CloudImageEngines.kt" to listOf("cloud-picture"),
         "inference/object3d/CloudObject3dEngines.kt" to listOf("cloud-3d"),
         "inference/video/OkHttpVideoNet.kt" to listOf("cloud-video"),
-        "data/ProviderModels.kt" to listOf("provider-models"),
+        "data/ProviderModels.kt" to listOf("provider-models", "own-server"),
         "data/ModelDownloader.kt" to listOf("model-download"),
         "data/ModelCatalogUpdater.kt" to listOf("model-list"),
         "data/FreeTierUpdater.kt" to listOf("free-tiers"),

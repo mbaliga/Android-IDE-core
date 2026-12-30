@@ -2,6 +2,7 @@ package dev.fonebrew.inference
 
 import android.content.Context
 import dev.fonebrew.data.ProviderStore
+import dev.fonebrew.domain.cloud.ServerAddress
 import dev.fonebrew.domain.model.ModelSpec
 import dev.fonebrew.domain.model.Runtime
 import dev.fonebrew.flavor.GeminiNano
@@ -62,8 +63,8 @@ class EngineProvider(
             val pid = spec.providerId
             val provider = pid?.let { providers.byId(it) }
             val key = pid?.let { providers.apiKey(it) }
-            if (provider != null && !key.isNullOrBlank()) {
-                CloudEngineFactory.create(provider, key, webSearchEnabled, meterFor(provider), wantsLogprobs)
+            if (provider != null && (!key.isNullOrBlank() || ServerAddress.keyOptional(provider.baseUrl))) {
+                CloudEngineFactory.create(provider, key.orEmpty(), webSearchEnabled, meterFor(provider), wantsLogprobs)
             } else {
                 null
             }

@@ -80,6 +80,12 @@ This file is written from `domain/privacy/NetworkUses.kt`, the same list the app
 
 ## To your own devices
 
+### A model server of your own
+
+- When: You add one under Settings, Models, then see its models, send it a message, or start a loop or the agent with it picked.
+- To: The address you typed, on this phone or on your own network. Fonebrew uses an address that starts with http:// for nothing else.
+- What: Your message, the earlier messages and files the answer needs, and a key if you gave one. At an address that starts with http://, anyone on that network could read them.
+
 ### A paired Kindle
 
 - When: You set one up, or turn on Workdeck for it.

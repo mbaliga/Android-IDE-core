@@ -38,6 +38,13 @@ object NetworkUses {
             Reach.INTERNET,
         ),
         NetworkUse(
+            "own-server", "A model server of your own",
+            "You add one under Settings, Models, then see its models, send it a message, or start a loop or the agent with it picked.",
+            "The address you typed, on this phone or on your own network. Fonebrew uses an address that starts with http:// for nothing else.",
+            "Your message, the earlier messages and files the answer needs, and a key if you gave one. At an address that starts with http://, anyone on that network could read them.",
+            Reach.NEARBY,
+        ),
+        NetworkUse(
             "cloud-picture", "A cloud model makes a picture",
             "You ask for a picture with a cloud picture model picked.",
             "The picture provider you added.",

@@ -3,6 +3,7 @@ package dev.fonebrew.data
 import android.content.Context
 import dev.fonebrew.domain.cloud.CloudProvider
 import dev.fonebrew.domain.cloud.ProviderKind
+import dev.fonebrew.domain.cloud.ServerAddress
 import dev.fonebrew.security.KeystoreSecret
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +27,11 @@ class ProviderStore(context: Context) {
     val providers: StateFlow<List<CloudProvider>> = _providers.asStateFlow()
 
     fun upsert(provider: CloudProvider, apiKey: String?) {
+        // A key belongs to the server it was given for. At a new address the old one goes, or it would be sent there.
+        val before = byId(provider.id)
+        if (before != null && apiKey.isNullOrBlank() && !(before.kind == provider.kind && ServerAddress.sameServer(before.baseUrl, provider.baseUrl))) {
+            prefs.edit().remove(keyEntry(provider.id)).apply()
+        }
         val list = _providers.value.filter { it.id != provider.id } + provider
         persist(list)
         if (apiKey != null && apiKey.isNotBlank()) {

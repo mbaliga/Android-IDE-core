@@ -37,7 +37,7 @@ class OpenAiCompatEngine(provider: CloudProvider, apiKey: String) :
         )
         return Request.Builder()
             .url(provider.baseUrl.trimEnd('/') + "/chat/completions")
-            .header("Authorization", "Bearer $apiKey")
+            .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
             .header("Content-Type", "application/json")
             .post(body.toString().toRequestBody(JSON))
             .build()

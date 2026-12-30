@@ -1,10 +1,12 @@
 package dev.fonebrew.inference.cloud
 
 import dev.fonebrew.core_engine.BuildConfig
+import dev.fonebrew.data.net.NearbyHttp
 import dev.fonebrew.domain.GeneratedToken
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.cloud.CloudProvider
+import dev.fonebrew.domain.cloud.ServerAddress
 import dev.fonebrew.domain.cloud.Source
 import dev.fonebrew.domain.cost.UsageAccumulator
 import dev.fonebrew.domain.cost.UsageReport
@@ -20,6 +22,7 @@ import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 
@@ -60,10 +63,13 @@ abstract class CloudEngine(
     override suspend fun countTokens(text: String): Int =
         ceil(text.length / 4.0).toInt()
 
-    protected val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS) // streaming: no read timeout
-        .build()
+    protected val client: OkHttpClient = NearbyHttp.client(
+        provider.baseUrl,
+        OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.SECONDS) // streaming: no read timeout
+            .build(),
+    )
 
     /**
      * The usage reported by the most recent [generate] stream (Cost epic, P1). Provider-reported
@@ -122,6 +128,7 @@ abstract class CloudEngine(
         sessionSavePath: String?,
     ): Flow<GeneratedToken> = callbackFlow {
         meter?.check() // before anything leaves the phone
+        ServerAddress.refusal(provider.baseUrl)?.let { error(it) }
         var asking = supportsLogprobs
         var said = false
         val usage = UsageAccumulator()
@@ -186,6 +193,10 @@ abstract class CloudEngine(
                     REFUSED_LOGPROBS += refusalKey
                     asking = false
                     ask()
+                    return
+                }
+                if (response == null && t is IOException && ServerAddress.keyOptional(provider.baseUrl) && !said) {
+                    close(IllegalStateException(ServerAddress.silent(provider.baseUrl), t))
                     return
                 }
                 close(t ?: IllegalStateException("Cloud request failed: ${response?.code} $detail"))
