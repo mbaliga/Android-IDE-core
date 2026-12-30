@@ -52,6 +52,9 @@ class VoicesTest {
         assertEquals("an older chat", Voices.PERSONAS, Voices.answering(MessageTree(listOf(q, v("a", "q", null, "m1"), v("b", "q", null, "m1"))), "q"))
         val together = MessageNode("t", "q", Role.ASSISTANT, "t", createdAt = at++, metadata = mapOf("aggregator" to "model"))
         assertEquals("their answers put together", Voices.MODELS, Voices.answering(MessageTree(models.allNodes() + together), "t"))
+        val asksPicture = MessageNode("pq", "q", Role.USER, "a cat", createdAt = at++, metadata = mapOf(Conversations.ASKS_KEY to Conversations.ASKS_IMAGE))
+        val picture = MessageNode("p", "pq", Role.ASSISTANT, "", createdAt = at++, metadata = mapOf(Conversations.IMAGE_KEY to "f.png"))
+        assertEquals("a picture is made by one, and changes nothing", Voices.MODELS, Voices.answering(MessageTree(models.allNodes() + asksPicture + picture), "p"))
         val over = MessageNode("s", "b", Role.SYSTEM, "s", createdAt = at++, metadata = mapOf(Voices.SWITCH to Voices.SINGLE))
         assertEquals("changed over since", Voices.SINGLE, Voices.answering(MessageTree(models.allNodes() + over + n("q3", "s", Role.USER)), "q3"))
     }

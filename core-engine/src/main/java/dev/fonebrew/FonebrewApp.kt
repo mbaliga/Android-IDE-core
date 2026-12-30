@@ -17,6 +17,12 @@ open class FonebrewApp : Application() {
     val containerOrNull: AppContainer?
         get() = if (::container.isInitialized) container else null
 
+    /** Before anything has opened a file: what a reset set aside may be coming back now. */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        runCatching { dev.fonebrew.domain.backup.SetAside(base.dataDir).atStart() }
+    }
+
     override fun onCreate() {
         // Install crash capture FIRST, so even a failure in container construction below (or a
         // later first-frame/Compose crash) lands a readable trace for the recovery screen.

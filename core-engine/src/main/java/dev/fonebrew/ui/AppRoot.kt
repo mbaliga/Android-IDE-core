@@ -54,6 +54,7 @@ fun AppRoot(dark: Boolean) {
             } }
             if (!showSplash) dev.fonebrew.ui.chat.IncognitoHost()
             DownloadAskHost(container.downloadCenter)
+            if (!showSplash) SetAsideHost()
             // Which build this is, while the app opens and nothing else stands there (permanent, in every build).
             if (showSplash) VersionBadge(modifier = Modifier.align(Alignment.BottomStart))
         }

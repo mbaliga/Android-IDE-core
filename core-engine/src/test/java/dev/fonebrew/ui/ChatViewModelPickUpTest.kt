@@ -123,4 +123,16 @@ class ChatViewModelPickUpTest {
         vm.send("again"); settle()
         assertEquals(1, h.cloud.generateCalls)
     }
+
+    @Test fun `the box belongs to the open chat before anything shared is put in it`() = runTest(main.dispatcher) {
+        val h = ChatHarness(); val vm = h.newViewModel(); observe(vm); vm.switchModel(ECHO_A.id)
+        h.echoA.script = listOf(GeneratedToken("Hi")); vm.send("Hello"); settle()
+        val root = h.nodes().first().id
+        val back = h.newViewModel(); observe(back)
+        assertEquals("not yet", false, back.settled.value)
+        settle()
+        assertTrue(back.settled.value); assertEquals(root, back.draftKey.value)
+        val fresh = ChatHarness().newViewModel(); settle()
+        assertTrue("also with no chat open", fresh.settled.value)
+    }
 }

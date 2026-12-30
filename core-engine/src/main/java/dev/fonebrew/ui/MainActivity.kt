@@ -30,7 +30,11 @@ class MainActivity : ComponentActivity() {
         // which also lands a report via CrashRecovery.captureInitError), show the shared recovery
         // screen — NOT the app — instead of touching the (possibly uninitialised) container. This
         // finishes this Activity, so a device-only launch crash can't brick the install.
-        if (CrashRecovery.maybeShowRecovery(this, appLabel = "Fonebrew", style = FonebrewCrashRecoveryStyle)) return
+        // With nothing to report that call counts a good start, and the second deletes what a reset set aside. So it is
+        // left out while something is there: that goes only when the person says so.
+        val quiet = dev.fonebrew.domain.backup.SetAside(dataDir).theLibraryHoldsOne() &&
+            CrashRecovery.pending(this) == null && !CrashRecovery.captureExitDeath(this, "Fonebrew")
+        if (!quiet && CrashRecovery.maybeShowRecovery(this, appLabel = "Fonebrew", style = FonebrewCrashRecoveryStyle)) return
 
         val app = application as FonebrewApp
         // A recreated activity (rotation, theme switch, closed by Android) is handed its original intent

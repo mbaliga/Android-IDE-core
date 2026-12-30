@@ -766,4 +766,17 @@ object isn't taken into another chat; a shared file is held to the same check as
 says what the phone's own setting decides; a command on another machine can be started only once at a time; emptying a file on a Git
 host leaves it there, empty; and a wrong passphrase isn't blamed on the server.
 
+For the eighteenth reading there were five readers with one part each, who went deeper. They found two critical and eleven serious faults, all of
+them old, and all fixed. Critical: what the crash screen's Reset set aside was deleted at the second start after it; now it stays, is
+offered at the next start and under Settings, and goes only when somebody says so (`SetAside`). And the end of a test's output that
+somebody kept from the cloud could still reach the model by way of its next edit. Serious: a search with "or" in brackets closed the
+app; the four loops every install starts with didn't do what they say, because a fork ran one branch and rounds weren't counted; voice
+mode could listen while it showed that it was muted; built-in loops that somebody had changed didn't come back from a copy; the agent
+got the middle of a long log in place of its end; publishing to GitHub took a script's right to run; a change that arrived in part was
+called not published; words shared from another app were lost when the app had been closed; an SSH key that was saved again was never
+used; an expired token in Settings stood in the way of a good one under Git access; and an http address was called a connection fault.
+The smaller ones: pictures and objects no longer change who answers, a video can be asked for again, a paused download keeps saying
+how much is there, a commit message survives a look at the files, the trash writes its note before it takes a file, half-made projects
+are cleaned up, a merge settled by hand can be taken as it is, and command logs that nothing read are no longer kept.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

@@ -307,6 +307,7 @@ private data class Transient(
     val genPhase: GenPhase = GenPhase.IDLE,
     val promptSuggestion: String? = null,
     val rewriting: Boolean = false,
+    val whoAfter: String? = null,
     val councilMode: Boolean = false,
     val modelDiversity: Boolean = false,
     val imageMode: Boolean = false,
@@ -413,6 +414,9 @@ class ChatViewModel(
 
     /** Which chat the message box belongs to: its first message, or [PickUpStore.NEW]. */
     val draftKey: StateFlow<String> get() = _draftKey
+    /** Whether [draftKey] is the open chat's already. What another app shares waits for that, or it would land in another chat's words. */
+    val settled: StateFlow<Boolean> get() = _settled
+    private val _settled = MutableStateFlow(false)
     private val _draftKey = MutableStateFlow(PickUpStore.NEW)
     private var carryDraft = false
     fun draft(): String = pickUp?.draft(_draftKey.value).orEmpty()
@@ -505,8 +509,11 @@ class ChatViewModel(
 
     /** Who answers from here on: one, personas or several models. An image or an object is made by one. */
     private fun Transient.answeredBy(who: String): Transient = (who != Voices.SINGLE && !imageMode && !object3dMode).let { several ->
-        copy(councilMode = several, modelDiversity = several && who == Voices.MODELS)
+        copy(councilMode = several, modelDiversity = several && who == Voices.MODELS, whoAfter = who.takeIf { imageMode || object3dMode })
     }
+
+    /** Who answers once a picture or an object is made: whoever did before. */
+    private fun Transient.whoAnswers(): String = whoAfter ?: if (!councilMode) Voices.SINGLE else if (modelDiversity) Voices.MODELS else Voices.PERSONAS
 
     /** What was picked for one chat doesn't go along into another: its documents, the web, and a service that makes pictures or objects. */
     private fun Transient.forAnotherChat() = copy(
@@ -526,8 +533,9 @@ class ChatViewModel(
         viewModelScope.launch {
             val leaf = activeLeafId.value
             if (leaf != null && repository.node(leaf) == null) moveLeaf(null)
-            else if (leaf != null) Voices.answering(repository.tree(), leaf).let { who -> transient.value = transient.value.answeredBy(who) }
-            pickUp?.let { pickUpWhereItStopped(it) }
+            // Unless another chat was opened meanwhile, as from the home screen.
+            else if (leaf != null) Voices.answering(repository.tree(), leaf).let { who -> if (activeLeafId.value == leaf) transient.value = transient.value.answeredBy(who) }
+            try { pickUp?.let { pickUpWhereItStopped(it) } } finally { _settled.value = true }
         }
         // When a download lands and no real model is active yet, adopt it. On-device
         // only — DefaultModelPolicy never resolves to a cloud model.
@@ -918,32 +926,36 @@ class ChatViewModel(
         transient.value = transient.value.copy(pictureMaker = maker)
     }
 
+    /** Out of making pictures or objects, back to whoever answered before. */
+    fun leaveMaking() {
+        if (making) return
+        transient.value = transient.value.let { t -> t.copy(pictureMaker = null, imageMode = false, object3dMode = false).answeredBy(t.whoAnswers()) }
+    }
+
     fun setComposerMode(mode: ComposerMode) {
         if (making || mode == ComposerMode.IMAGE && transient.value.genPhase != GenPhase.IDLE) return
+        val who = if (mode == ComposerMode.IMAGE) transient.value.whoAnswers() else mode.name
         transient.value = transient.value.copy(
             pictureMaker = if (mode == ComposerMode.IMAGE) PictureMakers.unpicked(makersNow()) else null,
-            councilMode = mode == ComposerMode.PERSONAS || mode == ComposerMode.MODELS,
-            modelDiversity = mode == ComposerMode.MODELS,
             imageMode = mode == ComposerMode.IMAGE,
             // OBJECT3D is entered via enterObject3dMode(scope) instead (it needs a scope from
             // the composer's mini-chooser) — routing it through here just exits it, same as
             // every other mode switch does to imageMode.
             object3dMode = false,
-        )
+        ).answeredBy(who)
     }
 
     /** docs/design/objects-3d.md §1: enter 3D-object composer mode against the mini-chooser's
      *  [scope] pick. Exit the same way image mode does — [setComposerMode] to any other mode. */
     fun enterObject3dMode(scope: Object3dGenScope, service: String? = null) {
         if (transient.value.genPhase != GenPhase.IDLE) return
+        val who = transient.value.whoAnswers()
         transient.value = transient.value.copy(
-            councilMode = false,
-            modelDiversity = false,
             imageMode = false,
             object3dMode = true,
             object3dScope = scope,
             object3dService = service ?: transient.value.object3dService,
-        )
+        ).answeredBy(who)
     }
 
     private fun object3dMaker(t: Transient) = object3dProviders.providers.value.filter { object3dProviders.hasApiKey(it.id) }.let { l -> l.firstOrNull { it.id == t.object3dService } ?: l.firstOrNull() }
@@ -1643,6 +1655,11 @@ class ChatViewModel(
         letPhoneChoose(asked.content, Attachments.decode(asked.metadata[Conversations.ATTACHMENTS_KEY]).isNotEmpty(), spoken = false, giveBack = null) { spec, v -> regenerate(spec, v, asked) }
     }
 
+    /** A video is asked for on a page of its own, which opens again with the words in it. */
+    val videoAgain: StateFlow<Boolean> get() = _videoAgain
+    private val _videoAgain = MutableStateFlow(false)
+    fun videoPageOpened() { _videoAgain.value = false }
+
     /**
      * Asks again for a picture, a 3D object, a video or a command, which the chat's model has no part in. While the
      * way it was asked is still set up it goes there at once; otherwise the words are back in the box with that way
@@ -1664,6 +1681,7 @@ class ChatViewModel(
                 moveLeaf(question.parentId)
                 when (asks) {
                     Conversations.ASKS_IMAGE -> setComposerMode(ComposerMode.IMAGE)
+                    Conversations.ASKS_VIDEO -> _videoAgain.value = true
                     Conversations.ASKS_OBJECT -> enterObject3dMode(if (answer?.metadata?.get(Object3dNodeMeta.KEY_SOURCE) == Object3dSource.CLOUD_GENERATED.name) Object3dGenScope.CLOUD else Object3dGenScope.ON_DEVICE)
                 }
                 _givenBack.value = question.content
@@ -2121,7 +2139,7 @@ class ChatViewModel(
                             ).also { repository.insert(it) }
                         }.getOrNull()
                         recordBill(voice.spec, bill, basePath.firstOrNull()?.id, kept?.id ?: java.util.UUID.randomUUID().toString(), startedAt, voice.label, broke = true)
-                        if (kept == null) failed += "${voice.label} didn't answer. $why"
+                        if (kept == null) failed += if (sb.isNotBlank()) "${voice.label} answered, but this phone has no room to keep it." else "${voice.label} didn't answer. $why"
                         cards[i] = cards[i].copy(done = true, nodeId = kept?.id, cut = kept?.let { CutShort.line(it.metadata) })
                     }
                     transient.value = transient.value.copy(councilStreaming = cards.toList())
@@ -2284,7 +2302,7 @@ class ChatViewModel(
                 repository.insert(objectNode)
                 generated.job?.let(object3dProviders::doneMaking)
                 moveLeaf(objectNode.id)
-                transient.value = transient.value.copy(genPhase = GenPhase.IDLE, object3dMode = false)
+                transient.value = transient.value.let { t -> t.copy(genPhase = GenPhase.IDLE, object3dMode = false).answeredBy(t.whoAnswers()) }
             } catch (t: Throwable) {
                 transient.value = transient.value.copy(
                     genPhase = GenPhase.IDLE,
@@ -2552,7 +2570,7 @@ class ChatViewModel(
                 )
                 val sb = StringBuilder()
                 engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
-                recordBill(spec, billOf(spec, engine, msgs.joinToString("\n") { it.content }, sb.toString()), activeLeafId.value?.let { rootIdFor(it) }, java.util.UUID.randomUUID().toString(), now)
+                recordBill(spec, billOf(spec, engine, msgs.joinToString("\n") { it.content }, sb.toString()), activeLeafId.value?.let { rootIdFor(it) } ?: REWORDING, java.util.UUID.randomUUID().toString(), now)
                 val said = Thinking.answer(sb.toString()).trim().ifEmpty { throw IllegalStateException(NO_ANSWER) }
                 transient.value = transient.value.copy(rewriting = false, promptSuggestion = said)
             } catch (e: Throwable) {
@@ -3519,6 +3537,8 @@ class ChatViewModel(
             "You improve user prompts. Output ONLY the rewritten prompt — clearer, " +
                 "specific, with role/format/constraints where useful. No preamble, no commentary."
 
+        /** Words put better before there is a chat are entered under this in what was used. */
+        private const val REWORDING = "rewording"
         private const val ANSWER_WAITS = "The answer came, but this phone has no room to keep it. Make some room and ask again: it comes back then, and isn't asked for a second time."
         private const val NO_ANSWER = "The model couldn't answer. Try again, or pick another one."
         private const val HALF_DONE = "The model stopped before it was done. Try again."

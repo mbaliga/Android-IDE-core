@@ -382,8 +382,9 @@ fun ChatScreen(
     // §7: text shared in / selected elsewhere arrives here — prefill the input, and land on
     // the lens that has a composer (the share could arrive while Terminal/Tasks is up).
     val intake by viewModel.intake.collectAsState()
-    LaunchedEffect(intake) {
-        intake?.let { given ->
+    val settled by viewModel.settled.collectAsState()
+    LaunchedEffect(intake, settled) {
+        if (settled) intake?.let { given ->
             // What was typed already stays, with this under it.
             given.text?.takeIf { it.isNotBlank() }?.let { input = if (input.isBlank()) it else input.trimEnd() + "\n\n" + it }
             given.imageUri?.let(viewModel::addSharedPicture)
@@ -806,6 +807,8 @@ fun ChatScreen(
             )
         }
 
+        val videoAgain by viewModel.videoAgain.collectAsState()
+        LaunchedEffect(videoAgain) { if (videoAgain) { open.makingVideo = true; viewModel.videoPageOpened() } }
         if (open.makingVideo) {
             val providers by container0.videoProviderStore.providers.collectAsState()
             dev.fonebrew.ui.video.VideoMakeSheet(
@@ -1128,7 +1131,7 @@ private fun gestureToggles(container: dev.fonebrew.di.AppContainer): MessageGest
 @Composable
 private fun ModesOfTheChat(viewModel: ChatViewModel, state: ChatUiState, open: OpenInChat) = ComposerModes(
     state,
-    onLeaveMode = { viewModel.setComposerMode(ComposerMode.SINGLE) },
+    onLeaveMode = viewModel::leaveMaking,
     onChooseMaker = { open.makingImage = true },
     onChooseVoices = { open.participants = true },
     onWebSearchOff = { viewModel.toggleWebSearch() },

@@ -442,4 +442,16 @@ class ChatViewModelCouncilTest {
         back.newChat(); settle()
         assertEquals(ComposerMode.SINGLE, back.uiState.value.composerMode)
     }
+
+    @Test fun `making a picture or an object doesn't change who answers afterwards`() = runTest(main.dispatcher) {
+        val h = ChatHarness(); val vm = h.newViewModel(); observe(vm); settle()
+        vm.setComposerMode(ComposerMode.MODELS); settle()
+        vm.setComposerMode(ComposerMode.IMAGE); settle()
+        assertEquals(ComposerMode.IMAGE, vm.uiState.value.composerMode)
+        vm.enterObject3dMode(Object3dGenScope.ON_DEVICE); settle()
+        vm.leaveMaking(); settle()
+        assertEquals(ComposerMode.MODELS, vm.uiState.value.composerMode)
+        vm.setComposerMode(ComposerMode.IMAGE); vm.setComposerMode(ComposerMode.SINGLE); settle()
+        assertEquals("picked on purpose", ComposerMode.SINGLE, vm.uiState.value.composerMode)
+    }
 }

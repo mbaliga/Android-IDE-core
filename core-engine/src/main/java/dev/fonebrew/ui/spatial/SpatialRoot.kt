@@ -279,7 +279,7 @@ fun SpatialRoot() {
     // own intake handler switches its tab row to the Chat lens, the one with a composer.)
     val intake by chatViewModel.intake.collectAsState()
     LaunchedEffect(intake) {
-        if (intake != null) controller.closeAll()
+        if (intake != null) { searchOpen = false; mapOpen = false; controller.closeAll() }
     }
 
     // Home-screen widget taps (docs/widgets.md): MainActivity parks the route in the container;

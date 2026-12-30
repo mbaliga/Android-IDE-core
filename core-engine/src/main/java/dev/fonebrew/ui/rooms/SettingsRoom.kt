@@ -405,6 +405,7 @@ private fun GeneralSettings(
     }
 
     CopiesByItselfSection()
+    dev.fonebrew.ui.SetAsideSection()
 
     if (extraGlobalRows.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))

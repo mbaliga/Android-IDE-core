@@ -23,6 +23,8 @@ object Voices {
     /** Who answers in the chat that ends at [leaf], by what happened in it: [SINGLE], [PERSONAS] or [MODELS]. */
     fun answering(tree: MessageTree, leaf: String): String {
         for (node in tree.pathToRoot(leaf).asReversed()) {
+            // A picture, an object or a video is made by one, whoever answers in this chat.
+            if (made(node) || node.parentId?.let(tree::node)?.let { Conversations.ASKS_KEY in it.metadata } == true) continue
             node.metadata[SWITCH]?.let { return if (it == PERSONAS || it == MODELS) it else SINGLE }
             val question = node.metadata[KEY] ?: node.id.takeIf { node.role == Role.USER }
                 ?: node.parentId.takeIf { "aggregator" in node.metadata } // the voices put together, beside them
@@ -34,6 +36,8 @@ object Voices {
         }
         return SINGLE
     }
+
+    private fun made(n: MessageNode) = Conversations.ASKS_KEY in n.metadata || Conversations.IMAGE_KEY in n.metadata
 
     private fun asked(path: List<MessageNode>, i: Int) = path[i].role == Role.USER && path.getOrNull(i + 1)?.role == Role.USER
 

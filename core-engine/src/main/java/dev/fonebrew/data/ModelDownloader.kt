@@ -176,7 +176,7 @@ class ModelDownloader(
             currentCoroutineContext().ensureActive()
             // Never let a network/IO failure crash the app — surface it. The .part
             // stays on disk so a retry resumes instead of starting over.
-            emit(Progress(partBytes, 0, error = Trouble.of(e, "The download stopped. Try again and it goes on from there.")))
+            emit(Progress(if (part.exists()) part.length() else 0L, 0, error = Trouble.of(e, "The download stopped. Try again and it goes on from there.")))
         }
         return true
     }

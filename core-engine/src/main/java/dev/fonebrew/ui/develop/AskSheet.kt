@@ -31,6 +31,7 @@ internal fun AskSheet(
     other: Pair<String, () -> Unit>? = null,
     /** Puts the way back first and makes it the button that stands out, where yes can't be taken back. */
     safeFirst: Boolean = false,
+    backLabel: String = "Take me back",
 ) {
     val c = LocalHyleColors.current
     ChatSheet(onBack) {
@@ -41,13 +42,13 @@ internal fun AskSheet(
             Text(question, style = MaterialTheme.typography.headlineSmall, color = c.textHigh, textAlign = TextAlign.Center)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = c.textMid, textAlign = TextAlign.Center)
             if (safeFirst) {
-                HylePill("Take me back", onBack, height = 56.dp)
+                HylePill(backLabel, onBack, height = 56.dp)
                 HylePill(yes, onYes, tone = HylePillTone.TEXT)
                 return@Column
             }
             HylePill(yes, onYes, height = 56.dp)
             if (other != null) HylePill(other.first, other.second, secondary = true)
-            HylePill("Take me back", onBack, tone = HylePillTone.TEXT)
+            HylePill(backLabel, onBack, tone = HylePillTone.TEXT)
         }
     }
 }

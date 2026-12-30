@@ -125,7 +125,7 @@ fun CodeLensScreen(
         if (explain == null) return@LaunchedEffect
         state = LensState.Loading
         delay(SETTLE_MS)
-        state = runCatching { explain(under, ext) }.fold(
+        state = runCatching { explain(under, ext) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.fold(
             onSuccess = { if (it.isNullOrBlank()) LensState.Empty else LensState.Loaded(it) },
             onFailure = { LensState.Error(dev.fonebrew.domain.net.Trouble.of(it, "The model couldn't read this part.")) },
         )
