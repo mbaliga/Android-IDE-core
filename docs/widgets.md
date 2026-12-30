@@ -37,11 +37,16 @@ two-wide grid 160 dp, so each pad has room for its label under its glyph). A pad
 breakpoint gets the next smaller layout, down to the single New chat pad, whose tap target is the whole
 widget. `padBreakpoints_giveEveryPadA48dpTarget_andRoomForItsLabel` pins the arithmetic.
 
+`WidgetFits` (same file) says how each layout is set for the room it gets. Two cells wide, and anywhere at
+large text, the widget's name keeps its line and the time ("Wed 9:38 AM") goes under it, lines may wrap,
+and a large list shows four rows, downloads two. A strip too low for two lines at the reader's text size
+shows the state alone (with the cloud mark, never left out). Each fit's height is what its layout needs at
+that text size, so a larger font falls back to a smaller layout. TalkBack always says "as of" and the time.
+
 In the large card, progress and list layouts the content sits in a weighted block above the explicit
 action or the footer, so text that outgrows the widget is what gets cut, never the "Review changes"
 button, "+N more" or the counts (`WidgetResourcesTest` checks the structure). The small layouts use
-4 dp of vertical padding so their two lines fit Android's 40 dp one-row minimum at 1.0x font scale; at
-larger font scales on a launcher whose rows really are that short, the second line ("as of") is cut.
+4 dp of vertical padding so their two lines fit Android's 40 dp one-row minimum at 1.0x font scale.
 
 ### Next up (`list`)
 - **Shows:** open tasks (not done). Anything overdue or due within 24 h first (most overdue first),
@@ -57,7 +62,7 @@ larger font scales on a launcher whose rows really are that short, the second li
   widget"): rows read "Task (title hidden here)" with `◌` plus the due word. A task made with "Convert → Task"
   (`TaskSource.CHAT`) has a title cut from a chat turn, so it shows as "Task from a chat (title hidden here)"
   with `◌` even when the switch is on. Notes are never read.
-- **Empty:** "No open tasks. Your To-do list is clear."
+- **Empty:** "No open tasks."
 
 ### Model (`stat`)
 - **Shows:** whether the chat is loading a model or generating, in which composer mode (Council,
@@ -89,7 +94,7 @@ larger font scales on a launcher whose rows really are that short, the second li
 - **Refresh:** `DownloadCenter.active`, reduced to whole percents (or, with no length, 8 MiB steps of
   bytes, so "N so far" moves) and rate-limited to one redraw every 2 s
   (`WidgetUpdates.DOWNLOAD_INTERVAL_MS`). Finished downloads drop off, as in the app.
-- **Empty:** "No model downloads in flight."
+- **Empty:** "None running."
 
 ### Agent review (`card`)
 - **Shows:** whether the coding agent (Develop → Agent) is proposing, has changes waiting for review

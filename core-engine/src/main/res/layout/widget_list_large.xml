@@ -27,6 +27,15 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp" />
     </LinearLayout>
+    <!-- The time, where the name needs the whole line above. -->
+    <TextView
+        android:id="@+id/header_time"
+        style="@style/FonebrewWidgetText.Meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="-4dp"
+        android:layout_marginBottom="6dp"
+        android:visibility="gone" />
     <!-- Rows take what is left and are what gets cut; the counts footer below always shows. -->
     <LinearLayout
         android:layout_width="match_parent"

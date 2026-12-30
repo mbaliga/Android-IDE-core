@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.text.format.DateFormat
 import android.text.format.Formatter
 import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.ColorRes
@@ -86,10 +87,38 @@ internal object WidgetRender {
         val spoken: String get() = listOf(title, meta).filter { it.isNotBlank() }.joinToString(", ")
     }
 
+    // The launcher redraws a layout it already shows in place, so whatever one fit sets, the others set
+    // back: a widget that is resized, or whose list fills up, never keeps an earlier state.
+
     // ---- shared plumbing ---------------------------------------------------------------------------
 
-    private fun sized(kind: WidgetKind, build: (SizeBreak) -> RemoteViews): RemoteViews =
-        RemoteViews(kind.sizes.associate { SizeF(it.widthDp, it.heightDp) to build(it) })
+    private fun sized(context: Context, kind: WidgetKind, build: (WidgetFit) -> RemoteViews): RemoteViews =
+        RemoteViews(WidgetFits.of(kind, context.resources.configuration.fontScale).associate { SizeF(it.widthDp, it.heightDp) to build(it) })
+
+    private fun showIf(rv: RemoteViews, @IdRes id: Int, visible: Boolean) = rv.setViewVisibility(id, if (visible) View.VISIBLE else View.GONE)
+
+    private fun wrapIfNarrow(rv: RemoteViews, fit: WidgetFit, @IdRes vararg ids: Int) =
+        ids.forEach { rv.setInt(it, "setMaxLines", if (fit.narrow) 2 else 1) }
+
+    /** The widget's name and its time: side by side, or the time under the name where they don't both fit. */
+    private fun bindHeader(context: Context, rv: RemoteViews, fit: WidgetFit, title: String, now: Long) {
+        rv.setTextViewText(R.id.header_title, title)
+        showIf(rv, R.id.header_meta, !fit.narrow)
+        showIf(rv, R.id.header_time, fit.narrow)
+        if (fit.narrow) rv.setTextViewText(R.id.header_time, clock(context, now)) else rv.setTextViewText(R.id.header_meta, asOf(context, now))
+    }
+
+    /**
+     * A small layout's two texts. In a strip with room for one line, [mustSay] (a state word, or the cloud
+     * mark, which is never left out) joins the title and the rest is dropped; TalkBack still says it all.
+     */
+    private fun bindSmall(context: Context, rv: RemoteViews, fit: WidgetFit, @IdRes titleId: Int, title: String, @IdRes metaId: Int, mustSay: String?, now: Long, titleSp: Float = 16f) {
+        rv.setTextViewText(titleId, if (fit.lines == 1) sep(context, title, mustSay) else title)
+        rv.setInt(titleId, "setMaxLines", if (fit.lines == 3) 2 else 1)
+        showIf(rv, metaId, fit.lines > 1)
+        rv.setTextViewText(metaId, sep(context, mustSay, if (fit.narrow) clock(context, now) else asOf(context, now)))
+        rv.setTextViewTextSize(titleId, TypedValue.COMPLEX_UNIT_SP, if (fit.narrow) 14f else titleSp)
+    }
 
     private fun views(context: Context, @LayoutRes layout: Int) = RemoteViews(context.packageName, layout)
 
@@ -194,23 +223,21 @@ internal object WidgetRender {
     private fun bindList(
         context: Context,
         rv: RemoteViews,
+        fit: WidgetFit,
         header: String,
-        headerMeta: String,
+        now: Long,
         rows: List<RowText>,
-        slots: Int,
         emptyText: String,
     ) {
-        rv.setTextViewText(R.id.header_title, header)
-        rv.setTextViewText(R.id.header_meta, headerMeta)
-        if (rows.isEmpty()) {
-            rv.setTextViewText(R.id.empty_text, emptyText)
-            rv.setViewVisibility(R.id.empty_text, View.VISIBLE)
-        }
+        bindHeader(context, rv, fit, header, now)
+        val slots = if (fit.size == WidgetSize.LARGE) 5 else 3
+        val shown = WidgetFits.rows(fit)
+        rv.setTextViewText(R.id.empty_text, emptyText)
+        showIf(rv, R.id.empty_text, rows.isEmpty())
         ROWS.take(slots).forEachIndexed { i, ids ->
-            val row = rows.getOrNull(i)
-            if (row == null) {
-                rv.setViewVisibility(ids.row, View.GONE)
-            } else {
+            val row = rows.getOrNull(i).takeIf { i < shown }
+            showIf(rv, ids.row, row != null)
+            if (row != null) {
                 rv.setTextViewText(ids.glyph, row.glyph)
                 rv.setTextViewText(ids.title, row.title)
                 rv.setTextViewText(ids.meta, row.meta)
@@ -265,29 +292,37 @@ internal object WidgetRender {
             m.dueCount.takeIf { it > 0 }?.let { context.resources.getQuantityString(R.plurals.widget_tasks_due, it, it) },
         )
         val route = WidgetRoute(WidgetDestination.TASKS)
-        return sized(WidgetKind.NEXT_UP) { br ->
-            when (br.size) {
+        return sized(context, WidgetKind.NEXT_UP) { fit ->
+            when (fit.size) {
                 WidgetSize.SMALL, WidgetSize.WIDE -> views(context, R.layout.widget_list_small).also { rv ->
                     val first = rows.firstOrNull()
                     rv.setTextViewText(R.id.small_glyph, first?.glyph ?: G_CLEAR)
-                    rv.setTextViewText(R.id.small_title, first?.title ?: empty)
-                    rv.setTextViewText(R.id.small_meta, sep(context, first?.meta, asOf))
+                    bindSmall(context, rv, fit, R.id.small_title, first?.title ?: empty, R.id.small_meta, first?.meta, now, titleSp = 14f)
                     if (first?.emphasize == true) emphasize(context, rv, R.id.small_glyph, R.id.small_meta)
                     // The one task shown is the target: the To-do list opens on it, highlighted.
                     val target = WidgetRoute(WidgetDestination.TASKS, m.rows.firstOrNull()?.taskId)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_SMALL, target, "$header. ${first?.spoken ?: empty}. $asOf")
                 }
                 WidgetSize.MEDIUM -> views(context, R.layout.widget_list_medium).also { rv ->
-                    bindList(context, rv, header, asOf, rows, 3, empty)
+                    bindList(context, rv, fit, header, now, rows, empty)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, rows, empty, 3) + ". $asOf")
                 }
                 WidgetSize.LARGE -> views(context, R.layout.widget_list_large).also { rv ->
-                    bindList(context, rv, header, asOf, rows, 5, empty)
+                    bindList(context, rv, fit, header, now, rows, empty)
                     rv.setTextViewText(R.id.footer_text, counts)
-                    opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, rows, empty, 5) + ". $counts. $asOf")
+                    wrapIfNarrow(rv, fit, R.id.footer_text)
+                    opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, rows, empty, WidgetFits.rows(fit)) + ". $counts. $asOf")
                 }
             }
         }
+    }
+
+    /** The value and the model's name, which wrap in a narrow widget. */
+    private fun statLines(rv: RemoteViews, fit: WidgetFit, value: String, modelLine: String) {
+        rv.setTextViewText(R.id.stat_value, value)
+        rv.setTextViewText(R.id.stat_line1, modelLine)
+        rv.setTextViewTextSize(R.id.stat_value, TypedValue.COMPLEX_UNIT_SP, if (fit.narrow) 16f else 18f)
+        wrapIfNarrow(rv, fit, R.id.stat_value, R.id.stat_line1)
     }
 
     // ---- Model -------------------------------------------------------------------------------------
@@ -323,7 +358,7 @@ internal object WidgetRender {
             context.getString(if (it) R.string.widget_provenance_on_device else R.string.widget_provenance_cloud)
         }
         // The small layout has room for one mark: cloud, the watched case, is never left out.
-        val smallCaption = if (ModelStatus.usesCloud(m)) sep(context, provenanceMark(context, onDevice = false), asOf) else asOf
+        val cloudMark = if (ModelStatus.usesCloud(m)) provenanceMark(context, onDevice = false) else null
         val time = when {
             active && m.since != null -> context.getString(R.string.widget_since, clock(context, m.since))
             !active && m.lastEndedAt != null -> context.getString(R.string.widget_model_last_ended, clock(context, m.lastEndedAt))
@@ -342,29 +377,25 @@ internal object WidgetRender {
             else -> modelLine
         }
         val base = "$header. $word. $spokenModel"
-        return sized(WidgetKind.MODEL) { br ->
-            when (br.size) {
+        return sized(context, WidgetKind.MODEL) { fit ->
+            when (fit.size) {
                 WidgetSize.SMALL, WidgetSize.WIDE -> views(context, R.layout.widget_stat_small).also { rv ->
-                    rv.setTextViewText(R.id.stat_value, value)
-                    rv.setTextViewText(R.id.stat_caption, smallCaption)
+                    bindSmall(context, rv, fit, R.id.stat_value, value, R.id.stat_caption, cloudMark, now)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, sep(context, base, time) + ". $asOf")
                 }
                 WidgetSize.MEDIUM -> views(context, R.layout.widget_stat_medium).also { rv ->
-                    rv.setTextViewText(R.id.header_title, header)
-                    rv.setTextViewText(R.id.header_meta, asOf)
-                    rv.setTextViewText(R.id.stat_value, value)
-                    rv.setTextViewText(R.id.stat_line1, modelLine)
-                    rv.setTextViewText(R.id.stat_line2, sep(context, provenance, time))
+                    bindHeader(context, rv, fit, header, now)
+                    statLines(rv, fit, value, modelLine)
+                    rv.setTextViewText(R.id.stat_line2, if (fit.narrow) provenance.orEmpty() else sep(context, provenance, time))
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, sep(context, base, time) + ". $asOf")
                 }
                 WidgetSize.LARGE -> views(context, R.layout.widget_stat_large).also { rv ->
-                    rv.setTextViewText(R.id.header_title, header)
-                    rv.setTextViewText(R.id.header_meta, asOf)
-                    rv.setTextViewText(R.id.stat_value, value)
-                    rv.setTextViewText(R.id.stat_line1, modelLine)
+                    bindHeader(context, rv, fit, header, now)
+                    statLines(rv, fit, value, modelLine)
                     rv.setTextViewText(R.id.stat_line2, sep(context, provenance, time))
                     rv.setTextViewText(R.id.stat_line3, onDeviceCount)
                     rv.setTextViewText(R.id.stat_line4, downloads)
+                    wrapIfNarrow(rv, fit, R.id.stat_line2, R.id.stat_line3)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, sep(context, base, time) + ". $onDeviceCount. $downloads. $asOf")
                 }
             }
@@ -396,20 +427,16 @@ internal object WidgetRender {
     private fun downloadMeta(context: Context, row: DownloadRow): String =
         downloadPhase(context, row.phase).first + " " + downloadWords(context, row)
 
-    private fun bindDownload(rv: RemoteViews, ids: DownloadIds, row: DownloadRow?, meta: String?) {
-        if (row == null) {
-            rv.setViewVisibility(ids.group, View.GONE)
-            return
-        }
+    private fun bindDownload(rv: RemoteViews, fit: WidgetFit, ids: DownloadIds, row: DownloadRow?, meta: String?) {
+        showIf(rv, ids.group, row != null)
+        if (row == null) return
         rv.setTextViewText(ids.name, row.name)
         rv.setTextViewText(ids.meta, meta)
+        wrapIfNarrow(rv, fit, ids.meta)
         val percent = row.percent
-        if (percent == null) {
-            // No length from the server: no bar, rather than a guessed or animated one.
-            rv.setViewVisibility(ids.bar, View.GONE)
-        } else {
-            rv.setProgressBar(ids.bar, 100, percent, false)
-        }
+        // No length from the server: no bar, rather than a guessed or animated one.
+        showIf(rv, ids.bar, percent != null)
+        if (percent != null) rv.setProgressBar(ids.bar, 100, percent, false)
     }
 
     fun downloads(context: Context, widgetId: Int, m: DownloadsModel, now: Long): RemoteViews {
@@ -420,8 +447,8 @@ internal object WidgetRender {
         val count = context.resources.getQuantityString(R.plurals.widget_downloads_count, m.rows.size, m.rows.size)
         val route = WidgetRoute(WidgetDestination.MODELS)
         val spokenRows = m.rows.map { r -> "${r.name}, ${downloadWords(context, r)}" }
-        return sized(WidgetKind.DOWNLOADS) { br ->
-            when (br.size) {
+        return sized(context, WidgetKind.DOWNLOADS) { fit ->
+            when (fit.size) {
                 WidgetSize.SMALL, WidgetSize.WIDE -> views(context, R.layout.widget_progress_small).also { rv ->
                     val (glyph, word) = when {
                         m.rows.isEmpty() -> G_NONE to context.getString(R.string.widget_downloads_none_short)
@@ -429,31 +456,25 @@ internal object WidgetRender {
                         else -> downloadPhase(context, m.rows.first().phase)
                     }
                     val meta = if (m.rows.isEmpty()) asOf else sep(context, count, asOf)
-                    rv.setTextViewText(R.id.small_title, "$glyph $word")
-                    rv.setTextViewText(R.id.small_meta, meta)
+                    bindSmall(context, rv, fit, R.id.small_title, "$glyph $word", R.id.small_meta, count.takeIf { m.rows.isNotEmpty() }, now)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, "$header. $word. $meta")
                 }
                 WidgetSize.MEDIUM -> views(context, R.layout.widget_progress_medium).also { rv ->
-                    rv.setTextViewText(R.id.header_title, header)
-                    rv.setTextViewText(R.id.header_meta, asOf)
-                    if (m.rows.isEmpty()) {
-                        rv.setTextViewText(R.id.empty_text, empty)
-                        rv.setViewVisibility(R.id.empty_text, View.VISIBLE)
-                    }
-                    bindDownload(rv, DOWNLOADS[0], m.rows.firstOrNull(), metas.firstOrNull())
+                    bindHeader(context, rv, fit, header, now)
+                    rv.setTextViewText(R.id.empty_text, empty)
+                    showIf(rv, R.id.empty_text, m.rows.isEmpty())
+                    bindDownload(rv, fit, DOWNLOADS[0], m.rows.firstOrNull(), metas.firstOrNull())
                     val spoken = (listOf(header) + spokenRows.take(1).ifEmpty { listOf(empty) } + listOf(asOf)).joinToString(". ")
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spoken)
                 }
                 WidgetSize.LARGE -> views(context, R.layout.widget_progress_large).also { rv ->
-                    rv.setTextViewText(R.id.header_title, header)
-                    rv.setTextViewText(R.id.header_meta, asOf)
-                    if (m.rows.isEmpty()) {
-                        rv.setTextViewText(R.id.empty_text, empty)
-                        rv.setViewVisibility(R.id.empty_text, View.VISIBLE)
-                    }
-                    DOWNLOADS.forEachIndexed { i, ids -> bindDownload(rv, ids, m.rows.getOrNull(i), metas.getOrNull(i)) }
-                    val more = m.rows.size - DOWNLOADS.size
-                    if (more > 0) rv.setTextViewText(R.id.footer_text, context.getString(R.string.widget_downloads_more, more))
+                    bindHeader(context, rv, fit, header, now)
+                    rv.setTextViewText(R.id.empty_text, empty)
+                    showIf(rv, R.id.empty_text, m.rows.isEmpty())
+                    val shown = if (fit.narrow) 2 else DOWNLOADS.size
+                    DOWNLOADS.forEachIndexed { i, ids -> bindDownload(rv, fit, ids, m.rows.getOrNull(i).takeIf { i < shown }, metas.getOrNull(i)) }
+                    val more = m.rows.size - shown
+                    rv.setTextViewText(R.id.footer_text, if (more <= 0) "" else context.getString(R.string.widget_downloads_more, more))
                     val spoken = (listOf(header) + spokenRows.ifEmpty { listOf(empty) } + listOf(asOf)).joinToString(". ")
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spoken)
                 }
@@ -499,33 +520,31 @@ internal object WidgetRender {
         } else {
             prov
         }
-        val smallMeta = if (m.onDevice == false) sep(context, prov, asOf) else asOf
         val action = context.getString(if (m.phase == AgentPhase.READY) R.string.widget_agent_action_review else R.string.widget_agent_action_open)
         val route = WidgetRoute(WidgetDestination.AGENT_REVIEW)
         val spoken = sep(context, "$header. $word", prov, time)
-        return sized(WidgetKind.AGENT_REVIEW) { br ->
-            when (br.size) {
+        return sized(context, WidgetKind.AGENT_REVIEW) { fit ->
+            when (fit.size) {
                 WidgetSize.SMALL, WidgetSize.WIDE -> views(context, R.layout.widget_card_small).also { rv ->
-                    rv.setTextViewText(R.id.card_title, title)
-                    // The snapshot time, always (it stays true if this frame outlives the process),
-                    // after the cloud mark when a cloud model is behind this state.
-                    rv.setTextViewText(R.id.card_meta, smallMeta)
+                    // The snapshot time (it stays true if this frame outlives the process), after the
+                    // cloud mark when a cloud model is behind this state.
+                    bindSmall(context, rv, fit, R.id.card_title, title, R.id.card_meta, prov.takeIf { m.onDevice == false }, now)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, "$spoken. $asOf")
                 }
                 WidgetSize.MEDIUM -> views(context, R.layout.widget_card_medium).also { rv ->
-                    rv.setTextViewText(R.id.header_title, header)
-                    rv.setTextViewText(R.id.header_meta, asOf)
+                    bindHeader(context, rv, fit, header, now)
                     rv.setTextViewText(R.id.card_title, title)
                     rv.setTextViewText(R.id.card_body, sep(context, prov, time, body))
+                    rv.setInt(R.id.card_body, "setMaxLines", if (fit.narrow) 3 else 2)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, "$spoken. $body. $asOf")
                 }
                 WidgetSize.LARGE -> views(context, R.layout.widget_card_large).also { rv ->
-                    rv.setTextViewText(R.id.header_title, header)
-                    rv.setTextViewText(R.id.header_meta, asOf)
+                    bindHeader(context, rv, fit, header, now)
                     rv.setTextViewText(R.id.card_title, title)
                     rv.setTextViewText(R.id.card_body, body)
-                    val detailLine = sep(context, detail, time)
-                    if (detailLine.isBlank()) rv.setViewVisibility(R.id.card_detail, View.GONE) else rv.setTextViewText(R.id.card_detail, detailLine)
+                    val detailLine = if (fit.narrow) prov.orEmpty() else sep(context, detail, time)
+                    rv.setTextViewText(R.id.card_detail, detailLine)
+                    showIf(rv, R.id.card_detail, detailLine.isNotBlank())
                     rv.setTextViewText(R.id.card_action, action)
                     rv.setContentDescription(R.id.card_action, action)
                     rv.setOnClickPendingIntent(R.id.card_action, openIntent(context, widgetId, WidgetRoutes.SLOT_ACTION, route))
@@ -571,26 +590,28 @@ internal object WidgetRender {
             RowText(glyph, name(r), sep(context, word, spendText(context, r.spend)))
         }
         val route = WidgetRoute(WidgetDestination.LOOPS)
-        return sized(WidgetKind.LOOP_RUNS) { br ->
-            when (br.size) {
+        return sized(context, WidgetKind.LOOP_RUNS) { fit ->
+            when (fit.size) {
                 WidgetSize.SMALL, WidgetSize.WIDE -> views(context, R.layout.widget_list_small).also { rv ->
                     val first = runs.firstOrNull()
                     val row = rows.firstOrNull()
                     rv.setTextViewText(R.id.small_glyph, row?.glyph ?: G_NONE)
-                    rv.setTextViewText(R.id.small_title, row?.title ?: empty)
-                    val meta = sep(context, row?.meta, first?.step, asOf)
-                    rv.setTextViewText(R.id.small_meta, meta)
+                    val state = sep(context, row?.meta, first?.step)
+                    val meta = sep(context, state, asOf)
+                    bindSmall(context, rv, fit, R.id.small_title, row?.title ?: empty, R.id.small_meta, state, now, titleSp = 14f)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, "$header. ${row?.title ?: empty}. $meta")
                 }
                 WidgetSize.MEDIUM -> views(context, R.layout.widget_list_medium).also { rv ->
-                    bindList(context, rv, header, asOf, rows, 3, empty)
+                    bindList(context, rv, fit, header, now, rows, empty)
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, rows, empty, 3) + ". $asOf")
                 }
                 WidgetSize.LARGE -> views(context, R.layout.widget_list_large).also { rv ->
-                    bindList(context, rv, header, asOf, richRows, 5, empty)
+                    // Two cells wide, the spend would leave the loop's name no room.
+                    val shownRows = if (fit.narrow) rows else richRows
+                    bindList(context, rv, fit, header, now, shownRows, empty)
                     val footer = if (runs.isEmpty()) "" else context.resources.getQuantityString(R.plurals.widget_loops_count, runs.size, runs.size)
                     rv.setTextViewText(R.id.footer_text, footer)
-                    opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, richRows, empty, 5) + ". $asOf")
+                    opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spokenList(header, richRows, empty, WidgetFits.rows(fit)) + ". $asOf")
                 }
             }
         }
@@ -610,29 +631,33 @@ internal object WidgetRender {
     )
 
     fun quickStart(context: Context, widgetId: Int): RemoteViews =
-        sized(WidgetKind.QUICK_START) { br ->
-            val layout = when (br.size) {
+        sized(context, WidgetKind.QUICK_START) { fit ->
+            val layout = when (fit.size) {
                 WidgetSize.SMALL -> R.layout.widget_pads_small
                 WidgetSize.WIDE -> R.layout.widget_pads_wide
                 WidgetSize.MEDIUM -> R.layout.widget_pads_medium
                 WidgetSize.LARGE -> R.layout.widget_pads_large
             }
             views(context, layout).also { rv ->
-                QuickStart.pads(br.size).forEachIndexed { i, pad ->
+                QuickStart.pads(fit.size).forEachIndexed { i, pad ->
                     val id = PADS[i]
                     val label = padLabel(context, pad)
                     // One pad fills a strip: glyph and label on one line. In a grid or row, the glyph sits
                     // over the label so the label gets the pad's whole width.
-                    val text = if (br.size == WidgetSize.SMALL) "${padGlyph(pad)}  $label" else "${padGlyph(pad)}\n$label"
+                    val text = if (fit.size == WidgetSize.SMALL) "${padGlyph(pad)}  $label" else "${padGlyph(pad)}\n$label"
                     val intent = openIntent(context, widgetId, WidgetRoutes.padSlot(pad), WidgetRoute(pad.destination))
                     rv.setTextViewText(id, text)
                     rv.setContentDescription(id, label)
                     rv.setOnClickPendingIntent(id, intent)
                     // The one-pad layout: the whole widget is the target, so it is never smaller than
                     // the launcher's own cell, however short the strip is.
-                    if (br.size == WidgetSize.SMALL) {
+                    if (fit.size == WidgetSize.SMALL) {
                         rv.setOnClickPendingIntent(android.R.id.background, intent)
                         rv.setContentDescription(android.R.id.background, label)
+                        val border = if (fit.fills) 0 else context.resources.getDimensionPixelSize(R.dimen.widget_pad_gap)
+                        rv.setViewPadding(android.R.id.background, border, border, border, border)
+                        intArrayOf(RemoteViews.MARGIN_START, RemoteViews.MARGIN_TOP, RemoteViews.MARGIN_END, RemoteViews.MARGIN_BOTTOM)
+                            .forEach { rv.setViewLayoutMargin(id, it, border.toFloat(), TypedValue.COMPLEX_UNIT_PX) }
                     }
                 }
             }
