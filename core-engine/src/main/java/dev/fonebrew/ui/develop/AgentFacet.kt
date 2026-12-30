@@ -165,6 +165,7 @@ fun AgentFacet() {
             WireButton("Look at the changes", onClick = { reviewing = true })
             WireButton("Put them away", onClick = work::clear)
         }
+        dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.ofChanges(p.rawModelOutput, p.changeSet, p.log?.engine?.name ?: badge?.name) })
     }
 
     val ap = approved

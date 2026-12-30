@@ -1,5 +1,6 @@
 package dev.fonebrew.domain.loop
 
+import dev.fonebrew.domain.net.Trouble
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
@@ -156,7 +157,7 @@ class HttpRequestTool(private val transport: LoopHttpTransport) : LoopTool {
                         method = "GET"; body = null; contentType = null
                     }
                 }
-                else -> return ToolOutcome.Failed("HTTP ${response.status}")
+                else -> return ToolOutcome.Failed(dev.fonebrew.domain.net.Trouble.answered(spec.hostKey, response.status))
             }
         }
     }

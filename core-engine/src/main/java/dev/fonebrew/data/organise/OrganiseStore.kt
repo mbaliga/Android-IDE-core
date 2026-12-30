@@ -31,6 +31,10 @@ class OrganiseStore(context: Context) {
     fun settle(rootId: String, lastActiveAt: Long) = _state.value.let { s -> save(s.copy(waiting = s.waiting - rootId, settled = s.settled + (rootId to lastActiveAt))) }
     fun unsettle(t: Tidying) = _state.value.let { s -> save(s.copy(waiting = s.waiting + (t.rootId to t), settled = s.settled - t.rootId)) }
 
+    /** Adds what a copy brought, for chats that have none here yet. */
+    fun bringIn(tags: Map<String, List<String>>, settled: Map<String, Long>) =
+        _state.value.let { s -> if (tags.isNotEmpty() || settled.isNotEmpty()) save(s.copy(tags = tags + s.tags, settled = settled + s.settled)) }
+
     private fun save(s: State) {
         _state.value = s
         prefs.edit().putString("state", JSONObject().put("on", s.on)

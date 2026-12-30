@@ -217,7 +217,7 @@ private fun ModelList(onNew: () -> Unit) {
                 val before = container.modelCatalogStore.catalog()
                 said = container.modelCatalogUpdater.update(source).fold(
                     { onNew(); dated = container.modelCatalogStore.catalog().lastUpdated; CatalogNews.line(before, it) },
-                    { "Couldn't get a newer list: ${it.message ?: "something went wrong"}." },
+                    { "Couldn't get a newer list. " + dev.fonebrew.domain.net.Trouble.of(it, "What came back isn't a list of models. Try again later.") },
                 )
                 getting = false
             }

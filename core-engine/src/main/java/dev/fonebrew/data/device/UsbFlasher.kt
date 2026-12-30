@@ -52,7 +52,7 @@ class UsbFlasher(private val context: Context) {
      * making the mismatch unrecoverable. Nothing has been written when this is thrown.
      */
     class BoardMismatch(val found: AvrPart, val expected: AvrPart) :
-        Exception("this is a ${found.name}, but the .hex was marked as being for a ${expected.name}. Nothing was written.")
+        Exception("This is a ${found.name}, but the .hex was marked as being for a ${expected.name}. Nothing was written.")
 
     /**
      * Read a `.hex` the user picked through SAF (`ActivityResultContracts.OpenDocument`).
@@ -68,7 +68,7 @@ class UsbFlasher(private val context: Context) {
     suspend fun readHex(uri: Uri): Result<String> = runCatching {
         withContext(Dispatchers.IO) {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: error("couldn't open that file")
+                ?: error("That file couldn't be opened.")
             val text = bytes.toString(Charsets.UTF_8)
             // Cheap shape check so picking the .bin/.elf/.zip sitting next to the .hex says so,
             // rather than failing later inside the parser with "record must start with ':'".

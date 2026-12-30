@@ -24,6 +24,9 @@ class ThreadMarkerStore(private val dao: ThreadMarkerDao) {
 
     val markers: Flow<List<ThreadMarker>> = dao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
+    /** Adds what a copy brought. Only what isn't here yet may be in [list]. */
+    suspend fun bringIn(list: List<ThreadMarker>) = dao.insertAll(list.map { it.toEntity() })
+
     suspend fun forRoot(rootId: String): List<ThreadMarker> = dao.forRoot(rootId).map { it.toDomain() }
 
     suspend fun forAnchor(msgId: String): List<ThreadMarker> = dao.forAnchor(msgId).map { it.toDomain() }

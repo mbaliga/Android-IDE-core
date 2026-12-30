@@ -3,6 +3,7 @@ package dev.fonebrew.data
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.ide.ProjectScaffold
 import dev.fonebrew.domain.ide.ScaffoldPublishApi
+import dev.fonebrew.domain.net.Trouble
 
 /**
  * Data-layer orchestration for the IDE last mile: create a repo on the user's host and
@@ -38,7 +39,7 @@ class ScaffoldPublishRepo(
         repoName: String,
         private: Boolean = true,
     ): Result {
-        val token = tokenProvider(host.id) ?: return Result(false, false, 0, 0, "no token for this host")
+        val token = tokenProvider(host.id) ?: return Result(false, false, 0, 0, "${host.displayName} needs a token. Add it in Settings, Dev.")
 
         val files = runCatching { ProjectScaffold.generate(spec) }.getOrElse {
             return Result(false, false, 0, 0, it.message ?: "invalid spec")
@@ -46,17 +47,17 @@ class ScaffoldPublishRepo(
         val total = files.size
 
         val create = runCatching { transport.execute(ScaffoldPublishApi.createRepo(host, repoName, private, token)) }
-            .getOrNull() ?: return Result(false, false, 0, total, "create repo: network error")
+            .getOrNull() ?: return Result(false, false, 0, total, "The repository wasn't made. ${host.displayName} couldn't be reached. Check the connection.")
         if (create.code !in 200..299) {
-            return Result(false, false, 0, total, "create repo: HTTP ${create.code}")
+            return Result(false, false, 0, total, "The repository wasn't made. " + Trouble.answered(host.displayName, create.code, Trouble.reasonIn(create.body)))
         }
 
         var pushed = 0
         for (req in ScaffoldPublishApi.publishRequests(host, repoName, files, token)) {
             val r = runCatching { transport.execute(req) }.getOrNull()
-                ?: return Result(false, true, pushed, total, "push failed after $pushed/$total")
+                ?: return Result(false, true, pushed, total, "$pushed of $total files went, and then ${host.displayName} couldn't be reached. Try again.")
             if (r.code !in 200..299) {
-                return Result(false, true, pushed, total, "push HTTP ${r.code} after $pushed/$total")
+                return Result(false, true, pushed, total, "$pushed of $total files went. " + Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
             }
             pushed++
         }

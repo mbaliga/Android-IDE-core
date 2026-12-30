@@ -41,7 +41,7 @@ class IncognitoChatTest {
     @Test fun `a question is answered, and nothing gives the engine a file to write`() {
         val e = Engine(listOf("Hel", "lo"))
         val c = chat(e).apply { open("here"); draft(" hi "); send() }
-        assertEquals(listOf(IncognitoChat.Turn(true, "hi"), IncognitoChat.Turn(false, "Hello")), c.state.value!!.turns)
+        assertEquals(listOf(IncognitoChat.Turn(true, "hi"), IncognitoChat.Turn(false, "Hello", model = "here")), c.state.value!!.turns)
         assertTrue(e.saved.all { it == null }); assertEquals("", c.state.value!!.draft)
         c.draft("more"); c.send()
         assertEquals(listOf("hi", "Hello", "more"), e.seen.last())
@@ -59,14 +59,19 @@ class IncognitoChatTest {
 
     @Test fun `stopping keeps the half that was written, and says so`() {
         val c = chat(Engine(listOf("Half"), gate = CompletableDeferred())).apply { open("here"); draft("q"); send(); stop() }
-        assertEquals(IncognitoChat.Turn(false, "Half", stopped = true), c.state.value!!.turns.last()); assertNull(c.state.value!!.writing)
+        assertEquals(IncognitoChat.Turn(false, "Half", stopped = true, model = "here"), c.state.value!!.turns.last()); assertNull(c.state.value!!.writing)
     }
 
     @Test fun `a failure is said and can be tried again`() {
-        val c = chat(Engine(emptyList(), fail = "no room")).apply { open("cloud"); draft("q"); send() }
-        assertEquals("no room", c.state.value!!.problem); assertEquals(1, c.state.value!!.turns.size)
+        val c = chat(Engine(emptyList(), fail = "There is no room for that here.")).apply { open("cloud"); draft("q"); send() }
+        assertEquals("There is no room for that here.", c.state.value!!.problem); assertEquals(1, c.state.value!!.turns.size)
         c.again(); assertEquals(1, c.state.value!!.turns.size)
         assertEquals("cloud use is counted each time, failures included", listOf("cloud", "cloud"), counted)
+    }
+
+    @Test fun `a failure only a program would understand is put in plain words`() {
+        val c = chat(Engine(emptyList(), fail = "llama_decode returned -3")).apply { open("cloud"); draft("q"); send() }
+        assertEquals("It couldn't answer. Try again.", c.state.value!!.problem)
     }
 
     @Test fun `it waits its turn for the model on this phone`() {

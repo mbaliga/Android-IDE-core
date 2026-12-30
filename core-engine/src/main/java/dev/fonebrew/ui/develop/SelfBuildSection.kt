@@ -52,7 +52,7 @@ internal fun SelfBuildSection(host: GitHost) {
             scope.launch {
                 runCatching { container.buildsRepo.exportArtifact(context, artifact, uri) }
                     .onSuccess { notes = notes + ("export" to "${artifact.entry.name} is exported, and was checked again as it was written.") }
-                    .onFailure { notes = notes + ("export" to "The export failed: ${it.message}. Don't use the file.") }
+                    .onFailure { notes = notes + ("export" to "The export didn't finish, so don't use the file. " + dev.fonebrew.domain.net.Trouble.of(it, "Try again.")) }
             }
         }
     }
@@ -82,7 +82,7 @@ internal fun SelfBuildSection(host: GitHost) {
                     outcome.onSuccess { (files, pair) ->
                         fetched = fetched + (run.reconnectToken to files)
                         notes = notes + (run.reconnectToken to (pair ?: "${files.size} files, checked."))
-                    }.onFailure { notes = notes + (run.reconnectToken to "They could not be had: ${it.message}. Nothing was kept.") }
+                    }.onFailure { notes = notes + (run.reconnectToken to "They couldn't be had, and nothing was kept. " + dev.fonebrew.domain.net.Trouble.of(it, "Try again.")) }
                 }
             }
             for (item in fetched[run.reconnectToken].orEmpty()) {

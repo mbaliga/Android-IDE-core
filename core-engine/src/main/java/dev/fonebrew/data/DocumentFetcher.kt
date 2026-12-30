@@ -1,5 +1,7 @@
 package dev.fonebrew.data
 
+import dev.fonebrew.domain.net.Trouble
+import dev.fonebrew.domain.net.reaching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -27,13 +29,13 @@ class DocumentFetcher(
                 .header("User-Agent", USER_AGENT)
                 .get()
                 .build()
-            client.newCall(request).execute().use { r ->
-                if (!r.isSuccessful) error("HTTP ${r.code}")
+            reaching { client.newCall(request).execute() }.use { r ->
+                if (!r.isSuccessful) error(Trouble.answered("That site", r.code))
                 val len = r.header("Content-Length")?.toLongOrNull()
                 if (len != null && len > MAX_CONTENT_LENGTH) {
-                    error("response too large ($len bytes)")
+                    error("That page is too large to read, ${len / (1024 * 1024)} MB.")
                 }
-                r.body?.string()?.takeIf { it.isNotEmpty() } ?: error("empty response")
+                r.body?.string()?.takeIf { it.isNotEmpty() } ?: error("That page came back empty.")
             }
         }
     }

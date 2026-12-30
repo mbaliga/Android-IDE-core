@@ -73,6 +73,7 @@ internal fun SuggestPanel(c: ProjectController, project: ProjectRecord, ws: Proj
         WireButton("Look at the changes", onClick = { reviewing = true })
         WireButton("Put them away", onClick = work::clear)
     }
+    now.proposal?.let { p -> dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.ofChanges(p.rawModelOutput, p.changeSet, p.log?.engine?.name ?: engine?.name) }) }
     now.said.forEach { Hint(it) }
     LaunchedEffect(now.said) { if (now.said.isNotEmpty()) c.refresh() }
 

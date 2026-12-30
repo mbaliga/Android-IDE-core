@@ -1,7 +1,10 @@
 package dev.fonebrew.data
 
+import dev.fonebrew.domain.net.Trouble
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import okhttp3.OkHttpClient
@@ -54,6 +57,15 @@ class ModelDownloader(
      * by cancelling collection — the .part file is left for a future resume.
      */
     fun download(url: String, fileName: String): Flow<Progress> = flow {
+        if (!fetch(url, fileName)) {
+            // What was here isn't the beginning of the file that is there now. Once more, from the start.
+            discardPart(fileName)
+            fetch(url, fileName)
+        }
+    }.flowOn(Dispatchers.IO)
+
+    /** False when nothing was fetched and it has to be asked for again from the start. */
+    private suspend fun FlowCollector<Progress>.fetch(url: String, fileName: String): Boolean {
         val target = File(targetDir, fileName)
         val part = partFile(fileName)
         val partBytes = if (part.exists()) part.length() else 0L
@@ -64,8 +76,8 @@ class ModelDownloader(
                 .apply { plan.rangeHeader?.let { header("Range", it) } }
                 .build()
         } catch (e: Exception) {
-            emit(Progress(0, 0, error = "bad URL: ${e.message}"))
-            return@flow
+            emit(Progress(0, 0, error = "That address can't be used. Check that it is written right."))
+            return true
         }
 
         try {
@@ -79,24 +91,27 @@ class ModelDownloader(
                     emit(Progress(partBytes, 0, error = outcome.error)) // .part kept
                     return@use
                 }
+                if (outcome.askAgain) return false
                 if (outcome.alreadyComplete) {
                     if (part.renameTo(target)) {
                         onSaved()
                         emit(Progress(partBytes, partBytes, done = true, resumedFrom = partBytes))
                     } else {
-                        emit(Progress(partBytes, partBytes, error = "could not finalize file"))
+                        emit(Progress(partBytes, partBytes, error = NOT_KEPT))
                     }
                     return@use
                 }
 
                 val body = response.body ?: run {
-                    emit(Progress(partBytes, 0, error = "empty response"))
+                    emit(Progress(partBytes, 0, error = "The file came back empty. Try again later."))
                     return@use
                 }
                 val resumedFrom = outcome.startAt
                 val append = resumedFrom > 0
                 var downloaded = resumedFrom
                 val total = body.contentLength().let { if (it >= 0) it + resumedFrom else it }
+                val type = response.header("Content-Type")
+                DownloadResume.problem(1, 1, type)?.let { emit(Progress(partBytes, 0, error = it)); return@use }
                 body.byteStream().use { input ->
                     FileOutputStream(part, append).use { output ->
                         val buf = ByteArray(1 shl 16)
@@ -114,17 +129,25 @@ class ModelDownloader(
                         }
                     }
                 }
-                if (part.renameTo(target)) {
+                val problem = DownloadResume.problem(downloaded, total, type)
+                if (problem != null) {
+                    emit(Progress(downloaded, total, error = problem))
+                } else if (part.renameTo(target)) {
                     onSaved()
                     emit(Progress(downloaded, total, done = true, resumedFrom = resumedFrom))
                 } else {
-                    emit(Progress(downloaded, total, error = "could not finalize file"))
+                    emit(Progress(downloaded, total, error = NOT_KEPT))
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             // Never let a network/IO failure crash the app — surface it. The .part
             // stays on disk so a retry resumes instead of starting over.
-            emit(Progress(partBytes, 0, error = e.message ?: "download failed"))
+            emit(Progress(partBytes, 0, error = Trouble.of(e, "The download stopped. Try again and it goes on from there.")))
         }
-    }.flowOn(Dispatchers.IO)
+        return true
+    }
+
+    private companion object { const val NOT_KEPT = "The file came, but couldn't be kept. Make some room on this phone and try again." }
 }

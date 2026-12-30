@@ -12,4 +12,11 @@ class CopySaidTest {
         assertFalse(saidOfCopy(emptyList()).contains("project"))
         assertFalse(saidOfCopy(emptyList()).contains("everything"))
     }
+
+    @Test fun whatIsLeftOutIsSaidBeforeAndAfter() {
+        for (l in LeftOut.entries) {
+            assertTrue(l.name, l.words in COPY_IS)
+            if (l != LeftOut.PROJECTS) assertTrue(l.name, l.words in saidOfCopy(emptyList()))
+        }
+    }
 }

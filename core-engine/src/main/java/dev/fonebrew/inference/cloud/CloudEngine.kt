@@ -154,7 +154,7 @@ abstract class CloudEngine(
                 // Without this the stream just ended and the user saw a silently truncated reply.
                 val streamError = runCatching { streamErrorOf(type, data) }.getOrNull()
                 if (streamError != null) {
-                    close(IllegalStateException("Cloud stream error: ${redact(streamError).take(500)}"))
+                    close(IllegalStateException(ProviderSaid.midway(provider.displayName, redact(streamError))))
                     return
                 }
                 if (isDone(type, data)) {
@@ -188,7 +188,7 @@ abstract class CloudEngine(
                     ask()
                     return
                 }
-                close(t ?: IllegalStateException("Cloud request failed: ${response?.code} $detail"))
+                close(ProviderSaid.failed(provider.displayName, response?.code, detail, t))
             }
         }
         ask = { source = EventSources.createFactory(client).newEventSource(buildRequest(messages, params, asking), listener) }

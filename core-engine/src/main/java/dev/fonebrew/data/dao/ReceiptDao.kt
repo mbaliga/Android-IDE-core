@@ -3,6 +3,7 @@ package dev.fonebrew.data.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import dev.fonebrew.data.entity.ReceiptEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -36,4 +37,8 @@ interface ReceiptDao {
     /** Every receipt recorded for one durable object, oldest first. */
     @Query("SELECT * FROM receipts WHERE objectId = :objectId ORDER BY createdAtUtcMillis ASC")
     fun forObjectId(objectId: String): Flow<List<ReceiptEntity>>
+
+    /** All of them or none, in one transaction. */
+    @Transaction
+    suspend fun insertAll(rows: List<ReceiptEntity>) = rows.forEach { insert(it) }
 }

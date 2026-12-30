@@ -54,6 +54,9 @@ import dev.fonebrew.domain.record.RunKind
 import dev.fonebrew.domain.record.RunRecord
 import dev.fonebrew.domain.record.RunRecordView
 import dev.fonebrew.domain.record.RunSummary
+import dev.fonebrew.domain.report.AnswerReport
+import dev.fonebrew.flavor.InvocationFeatures
+import dev.fonebrew.ui.FlagOutputDialog
 import dev.fonebrew.ui.chat.ChatSheet
 import dev.fonebrew.ui.chat.SheetRow
 import kotlinx.coroutines.CoroutineScope
@@ -94,7 +97,7 @@ internal fun RunsScreen(onBack: () -> Unit, openAt: String? = null, onOpenChat: 
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    problem = e.message ?: "That file couldn't be read."
+                    problem = dev.fonebrew.domain.net.Trouble.of(e, "That file couldn't be read.")
                 } finally {
                     reading = false
                 }
@@ -161,6 +164,7 @@ private fun RunPage(id: String, note: String?, onBack: () -> Unit, onOpenChat: (
     var saving by remember { mutableStateOf(false) }
     var words by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf<AnswerReport.Made?>(null) }
     var said by remember(id) { mutableStateOf(note) }
     val c = LocalHyleColors.current
     val view = remember {
@@ -174,7 +178,7 @@ private fun RunPage(id: String, note: String?, onBack: () -> Unit, onOpenChat: (
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                e.message ?: "It couldn't be saved."
+                dev.fonebrew.domain.net.Trouble.of(e, "It couldn't be saved. Choose another place.")
             }
         }
     }
@@ -214,8 +218,10 @@ private fun RunPage(id: String, note: String?, onBack: () -> Unit, onOpenChat: (
                 if (root == null) said = "There are no words in this one to carry on from." else onOpenChat(root)
             }
         })
+        ReportRow(record) { more = false; reporting = it }
         SheetRow("Delete", HyleGlyph.DELETE, onClick = { more = false; deleting = true })
     }
+    reporting?.let { FlagOutputDialog(it.words, it.model) { reporting = null } }
     if (saving) ChatSheet({ saving = false }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Save this run", style = MaterialTheme.typography.headlineSmall, color = c.textHigh, modifier = Modifier.semantics { heading() })
@@ -239,6 +245,14 @@ private fun RunPage(id: String, note: String?, onBack: () -> Unit, onOpenChat: (
             HylePill("Take me back", { deleting = false }, tone = HylePillTone.TEXT)
         }
     }
+}
+
+/** Only where reports are offered and the models' words are still in the record. */
+@Composable
+private fun ReportRow(record: RunRecord?, onReport: (AnswerReport.Made) -> Unit) {
+    if (!InvocationFeatures.FLAG_OUTPUT_ENABLED || record == null) return
+    val made = remember(record) { AnswerReport.ofRecord(record) }
+    if (made.words.isNotBlank()) SheetRow("Report these answers", onClick = { onReport(made) })
 }
 
 @Composable

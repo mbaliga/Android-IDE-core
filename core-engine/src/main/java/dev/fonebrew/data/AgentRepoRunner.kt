@@ -42,6 +42,7 @@ import dev.fonebrew.domain.ledger.LedgerEntry
 import dev.fonebrew.domain.ledger.Tier
 import dev.fonebrew.domain.git.GitTreeApi
 import dev.fonebrew.domain.ide.CommitAnchor
+import dev.fonebrew.domain.net.Trouble
 import dev.fonebrew.inference.EngineProvider
 import dev.fonebrew.inference.ModelRegistry
 import org.json.JSONArray
@@ -118,7 +119,7 @@ class AgentRepoRunner(
     }
 
     private fun signIn(host: GitHost): String {
-        if (!hostStore.canSignIn(host)) error("no token for ${host.displayName}")
+        if (!hostStore.canSignIn(host)) error("${host.displayName} needs a token. Add it in Settings, Dev.")
         return hostStore.token(host.id).orEmpty()
     }
 
@@ -140,8 +141,8 @@ class AgentRepoRunner(
 
     /** Ask [modelId] for a [ChangeSet] addressing [objective] over the read [context]. */
     suspend fun propose(objective: String, context: Map<String, String>, modelId: String): Result<Proposal> = runCatching {
-        val spec = registry.byId(modelId) ?: error("model not found")
-        val engine = engines.engineFor(spec) ?: error("model not runnable")
+        val spec = registry.byId(modelId) ?: error("That model isn't here any more. Choose another.")
+        val engine = engines.engineFor(spec) ?: error("That model can't run on this phone. Choose another.")
         engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
         val now = clock()
         val userMsg = buildString {
@@ -203,7 +204,7 @@ class AgentRepoRunner(
      * is a no-op when it's null.
      */
     suspend fun commit(changeSet: ChangeSet, message: String): Result<List<String>> = runCatching {
-        val (host, token) = hostAndToken() ?: error("no Git host selected - choose which host to commit to")
+        val (host, token) = hostAndToken() ?: error("Choose which Git host to commit to first.")
         commitTo(host, token, changeSet, message)
     }
 
@@ -226,7 +227,7 @@ class AgentRepoRunner(
         observer: AgentObserver = object : AgentObserver {},
         gate: ConsentGate = ConsentGate.DENY_ALL,
     ): Result<Proposal> = runCatching {
-        val (host, token) = hostAndToken() ?: error("no Git host selected - choose which host the agent targets")
+        val (host, token) = hostAndToken() ?: error("Choose which Git host the agent works on first.")
         runAgentOn(
             agentRepoFor(transport, mirrors(), host, token), objective, picks, modelId, budgets, cancel, observer, gate,
             subject = Subject(host.title, host.branch),
@@ -258,8 +259,8 @@ class AgentRepoRunner(
         opening: suspend () -> dev.fonebrew.domain.agent.Opening = { dev.fonebrew.domain.agent.Opening.NONE },
         toolsFor: (AgentWorkspace) -> dev.fonebrew.domain.agent.ToolRegistry = BuiltinTools::registry,
     ): Result<Proposal> = runCatching {
-        val spec = registry.byId(modelId) ?: error("model not found")
-        val engine = engines.engineFor(spec) ?: error("model not runnable")
+        val spec = registry.byId(modelId) ?: error("That model isn't here any more. Choose another.")
+        val engine = engines.engineFor(spec) ?: error("That model can't run on this phone. Choose another.")
         engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
         val fitting = budgets.fitting(spec.contextWindow)
         val ws = AgentWorkspace(repo, fitting)
@@ -312,8 +313,8 @@ class AgentRepoRunner(
      */
     suspend fun publish(plan: PublishPlan, message: String, engine: EngineBadge, summary: String?, recordId: String? = null): Result<AgentPublisher.Outcome> = runCatching {
         val resolved = (target() as? AgentTarget.Resolution.Resolved)?.host
-            ?: error("no Git host selected - choose which host to publish to")
-        check(resolved.id == plan.host.id) { "the target host changed since review; start the publish again" }
+            ?: error("Choose which Git host to publish to first.")
+        check(resolved.id == plan.host.id) { "Another Git host was chosen since you reviewed this. Start publishing again." }
         val token = signIn(resolved)
         publisher.publish(resolved, token, plan, message, engine, summary).also { o ->
             recordApplied(
@@ -369,10 +370,10 @@ class AgentRepoRunner(
             val files = changeSet.effective.filter { it.op != ChangeOp.DELETE }.map { it.path to it.newText }
             // A reviewed deletion is a real change: a tree entry with sha null on the base tree.
             val deletions = changeSet.effective.filter { it.op == ChangeOp.DELETE }.map { it.path }
-            require(files.isNotEmpty() || deletions.isNotEmpty()) { "nothing to commit" }
+            require(files.isNotEmpty() || deletions.isNotEmpty()) { "There is nothing to commit." }
             suspend fun exec(req: dev.fonebrew.domain.git.GitRequest): String {
                 val r = transport.execute(req)
-                if (r.code !in 200..299) error("HTTP ${r.code}: ${r.body.take(180)}")
+                if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
                 return r.body
             }
             val headSha = parseRefSha(exec(GitTreeApi.getRef(host, token)))
@@ -393,7 +394,7 @@ class AgentRepoRunner(
                 when (fc.op) {
                     ChangeOp.CREATE -> {
                         val r = transport.execute(GitContentsApi.putFile(host, fc.path, fc.newText, message, null, token))
-                        if (r.code !in 200..299) error("create ${fc.path}: HTTP ${r.code}")
+                        if (r.code !in 200..299) error("${fc.path} couldn't be made. " + Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
                         ids += JSONObject(r.body).optJSONObject("commit")?.optString("sha").orEmpty()
                     }
                     ChangeOp.MODIFY -> {
@@ -402,10 +403,10 @@ class AgentRepoRunner(
                     }
                     ChangeOp.DELETE -> {
                         val g = transport.execute(GitContentsApi.getFile(host, fc.path, token))
-                        if (g.code !in 200..299) error("delete ${fc.path}: could not read it (HTTP ${g.code})")
-                        val sha = JSONObject(g.body).optString("sha").ifBlank { error("delete ${fc.path}: no blob sha") }
+                        if (g.code !in 200..299) error("${fc.path} couldn't be deleted. " + Trouble.answered(host.displayName, g.code, Trouble.reasonIn(g.body)))
+                        val sha = JSONObject(g.body).optString("sha").ifBlank { error("${fc.path} couldn't be deleted. ${host.displayName} didn't say which version it has.") }
                         val r = transport.execute(GitContentsApi.deleteFile(host, fc.path, message, sha, token))
-                        if (r.code !in 200..299) error("delete ${fc.path}: HTTP ${r.code}")
+                        if (r.code !in 200..299) error("${fc.path} couldn't be deleted. " + Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
                         ids += JSONObject(r.body).optJSONObject("commit")?.optString("sha").orEmpty()
                     }
                 }

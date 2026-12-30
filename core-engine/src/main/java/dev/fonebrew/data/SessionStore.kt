@@ -331,6 +331,30 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
             }
             .toMap()
 
+    /** What was picked or switched in Settings, for a copy: only what somebody really changed. The look and what belongs to this phone aren't in it. */
+    fun choices(): Map<String, String> = CARRIED.filter(prefs::contains).associateWith { prefs.all[it].toString() }
+
+    /** Takes over the picks from a copy. One this version doesn't know stays out: the copy is a file from outside. */
+    fun takeOver(c: Map<String, String>) {
+        fun on(key: String, set: (Boolean) -> Unit) { c[key]?.toBooleanStrictOrNull()?.let(set) }
+        fun pick(key: String, among: Set<String>, set: (String) -> Unit) { c[key]?.takeIf { it in among }?.let(set) }
+        on(KEY_INSTRUMENTS, ::setInstrumentsExpanded); on(KEY_ENTROPY, ::setEntropyColoring); on(KEY_TERMINAL_CTRL_C, ::setTerminalCtrlCButton)
+        on(KEY_FINISHED_NOTICES, ::setFinishedNotices); on(KEY_GESTURE_VERDICT, ::setGestureVerdictDragEnabled); on(KEY_GESTURE_QUOTE_REPLY, ::setGestureQuoteReplyEnabled)
+        on(KEY_GESTURE_RADIAL, ::setGestureRadialFanEnabled); on(KEY_OBSERVER, ::setObserverEnabled); on(KEY_PER_TURN_COST, ::setPerTurnCostInChat)
+        pick(KEY_HEADER_INDICATOR, setOf("NONE", "SOVEREIGNTY", "QUOTA", "TIME"), ::setHeaderIndicator)
+        pick(KEY_TAB_BAR_POSITION, setOf("TOP", "BOTTOM"), ::setTabBarPosition)
+        pick(KEY_COUNCIL_DEFAULT, setOf("SINGLE", "PERSONAS", "MODELS"), ::setCouncilDefault)
+        pick(KEY_DISCLOSURE, setOf("CORE", "STUDIO", "POWER"), ::setDisclosureTier)
+    }
+
+    /** Adds how often each chat was opened, for chats that have no count here yet. */
+    fun bringOpens(counts: Map<String, Int>) {
+        if (counts.isEmpty()) return
+        val next = counts + _conversationOpens.value
+        prefs.edit().putStringSet(KEY_CONV_OPENS, next.entries.map { "${it.key}\u0001${it.value}" }.toSet()).apply()
+        _conversationOpens.value = next
+    }
+
     fun setCouncilDefault(mode: String) {
         prefs.edit().putString(KEY_COUNCIL_DEFAULT, mode).apply()
         _councilDefault.value = mode
@@ -472,5 +496,11 @@ class SessionStore(context: Context, private val modeProvider: () -> Interaction
         private const val KEY_GESTURE_RADIAL = "gestureRadialFanEnabled"
         private const val KEY_OBSERVER = "threadObserverEnabled"
         private const val KEY_PER_TURN_COST = "perTurnCostInChat"
+
+        /** What a copy of everything takes along from here besides the look and what belongs to chats. */
+        private val CARRIED = listOf(
+            KEY_INSTRUMENTS, KEY_ENTROPY, KEY_TERMINAL_CTRL_C, KEY_FINISHED_NOTICES, KEY_HEADER_INDICATOR, KEY_TAB_BAR_POSITION, KEY_COUNCIL_DEFAULT,
+            KEY_DISCLOSURE, KEY_GESTURE_VERDICT, KEY_GESTURE_QUOTE_REPLY, KEY_GESTURE_RADIAL, KEY_OBSERVER, KEY_PER_TURN_COST,
+        )
     }
 }

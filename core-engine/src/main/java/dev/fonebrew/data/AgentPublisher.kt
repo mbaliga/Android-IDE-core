@@ -15,6 +15,7 @@ import dev.fonebrew.domain.git.GitHostKind
 import dev.fonebrew.domain.git.GitPullRequestApi
 import dev.fonebrew.domain.git.GitRequest
 import dev.fonebrew.domain.git.GitTreeApi
+import dev.fonebrew.domain.net.Trouble
 
 /**
  * The write side of the agent, behind the user's explicit choices: commit (direct or onto a new
@@ -59,8 +60,8 @@ class AgentPublisher(
         val mirror = (mirrors ?: error("Git isn't set up here.")).of(host, token)
         mirror.ready()
         val files = changeSet.effective.associate { it.path to if (it.op == dev.fonebrew.domain.diff.ChangeOp.DELETE) null else it.newText.toByteArray() }
-        require(files.isNotEmpty()) { "nothing to commit" }
-        val id = mirror.commit(files, message, onto) ?: error("the files on ${host.displayName} already read that way")
+        require(files.isNotEmpty()) { "There is nothing to commit." }
+        val id = mirror.commit(files, message, onto) ?: error("The files on ${host.displayName} already read that way.")
         return listOf(id).also { AgentRepoRunner.recordCommitAnchors(treeRepository, host.copy(branch = onto), it, message, clock, idGen) }
     }
 
@@ -81,12 +82,12 @@ class AgentPublisher(
                 if (host.kind.usesGitForFiles) {
                     val ids = commitByGit(host, token, plan.approved, message, name)
                     val (pr, problem) = if (host.kind.mergeRequestName == null) null to null else openPullRequest(host, token, plan, name, message, engine, summary)
-                    return Outcome(name, ids, pr, problem?.let { "branch $name and its commit exist, but the ${host.kind.mergeRequestName} was not opened: $it" })
+                    return Outcome(name, ids, pr, problem?.let { "The branch $name and its commit are there, but the ${host.kind.mergeRequestName} wasn't opened. $it" })
                 }
-                val head = AgentRepoRunner.parseRefSha(exec(GitTreeApi.getRef(host, token)))
+                val head = AgentRepoRunner.parseRefSha(exec(host, GitTreeApi.getRef(host, token)))
                 val created = send(GitBranchApi.createBranch(host, name, head, token))
                 when (val r = GitBranchApi.parseCreated(host, created.code, created.body)) {
-                    is GitApiResult.Err -> error("could not create branch $name: ${r.error.kind} ${r.error.message}".trim())
+                    is GitApiResult.Err -> error("The branch $name couldn't be made. " + said(host, r.error))
                     is GitApiResult.Ok -> Unit
                 }
                 val ids = try {
@@ -94,10 +95,10 @@ class AgentPublisher(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    error("branch $name was created on ${host.displayName} but the commit failed (${e.message?.take(160)}); the empty branch is left in place")
+                    error("The branch $name was made on ${host.displayName}, but the commit didn't go through, so the branch is there with nothing new on it. " + Trouble.of(e, "Try again."))
                 }
                 val (pr, problem) = openPullRequest(host, token, plan, name, message, engine, summary)
-                Outcome(name, ids, pr, problem?.let { "branch $name and its commit exist, but the pull request was not opened: $it" })
+                Outcome(name, ids, pr, problem?.let { "The branch $name and its commit are there, but the pull request wasn't opened. $it" })
             }
         }
     }
@@ -110,12 +111,12 @@ class AgentPublisher(
         val resp = send(GitPullRequestApi.create(host, message.take(200), body, head, plan.baseBranch, token, draft = plan.draft))
         when (val r = GitPullRequestApi.parseCreated(resp.code, resp.body)) {
             is GitApiResult.Ok -> r.value to null
-            is GitApiResult.Err -> null to "${r.error.kind} ${r.error.message}".trim()
+            is GitApiResult.Err -> null to said(host, r.error)
         }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
-        null to (e.message?.take(160) ?: "request failed")
+        null to Trouble.of(e, "It didn't go through. Try again.")
     }
 
     /**
@@ -127,11 +128,11 @@ class AgentPublisher(
         val checks = if (host.kind == GitHostKind.GITHUB) {
             val resp = send(GitActionsApi.checkRuns(host, sha, token))
             (GitActionsApi.parseCheckRuns(resp.code, resp.body) as? GitApiResult.Ok)?.value
-                ?: error("could not read check runs (HTTP ${resp.code})")
+                ?: error(Trouble.answered(host.displayName, resp.code, Trouble.reasonIn(resp.body)))
         } else null
         val resp = send(GitActionsApi.combinedStatus(host, sha, token))
         val statuses = (GitActionsApi.parseCombinedStatus(resp.code, resp.body) as? GitApiResult.Ok)?.value
-            ?: error("could not read commit status (HTTP ${resp.code})")
+            ?: error(Trouble.answered(host.displayName, resp.code, Trouble.reasonIn(resp.body)))
         return GitActionsApi.ciState(checks, statuses)
     }
 
@@ -140,9 +141,11 @@ class AgentPublisher(
         val resp = send(GitActionsApi.dispatch(request.host, request.workflow, request.ref, token))
         when (val r = GitActionsApi.parseDispatch(resp.code, resp.body)) {
             is GitApiResult.Ok -> Unit
-            is GitApiResult.Err -> error("workflow not started: ${r.error.kind} ${r.error.message}".trim())
+            is GitApiResult.Err -> error(said(request.host, r.error))
         }
     }
+
+    private fun said(host: GitHost, e: dev.fonebrew.domain.git.GitApiError) = Trouble.answered(host.displayName, e.status, e.message)
 
     private suspend fun send(b: GitBuild): GitTransport.Resp = when (b) {
         is GitBuild.Ready -> transport.execute(b.request)
@@ -150,9 +153,9 @@ class AgentPublisher(
         is GitBuild.Unsupported -> error(b.message)
     }
 
-    private suspend fun exec(req: GitRequest): String {
+    private suspend fun exec(host: GitHost, req: GitRequest): String {
         val r = transport.execute(req)
-        if (r.code !in 200..299) error("HTTP ${r.code}: ${r.body.take(180)}")
+        if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
         return r.body
     }
 }

@@ -2044,7 +2044,7 @@ class ChatViewModel(
                 Object3dGeneration(relativePath, Object3dFormat.OBJ.name, Object3dSource.ON_DEVICE_GENERATED, null, "object3d:on-device")
             }
             is ProceduralOutcome.Failure ->
-                throw IllegalStateException("on-device 3D generation failed: " + outcome.reasons.joinToString("; "))
+                throw IllegalStateException("The model's answer wasn't a shape that can be drawn. Describe it more simply, or try again.")
         }
     }
 
@@ -2307,7 +2307,7 @@ class ChatViewModel(
                 recordBill(spec, billOf(spec, engine, msgs.joinToString("\n") { it.content }, sb.toString()), rootIdFor(branchNodeId), java.util.UUID.randomUUID().toString(), now)
                 val idx = dev.fonebrew.domain.thread.DelegationPrompts.parseChoice(sb.toString(), compare.alternatives.size)
                 if (idx == null) {
-                    transient.value = transient.value.copy(genPhase = GenPhase.IDLE, error = "Couldn't parse a choice from the model's reply.")
+                    transient.value = transient.value.copy(genPhase = GenPhase.IDLE, error = "The model didn't say clearly which one it picks. Choose one yourself, or try again.")
                     return@launch
                 }
                 val chosen = compare.alternatives[idx]

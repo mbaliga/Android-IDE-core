@@ -120,7 +120,7 @@ fun CodeLensScreen(
         delay(SETTLE_MS)
         state = runCatching { explain(under, ext) }.fold(
             onSuccess = { if (it.isNullOrBlank()) LensState.Empty else LensState.Loaded(it) },
-            onFailure = { LensState.Error(it.message ?: "could not read this") },
+            onFailure = { LensState.Error(dev.fonebrew.domain.net.Trouble.of(it, "The model couldn't read this part.")) },
         )
     }
 
@@ -202,8 +202,8 @@ fun CodeLensScreen(
                                     commitBusy = true
                                     editScope.launch {
                                         commit(nt, "Edit $fileName").fold(
-                                            { editNote = "committed ($it)"; editing = false; reviewing = false },
-                                            { editNote = "commit failed: ${it.message}" },
+                                            { editNote = "Committed as ${it.take(7)}."; editing = false; reviewing = false },
+                                            { editNote = "It wasn't committed. " + dev.fonebrew.domain.net.Trouble.of(it, "Try again.") },
                                         )
                                         commitBusy = false
                                     }

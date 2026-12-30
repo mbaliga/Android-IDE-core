@@ -81,12 +81,12 @@ class EngineProvider(
     fun unavailableReason(spec: ModelSpec): String? = when {
         isRunnable(spec) -> null
         spec.runtime == Runtime.LOCAL_GGUF && llama == null ->
-            cpuSupport.blockReason ?: "native engine unavailable on this device"
-        spec.runtime == Runtime.LOCAL_GGUF -> "no model file"
+            cpuSupport.blockReason ?: "This phone can't run models itself. Use a cloud model."
+        spec.runtime == Runtime.LOCAL_GGUF -> "Its file isn't on this phone any more. Download it again."
         spec.runtime == Runtime.AICORE_NANO -> 
-            if (GeminiNano.IN_THIS_BUILD) "Gemini Nano unavailable on this device"
-            else "This build has no Google libraries, and Gemini Nano needs one"
-        spec.runtime == Runtime.CLOUD -> "add an API key for this provider in Settings"
-        else -> "not runnable"
+            if (GeminiNano.IN_THIS_BUILD) "This phone has no Gemini Nano."
+            else "This version of Fonebrew can't use Gemini Nano."
+        spec.runtime == Runtime.CLOUD -> "It needs its key. Add it in Settings, Models."
+        else -> "It can't run on this phone."
     }
 }

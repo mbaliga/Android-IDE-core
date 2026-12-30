@@ -41,6 +41,7 @@ import dev.fonebrew.domain.contracts.IdGenerator
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitHostKind
 import dev.fonebrew.domain.git.GitRequest
+import dev.fonebrew.domain.net.Trouble
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -111,7 +112,7 @@ class CiActionsExecutionProvider(
 
         val response = execute(CiTrigger.dispatchCorrelated(host, workflow.toString(), ref, token, run.nonce, source))
         if (response != null && response.code in 400..499 && response.code !in setOf(408, 429)) {
-            error("Actions dispatch rejected (HTTP ${response.code})")
+            error("The run wasn't started. " + dev.fonebrew.domain.net.Trouble.answered(host.displayName, response.code, dev.fonebrew.domain.net.Trouble.reasonIn(response.body)))
         }
         // An outage after sending the POST has an ambiguous outcome. Never dispatch again.
         val current = refresh(run)

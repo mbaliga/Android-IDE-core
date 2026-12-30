@@ -3,6 +3,8 @@ package dev.fonebrew.data
 import dev.fonebrew.domain.git.GitContentsApi
 import dev.fonebrew.domain.git.GitHost
 import dev.fonebrew.domain.git.GitRequest
+import dev.fonebrew.domain.net.Trouble
+import dev.fonebrew.domain.net.reaching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -29,21 +31,14 @@ open class GitTransport(private val client: OkHttpClient = OkHttpClient()) {
             "POST" -> builder.post((req.body ?: "").toRequestBody(JSON))
             else -> builder.method(req.method, req.body?.toRequestBody(JSON))
         }
-        client.newCall(builder.build()).execute().use { r ->
-            Resp(r.code, r.body?.string().orEmpty())
-        }
+        reaching { client.newCall(builder.build()).execute().use { r -> Resp(r.code, r.body?.string().orEmpty()) } }
     }
 
     /** Cheap probe: list branches. Returns the branch count on success. */
     suspend fun testConnection(host: GitHost, token: String): Result<Int> = runCatching {
         val r = execute(GitContentsApi.listBranches(host, token))
-        if (r.code !in 200..299) error("HTTP ${r.code}${shortError(r.body)}")
+        if (r.code !in 200..299) error(Trouble.answered(host.displayName, r.code, Trouble.reasonIn(r.body)))
         runCatching { JSONArray(r.body).length() }.getOrDefault(0)
-    }
-
-    private fun shortError(body: String): String {
-        val msg = runCatching { org.json.JSONObject(body).optString("message") }.getOrNull()
-        return if (!msg.isNullOrBlank()) ": $msg" else ""
     }
 
     private companion object {

@@ -106,7 +106,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
                     }
                     ok
                 }
-            }.onFailure { error = it.message }
+            }.onFailure { error = dev.fonebrew.domain.net.Trouble.of(it, "That didn't work. Check the address, the name and the password or key.") }
             phase = d.state
         }
     }
@@ -118,7 +118,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
                 d.exec(ExecRequest(command.trim())) { chunk ->
                     output += String(chunk.bytes)
                 }
-            }.onFailure { error = it.message }
+            }.onFailure { error = dev.fonebrew.domain.net.Trouble.of(it, "That didn't work. Check the address, the name and the password or key.") }
             phase = d.state
         }
     }
@@ -173,7 +173,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
         if (phase is SessionState.Ready || phase is SessionState.Running) {
             Spacer(Modifier.height(12.dp))
             Text("Run a command", style = MaterialTheme.typography.titleMedium)
-            WireField("command", command, { command = it })
+            WireField("Command", command, { command = it })
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WireButton("Run", onClick = ::run, enabled = phase is SessionState.Ready)
@@ -213,16 +213,16 @@ private fun AddHostForm(onAdd: (RemoteHost, String, Boolean) -> Unit) {
     WireBox {
         Text("Add host", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
-        WireField("alias", alias, { alias = it })
-        WireField("hostname / ip", hostname, { hostname = it })
-        WireField("port", port, { port = it.filter { c -> c.isDigit() } }, number = true)
-        WireField("username", username, { username = it })
+        WireField("A name for it", alias, { alias = it })
+        WireField("Address", hostname, { hostname = it })
+        WireField("Port", port, { port = it.filter { c -> c.isDigit() } }, number = true)
+        WireField("User name", username, { username = it })
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WireButton("Private key", onClick = { isKey = true }, selected = isKey)
             WireButton("Password", onClick = { isKey = false }, selected = !isKey)
         }
-        WireField(if (isKey) "private key (PEM)" else "password", secret, { secret = it }, secret = true)
+        WireField(if (isKey) "Private key, the whole text of its file" else "Password", secret, { secret = it }, secret = true)
         Spacer(Modifier.height(8.dp))
         WireButton(
             "Save host",

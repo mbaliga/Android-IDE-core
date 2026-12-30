@@ -64,7 +64,7 @@ fun FreeTiersScreen(onClose: () -> Unit) {
             said = null
             container.freeTierUpdater.update(source).fold(
                 { catalog = container.freeTierStore.catalog(); said = "This is the newest list." },
-                { said = "Couldn't get a newer list: ${it.message ?: "something went wrong"}." },
+                { said = "Couldn't get a newer list. " + dev.fonebrew.domain.net.Trouble.of(it, "What came back isn't such a list. Try again later.") },
             )
             updating = false
         }

@@ -51,9 +51,14 @@ hierarchy is needed — flat `nodes/` keeps merges trivial.
 
 Settings, General, **Save a copy** writes a zip with this exact layout, so a copy unzipped
 into a repository is a Git backup. Beside the nodes it holds `fonebrew/profile.json` (loops, to-dos, notes,
-names, looks) and `fonebrew/files/` (pictures, attachments, 3D objects, documents). Keys, downloaded models
-and code projects are left out. **Bring back a copy** is the same union as a pull: it adds what is missing
-and changes nothing that is here. A loop never comes back running. See `domain/backup/CopyFile.kt` and
+names, looks), `fonebrew/more.json` (ratings, marked messages, named versions, chapters, what must stay when a
+chat is shortened and what it was shortened to, tags, notes on branches, limits, prices, spending, loop times,
+settings) and `fonebrew/files/` (pictures, attachments, 3D objects, documents). Keys and connections, downloaded
+models, code projects, files in the terminal, unsaved work and what belongs to one phone are left out, and the
+app says so. `CopyHoldsEverythingTest` lists every place the app keeps something with what was decided about it,
+so a new one fails the build until somebody decides. **Bring back a copy** is the same union as a pull: it adds
+what is missing and changes nothing that is here. A loop never comes back running, and one that starts by itself
+comes back switched off. See `domain/backup/CopyFile.kt` and
 `data/backup/`. The older single-JSON export is still read.
 
 **Save copies by itself** puts the same file into a folder the owner picks, every day or every week, and

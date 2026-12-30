@@ -21,7 +21,21 @@ import com.asystemofcells.hyle.cells.HylePanel
 import com.asystemofcells.hyle.cells.HyleFocusLens
 import com.asystemofcells.hyle.cells.HyleLensActions
 import com.asystemofcells.hyle.cells.HyleLensHeading
+import com.asystemofcells.hyle.cells.HylePillTone
+import dev.fonebrew.domain.report.AnswerReport
 import dev.fonebrew.flavor.InvocationFeatures
+
+/**
+ * The way to report something a model made, for anywhere outside a chat, where the same words sit under
+ * a long press. Shows nothing in a build that doesn't offer reports, or while [made] has no words yet.
+ */
+@Composable
+fun ReportAnswer(made: () -> AnswerReport.Made, modifier: Modifier = Modifier) {
+    if (!InvocationFeatures.FLAG_OUTPUT_ENABLED) return
+    var open by remember { mutableStateOf<AnswerReport.Made?>(null) }
+    HylePill("Report this answer", { open = made() }, modifier, tone = HylePillTone.TEXT)
+    open?.let { FlagOutputDialog(it.words, it.model) { open = null } }
+}
 
 /**
  * In-app flagging of a generated output (Play's GenAI policy asks for a way to
@@ -48,8 +62,8 @@ fun FlagOutputDialog(
 
     HyleFocusLens(visible = true, onDismiss = onDismiss) {
         HyleLensHeading(
-            "Flag this output",
-            "Prepare a report that you send yourself. Fonebrew sends nothing.",
+            "Report this answer",
+            "This gets a report ready with the answer in it. You read it and send it yourself. Fonebrew sends nothing.",
         )
         Column {
             run {
@@ -74,15 +88,9 @@ fun FlagOutputDialog(
             )
             Spacer(Modifier.width(8.dp))
             HylePill(
-                text = "Prepare report",
+                text = "Get it ready",
                 onClick = {
-                    val body = buildString {
-                        appendLine("Fonebrew output report")
-                        appendLine("Category: $selected")
-                        modelId?.let { appendLine("Model: $it") }
-                        appendLine()
-                        appendLine(content)
-                    }
+                    val body = AnswerReport.body(selected, modelId, content)
                     val email = InvocationFeatures.FLAG_REPORT_EMAIL
                     val intent = if (email.isNotBlank()) {
                         Intent(Intent.ACTION_SENDTO).apply {

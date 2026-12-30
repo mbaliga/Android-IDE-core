@@ -55,7 +55,7 @@ internal fun CommitsView() {
         val got = log
         when {
             got == null -> item { SettingsNote("Reading ${project.name}") }
-            got.isFailure -> item { SettingsNote("Couldn't read ${project.name}: ${got.exceptionOrNull()?.message}") }
+            got.isFailure -> item { SettingsNote("Couldn't read ${project.name}. " + dev.fonebrew.domain.net.Trouble.of(got.exceptionOrNull(), "Open it under Develop to see what is wrong.")) }
             got.getOrThrow().isEmpty() -> item { SettingsNote("${project.name} has no commits yet.") }
             else -> items(got.getOrThrow(), key = { it.id }) { commit ->
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {

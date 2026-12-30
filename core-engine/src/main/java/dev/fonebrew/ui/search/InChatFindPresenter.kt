@@ -42,7 +42,7 @@ object InChatFindPresenter {
         val regex = try {
             buildRegex(query, options)
         } catch (e: Exception) {
-            return FindResult(emptyList(), "Invalid pattern: ${e.message ?: query}")
+            return FindResult(emptyList(), "That pattern isn't complete or has a mistake in it. A bracket may be missing. To find these exact signs, turn off patterns.")
         }
         val hits = mutableListOf<Hit>()
         rows.forEachIndexed { rowIndex, (nodeId, text) ->

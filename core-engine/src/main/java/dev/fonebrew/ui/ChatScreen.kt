@@ -413,7 +413,7 @@ fun ChatScreen(
     LaunchedEffect(state.error) {
         val message = state.error ?: return@LaunchedEffect
         val result = snackbar.showSnackbar(
-            message = message,
+            message = dev.fonebrew.domain.net.Trouble.words(message),
             actionLabel = if (state.canRegenerate) "Retry" else null,
         )
         if (result == SnackbarResult.ActionPerformed) viewModel.regenerate()
@@ -1293,7 +1293,7 @@ private fun Object3dViewer(target: Pair<String, String>, store: dev.fonebrew.dat
             }
         }.fold(
             onSuccess = { content = it },
-            onFailure = { loadError = it.message ?: "couldn't open this 3D object" },
+            onFailure = { loadError = dev.fonebrew.domain.net.Trouble.of(it, "This object can't be opened. The file may be damaged.") },
         )
     }
     val shown = content

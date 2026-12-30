@@ -29,4 +29,7 @@ class LedgerStore(private val dao: LedgerDao) : LedgerSource {
 
     /** Append one ledger entry (mapped to its persistable row). */
     suspend fun append(entry: LedgerEntry) = dao.insert(LedgerMapper.toEntity(entry))
+
+    /** Adds what a copy brought. Only what isn't here yet may be in [list]. */
+    suspend fun bringIn(list: List<LedgerEntry>) = dao.insertAll(list.map(LedgerMapper::toEntity))
 }

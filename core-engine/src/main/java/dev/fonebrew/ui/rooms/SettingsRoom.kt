@@ -360,11 +360,7 @@ private fun GeneralSettings(
         )
     }
 
-    SettingsSection(
-        "Your data",
-        info = "A copy is one zip file with your chats, loops, to-dos, notes, documents and pictures. Your keys, downloaded models and code " +
-            "projects aren't in it. Save a project to a file from its own page, under Develop. The file isn't locked, so keep it somewhere only you can open. Bringing one back only adds what is missing here.",
-    ) {
+    SettingsSection("Your data", info = dev.fonebrew.domain.backup.COPY_IS) {
         val copies = container.copyOfEverything
         val busy by copies.busy.collectAsState()
         val note by copies.note.collectAsState()
@@ -638,12 +634,11 @@ private fun ProviderPricingSection(viewModel: SettingsViewModel, providers: List
     )
 }
 
-/** Glyph + label for a [dev.fonebrew.ui.state.PriceOrigin] — never colour alone (the owner is
- *  red-green colorblind). */
+/** Where a price comes from, in words. */
 private fun priceOriginBadge(origin: dev.fonebrew.ui.state.PriceOrigin): String = when (origin) {
-    dev.fonebrew.ui.state.PriceOrigin.EXPLICIT -> "● set by you"
-    dev.fonebrew.ui.state.PriceOrigin.CUSTOM_FALLBACK -> "◐ your fallback rate"
-    dev.fonebrew.ui.state.PriceOrigin.DEFAULT_PLACEHOLDER -> "○ placeholder guess"
+    dev.fonebrew.ui.state.PriceOrigin.EXPLICIT -> "Set by you"
+    dev.fonebrew.ui.state.PriceOrigin.CUSTOM_FALLBACK -> "Your price for any other"
+    dev.fonebrew.ui.state.PriceOrigin.DEFAULT_PLACEHOLDER -> "A guess. Set your own"
 }
 
 /** One editable [dev.fonebrew.ui.state.PricingRow]: input/output per-1k rate fields, a Save
@@ -675,7 +670,7 @@ private fun PricingRowEditor(
             DesktopHyleField(
                 value = inputDraft,
                 onValueChange = { inputDraft = it },
-                label = "In · per 1k",
+                label = "In, for 1,000",
                 isError = inputField.error != null,
                 supportingText = inputField.error,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -684,7 +679,7 @@ private fun PricingRowEditor(
             DesktopHyleField(
                 value = outputDraft,
                 onValueChange = { outputDraft = it },
-                label = "Out · per 1k",
+                label = "Out, for 1,000",
                 isError = outputField.error != null,
                 supportingText = outputField.error,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -717,9 +712,9 @@ private fun FallbackPricingEditor(
 
     HylePanel {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Fallback", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text("Its price", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text(
-                if (isPlaceholder) "○ placeholder guess" else "● set by you",
+                if (isPlaceholder) "A guess. Set your own" else "Set by you",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -729,7 +724,7 @@ private fun FallbackPricingEditor(
             DesktopHyleField(
                 value = inputDraft,
                 onValueChange = { inputDraft = it },
-                label = "In · per 1k",
+                label = "In, for 1,000",
                 isError = inputField.error != null,
                 supportingText = inputField.error,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -738,7 +733,7 @@ private fun FallbackPricingEditor(
             DesktopHyleField(
                 value = outputDraft,
                 onValueChange = { outputDraft = it },
-                label = "Out · per 1k",
+                label = "Out, for 1,000",
                 isError = outputField.error != null,
                 supportingText = outputField.error,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -970,7 +965,7 @@ private fun GitHostActionsSheet(
                 HylePill("Take me back", onDismiss, tone = HylePillTone.TEXT)
             }
         } else {
-            dev.fonebrew.ui.chat.SheetRow("Save my chats and loops there", HyleGlyph.UP, "Only what isn't there yet", onClick = onBackUp)
+            dev.fonebrew.ui.chat.SheetRow("Save my chats and loops there", HyleGlyph.UP, "Only what isn't there yet. Names, tags and ratings stay here", onClick = onBackUp)
             dev.fonebrew.ui.chat.SheetRow("Save there by itself", HyleGlyph.LOOP, GIT_TIMES.first { it.first == byItself }.second, onClick = { timing = true })
             dev.fonebrew.ui.chat.SheetRow("Bring chats and loops from there", HyleGlyph.DOWN, "Changes nothing you have here", onClick = onPull)
             dev.fonebrew.ui.chat.SheetRow("Look through its files", HyleGlyph.SEARCH, onClick = onBrowse)
@@ -1277,7 +1272,7 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
         selectedWorkflow = workflows.firstOrNull { it.state == "active" } ?: workflows.firstOrNull()
         val rResp = transport.execute(CiTrigger.listRuns(host, token))
         if (rResp.code in 200..299) runs = CiTrigger.parseRuns(rResp.body, host.kind)
-        status = if (workflows.isEmpty() && runs.isEmpty()) "no workflows or runs found" else ""
+        status = if (workflows.isEmpty() && runs.isEmpty()) "There are no builds here yet." else ""
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -1328,8 +1323,8 @@ private fun CiPanel(host: GitHost, token: String, transport: GitTransport, onClo
                                         val r2 = transport.execute(CiTrigger.listRuns(host, token))
                                         if (r2.code in 200..299) runs = CiTrigger.parseRuns(r2.body, host.kind)
                                     } else {
-                                        status = if (host.kind == GitHostKind.GITHUB || host.kind == GitHostKind.GITEA) "✗ ${resp.code}. The workflow needs an `on: workflow_dispatch:` line."
-                                        else "✗ ${resp.code}. ${host.kind.label} didn't start it. Check that the repository has a pipeline and the token may run it."
+                                        status = if (host.kind == GitHostKind.GITHUB || host.kind == GitHostKind.GITEA) "✗ ${host.kind.label} didn't start it (${resp.code}). The file that describes this build has to allow starting it by hand: it needs the line workflow_dispatch under on."
+                                        else "✗ ${host.kind.label} didn't start it (${resp.code}). Check that the repository has a pipeline and that your token may run it."
                                     }
                                     triggering = false
                                 }

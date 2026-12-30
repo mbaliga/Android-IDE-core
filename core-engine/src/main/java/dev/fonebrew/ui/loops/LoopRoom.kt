@@ -272,7 +272,7 @@ fun LoopRoom(
 
     fun pullLoops() {
         syncNote = "Getting your loops"
-        scope.launch { container.loopSyncRepo.pull().fold({ syncNote = "Got $it from your Git host" }, { syncNote = it.message }) }
+        scope.launch { container.loopSyncRepo.pull().fold({ syncNote = "Got $it from your Git host" }, { syncNote = dev.fonebrew.domain.net.Trouble.of(it, "Your Git host couldn't be read. Try again.") }) }
     }
 
     // A search hit's loop id arrives before LoopStore's SharedPreferences-backed load necessarily

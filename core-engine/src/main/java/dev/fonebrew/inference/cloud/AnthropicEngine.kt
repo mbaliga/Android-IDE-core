@@ -63,7 +63,7 @@ class AnthropicEngine(
     override fun streamErrorOf(type: String?, data: String): String? {
         if (type != "error") return null
         val err = runCatching { JSONObject(data).optJSONObject("error") }.getOrNull()
-            ?: return "unparseable error event"
+            ?: return "error: "
         return "${err.optString("type", "error")}: ${err.optString("message")}"
     }
 

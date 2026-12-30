@@ -130,7 +130,7 @@ fun SearchOverlay(
                 val graph = onLoadThreadGraph()
                 val recall = GraphAdjacentRecall.expand(GraphAdjacentRecallPresenter.seedsFor(row), graph, cap = GraphAdjacentRecallPresenter.DEFAULT_CAP)
                 Related(row.title, GraphAdjacentRecallPresenter.present(recall, graph))
-            }.getOrElse { Related(row.title, problem = it.message ?: "Couldn't look.") }
+            }.getOrElse { Related(row.title, problem = dev.fonebrew.domain.net.Trouble.of(it, "That couldn't be looked up.")) }
         }
     }
     // Esc closes, Ctrl+S saves, Ctrl+Enter opens the first result. Plain Enter and Tab stay the field's.
@@ -253,6 +253,7 @@ private fun AnswerPane(state: AskState, onAgain: () -> Unit, onOpen: (AskSource)
                         ModelMark(cloud = !state.model.isOnDevice)
                         Text(state.model.displayName + if (state.model.isOnDevice) ", on this phone" else ", in the cloud", style = MaterialTheme.typography.bodySmall, color = c.textMid)
                     }
+                    if (state.done && state.text.isNotBlank()) dev.fonebrew.ui.ReportAnswer({ dev.fonebrew.domain.report.AnswerReport.Made(state.text, state.model.displayName) })
                 }
             }
             // While it is being written the places can still change under a finger, so they wait.

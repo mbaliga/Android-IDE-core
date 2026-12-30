@@ -64,7 +64,7 @@ be about 700 words.
   notification. If Android closes the app meanwhile, the list says that the run was cut off.
 - Android gives a job about ten minutes and may refuse to let work go on after that. How long a real phone
   allows has not been tried.
-- The list isn't in a copy of everything, or two phones would both run it.
+- In a copy of everything the list comes back switched off, or two phones would both run it.
 
 ## Not done
 
