@@ -1,7 +1,7 @@
 # Generative AI declaration notes (play flavor)
 
 > **Scope (FAQ):** Play's GenAI declaration is about the app's **function** —
-> Fonebrew uses generative AI to produce content for users (text + images) — and the
+> Fonebrew uses generative AI to produce content for users (text, images, video and 3D objects) — and the
 > **safeguards** shipped (the in-app output reporting below). It is **NOT** a
 > disclosure that the app's source code was written with AI. Google requires no
 > such "AI-authored code" declaration. Answer the questionnaire as "uses GenAI as
@@ -9,7 +9,8 @@
 
 **What the app is**: a local-first client for open-weight text models (GGUF via
 llama.cpp) and user-configured cloud providers; also on-device Stable Diffusion
-image generation.
+image generation. Pictures, video and 3D objects can come from cloud providers that
+the user adds with their own key. None of those is on by default.
 
 **Play catalog**: official instruct releases only (Qwen 2.5/3 instruct,
 Gemma 3 IT, Llama 3.1 Instruct, Phi-4) — standard safety-tuned models. No

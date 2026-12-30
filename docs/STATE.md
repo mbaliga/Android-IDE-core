@@ -620,3 +620,18 @@ Suggested names, tags and groups; incognito chats; a most-it-may-spend for one c
 owner's order; versions side by side with a note on what a branch came to; picking up after Android closes the app; and
 how sure a cloud model was, where it says. What each does and the defaults taken: `docs/design/chats-completion.md`.
 Checked on the JVM and the CI emulator with a stand-in model; a real phone, a real local model and real providers are owner-verified.
+
+## 21. After the strict review (2026-12-30)
+
+- **Android's limit on background work.** Android 15 gives an app about six hours a day of it. Running out now pauses
+  downloads, loops and the agent, says so, and goes on when the app is next open. Waiting for a yes lets go after ten minutes.
+- **The agent's run outlives the app.** Its last run, its changes and its record are in `projects/agent-run.json`, so
+  they can still be looked at and kept, and a run that was cut off can go on.
+- **Questions show the whole answer.** A push shows the address, branch and commits, and a repeated question says why.
+- **Tests on this phone alone** run inside Fonebrew with its reach, so changed code is asked about before each run.
+- **A project saves to a file and opens from one** (`domain/project/ProjectZip.kt`), history included. Hooks, programs
+  named in settings and sign-ins never come in with it. The copy of everything else says which projects it left out.
+- **Setting up Termux** is led step by step (`domain/runtime/termux/TermuxSetup.kt`). Before this nothing asked for the permission.
+- **The two store texts are one text**, held together by `StoreTextTest`.
+
+Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.
