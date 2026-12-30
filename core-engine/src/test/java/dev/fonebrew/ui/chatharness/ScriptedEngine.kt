@@ -111,10 +111,14 @@ internal class FakeShell {
     val calls = mutableListOf<Pair<String, java.io.File>>()
     var output: String = ""
     var failure: Throwable? = null
+    /** Keeps a command going until this completes. */
+    var hold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var cancelled = false
 
     suspend fun run(command: String, dir: java.io.File): String {
         calls += command to dir
         failure?.let { throw it }
+        try { hold?.await() } catch (e: kotlinx.coroutines.CancellationException) { cancelled = true; throw e }
         return output
     }
 }

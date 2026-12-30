@@ -651,7 +651,7 @@ fun ChatScreen(
                 // flag it before Send so it's never a silent surprise which path a message takes.
                 if (isShellEscape(input)) {
                     Text(
-                        "This runs as a command on this phone",
+                        "This runs as a command on this phone. You see it whole before it does.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
@@ -1206,6 +1206,8 @@ private fun SheetsOfTheChat(viewModel: ChatViewModel, state: ChatUiState) {
     cloudSuggestion?.let { s ->
         dev.fonebrew.ui.chat.CloudSuggestionSheet(s, onGo = viewModel::acceptCloud, onStay = viewModel::stayHere, onDismiss = viewModel::dropSuggestion)
     }
+    val command by viewModel.commandAsked.collectAsState()
+    command?.let { dev.fonebrew.ui.chat.CommandAskSheet(dev.fonebrew.ui.components.shellEscapeCommand(it).orEmpty(), onRun = viewModel::runCommand, onDismiss = viewModel::dropCommand) }
 
     // Who answers is settled once a chat starts (IA §B4): changing it carries on in a new branch.
     val pendingMode by viewModel.pendingInteractionChange.collectAsState()
