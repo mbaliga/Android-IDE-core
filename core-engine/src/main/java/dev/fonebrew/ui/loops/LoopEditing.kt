@@ -7,9 +7,11 @@ import dev.fonebrew.domain.bpmn.BpmnEdge
 import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNode
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
+import dev.fonebrew.domain.loop.GraphEdit
 import dev.fonebrew.domain.loop.KeptDraft
 import dev.fonebrew.domain.loop.printOf
 import dev.fonebrew.domain.loop.Loop
+import dev.fonebrew.domain.loop.LoopPurpose
 import dev.fonebrew.domain.loop.ToolNodes
 import java.util.UUID
 
@@ -42,7 +44,7 @@ internal data class LoopEdge(val from: String, val to: String, val label: String
 internal data class LoopDraft(val nodes: List<LoopNode>, val edges: List<LoopEdge>, val objective: String)
 
 /** Where a saved loop keeps what it is for: the start event, beside its provenance. */
-internal const val EXT_OBJECTIVE = "objective"
+internal const val EXT_OBJECTIVE = LoopPurpose.KEY
 
 /** Saved positions carry no screen size, so a loop drawn elsewhere can land with its steps on top of
  *  each other. Spreads them until none overlap and leaves a loop that already fits alone. */
@@ -87,6 +89,15 @@ internal fun fromBpmnEdges(g: BpmnGraph): List<LoopEdge> =
 
 internal fun isEvent(kind: BpmnNodeKind) = kind == BpmnNodeKind.START_EVENT || kind == BpmnNodeKind.END_EVENT
 
+/** What a step is called before anyone names it. */
+internal fun newStepName(kind: BpmnNodeKind): String = when (kind) {
+    BpmnNodeKind.START_EVENT -> "Start"
+    BpmnNodeKind.END_EVENT -> "End"
+    BpmnNodeKind.EXCLUSIVE_GATEWAY -> "Choice"
+    BpmnNodeKind.SERVICE_TASK -> "Tool"
+    else -> "New step"
+}
+
 /** A new loop: what goes in, one step, what comes out. */
 internal fun blankDraft(density: Float, modelId: String?) = LoopDraft(
     listOf(
@@ -96,6 +107,18 @@ internal fun blankDraft(density: Float, modelId: String?) = LoopDraft(
     ),
     listOf(LoopEdge("start", "step-1"), LoopEdge("step-1", "end")), "",
 )
+
+/** [d] with a new step [id] just before its end, joined up as [GraphEdit.addLast] does it. The end, and what is beside it, makes room. */
+internal fun withLast(d: LoopDraft, id: String, density: Float): LoopDraft {
+    val step = LoopNode(id, BpmnNodeKind.TASK, newStepName(BpmnNodeKind.TASK), xPx = 0f, yPx = 0f)
+    val graph = GraphEdit.addLast(toBpmnGraph("", "", d.nodes, d.edges), BpmnNode(id, step.kind, step.label))
+    val end = graph.outgoing(id).mapNotNull { way -> d.nodes.firstOrNull { it.id == way.targetId && it.kind == BpmnNodeKind.END_EVENT } }.firstOrNull()
+    val apart = 190f * density
+    val last = d.nodes.maxByOrNull { it.xPx }
+    val nodes = if (end == null) d.nodes + step.copy(xPx = last?.let { it.xPx + apart } ?: (40f * density), yPx = last?.yPx ?: (150f * density))
+    else d.nodes.map { if (it.xPx >= end.xPx) it.copy(xPx = it.xPx + apart) else it } + step.copy(xPx = end.xPx, yPx = end.yPx - 7f * density)
+    return d.copy(nodes = nodes, edges = fromBpmnEdges(graph))
+}
 
 private fun read(xml: String?): BpmnGraph? = xml?.let { runCatching { BpmnArchive.read(it) }.getOrNull() }
 

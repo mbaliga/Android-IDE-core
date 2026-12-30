@@ -23,8 +23,10 @@ import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.LoopCommand
 import dev.fonebrew.domain.loop.LoopCommands
 import dev.fonebrew.domain.loop.LoopCourse
+import dev.fonebrew.domain.loop.LoopPurpose
 import dev.fonebrew.domain.loop.LoopSpending
 import dev.fonebrew.domain.loop.LoopTools
+import dev.fonebrew.domain.loop.LoopTranscript
 import dev.fonebrew.domain.loop.RecordingGatewayPolicy
 import dev.fonebrew.domain.loop.RunConfirmation
 import dev.fonebrew.domain.loop.RunProgress
@@ -91,6 +93,9 @@ class LoopRunner(private val container: AppContainer, context: Context) {
     private fun List<ModelSpec>.of(id: String?): ModelSpec? = id?.let { mid -> firstOrNull { it.id == mid } } ?: firstOrNull()
 
     fun modelOf(node: BpmnNode, models: List<ModelSpec> = models()): ModelSpec? = models.of(node.ext["model"])
+
+    /** How much of a run so far [node]'s model can be given. */
+    fun reads(node: BpmnNode, models: List<ModelSpec> = models()): Int? = modelOf(node, models)?.let { LoopTranscript.room(it.contextWindow, fromDocument = node.ext[DocLoopKeys.DOC_ID] != null) }
 
     private fun open(graph: BpmnGraph) = LoopSpending.modelSteps(graph).filter { it.ext["model"].isNullOrBlank() }
 
@@ -172,7 +177,8 @@ class LoopRunner(private val container: AppContainer, context: Context) {
         return when {
             work.running -> "${work.name.ifBlank { "Another loop" }} is running. One runs at a time."
             models.isEmpty() && LoopSpending.modelSteps(ask.graph).isNotEmpty() -> "There is no model to run it."
-            else -> LoopCommands.refusal(commandsOf(ask.graph, ask.params), allowed(ask), termuxReady())
+            else -> LoopPurpose.refusal(ask.graph, ask.objective)
+                ?: LoopCommands.refusal(commandsOf(ask.graph, ask.params), allowed(ask), termuxReady())
                 ?: (if (ask.attended) null else unnamedCloud(ask.graph))
                 ?: LoopSpending.refusal(cloudModels(ask.graph, models, ask.attended).map { it.displayName }, ask.budget?.maxSpendMinor, ask.noSpendLimit)
         }
@@ -343,6 +349,12 @@ class LoopRunner(private val container: AppContainer, context: Context) {
                     container.backgroundTime.whenAllowed()
                     stood += System.currentTimeMillis() - from
                 }
+            },
+            reads = { node -> reads(node, runnable) },
+            away = { node -> runnable.of(node.ext["model"])?.takeIf { !it.isOnDevice }?.displayName?.removePrefix("☁")?.trim() },
+            // What a command prints or a search finds isn't known before the run, so no sheet can have asked about it.
+            mayLeave = if (!ask.attended) null else { found ->
+                hold(LoopQuestion.Key(found)).also { yes -> record.note(RunEvent.Approval("show_what_it_gave_back", "network", "${found.step}, to ${found.model}", if (yes) ApprovalDecision.ALLOWED_FOR_RUN else ApprovalDecision.REFUSED)) }
             },
             mayUse = if (ask.attended) null else { use -> hold(LoopQuestion.Step(use)).also { record.asked(use, it) } },
         ).run(

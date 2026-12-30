@@ -33,12 +33,12 @@ import com.asystemofcells.hyle.cells.HylePillTone
 import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.FonebrewApp
 import dev.fonebrew.domain.bpmn.BpmnArchive
-import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.loop.LoopCommand
 import dev.fonebrew.domain.loop.LoopCommands
 import dev.fonebrew.domain.loop.LoopEvery
 import dev.fonebrew.domain.loop.LoopParams
+import dev.fonebrew.domain.loop.LoopPurpose
 import dev.fonebrew.domain.loop.LoopSchedule
 import dev.fonebrew.domain.loop.LoopTiming
 import dev.fonebrew.domain.loop.LoopTools
@@ -77,6 +77,7 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
     var day by remember { mutableStateOf(before?.let { nearest(LocalDate.ofEpochDay(it.from), today) } ?: today) }
     var time by remember { mutableStateOf(before?.let { "%02d:%02d".format(Locale.ENGLISH, it.hour, it.minute) } ?: "08:00") }
     var values by remember { mutableStateOf(before?.params.orEmpty()) }
+    var purpose by remember { mutableStateOf(before?.purpose.orEmpty()) }
     var limit by remember { mutableStateOf(MoneyText.of(before?.spendLimitMinor, currency)) }
 
     ChatSheet(onDismiss) {
@@ -86,15 +87,17 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
                 modifier = Modifier.semantics { heading() },
             )
             if (graph == null) { SettingsNote("This loop has no steps yet."); return@Column }
-            val objective = graph.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext?.get("objective").orEmpty()
+            val own = remember { LoopPurpose.of(graph) }
+            val objective = own.ifBlank { purpose }
             val cloud = remember { container.loopRunner.cloudModels(graph, container.loopRunner.models().sortedBy { !it.isOnDevice }, attended = false) }
             val priced = remember { cloud.all(container::isPriced) }
-            val keys = remember { LoopParams.scan(graph, objective) }
+            val keys = remember(objective) { LoopParams.scan(graph, objective) }
             val at = LoopSchedule.time(time)
             val now = System.currentTimeMillis()
             val made = LoopTiming(
                 loop.id, loop.name, every, at?.first ?: 0, at?.second ?: 0, (if (every == LoopEvery.ONCE || every == LoopEvery.WEEK) day else today).toEpochDay(),
                 params = values.filterKeys { it in keys }, spendLimitMinor = MoneyText.toMinor(limit, currency).takeIf { cloud.isNotEmpty() },
+                purpose = if (own.isBlank()) purpose.trim() else "",
             )
             // A yes to an address is asked for on the way. One to a command is settled here, so no turn is spent on a run that would stop at it.
             val asks = RunPlan.of(graph, LoopTools.describeOnly, made.params).toolUses.filter { it.toolId != RunCommandTool.ID }
@@ -102,6 +105,8 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
             var yesTo by remember { mutableStateOf(container.loopCommandYes.keys(loop.id)) }
             val cannot = remember(made.params) { container.loopRunner.missingFor(commands) ?: container.loopRunner.unnamedCloud(graph) }
 
+            // The loop itself stays as it is, so what is written here is kept with its time.
+            if (own.isBlank()) HyleField(purpose, { purpose = it }, label = "What should it do each time?", singleLine = false, modifier = Modifier.fillMaxWidth())
             SettingsSection("When", info = TIMING_INFO) {
                 SettingsChoice(null, LoopEvery.entries.map { it to it.label }, every, { every = it })
                 if (every == LoopEvery.ONCE || every == LoopEvery.WEEK) {
@@ -131,6 +136,7 @@ internal fun LoopTimingSheet(loop: Loop, onDismiss: () -> Unit) {
             if (asks.isNotEmpty()) SettingsNote("It stops at ${asks.map { it.nodeName }.distinct().joinToString(", ")} and waits for your yes. A notification says so.")
 
             val waits = when {
+                LoopPurpose.missing(graph, objective) -> "It needs to know what it should do."
                 at == null -> "Write the time like 08:00."
                 keys.any { values[it].isNullOrBlank() } -> "It needs ${keys.filter { values[it].isNullOrBlank() }.joinToString(", ") { it.replace('_', ' ') }}."
                 cannot != null -> cannot
@@ -156,15 +162,15 @@ private fun LoopCommandsAsk(commands: List<LoopCommand>, allowed: Boolean, onAll
     }
 }
 
-/** What stands between a loop and its next turn, if anything does: a command that changed, or one whose yes was taken back. */
+/** What stands between a loop and its next turn, if anything does: nobody said what it is for, a command that changed, or one whose yes was taken back. */
 @Composable
 private fun waitingFor(t: LoopTiming, loop: Loop): String? {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
     val yes by container.loopCommandYes.kept.collectAsState()
-    return remember(t.params, loop.bpmnXml, yes) {
+    return remember(t.params, t.purpose, loop.bpmnXml, yes) {
         val graph = loop.bpmnXml?.let { runCatching { BpmnArchive.read(it) }.getOrNull() } ?: return@remember null
         val commands = container.loopRunner.commandsOf(graph, t.params)
-        container.loopRunner.missingFor(commands) ?: "It won't run until you say yes to what it runs. Choose Change to see it.".takeIf { LoopCommands.waiting(commands, container.loopCommandYes.keys(loop.id)).isNotEmpty() }
+        LoopPurpose.refusal(graph, LoopPurpose.of(graph, t))?.let { "$it Choose Change to say it." } ?: container.loopRunner.missingFor(commands) ?: "It won't run until you say yes to what it runs. Choose Change to see it.".takeIf { LoopCommands.waiting(commands, container.loopCommandYes.keys(loop.id)).isNotEmpty() }
     }
 }
 

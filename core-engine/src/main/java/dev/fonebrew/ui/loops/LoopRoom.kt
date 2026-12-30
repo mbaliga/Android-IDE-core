@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +27,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -65,7 +65,6 @@ import dev.fonebrew.ui.chat.SheetRow
 import dev.fonebrew.ui.chat.ComposerNotice
 import dev.fonebrew.ui.rooms.RoomHeader
 import dev.fonebrew.ui.rooms.SettingsNote
-import com.asystemofcells.hyle.theme.LocalHyleColors
 import dev.fonebrew.domain.loop.ToolNodes
 import dev.fonebrew.data.loop.LoopEgressMemory
 import kotlinx.coroutines.delay
@@ -80,7 +79,8 @@ private data class MakingFrom(val docId: String?)
 
 /**
  * The Loop editor: a free-form **graph** editor on a dot-grid canvas (docs/design/workflow-builder.md).
- * Drag a node to move it; **long-press the canvas to add** a node (Task / Gateway / End) via a
+ * Drag a node to move it, the empty canvas to move the map, two fingers to zoom ([LoopMapPage]);
+ * **long-press the canvas to add** a node (Task / Gateway / End) via a
  * radial fan menu anchored at the touch point; **tap** a task/gateway to edit its name,
  * instructions and model; **long-press a node** for its own radial fan (Connect / Edit / Delete).
  * Connect is tap-to-connect (radial → Connect → tap the target). The graph runs via [GraphRunner]
@@ -165,10 +165,12 @@ fun LoopRoom(
     val egressMemory = remember { LoopEgressMemory(context) }
     val currency by container.pricingStore.currencyCode.collectAsState()
     var configNodeId by remember { mutableStateOf<String?>(null) }
-    var menuNodeId by remember { mutableStateOf<String?>(null) }
-    var addAt by remember { mutableStateOf<Offset?>(null) }
     var connectingFrom by remember { mutableStateOf<String?>(null) }
     var pendingEdge by remember { mutableStateOf<Pair<String, String>?>(null) } // gateway edge awaiting a label
+    /** A way whose when is being changed, and the step whose sheet it was opened from. */
+    var changingWay by remember { mutableStateOf<Pair<String, LoopEdge>?>(null) }
+    /** Goes up with each loop put into the editor, so that the map shows each one whole. */
+    var opened by remember { mutableIntStateOf(0) }
     var showSave by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showRuns by rememberSaveable { mutableStateOf(false) }
@@ -216,12 +218,11 @@ fun LoopRoom(
         show(p.now)
         loopId = p.loopId; draftToken = p.token; loopName = p.name; asSaved = p.before; base = p.base
         cameBack = p.now.takeIf { p.before != null && p.changed }
-        savedNote = null; packageNote = null; notKept = null; inLibrary = false
+        savedNote = null; packageNote = null; notKept = null; inLibrary = false; opened++
         if (work.owner != (p.loopId ?: p.token)) work.clear()
     }
 
     val scope = rememberCoroutineScope()
-    val colors = LocalHyleColors.current
 
     // Shared by both import entry points (SAF-picked and Templates-picked, see showImportPackage
     // and templateImportBytes below) — the review/decode/scan path they run through is already
@@ -326,14 +327,15 @@ fun LoopRoom(
         if (edges.any { it.from == from && it.to == to }) return
         edges.add(LoopEdge(from, to, label, condition))
     }
+    fun removeWay(way: LoopEdge) { guardEdit(); edges.remove(way) }
     // The one place a source+destination pair becomes either a direct edge or a label prompt --
     // a gateway source needs a branch label (approve/refine/else) before the edge exists,
-    // everything else doesn't. Both the tap flow (onTapNode) and drag-a-wire (LoopCanvas's
-    // port-drag, via WireDragGesture.release) end here, so there's exactly one edge-creation
+    // everything else doesn't, and neither does a fork, which takes all of its ways. Both the
+    // tap flow (onTapNode) and drag-a-wire (LoopCanvas's port-drag, via WireDragGesture.release) end here, so there's exactly one edge-creation
     // path for the two gestures to share, not a second one for the new gesture.
     fun connectNodes(from: String, to: String) {
         if (from == to) return
-        if (nodeById(from)?.let { it.kind.name.contains("GATEWAY") } == true) pendingEdge = from to to
+        if (nodeById(from)?.let { it.kind.name.contains("GATEWAY") && it.kind != BpmnNodeKind.PARALLEL_GATEWAY } == true) pendingEdge = from to to
         else addEdge(from, to)
     }
     fun onTapNode(id: String) {
@@ -353,19 +355,12 @@ fun LoopRoom(
     // re-derived here) and, for connections, through the SAME connectNodes/addEdge path every
     // other gesture already shares.
 
-    /** "Add stage": appends a new Task after the current narrative's last stage, connecting it
-     *  in — so Stage View's "+" always grows a runnable sequence, not a disconnected node. */
+    /** "Add stage": puts a new Task last, just before the end, so that a run always gets to it ([withLast]). */
     fun addStageAtEnd() {
         guardEdit()
-        val narrativeBefore = StagePresenter.linearize(currentGraph())
-        val lastCardId = narrativeBefore.items.lastOrNull { it is StagePresenter.StageNarrativeItem.Card }
-            ?.let { (it as StagePresenter.StageNarrativeItem.Card).row.nodeId }
-        val anchor = lastCardId?.let(::nodeById)
-        val xPx = (anchor?.xPx ?: (nodes.maxOfOrNull { it.xPx } ?: (40f * density))) + 180f * density
-        val yPx = anchor?.yPx ?: (150f * density)
         val id = "n-${UUID.randomUUID().toString().take(6)}"
-        nodes.add(LoopNode(id, BpmnNodeKind.TASK, newStepName(BpmnNodeKind.TASK), xPx = xPx, yPx = yPx))
-        if (lastCardId != null) connectNodes(lastCardId, id)
+        val now = withLast(draft(), id, density)
+        nodes.clear(); nodes.addAll(now.nodes); edges.clear(); edges.addAll(now.edges)
         configNodeId = id
     }
 
@@ -555,56 +550,29 @@ fun LoopRoom(
                         graphResult != null -> ranNodeIds.associateWith { NodeStatus.DONE }
                         else -> emptyMap()
                     }
-                    if (view == LoopEditorView.GRAPH) Box(Modifier.weight(1f).fillMaxWidth()) {
-                        LoopCanvas(
-                            nodes = nodes,
-                            edges = edges,
+                    if (view == LoopEditorView.GRAPH) {
+                        LoopMapPage(
+                            nodes = nodes, edges = edges, opened = opened, savedLoops = savedLoops.size,
+                            caption = when {
+                                connectingFrom != null -> "Tap the step that follows ${nodeById(connectingFrom!!)?.label}. Tap anywhere else to stop."
+                                running -> RunLiveFormat.header(runView, nowMs)
+                                graphResult != null -> LoopWords.ended(graphResult.stoppedBecause)
+                                else -> "Tap a step to change it. Hold to add or connect."
+                            },
                             modelName = { id -> runnable.firstOrNull { it.id == id }?.displayName },
-                            status = status,
-                            connectingFrom = connectingFrom,
-                            dotColor = colors.hairline.copy(alpha = 0.35f),
-                            edgeColor = colors.textMid.copy(alpha = 0.55f),
-                            accentEdge = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                            onMove = ::moveNode,
-                            onTapNode = ::onTapNode,
-                            onConnect = ::connectNodes,
-                            onLongPressNode = { menuNodeId = it },
-                            onAddAt = { o -> if (connectingFrom != null) connectingFrom = null else addAt = o },
-                        )
-                        val caption = when {
-                            connectingFrom != null -> "Tap the step that follows ${nodeById(connectingFrom!!)?.label}. Tap anywhere else to stop."
-                            running -> RunLiveFormat.header(runView, nowMs)
-                            graphResult != null -> LoopWords.ended(graphResult.stoppedBecause)
-                            else -> "Tap a step to change it. Hold to add or connect."
-                        }
-                        Text(caption, style = MaterialTheme.typography.bodySmall, color = colors.textMid, modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 24.dp, vertical = 8.dp))
-
-                        // Only while there is no saved loop and nothing on the map.
-                        if (dev.fonebrew.domain.loop.LoopEmptyStatePresenter.shouldShow(savedLoops.size, nodes.size)) {
-                            LoopEmptyStateCard(
-                                onBrowseTemplates = { showTemplates = true },
-                                modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                            )
-                        }
-
-                        // Both fans open where the finger was, in this box's own space, which is the map's too.
-                        addAt?.let { at ->
-                            AddStepMenu(at, hasStart = nodes.any { it.kind == BpmnNodeKind.START_EVENT }, onDismiss = { addAt = null }) { kind ->
+                            status = status, connectingFrom = connectingFrom, onStopConnecting = { connectingFrom = null },
+                            onMove = ::moveNode, onTapNode = ::onTapNode, onConnect = ::connectNodes,
+                            onAdd = { kind, at ->
                                 guardEdit()
                                 val id = "n-${UUID.randomUUID().toString().take(6)}"
                                 // A tool starts as the one that only looks on this phone: nothing reaches out until someone picks that.
                                 val ext = if (kind == BpmnNodeKind.SERVICE_TASK) ToolNodes.toExt("search_workspace", emptyMap()) else emptyMap()
                                 nodes.add(LoopNode(id, kind, newStepName(kind), xPx = at.x, yPx = at.y, provenanceExt = ext))
                                 if (!isEvent(kind)) configNodeId = id
-                            }
-                        }
-                        menuNodeId?.let { id ->
-                            val node = nodeById(id)
-                            StepMenu(
-                                node?.let { Offset(it.xPx, it.yPx) } ?: Offset.Zero, canEdit = node != null && !isEvent(node.kind), onDismiss = { menuNodeId = null },
-                                onConnect = { connectingFrom = id }, onEdit = { configNodeId = id }, onDelete = { deleteNode(id) },
-                            )
-                        }
+                            },
+                            onConnectFrom = { connectingFrom = it }, onEdit = { configNodeId = it }, onDelete = ::deleteNode,
+                            onBrowseTemplates = { showTemplates = true }, modifier = Modifier.weight(1f).fillMaxWidth(),
+                        )
                     } else if (view == LoopEditorView.STAGE) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             val stageNarrative = StagePresenter.linearize(currentGraph(), runnable)
@@ -683,14 +651,29 @@ fun LoopRoom(
         )
     }
 
+    fun title(id: String) = nodeById(id)?.label?.ifBlank { null } ?: "a step"
+    fun waysOf(id: String) = LoopWords.ways(id, edges, nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.provenanceExt.orEmpty(), { nodeById(it)?.kind }, ::title)
+    fun othersFrom(from: String, but: LoopEdge? = null) =
+        edges.filter { it.from == from && it != but }.map { WayOut(title(it.to), GatewayConditionPresenter.CandidateEdge("${it.from}->${it.to}", it.label, it.condition)) }
+
     // Every way out of a choice is drawn here and nowhere else, whether it was tapped or dragged.
     pendingEdge?.let { (from, to) ->
-        fun title(id: String) = nodeById(id)?.label?.ifBlank { null } ?: "a step"
         WaySheet(
-            fromId = from, toId = to, to = title(to),
-            others = edges.filter { it.from == from }.map { WayOut(title(it.to), GatewayConditionPresenter.CandidateEdge("${it.from}->${it.to}", it.label, it.condition)) },
-            onDismiss = { pendingEdge = null },
-            onAdd = { label, condition -> addEdge(from, to, label, condition); pendingEdge = null },
+            fromId = from, toId = to, to = title(to), others = othersFrom(from), onDismiss = { pendingEdge = null },
+            onDone = { label, condition -> addEdge(from, to, label, condition); pendingEdge = null },
+        )
+    }
+    // A way that is there already. The step's sheet comes back after it.
+    changingWay?.let { (step, way) ->
+        val back = { changingWay = null; configNodeId = step }
+        WaySheet(
+            fromId = way.from, toId = way.to, to = title(way.to), others = othersFrom(way.from, but = way), onDismiss = back,
+            was = way, wasWords = waysOf(way.from).firstOrNull { it.edge == way }?.words?.substringAfter("Then ${title(way.to)}, ", "").orEmpty(),
+            onDone = { label, condition ->
+                val i = edges.indexOf(way)
+                if (i >= 0 && (label != way.label || condition != way.condition)) { guardEdit(); edges[i] = way.copy(label = label, condition = condition) }
+                back()
+            },
         )
     }
 
@@ -709,11 +692,12 @@ fun LoopRoom(
                 onChange = { name, tool ->
                     changeNode(id) { n -> n.copy(label = name.ifBlank { n.label }, provenanceExt = n.provenanceExt.filterKeys { it != ToolNodes.EXT_TOOL && !it.startsWith(ToolNodes.ARG_PREFIX) } + tool) }
                 },
+                ways = waysOf(id), onRemoveWay = ::removeWay, onChangeWay = { configNodeId = null; changingWay = id to it },
                 onDismiss = { configNodeId = null }, onConnect = { configNodeId = null; connectingFrom = id }, onDelete = { configNodeId = null; deleteNode(id) },
             )
         } else {
             StepSheet(
-                node, runnable, connections = LoopWords.connections(id, edges) { nodeById(it)?.label?.ifBlank { null } ?: "a step" },
+                node, runnable, ways = waysOf(id), onRemoveWay = ::removeWay, onChangeWay = { configNodeId = null; changingWay = id to it },
                 onChange = { name, told, model, notes ->
                     changeNode(id) { n -> n.copy(label = name.ifBlank { n.label }, systemPrompt = told, modelId = model, provenanceExt = n.provenanceExt.filterKeys { it !in STEP_NOTE_KEYS } + notes) }
                 },

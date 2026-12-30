@@ -41,7 +41,7 @@ class CopyMoreTest {
     private fun spent(at: Long, cost: Long = 12) = LedgerEntry(
         at, null, "r", "m$at", "claude", "anthropic", Provenance.CLOUD, InteractionModel.COUNCIL_MODELS, "Skeptic", 100, 20, cost, 900, Tier.CLOUD, Status.COMPLETE, false, "loop", "l",
     )
-    private val timing = LoopTiming("l", "Morning", LoopEvery.WEEK, 7, 30, 20_000, on = false, params = mapOf("city" to "Pune"), spendLimitMinor = 50)
+    private val timing = LoopTiming("l", "Morning", LoopEvery.WEEK, 7, 30, 20_000, on = false, params = mapOf("city" to "Pune"), spendLimitMinor = 50, purpose = "Say what is new")
     private val full = CopyMore(
         ratings = listOf(Verdict("m", 2, 5)),
         marks = listOf(MessageBookmark("b1", MessageRef("m"), BookmarkKind.DECISION, "why", "Pick", 6), MessageBookmark("b2", MessageRef("m", 0), BookmarkKind.SNIPPET, at = 7)),

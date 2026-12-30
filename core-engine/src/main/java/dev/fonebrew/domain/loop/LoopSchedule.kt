@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.domain.loop
 
+import dev.fonebrew.domain.bpmn.BpmnGraph
+import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -31,7 +33,26 @@ data class LoopTiming(
     val lastAt: Long = 0,
     val outcome: String? = null,
     val went: Boolean = true,
+    /** What it is to do, for a loop that doesn't say so itself. */
+    val purpose: String = "",
 )
+
+/** What a loop is for. Every model step reads it first, so a loop with one can't do without. */
+object LoopPurpose {
+    /** Where a saved loop keeps it, on its start. */
+    const val KEY = "objective"
+
+    /** What [graph] says it is for itself. */
+    fun of(graph: BpmnGraph): String = graph.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext?.get(KEY).orEmpty()
+
+    /** For a run that starts by itself: the loop's own, or else the one kept with its time. */
+    fun of(graph: BpmnGraph, t: LoopTiming): String = of(graph).ifBlank { t.purpose }
+
+    fun missing(graph: BpmnGraph, purpose: String): Boolean = purpose.isBlank() && LoopSpending.modelSteps(graph).isNotEmpty()
+
+    /** Why it can't run without one. */
+    fun refusal(graph: BpmnGraph, purpose: String): String? = if (missing(graph, purpose)) "It doesn't say yet what it is for. Its steps would have nothing to go by." else null
+}
 
 object LoopSchedule {
     /** Android can wake the app late. Later than this and the turn is skipped, so a morning loop doesn't run at night. */
@@ -105,6 +126,7 @@ object LoopSchedule {
         result.stoppedBecause == StepPricing.UNKNOWN_STOP_REASON -> "Stopped: its cloud model has no price, so the limit couldn't be kept." to false
         result.stoppedBecause.startsWith(GraphRunner.OFF_COURSE) -> "Stopped: ${result.stoppedBecause.removePrefix(GraphRunner.OFF_COURSE).trim()}." to false
         result.stoppedBecause.startsWith(GraphRunner.REFUSED) -> "Stopped: you said no to ${result.stoppedBecause.removePrefix(GraphRunner.REFUSED).trim()}." to false
+        result.stoppedBecause.startsWith(GraphRunner.KEPT_HERE) -> "Stopped: what ${result.stoppedBecause.removePrefix(GraphRunner.KEPT_HERE).trim()} gave back may hold a key or a password, and nobody was there to say whether the cloud may read it." to false
         result.stoppedBecause == "cancelled" -> "It was stopped." to false
         result.stoppedBecause.startsWith("missing params:") -> "Not run: it still needs ${result.stoppedBecause.removePrefix("missing params:").trim()}. Open its time and fill that in." to false
         result.stoppedBecause.startsWith("tool error") -> ("Stopped: a step failed" + result.stoppedBecause.substringAfter(": ", "").substringAfter(": ").take(160).trimEnd('.').let { if (it.isEmpty()) "." else ". $it." }) to false

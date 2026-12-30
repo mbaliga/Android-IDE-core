@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.domain.loop
 
+import dev.fonebrew.domain.bpmn.BpmnGraph
+import dev.fonebrew.domain.bpmn.BpmnNode
+import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -91,5 +94,21 @@ class LoopScheduleTest {
         assertTrue(said("missing params: city").contains("city"))
         assertEquals("Stopped: a step failed. The page took too long.", said("tool error: web_read: The page took too long."))
         assertTrue(said("budget:steps").contains("limit"))
+    }
+
+    @Test fun `a loop is for what it says itself, or else for what was written with its time`() {
+        fun graph(objective: String?, withStep: Boolean = true) = BpmnGraph(
+            "g", nodes = listOfNotNull(BpmnNode("start", BpmnNodeKind.START_EVENT, ext = objective?.let { mapOf(LoopPurpose.KEY to it) }.orEmpty()), BpmnNode("a", BpmnNodeKind.TASK).takeIf { withStep }),
+        )
+        val t = timing(LoopEvery.DAY).copy(purpose = "Say what is new")
+        assertEquals("Sum it up", LoopPurpose.of(graph("Sum it up"), t)); assertEquals("Say what is new", LoopPurpose.of(graph(null), t)); assertEquals("Say what is new", LoopPurpose.of(graph(" "), t))
+        assertNull(LoopPurpose.refusal(graph(null), "Say what is new"))
+        assertEquals("It doesn't say yet what it is for. Its steps would have nothing to go by.", LoopPurpose.refusal(graph(null), LoopPurpose.of(graph(null), timing(LoopEvery.DAY))))
+        assertNull("one that asks no model needs none", LoopPurpose.refusal(graph(null, withStep = false), ""))
+    }
+
+    @Test fun `a run that stopped because nobody could be asked about a key says so`() {
+        val (said, went) = LoopSchedule.outcome(GraphRunResult(emptyList(), "${GraphRunner.KEPT_HERE} Look it up", reachedEnd = false))
+        assertEquals("Stopped: what Look it up gave back may hold a key or a password, and nobody was there to say whether the cloud may read it.", said); assertFalse(went)
     }
 }

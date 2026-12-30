@@ -21,10 +21,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import dev.fonebrew.FonebrewApp
-import dev.fonebrew.domain.gitcore.Identity
 import dev.fonebrew.domain.runtime.recipes.FixtureSource
 import dev.fonebrew.domain.runtime.recipes.RecipeCatalog
-import dev.fonebrew.domain.runtime.recipes.RecipeProjects
 import dev.fonebrew.domain.runtime.recipes.StepKind
 import kotlinx.coroutines.launch
 
@@ -66,13 +64,9 @@ fun RecipesSection(termuxReady: Boolean, onRunStep: (command: String) -> Unit, o
             WireButton("Make the example", onClick = {
                 scope.launch {
                     runCatching {
-                        val rec = container.projectRegistry.reserve("${r.id}-example", null)
-                        val dir = container.projectRegistry.directoryOf(rec).also { it.mkdirs() }
-                        RecipeProjects.materialize(container.projectWorkspace(rec), r, androidFixtureSource(context))
-                        container.projectGit.initWithCommit(dir.absolutePath, "Example project: ${r.title}", Identity("Fonebrew example", "example@fonebrew.invalid"))
-                        container.projectRegistry.commit(rec)
+                        val rec = dev.fonebrew.data.project.makeExample(container.projectRegistry, container.projectGit, r, androidFixtureSource(context))
                         onMessage("${rec.name} is made. Pick it above, then run a step.")
-                    }.onFailure { onMessage("The example couldn't be made. " + dev.fonebrew.domain.net.Trouble.of(it, "The phone may be full.")) }
+                    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; onMessage("The example couldn't be made. " + dev.fonebrew.domain.net.Trouble.of(it, "The phone may be full.")) }
                 }
             })
             r.steps.forEach { s ->

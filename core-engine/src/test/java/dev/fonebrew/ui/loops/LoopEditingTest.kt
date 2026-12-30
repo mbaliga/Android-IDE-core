@@ -62,4 +62,19 @@ class LoopEditingTest {
         assertNull(b.loopId)
         assertTrue(b.changed)
     }
+
+    @Test fun `a step put last stands where the end was, and the end makes room`() {
+        val d = blankDraft(density, "m1")
+        val n = withLast(d, "n1", density)
+        assertEquals(listOf("start" to "step-1", "step-1" to "n1", "n1" to "end"), n.edges.map { it.from to it.to })
+        val end = d.nodes.first { it.id == "end" }; val new = n.nodes.first { it.id == "n1" }
+        assertEquals(end.xPx, new.xPx, 0.1f); assertTrue(n.nodes.first { it.id == "end" }.xPx - new.xPx >= 148f * density)
+        assertEquals("the others stay", d.nodes.take(2), n.nodes.take(2))
+        val beside = LoopNode("b", BpmnNodeKind.TASK, "Beside", xPx = 430f * density, yPx = 250f * density)
+        assertEquals("what stands beside the end goes along with it", 620f * density, withLast(d.copy(nodes = d.nodes + beside), "n1", density).nodes.first { it.id == "b" }.xPx, 0.1f)
+        val twice = withLast(n, "n2", density)
+        assertEquals(listOf("start" to "step-1", "step-1" to "n1", "n1" to "n2", "n2" to "end").toSet(), twice.edges.map { it.from to it.to }.toSet())
+        assertEquals("a way keeps its name and its test", LoopEdge("step-1", "n1", "approve", "approved"), withLast(d.copy(edges = listOf(LoopEdge("start", "step-1"), LoopEdge("step-1", "end", "approve", "approved"))), "n1", density).edges[1])
+        assertEquals("with no end it goes to the right of the rest", listOf(LoopEdge("start", "n1")), withLast(LoopDraft(d.nodes.take(1), emptyList(), ""), "n1", density).edges)
+    }
 }

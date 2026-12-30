@@ -34,6 +34,13 @@ object LoopSync {
         else -> Move.BOTH
     }
 
+    /**
+     * A loop as it is kept here once it has come from there: over [mine], or new under [id]. It counts as changed [now]. That is
+     * what puts it at the top of the list, and what has the search read it again.
+     */
+    fun arrived(mine: Loop?, id: String, name: String, xml: String, now: Long): Loop =
+        (mine ?: Loop(id = id, name = name, createdAt = now)).copy(name = name, bpmnXml = xml, updatedAt = now)
+
     /** The conventional path for a loop's BPMN file. */
     fun pathFor(loopId: String): String = "$LOOPS_DIR/$loopId.bpmn"
 

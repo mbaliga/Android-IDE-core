@@ -121,16 +121,20 @@ private fun StageCardItem(
         StagePresenter.StageKind.START -> "Start"
         StagePresenter.StageKind.END -> "Finish"
         StagePresenter.StageKind.GATEWAY -> "Choice"
+        StagePresenter.StageKind.FORK -> LoopWords.ALL_OF_THESE
+        StagePresenter.StageKind.JOIN -> "Where they meet"
         StagePresenter.StageKind.TASK -> "Step"
     }
+    val deciding = row.kind == StagePresenter.StageKind.GATEWAY
+    val between = deciding || row.kind == StagePresenter.StageKind.FORK || row.kind == StagePresenter.StageKind.JOIN
     // Only what the name doesn't already say: a step called "Start" needs no "Start" under it.
     val facts = listOfNotNull(
-        kindLabel.takeIf { row.kind == StagePresenter.StageKind.GATEWAY || (row.kind != StagePresenter.StageKind.TASK && !it.equals(row.title, ignoreCase = true)) },
+        kindLabel.takeIf { deciding || (row.kind != StagePresenter.StageKind.TASK && !it.equals(row.title, ignoreCase = true)) },
         row.modelChip,
         "Repeats until it does".takeIf { row.hasBoundedCycle },
     ).joinToString(" · ")
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable(onClickLabel = "Change this step", onClick = onTap)) {
-        // One line runs through every step, in order; a choice is an open ring on it.
+        // One line runs through every step, in order; a choice or a fork is an open ring on it.
         Canvas(Modifier.width(24.dp).fillMaxHeight()) {
             val x = 6.dp.toPx()
             val y = 26.dp.toPx()
@@ -138,7 +142,7 @@ private fun StageCardItem(
             val bottom = if (row.kind == StagePresenter.StageKind.END) y else size.height
             drawLine(colors.hairline, Offset(x, top), Offset(x, bottom), strokeWidth = 1.5.dp.toPx())
             drawCircle(colors.ink, radius = 8.dp.toPx(), center = Offset(x, y))
-            if (row.kind == StagePresenter.StageKind.GATEWAY) drawCircle(colors.violet, radius = 4.5.dp.toPx(), center = Offset(x, y), style = Stroke(2.dp.toPx()))
+            if (between) drawCircle(colors.violet, radius = 4.5.dp.toPx(), center = Offset(x, y), style = Stroke(2.dp.toPx()))
             else drawCircle(if (row.kind == StagePresenter.StageKind.TASK) colors.violet else colors.textMid, radius = 4.5.dp.toPx(), center = Offset(x, y))
         }
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
@@ -183,11 +187,11 @@ private fun StageCardItem(
                 )
             }
         }
-        if (row.gatewayBranches.isNotEmpty()) {
+        if (row.gatewayBranches.isNotEmpty() && row.kind != StagePresenter.StageKind.JOIN) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 4.dp)) {
                 for (b in row.gatewayBranches) {
                     Text(
-                        "${LoopWords.wayName(b.label)}: ${if (b.isRepeat) "back to " else ""}${b.targetTitle}",
+                        (if (deciding) "${LoopWords.wayName(b.label)}: " else "") + if (!b.isRepeat) b.targetTitle else if (deciding) "back to ${b.targetTitle}" else "Back to ${b.targetTitle}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMid,
                     )

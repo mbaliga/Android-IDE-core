@@ -336,4 +336,13 @@ class QueryParserTest {
         // whatever the phrase parses to, compiling it must not produce an unescaped bare quote
         assertNotNull(q.ftsExpression)
     }
+
+    @Test fun `brackets that group nothing don't end the search`() {
+        fun fts(q: String) = QueryParser.parse(q).ftsExpression
+        assertEquals(fts("1 buy milk"), fts("1) buy milk"))
+        assertEquals(fts("a (b OR c) d"), fts("a (b OR c)) d")); assertEquals(fts("a OR b"), fts("a) OR b")); assertEquals(fts("buy milk"), fts(")) buy milk )"))
+        assertEquals(fts("main crash"), fts("main() crash")); assertEquals(fts("crash"), fts("-() crash")); assertEquals(fts("a b"), fts("a (()) b"))
+        assertEquals("a filter after one still counts", 1, QueryParser.parse("1) milk is:starred").facets.size)
+        assertEquals(null, QueryParser.parse(")").root)
+    }
 }

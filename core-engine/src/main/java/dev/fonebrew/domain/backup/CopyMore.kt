@@ -144,7 +144,7 @@ data class CopyMore(
                 .put("cost", estCostMinor).put("ms", latencyMs).put("tier", tier.name).put("status", status.name).put("estimated", estimated).put("surface", surface).put("loop", loopId ?: NONE)
         })
         .put("schedules", arr(schedules) { o ->
-            o.put("loop", loopId).put("name", name).put("every", every.name).put("hour", hour).put("minute", minute).put("from", from).put("params", obj(params) { it }).put("spend", spendLimitMinor ?: NONE)
+            o.put("loop", loopId).put("name", name).put("every", every.name).put("hour", hour).put("minute", minute).put("from", from).put("params", obj(params) { it }).put("spend", spendLimitMinor ?: NONE).put("purpose", purpose)
         })
         .put("settings", obj(settings) { it })
         .toString()
@@ -199,6 +199,7 @@ data class CopyMore(
                     LoopTiming(
                         it.getString("loop"), it.optString("name"), enumValueOf(it.getString("every")), hour, minute, it.getLong("from"), on = false,
                         params = it.map("params") { m, k -> m.getString(k) }, spendLimitMinor = if (it.isNull("spend")) null else limit(it.getLong("spend")),
+                        purpose = it.optString("purpose"),
                     )
                 },
                 settings = o.map("settings") { m, k -> m.getString(k) },

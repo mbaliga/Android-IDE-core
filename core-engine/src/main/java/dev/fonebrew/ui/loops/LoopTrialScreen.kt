@@ -51,6 +51,7 @@ internal fun LoopTrialScreen(name: String, graph: BpmnGraph, objective: String, 
                 modelOf = { node -> container.loopRunner.modelOf(node, models)?.let { TrialModel(it.displayName, it.isOnDevice, container.engineProvider.engineFor(it)?.tokenizerId) } },
                 prices = prices,
                 readsBesides = { node -> if (node.ext[DocLoopKeys.DOC_ID] == null) 0 else Grounding.budget(container.loopRunner.modelOf(node, models)?.contextWindow ?: 0, used = 900) },
+                reads = { node -> container.loopRunner.reads(node, models) },
             )
         }
     }

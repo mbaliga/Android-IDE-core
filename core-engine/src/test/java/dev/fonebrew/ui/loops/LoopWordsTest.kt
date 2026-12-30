@@ -2,6 +2,7 @@
 package dev.fonebrew.ui.loops
 
 import dev.fonebrew.contracts.loops.SideEffectClass
+import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.loop.ConditionSyntax
 import dev.fonebrew.domain.loop.HttpRequestTool
 import dev.fonebrew.domain.loop.LoopBudget
@@ -28,7 +29,7 @@ class LoopWordsTest {
         val reasons = listOf(
             "reached end", "cancelled", "hit step cap (24)", "budget:tokens", "budget:steps", "budget:wall", "budget:spend",
             "cost unknown - cannot enforce the money budget", "no outgoing edge", "unsupported in this version: node \"a\" uses tool \"b\"",
-            "egress not confirmed: host a.example", "missing params: topic", "off course: it repeats itself", "you said no to: Fetch",
+            "egress not confirmed: host a.example", "missing params: topic", "off course: it repeats itself", "you said no to: Fetch", "kept on this phone: Fetch",
         )
         reasons.forEach { plain(LoopWords.ended(it)) }
         assertEquals("✓ Reached the end", LoopWords.ended("reached end"))
@@ -124,7 +125,7 @@ class LoopWordsTest {
 
     @Test fun `what is around a step, and what deleting it takes along`() {
         val edges = listOf(LoopEdge("a", "b"), LoopEdge("b", "c", "approve"), LoopEdge("b", "a", "shorter", "length<10"))
-        assertEquals(listOf("After A", "Then C, when the answer is approved", "Then A, when the answer is shorter than 10 characters"), LoopWords.connections("b", edges) { it.uppercase() })
+        assertEquals(listOf("After A", "Then C, when the answer is approved", "Then A, when the answer is shorter than 10 characters"), LoopWords.ways("b", edges, emptyMap(), { null }) { it.uppercase() }.map { it.words })
         assertEquals(listOf("Its 2 connections go with it.", "Nothing would lead to C any more.", "Undo brings it all back."), LoopWords.deleting(2, listOf("C")))
         assertEquals(listOf("Undo brings it all back."), LoopWords.deleting(0, emptyList()))
         assertEquals("Not approved", LoopWords.wayName("refine"))
@@ -135,5 +136,30 @@ class LoopWordsTest {
         assertEquals("", ToolWords.list(emptyList()))
         assertEquals("a", ToolWords.list(listOf("a")))
         assertEquals("a, b and c", ToolWords.list(listOf("a", "b", "c")))
+    }
+
+    @Test fun `only what a run counts by is worded as a count`() {
+        fun words(vararg out: LoopEdge, given: Map<String, String> = emptyMap(), kind: BpmnNodeKind = BpmnNodeKind.EXCLUSIVE_GATEWAY) =
+            LoopWords.ways("g", out.toList(), given, { if (it == "g") kind else BpmnNodeKind.TASK }) { it.uppercase() }
+        // As older versions of the loops that come with the app were drawn.
+        val old = words(LoopEdge("g", "end", "yes", "evaluation == success"), LoopEdge("g", "fix", "no", "evaluation == fail"))
+        assertEquals(
+            listOf("Then END, when the answer is approved. Its own test, “evaluation == success”, can't be checked", "Then FIX, when the answer isn't approved. Its own test, “evaluation == fail”, can't be checked"), old.map { it.words },
+        )
+        val layers = words(LoopEdge("g", "p", "another layer", "layer < layers"), LoopEdge("g", "end", "final", "layer == layers"))
+        assertEquals(listOf("Then P, until it has gone round as often as “layers” says", "Then END, when it has gone round as often as “layers” says"), layers.map { it.words })
+        val odd = arrayOf(LoopEdge("g", "p", null, "round < 3"), LoopEdge("g", "end", null, "round == most"))
+        assertTrue("can't be checked" in words(*odd)[1].words); assertEquals("Then END, when it has gone round as often as “most” says", words(*odd, given = mapOf("most" to "4"))[1].words)
+    }
+
+    @Test fun `each way around a step says when, except out of a fork, and can be changed where something decides`() {
+        val kinds = mapOf("f" to BpmnNodeKind.PARALLEL_GATEWAY, "g" to BpmnNodeKind.EXCLUSIVE_GATEWAY)
+        fun ways(id: String, vararg e: LoopEdge) = LoopWords.ways(id, e.toList(), emptyMap(), kinds::get) { it.uppercase() }
+        assertEquals(listOf("After A" to false, "Then B" to false, "Then C" to false), ways("f", LoopEdge("a", "f"), LoopEdge("f", "b"), LoopEdge("f", "c", "else")).map { it.words to it.canChange })
+        assertEquals(listOf("After G, when the answer is approved" to true, "Then C" to false), ways("b", LoopEdge("g", "b", "approve"), LoopEdge("b", "c")).map { it.words to it.canChange })
+        assertEquals("a plain step with two ways", listOf(true, true), ways("a", LoopEdge("a", "b"), LoopEdge("a", "c")).map { it.canChange })
+        assertEquals("one back to itself is listed once", 1, ways("a", LoopEdge("a", "a", "refine")).size)
+        plain(LoopWords.neverTaken("Write", "Check", listOf("Send")))
+        assertEquals("Write leads to Check and Send, but a run only ever goes to Check. Open Write to remove a way, or to say when each of the two is taken.", LoopWords.neverTaken("Write", "Check", listOf("Send")))
     }
 }

@@ -109,7 +109,14 @@ Evaluated on the last step output (for a gateway right after a tool step: the to
 The last row is not a test on the output, so the runner decides it itself (`LoopRounds`). What is counted can have any
 name (`layer`, `trial`). `N` is a number or the name of one kept on the start event (`layers="3"`), and 3 when that name
 is nowhere to be found. A way whose count is used up is gone, so a gateway with `approved` and `trial < 4` ends after four
-tries at the latest. The count starts afresh once the run has gone on.
+tries at the latest. The count starts afresh once the run has gone on. `==` alone counts nothing: `evaluation == success`
+compares two words, and no run can check it.
+
+What a step is given to read is decided in one place (`LoopTranscript`): what the loop is for, and what the steps before it
+said. In a counted round a step's new answer takes the place of its last one, and when a round is over only that round goes
+on, so a judge reads where each side of a debate ended up. What was said before the rounds stays. When all that is still
+longer than the step's model reads, the oldest answers are left out, then the middle of the newest, and the prompt says so.
+The run's own record keeps every answer whole.
 
 A **parallel gateway** with several ways out is not a choice (`LoopForks`). Every branch runs, one after another in the
 order they were drawn, up to the first place they have in common. A branch is given what was said before the fork and
@@ -144,7 +151,9 @@ told is data. Honest consequences recorded here: (a) the body is length-capped i
 (c) a gateway can branch on remote content when the user wrote a `contains(...)` condition on it,
 which is the user's explicit design; (d) `search_workspace` and `http_request` results flow into any
 later model step, **including cloud model steps**, so the confirmation sheet says so when the loop
-has a cloud step. Query strings are never shown in logs/summaries (`?...` is elided) because users
+has a cloud step. What a tool gave back that looks like it holds a key or a password is asked about before a cloud
+model reads it, once for each such model (`KeyFound`). After a no it stays out of every later cloud step, and so does an
+answer that quotes it. With nobody to ask, the run stops. Query strings are never shown in logs/summaries (`?...` is elided) because users
 paste tokens there; URLs with userinfo, and query keys that look like credentials (`key`, `token`,
 `api_key`, `secret`, `password`, `auth`, `sig`...), are refused in v1 (best-effort, a named heuristic).
 

@@ -29,6 +29,16 @@ data class RoundCount(val name: String, val limit: String, val again: Boolean) {
             return RoundCount(name, limit, again)
         }
 
+        /**
+         * Whether a run counts by [condition], one of the ways out of a step whose conditions are [among]. `==` alone counts nothing: `evaluation == success`
+         * compares two words. It takes a way that goes round by the same limit, or by one that is a number or [given].
+         */
+        fun counts(condition: String?, among: List<String?>, given: Map<String, String> = emptyMap()): Boolean {
+            val c = parse(condition) ?: return false
+            val again = among.mapNotNull(::parse).filter { it.again }
+            return c.again || again.any { c.most(given) != null || it.limit == c.limit }
+        }
+
         private fun isName(s: String) = s.length in 1..40 && s[0].isLetter() && s.all { it.isLetterOrDigit() || it == '_' || it == '-' }
     }
 }
@@ -70,18 +80,28 @@ internal class LoopRounds(private val graph: BpmnGraph, params: Map<String, Stri
         return counts.mapNotNull { (e, c) -> (c.most(given) ?: again[c.limit])?.let { e to (c to it) } }.toMap()
     }
 
+    // A fork takes all of its ways, so it counts nothing.
+    private val rounds = graph.nodes.filter { n -> graph.outgoing(n.id).let { (n.kind != BpmnNodeKind.PARALLEL_GATEWAY || it.size < 2) && limits(it) != null } }.associate { gate ->
+        val back = graph.outgoing(gate.id).filter { RoundCount.parse(it.condition)?.again == true }.map { it.targetId }
+        gate.id to LoopForks.reach(graph, back, setOf(gate.id)).keys.filterTo(HashSet()) { gate.id in LoopForks.reach(graph, listOf(it), emptySet()) }
+    }
+
+    /** The steps of the round that [gate] counts. */
+    fun of(gate: String): Set<String> = rounds[gate].orEmpty()
+
+    /** Every step that is in a round some way counts. */
+    val counted: Set<String> = rounds.values.flatten().toSet()
+
     private fun isOtherwise(e: BpmnEdge) = e.condition.isNullOrBlank() && e.name?.trim()?.lowercase() !in ConditionGatewayPolicy.JUDGED
 
     /** The steps that go round as often as the count says, whatever they answer. Saying the same twice there is no sign of being lost. */
     val planned: Set<String> by lazy {
         fun byCountAlone(id: String) = graph.outgoing(id).let { ways -> limits(ways)?.size == ways.size }
         val out = HashSet<String>()
-        for (gate in graph.nodes) {
-            if (!byCountAlone(gate.id)) continue
-            val back = graph.outgoing(gate.id).filter { RoundCount.parse(it.condition)?.again == true }.map { it.targetId }
-            val round = LoopForks.reach(graph, back, setOf(gate.id)).keys.filterTo(HashSet()) { gate.id in LoopForks.reach(graph, listOf(it), emptySet()) }
+        for ((gate, round) in rounds) {
+            if (!byCountAlone(gate)) continue
             // A choice inside the round that goes by the answers may still go in circles, so that one is watched.
-            if (round.all { id -> id == gate.id || graph.outgoing(id).size < 2 || graph.node(id)?.kind == BpmnNodeKind.PARALLEL_GATEWAY || byCountAlone(id) }) out += round
+            if (round.all { id -> id == gate || graph.outgoing(id).size < 2 || graph.node(id)?.kind == BpmnNodeKind.PARALLEL_GATEWAY || byCountAlone(id) }) out += round
         }
         out
     }

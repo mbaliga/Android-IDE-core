@@ -30,6 +30,7 @@ import dev.fonebrew.contracts.loops.RetryPolicy
 import dev.fonebrew.domain.bpmn.BpmnEdge
 import dev.fonebrew.domain.bpmn.BpmnGraph
 import dev.fonebrew.domain.bpmn.BpmnNodeKind
+import dev.fonebrew.domain.loop.GraphEdit
 import dev.fonebrew.domain.loop.LoopParams
 import dev.fonebrew.domain.loop.ToolWords
 import dev.fonebrew.domain.loop.authoring.RunViewAction
@@ -52,7 +53,8 @@ object StagePresenter {
 
     // ── Stage narrative (§3.2) ──────────────────────────────────────────────────────────────
 
-    enum class StageKind { START, END, TASK, GATEWAY }
+    /** [FORK] takes all of its ways, and [JOIN] is where the ways of one meet again: neither decides anything. */
+    enum class StageKind { START, END, TASK, GATEWAY, FORK, JOIN }
 
     /** One gateway outcome, for a stage row's branch summary — "gateway branches summarized with
      *  their edge labels" per this lane's brief. [isRepeat] marks an outcome that loops back to an
@@ -177,7 +179,8 @@ object StagePresenter {
                     } else {
                         items += StageNarrativeItem.Card(
                             StageCardRow(
-                                nodeId = id, title = titleOf(id), kind = StageKind.GATEWAY, modelChip = null,
+                                nodeId = id, title = titleOf(id), modelChip = null,
+                                kind = if (node.kind != BpmnNodeKind.PARALLEL_GATEWAY) StageKind.GATEWAY else if (branches.size > 1) StageKind.FORK else StageKind.JOIN,
                                 gatewayBranches = branches, rejoinsAtTitle = analysis?.rejoinNodeId?.let(::titleOf),
                                 hasBoundedCycle = id in backSourceIds,
                             ),
@@ -389,6 +392,12 @@ object StagePresenter {
                         ValidationFinding.Severity.WARNING,
                     )
                 }
+            }
+            for (n in GraphEdit.neverTaken(graph)) {
+                findings += ValidationFinding(
+                    "LOOP-WAY-NEVER-TAKEN", LoopWords.neverTaken(titleOf(graph, n.from.id), titleOf(graph, n.taken.targetId), n.never.map { titleOf(graph, it.targetId) }, opens = n.from.kind != BpmnNodeKind.START_EVENT),
+                    ValidationFinding.Severity.WARNING,
+                )
             }
             if (narrative.disconnectedNodeIds.isNotEmpty()) {
                 val alone = narrative.disconnectedNodeIds.map { titleOf(graph, it) }

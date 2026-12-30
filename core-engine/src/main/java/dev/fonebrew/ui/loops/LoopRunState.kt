@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.fonebrew.domain.loop.GraphRunResult
 import dev.fonebrew.domain.loop.GraphStep
+import dev.fonebrew.domain.loop.KeyLeaves
 import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.RunView
 import dev.fonebrew.domain.drift.DriftSign
@@ -20,6 +21,8 @@ sealed interface LoopQuestion {
     data class Cloud(val model: String, val steps: List<String>, val why: String) : LoopQuestion
     /** A step that reaches further than a model: may it? */
     data class Step(val use: ToolUse) : LoopQuestion
+    /** What a step gave back looks like it holds a key, and a cloud model is next to read it: may it? */
+    data class Key(val found: KeyLeaves) : LoopQuestion
 }
 
 /**

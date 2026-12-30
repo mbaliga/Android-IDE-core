@@ -21,7 +21,8 @@ import kotlin.coroutines.coroutineContext
  * a running transcript as context, and resolving gateways with a pluggable [GatewayPolicy].
  * A parallel gateway with several ways out is no choice: every branch runs, one after another in the
  * order they were drawn, and what follows runs once they have come together ([LoopForks]). A way out
- * that counts rounds, `round < rounds`, is decided here and not by the policy ([LoopRounds]).
+ * that counts rounds, `round < rounds`, is decided here and not by the policy ([LoopRounds]). What goes on from one
+ * step to the next is [LoopTranscript]'s to say.
  * A hard step cap bounds loops so a refine cycle always terminates (cost legibility, rule B).
  *
  * CORE_PHASES.md P3 additive extension: `${key}` **params**, a per-run [LoopBudget], and a live
@@ -212,14 +213,20 @@ class GraphRunner(
     private val mayUse: (suspend (ToolUse) -> Boolean)? = null,
     /** Returns when the next step may begin. Nothing is half done here, so this is where a run can wait. */
     private val mayGoOn: suspend () -> Unit = {},
+    /** How many tokens of a prompt the step's model can read. `null` (default, or for a step): as many as there are. */
+    private val reads: ((BpmnNode) -> Int?)? = null,
+    /** The cloud model a step runs on, by name, or null for one on this phone. */
+    private val away: ((BpmnNode) -> String?)? = null,
+    /** Asked before a cloud model reads what looks like a key. A no holds for the rest of the run. `null` (default): there is nobody to ask, so the run stops. */
+    private val mayLeave: (suspend (KeyLeaves) -> Boolean)? = null,
 ) {
     /**
      * Run [graph] toward [objective]. Task nodes execute; gateways branch; the walk ends at an
      * end event, when [hardCap] steps are spent (engine safety, always applies), when [budget]
      * is exceeded (user intent, checked between steps — the step that would exceed it is never
      * started), or when the caller's coroutine is cancelled. Each task's prompt is its system
-     * instruction (`ext["systemPrompt"]` or the node name) over a transcript of the objective +
-     * prior outputs; both may reference `${key}` [params], substituted via [LoopParams]. A
+     * instruction (`ext["systemPrompt"]` or the node name) over the objective +
+     * prior outputs ([LoopTranscript]); both may reference `${key}` [params], substituted via [LoopParams]. A
      * `${key}` with no matching [params] entry anywhere in the graph is a **refusal to start**
      * (never a silent empty substitution) — [GraphRunResult.stoppedBecause] names every missing
      * key. [onStep] fires once per completed step, in order. [onEvent] is the *live* stream
@@ -276,7 +283,8 @@ class GraphRunner(
 
         val steps = ArrayList<GraphStep>()
         val decisions = ArrayList<RecordedGatewayDecision>()
-        val transcript = StringBuilder("Objective:\n").append(resolvedObjective).append('\n')
+        val rounds = LoopRounds(graph, params)
+        val said = LoopTranscript(resolvedObjective, rounds.counted)
         var totalIn = 0L
         var totalOut = 0L
         var spendMinor = 0L
@@ -317,7 +325,6 @@ class GraphRunner(
 
         suspend fun isActive(): Boolean = coroutineContext[Job]?.isActive ?: true
 
-        val rounds = LoopRounds(graph, params)
         // What the last step answered. After a fork it is what each branch ended with.
         var last = ""
         // Why the last way on was no way on, when that was a count.
@@ -336,7 +343,11 @@ class GraphRunner(
             spent = if (round != null && round.open.isEmpty()) "reached its limit of ${round.limit} rounds" else null
             val choice = gatewayPolicy.decide(from, last, round?.open ?: out)
             val edge = choice.edge?.let { c -> out.firstOrNull { it.id == c.id && it.targetId == c.targetId } ?: c }
-            if (round != null && !round.goesAgain(edge)) rounds.leave(from.id)
+            if (round != null) {
+                val again = round.goesAgain(edge)
+                said.roundOver(from.id, rounds.of(from.id), again)
+                if (!again) rounds.leave(from.id)
+            }
             if (out.size > 1) decisions += RecordedGatewayDecision(from.id, edge?.id, edge?.let { round?.because(it) } ?: choice.reason)
             if (edge == null) return null
             if (out.size > 1) {
@@ -370,22 +381,22 @@ class GraphRunner(
                         // nothing of the other branches. Those that follow are given all of it, in this same order.
                         val fork = current.id
                         val join = LoopForks.join(graph, fork, until)
-                        val before = transcript.toString()
+                        val before = said.held
                         val lastBefore = last
-                        val said = StringBuilder()
+                        val ends = ArrayList<LoopTranscript.Held>()
                         val answers = ArrayList<String>()
                         val went = ArrayList<Went>()
                         for (way in ways) {
-                            transcript.setLength(0); transcript.append(before)
+                            said.held = before
                             last = lastBefore
                             val had = steps.size
                             val w = walk(take(way), until + fork + listOfNotNull(join))
                             if (w is Went.Stopped) return w
-                            said.append(transcript, before.length, transcript.length)
+                            ends += said.held
                             if (steps.size > had) answers += last
                             went += w
                         }
-                        transcript.setLength(0); transcript.append(before).append(said)
+                        said.join(before, ends)
                         // One that isn't approved comes first, so that a choice after the fork counts them as approved only when all are.
                         last = if (answers.isEmpty()) lastBefore else answers.sortedBy { ConditionEvaluator.evaluate(LoopCondition.Approved, it) }.joinToString("\n\n")
                         // A branch that went back to the fork has them all go again. Otherwise it goes on from where they met.
@@ -464,8 +475,7 @@ class GraphRunner(
                                 emit(RunProgress.StepCompleted(now(), step))
                             }
                             if (step.failed) return stop("tool error: $toolId: ${step.output}")
-                            transcript.append('\n').append(role).append(":\n")
-                                .append(ToolTranscript.wrap(tool, args, step.output)).append('\n')
+                            said.say(Heard.tool(current.id, role, ToolTranscript.wrap(tool, args, step.output), KeyFound.of(tool, current.name.ifBlank { current.id }, step.output)))
                             last = step.output
                             current = advance(current)
                             continue
@@ -474,7 +484,18 @@ class GraphRunner(
                         val role = current.ext["role"]?.ifBlank { null } ?: current.name.ifBlank { current.id }
                         val systemRaw = current.ext["systemPrompt"]?.ifBlank { null } ?: current.name
                         val system = LoopParams.substitute(systemRaw, params)
-                        val user = transcript.toString() + "\nProduce your contribution as $role."
+                        val ask = "\nProduce your contribution as $role."
+                        val room = reads?.invoke(current)
+                        val cloud = away?.invoke(current)
+                        var given = said.given(system, ask, room, cloud)
+                        while (cloud != null) {
+                            val key = given.open.firstOrNull() ?: break
+                            val may = mayLeave ?: return stop("$KEPT_HERE ${key.step}")
+                            val yes = try { may(KeyLeaves(key.step, key.text, cloud)) } catch (c: CancellationException) { return stop("cancelled") }
+                            if (yes) key.sentTo += cloud else key.keptHere = true
+                            given = said.given(system, ask, room, cloud)
+                        }
+                        val user = given.text
                         val stepIndex = steps.size
                         val nodeModel = current.ext["model"]?.ifBlank { null }
 
@@ -530,7 +551,7 @@ class GraphRunner(
                         steps += step
                         onStep?.invoke(step)
                         emit(RunProgress.StepCompleted(now(), step))
-                        transcript.append('\n').append(role).append(":\n").append(output).append('\n')
+                        said.say(Heard.answer(current.id, role, output, given.keys.filter { it.isIn(output) }))
                         val off = try { course?.invoke(step) } catch (c: CancellationException) { return stop("cancelled") }
                         if (off != null) return stop("$OFF_COURSE $off")
                         last = output
@@ -560,5 +581,7 @@ class GraphRunner(
     companion object {
         const val OFF_COURSE = "off course:"
         const val REFUSED = "you said no to:"
+        /** Nobody could be asked whether the cloud may read what a step gave back. */
+        const val KEPT_HERE = "kept on this phone:"
     }
 }

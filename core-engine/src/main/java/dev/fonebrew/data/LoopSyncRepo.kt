@@ -19,6 +19,7 @@ class LoopSyncRepo(
     private val loopStore: LoopStore,
     /** What each loop was, here and there, when the two last agreed. */
     private val agreed: android.content.SharedPreferences,
+    private val clock: () -> Long = System::currentTimeMillis,
     /** A loop from there arrives with no yes to its commands, even one that was here under the same id. */
     private val forgetYes: (loopId: String) -> Unit = {},
 ) {
@@ -84,11 +85,11 @@ class LoopSyncRepo(
             val clean = dev.fonebrew.domain.loop.LoopProvenance.unsigned(graph)
             val kept = if (clean === graph) xml else BpmnArchive.write(clean)
             if (move == LoopSync.Move.BOTH) {
-                save(Loop(id = java.util.UUID.randomUUID().toString(), name = name.ifBlank { id } + ", the other one", bpmnXml = kept))
+                save(LoopSync.arrived(null, java.util.UUID.randomUUID().toString(), name.ifBlank { id } + ", the other one", kept, clock()))
                 keep(host, id, "", there) // theirs is here now, so ours may be sent
             } else {
                 forgetYes(id)
-                val now = LoopCatalog.corrected(mine?.copy(name = name.ifBlank { id }, bpmnXml = kept) ?: Loop(id = id, name = name.ifBlank { id }, bpmnXml = kept))
+                val now = LoopCatalog.corrected(LoopSync.arrived(mine, id, name.ifBlank { id }, kept, clock()))
                 save(now)
                 keep(host, id, sum(now.bpmnXml.orEmpty().toByteArray()), there)
             }

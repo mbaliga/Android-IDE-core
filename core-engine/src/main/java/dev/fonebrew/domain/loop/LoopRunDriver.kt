@@ -154,7 +154,8 @@ class LoopRunDriver(
         result.stoppedBecause == "budget:tokens" -> RunState.STOPPED_BUDGET to TerminalReasonCategory.BUDGET_TOKENS_EXHAUSTED
         result.stoppedBecause == "budget:spend" || result.stoppedBecause == StepPricing.UNKNOWN_STOP_REASON ->
             RunState.STOPPED_BUDGET to TerminalReasonCategory.BUDGET_COST_EXHAUSTED
-        result.stoppedBecause.startsWith("egress not confirmed") || result.stoppedBecause.startsWith("unsupported in this version") ->
+        result.stoppedBecause.startsWith("egress not confirmed") || result.stoppedBecause.startsWith("unsupported in this version") ||
+            result.stoppedBecause.startsWith(GraphRunner.KEPT_HERE) ->
             RunState.STOPPED_POLICY to TerminalReasonCategory.POLICY_BOUNDARY
         else -> RunState.FAILED_SAFE to TerminalReasonCategory.VALIDATION_FAILURE
     }

@@ -78,7 +78,7 @@ class LoopRunRecording(
         end(
             when {
                 result.reachedEnd -> "finished"
-                why == "cancelled" || why.startsWith(GraphRunner.REFUSED) -> "stopped"
+                why == "cancelled" || why.startsWith(GraphRunner.REFUSED) || why.startsWith(GraphRunner.KEPT_HERE) -> "stopped"
                 why.startsWith(GraphRunner.OFF_COURSE) -> "limit"
                 why.startsWith("error") || why.startsWith("tool error") -> "error"
                 LIMIT.containsMatchIn(why) -> "limit"

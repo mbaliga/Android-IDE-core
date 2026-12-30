@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -167,6 +170,13 @@ internal fun LoopQuestionPanel(q: LoopQuestion, onAnswer: (Boolean) -> Unit) = H
             )
             q.use.detail?.let { CommandWhole(it) }
             Answers("Allow", { onAnswer(true) }, "Stop here", { onAnswer(false) })
+        }
+        is LoopQuestion.Key -> {
+            Text("May what ${q.found.step} gave back go to the cloud?", style = MaterialTheme.typography.titleSmall)
+            SettingsNote("Something in it looks like a key or a password. ${q.found.model} runs in the cloud and would get all of it. If you keep it here, the loop goes on without it in the cloud.")
+            // It can be very long, and the rest of the page has to stay in reach.
+            Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) { CommandWhole(q.found.text) }
+            Answers("Keep it here", { onAnswer(false) }, "Let it go", { onAnswer(true) })
         }
     }
 }

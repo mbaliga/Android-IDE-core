@@ -8,10 +8,10 @@ import android.content.Context
 import dev.fonebrew.data.BackgroundJobs
 import dev.fonebrew.data.LoopStore
 import dev.fonebrew.domain.bpmn.BpmnArchive
-import dev.fonebrew.domain.bpmn.BpmnNodeKind
 import dev.fonebrew.domain.loop.GraphRunResult
 import dev.fonebrew.domain.loop.LoopBudget
 import dev.fonebrew.domain.loop.LoopEvery
+import dev.fonebrew.domain.loop.LoopPurpose
 import dev.fonebrew.domain.loop.LoopSchedule
 import dev.fonebrew.domain.loop.LoopTiming
 import dev.fonebrew.service.JobIds
@@ -115,7 +115,7 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
         if (loop == null || graph == null) { put(LoopSchedule.ended(t.copy(handled = due, on = false), System.currentTimeMillis(), "The loop isn't there any more.", went = false)); return }
         val ask = LoopAsk(
             owner = loop.id, loopId = loop.id, name = loop.name, graph = graph,
-            objective = graph.nodes.firstOrNull { it.kind == BpmnNodeKind.START_EVENT }?.ext?.get("objective").orEmpty(),
+            objective = LoopPurpose.of(graph, t),
             params = t.params, budget = t.spendLimitMinor?.let { LoopBudget(maxSpendMinor = it) }, attended = false,
         )
         put(LoopSchedule.started(t, due, System.currentTimeMillis()))
@@ -155,7 +155,7 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
         fun encode(list: List<LoopTiming>): String = JSONArray().also { a ->
             for (t in list) a.put(
                 JSONObject().put("loop", t.loopId).put("name", t.name).put("every", t.every.name).put("hour", t.hour).put("minute", t.minute).put("from", t.from)
-                    .put("on", t.on).put("params", JSONObject().also { p -> t.params.forEach { (k, v) -> p.put(k, v) } }).put("spend", t.spendLimitMinor ?: -1L)
+                    .put("on", t.on).put("params", JSONObject().also { p -> t.params.forEach { (k, v) -> p.put(k, v) } }).put("spend", t.spendLimitMinor ?: -1L).put("purpose", t.purpose)
                     .put("handled", t.handled).put("startedAt", t.startedAt).put("lastAt", t.lastAt).put("outcome", t.outcome ?: "").put("went", t.went),
             )
         }.toString()
@@ -170,6 +170,7 @@ class LoopsByThemselves(context: Context, private val loops: LoopStore, private 
                     o.getString("loop"), o.optString("name"), every, o.optInt("hour"), o.optInt("minute"), o.optLong("from"), o.optBoolean("on"),
                     p.keys().asSequence().associateWith { p.getString(it) }, o.optLong("spend", -1L).takeIf { it >= 0 },
                     o.optLong("handled"), o.optLong("startedAt"), o.optLong("lastAt"), o.optString("outcome").ifEmpty { null }, o.optBoolean("went", true),
+                    purpose = o.optString("purpose"),
                 )
             }
         }

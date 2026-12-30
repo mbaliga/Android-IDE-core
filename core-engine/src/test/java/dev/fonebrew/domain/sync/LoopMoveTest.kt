@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.fonebrew.domain.sync
 
+import dev.fonebrew.domain.loop.Loop
 import dev.fonebrew.domain.sync.LoopSync.Move
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -23,5 +24,12 @@ class LoopMoveTest {
         assertEquals(Move.BOTH, LoopSync.move("a", "b", null))
         assertEquals(Move.TAKE, LoopSync.move("a", "b", null, asItCame = true))
         assertEquals("edited since they agreed, so not as it came", Move.SEND, LoopSync.move("a", "b", "x" to "b"))
+    }
+
+    @Test fun `a loop that comes in counts as changed now, and one that was here keeps when it was made and last ran`() {
+        val new = LoopSync.arrived(null, "weekly", "Weekly", "<x/>", 500)
+        assertEquals(Loop("weekly", "Weekly", "<x/>", createdAt = 500, updatedAt = 500), new)
+        val mine = Loop("weekly", "Old", "<o/>", createdAt = 1, updatedAt = 2, lastRunAt = 3)
+        assertEquals(mine.copy(name = "Weekly", bpmnXml = "<x/>", updatedAt = 500), LoopSync.arrived(mine, "weekly", "Weekly", "<x/>", 500))
     }
 }
