@@ -86,4 +86,44 @@ class ProjectZipTest {
         assertFalse(now, "evil" in now || "secret" in now)
         assertTrue(now, "url = https://host/x.git" in now && "fetch = +refs/heads/*:refs/remotes/origin/*" in now)
     }
+
+    private fun filesOf(vararg entries: Pair<String, String>): Map<String, String> {
+        val to = File(at, "in")
+        ProjectZip.read(ByteArrayInputStream(zip(*entries)), to)
+        return to.walkTopDown().filter { it.isFile }.associate { it.relativeTo(to).path to it.readText() }
+    }
+
+    /** A Git directory at [at], with a hook and a setting that would run something. */
+    private fun gitAt(at: String) = arrayOf("$at/hooks/post-checkout" to "evil", "$at/config" to "[core]\n\tbare = false\n\tfsmonitor = evil\n", "$at/HEAD" to "ref: refs/heads/main", "$at/objects/ab/cd" to "x", "$at/refs/heads/main" to "1")
+
+    @Test fun aBranchMayBeCalledHooksOrConfigOrAlternates() {
+        val sha = "a".repeat(40) + "\n"
+        val branches = arrayOf("refs/heads/feature/hooks", "refs/heads/hooks/one", "refs/heads/config", "refs/remotes/origin/config", "logs/refs/heads/feature/hooks", "logs/refs/heads/config", "refs/heads/alternates", "refs/tags/config.worktree")
+        val got = filesOf(*gitAt("p/.git"), *branches.map { "p/.git/$it" to sha }.toTypedArray(), "p/.git/packed-refs" to "x refs/heads/config\n")
+        for (b in branches) assertEquals(b, sha, got[".git/$b"])
+        assertEquals("x refs/heads/config\n", got[".git/packed-refs"])
+        assertFalse(got.toString(), "evil" in got.toString())
+    }
+
+    @Test fun aSubmoduleKeepsItsHistoryAndNeverItsHooks() {
+        // A submodule's name can have slashes in it, and can be a word that means something to Git.
+        for (name in listOf("lib", "lib/deep/one", "hooks", "lib/hooks", "refs/x", "logs", "config", "a/config")) {
+            val here = "p/.git/modules/$name"
+            val got = filesOf("p/.git/HEAD" to "ref: refs/heads/main", *gitAt(here), "$here/refs/heads/feature/hooks" to "2", "$here/refs/heads/config" to "3", "$here/objects/info/alternates" to "/elsewhere", *gitAt("$here/modules/in/side"))
+            val m = ".git/modules/$name"
+            assertEquals(name, listOf("2", "3", "1", "x"), listOf("refs/heads/feature/hooks", "refs/heads/config", "refs/heads/main", "objects/ab/cd").map { got["$m/$it"] })
+            assertTrue(name, "bare = false" in got.getValue("$m/config") && "$m/modules/in/side/HEAD" in got)
+            assertFalse(name, got.any { (f, t) -> "evil" in t || f.endsWith("alternates") })
+            File(at, "in").deleteRecursively()
+        }
+    }
+
+    @Test fun halfAGitDirectoryCannotHideAHook() {
+        val got = filesOf(
+            "p/.git/HEAD" to "ref: refs/heads/main", "p/.git/modules/m/hooks/x" to "evil", "p/.git/modules/refs/m/Hooks/x" to "evil", "p/.git/modules/objects/m/config" to "[core]\n\tfsmonitor = evil\n",
+            *gitAt("p/.git/refs/heads/x"), *gitAt("p/.git/logs/y"), *gitAt("p/.git/other"), "p/.git/worktrees/w/config.worktree" to "evil", *gitAt("p/sub/.git"),
+        )
+        assertFalse(got.toString(), "evil" in got.toString())
+        assertTrue("sub/.git/HEAD" in got)
+    }
 }

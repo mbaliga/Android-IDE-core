@@ -15,7 +15,8 @@ import java.util.zip.ZipOutputStream
  * one folder with the project's name. Any unzip tool opens it, and Git works on what comes out.
  *
  * Reading one is reading a stranger's file. A name that could lead anywhere else stops it, and of `.git`
- * only what is history comes in: hooks and settings can make Git on another machine run something.
+ * only what is history comes in: hooks and settings can make Git on another machine run something. They are
+ * known by where they sit, so a branch may be called `feature/hooks` or `config`.
  */
 object ProjectZip {
     private const val MAX_BYTES = 4L * 1024 * 1024 * 1024
@@ -73,7 +74,8 @@ object ProjectZip {
                     if (path.isEmpty()) { if (!e.isDirectory) throw IOException("That zip isn't one project. A project's files are all in one folder."); continue }
                     // On a phone's shared storage .GIT and .git are one folder, so both are taken for it.
                     val git = path.indexOfFirst { it.equals(".git", ignoreCase = true) }
-                    if (git >= 0 && !isHistory(path.drop(git + 1))) continue
+                    // The rest of what Git could run is taken out below, once it can be seen which folders are Git's.
+                    if (git >= 0 && path.getOrNull(git + 1).equals(HOOKS, ignoreCase = true)) continue
                     val to = path.fold(root) { d, n -> File(d, n) }
                     if (!to.canonicalPath.startsWith(root.path + File.separator)) throw IOException("That file has a name in it that leads outside the project.")
                     if (e.isDirectory) { to.mkdirs(); continue }
@@ -87,10 +89,10 @@ object ProjectZip {
                             o.write(buf, 0, n)
                         }
                     }
-                    if (git >= 0 && path.last() == "config") to.writeText(plainConfig(to.readText()))
                     if (e.extra?.let { x -> x.size >= RUNS.size && x.take(RUNS.size) == RUNS.toList() } == true) to.setExecutable(true)
                 }
             }
+            onlyHistory(root, goOn)
             return top ?: throw IOException("That zip is empty, or isn't a zip.")
         } catch (e: Throwable) {
             dir.deleteRecursively()
@@ -98,8 +100,41 @@ object ProjectZip {
         }
     }
 
-    /** [inGit] is a path inside `.git`. Objects kept elsewhere are left out too: that names a place on another machine. */
-    private fun isHistory(inGit: List<String>): Boolean = inGit.none { it.equals("hooks", ignoreCase = true) } && inGit.lastOrNull() != "alternates" && inGit.lastOrNull() != "config.worktree"
+    private const val HOOKS = "hooks"
+    /** Folders of a Git directory where a name is a branch's or an object's. */
+    private val HISTORY = setOf("refs", "logs", "objects", "info")
+
+    /** Finds every `.git` under [dir] and leaves only history in it. */
+    private fun onlyHistory(dir: File, goOn: () -> Unit) {
+        for (f in dir.listFiles().orEmpty()) if (f.isDirectory) { goOn(); if (f.name.equals(".git", ignoreCase = true)) clean(f) else onlyHistory(f, goOn) }
+    }
+
+    /**
+     * Cleans one Git directory: hooks go, settings that name a program go, and so do objects kept elsewhere,
+     * which name a place on another machine. Under `modules` each submodule has a Git directory of its own,
+     * under its name, and a name may have slashes in it. So a folder in here counts as one by what it holds
+     * ([isGit]), and whatever is [between] can't have hooks or settings either.
+     */
+    private fun clean(git: File, between: Boolean = false) {
+        for (f in git.listFiles().orEmpty()) {
+            val name = f.name.lowercase()
+            when {
+                !between && f.isDirectory && name in HISTORY -> insideHistory(f)
+                f.isDirectory && isGit(f) -> clean(f)
+                name == HOOKS || name == "config.worktree" -> f.deleteRecursively()
+                name == "config" && f.isFile -> f.writeText(plainConfig(f.readText()))
+                f.isDirectory -> clean(f, between = true)
+            }
+        }
+        if (!between) for (f in File(git, "objects/info").listFiles().orEmpty()) if (f.name.lowercase().endsWith("alternates")) f.delete()
+    }
+
+    /** Every name is fine here, but a whole Git directory has no business in it: a file elsewhere could send Git to it. */
+    private fun insideHistory(dir: File) {
+        for (f in dir.listFiles().orEmpty()) if (f.isDirectory) { if (isGit(f)) clean(f) else insideHistory(f) }
+    }
+
+    private fun isGit(f: File): Boolean = File(f, "HEAD").isFile && File(f, "objects").isDirectory && File(f, "refs").isDirectory
 
     private val KEPT = mapOf(
         "core" to setOf("repositoryformatversion", "filemode", "bare", "ignorecase", "logallrefupdates"),
