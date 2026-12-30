@@ -25,9 +25,10 @@ data.** There is no Fonebrew server, and Fonebrew has no analytics of its own.
   the source you chose (e.g., Hugging Face). That host sees a normal HTTP
   request from your device.
 - **Cloud providers (optional)**: if you add a provider (e.g., Anthropic,
-  OpenAI-compatible, Gemini) with your own API key, the messages you explicitly
+  OpenAI-compatible, Gemini) with your own API key, the messages you
   send with that provider selected, and the files the answer needs, go to that
-  provider under their privacy policy. Fonebrew marks every cloud provider as
+  provider under their privacy policy. So does what you ask it to reword,
+  shorten, sum up, answer in Search or tidy up. Fonebrew marks every cloud provider as
   "watched" in the UI and never routes to the cloud by default.
 - **Cloud pictures, video and 3D (optional)**: if you add a provider that makes
   pictures, video or 3D objects, it gets what you ask for, the picture a video

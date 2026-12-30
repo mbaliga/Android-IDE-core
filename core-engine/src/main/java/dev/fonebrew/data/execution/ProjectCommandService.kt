@@ -74,7 +74,7 @@ class ProjectCommandService(
         val rec = recordOf(project)
             ?: return CommandOutcome(CommandOutcome.Kind.UNAVAILABLE, if (project.isNullOrBlank()) "there is no project on this phone to run in" else "no project named '$project'")
         val ref = ProjectRef(rec.name, registry.directoryOf(rec).absolutePath, workspaceFor(rec))
-        return when (val r = runner.run(ref, source, t, command, wallClockSeconds = (waitSeconds.toLong() + 30).coerceIn(30, 1800))) {
+        return when (val r = runner.run(ref, source, t, command, wallClockSeconds = LONGEST)) {
             is ProjectLaunch.Refused -> CommandOutcome(CommandOutcome.Kind.REFUSED, when (val w = r.why) {
                 is Preflight.NeedsGrant ->
                     if (source == LaunchSource.AGENT) "not allowed: the user has not allowed the agent to run commands on ${t.label}, or did so more than a day ago. They can allow it in Develop, Audit, under Run a command, Who else may run here."
@@ -101,7 +101,7 @@ class ProjectCommandService(
                 if (rc != null) withTimeoutOrNull(60_000L) { r.writeBack.first { it !is dev.fonebrew.domain.execution.WriteBackState.Pending } }
                 // Above what it printed, since a long log gets cut from below.
                 fun head() = "${rc!!.exitState.name.lowercase().replace('_', ' ')} on ${t.label}\n" + r.writeBack.value.said()?.let { "$it\n" }.orEmpty()
-                if (done == null || rc == null) CommandOutcome(CommandOutcome.Kind.STILL_RUNNING, "the command is still running after $waitSeconds seconds; it keeps running and its result is recorded when it ends. Do not start it again.")
+                if (done == null || rc == null) CommandOutcome(CommandOutcome.Kind.STILL_RUNNING, "the command is still running after $waitSeconds seconds; it keeps running for up to half an hour in all, and its result is recorded when it ends. Do not start it again.")
                 else if (CommandPort.describe(rc.exitState) == CommandOutcome.Kind.FAILED) {
                     val said = rc.logs.excerpt.orEmpty()
                     // Nothing about the code was learned, so it doesn't count as a failure of the code.
@@ -113,6 +113,7 @@ class ProjectCommandService(
     }
 
     private companion object {
+        const val LONGEST = 1800L
         const val NO_YES = "not allowed: there is no yes to this command for this loop. In Loops, hold the loop and choose Run by itself, or open it and press Run, to see the command and allow it."
     }
 }

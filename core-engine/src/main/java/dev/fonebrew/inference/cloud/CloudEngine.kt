@@ -141,6 +141,7 @@ abstract class CloudEngine(
         ServerAddress.refusal(provider.baseUrl)?.let { error(it) }
         var asking = supportsLogprobs
         var said = false
+        var letters = 0L
         val usage = UsageAccumulator()
         lastUsage = UsageReport.ZERO
         val sources = mutableListOf<Source>()
@@ -186,6 +187,7 @@ abstract class CloudEngine(
                     .getOrNull()
                 if (text.isNullOrEmpty()) return
                 said = true
+                letters += text.length
                 val tokens = if (!asking) null else runCatching { tokensOf(data, text) }
                     .onFailure { logSseParseFailure("tokensOf", type, it) }
                     .getOrNull()
@@ -223,7 +225,14 @@ abstract class CloudEngine(
         ask = { source = EventSources.createFactory(client).newEventSource(buildRequest(messages, params, asking), listener) }
         ask()
         // Counted however the stream ends: a reply that was stopped halfway was still paid for.
-        awaitClose { source?.cancel(); meter?.used(usage.current) }
+        awaitClose { source?.cancel(); meter?.used(atLeast(usage.current, messages, letters)) }
+    }
+
+    /** Most say what was used only at the very end. One that was stopped before it is counted by what came, as the chat's own record is. */
+    private fun atLeast(told: UsageReport, messages: List<MessageNode>, letters: Long): UsageReport {
+        val out = (letters + 3) / 4
+        if (letters == 0L || told.outputTokens >= out / 2 && told.inputTokens > 0) return told
+        return told.copy(inputTokens = maxOf(told.inputTokens, messages.sumOf { it.content.length + 3L } / 4), outputTokens = maxOf(told.outputTokens, out))
     }
 
     /** [askLogprobs] is only ever true where [asksForLogprobs] is. */

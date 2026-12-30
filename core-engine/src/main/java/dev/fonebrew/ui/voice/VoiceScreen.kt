@@ -185,11 +185,12 @@ fun VoiceScreen(viewModel: ChatViewModel, onClose: () -> Unit) {
         }
     }
 
+    val from = dev.fonebrew.ui.chat.modelLine(chat)
     val problem = if (refused) VoiceProblem.NO_MICROPHONE else state.problem
     val phase = if (refused) VoicePhase.PROBLEM else state.phase
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         VoiceFace(
-            model = chat.activeModelLabel, cloud = chat.activeIsCloud, phase = phase,
+            model = from.text, cloud = from.cloud == true || chat.answeringInCloud == true, phase = phase,
             words = problem?.let {
                 // Why it didn't answer is said in the chat, and the chat is behind this screen.
                 val why = if (it != VoiceProblem.REPLY) null else chat.error ?: chat.steps.lastOrNull()?.node?.metadata?.let(CutShort::line)
@@ -241,7 +242,7 @@ fun VoiceFace(
     ) {
         Row(Modifier.padding(top = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ModelMark(cloud = cloud)
-            Text(if (cloud) "$model, in the cloud" else "$model, on this phone", style = MaterialTheme.typography.bodyMedium, color = c.textMid)
+            Text(model, style = MaterialTheme.typography.bodyMedium, color = c.textMid)
         }
         // Your voice never leaves either way, but the words do when the model is in the cloud.
         if (cloud) Text("Your words go to it as text. Your voice stays here", style = MaterialTheme.typography.bodySmall, color = c.textMid, modifier = Modifier.padding(top = 4.dp))

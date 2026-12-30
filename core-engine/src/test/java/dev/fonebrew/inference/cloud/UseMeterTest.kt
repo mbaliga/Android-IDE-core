@@ -45,6 +45,15 @@ class UseMeterTest {
         assertEquals(listOf(UsageReport(7, 2)), meter.seen)
     }
 
+    @Test fun `a reply whose use was never told counts for what came`() {
+        val cut = "data: {\"choices\":[{\"delta\":{\"content\":\"${"word ".repeat(80)}\"}}]}\n\ndata: [DONE]\n\n"
+        FakeProviderServer(FakeProviderServer.Reply(body = cut.toByteArray())).use { server ->
+            val meter = Meter()
+            ask(server, meter).getOrThrow()
+            assertEquals(listOf(UsageReport(1, 100)), meter.seen)
+        }
+    }
+
     @Test fun `at the limit nothing leaves the phone`() = FakeProviderServer(FakeProviderServer.Reply(body = body)).use { server ->
         val result = ask(server, Meter(refuse = "You set Fixture to stop."))
         assertEquals("You set Fixture to stop.", result.exceptionOrNull()?.message)

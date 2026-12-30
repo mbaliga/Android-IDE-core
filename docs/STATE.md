@@ -698,4 +698,12 @@ Stop also stops the command the agent is waiting for, a pull without a name set 
 asked about, publishing goes on when its page is left, downloads that were under way show again after a restart, and the floating
 bubble carries Fonebrew's own mark.
 
+A tenth reading found nothing critical and six serious faults, fixed: a command on a machine reached over SSH runs once, however
+many look on, and a lost connection says that it isn't known how it ended (`SshExecutionProvider`); two phones that meet for the
+first time keep both versions of a loop, except where one has only what came with the app; a Termux run that ended by itself while
+the app was closed is not called timed out; what can't come back from Termux stays there for a day, and it is said where; and a
+chat that is too long is offered the way on that works, which goes away once it was taken. With them: "Ask again" asks all the
+voices again, stopped answers count towards a month's limit, a picture that may have been paid for isn't asked for twice without a
+word, commits name the files that Git ignores, and tests an agent runs have half an hour.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

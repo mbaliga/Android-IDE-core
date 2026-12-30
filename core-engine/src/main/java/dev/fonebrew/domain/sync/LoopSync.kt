@@ -23,11 +23,11 @@ object LoopSync {
 
     /**
      * [here] and [there] are fingerprints of the two, [last] what they were when they last agreed. Without a [last]
-     * nobody can say which is newer, so sending writes ours, as Git keeps what was there, and fetching leaves ours be.
+     * nobody can say which is newer, so both stay, unless ours is [asItCame] with the app and so holds nobody's work.
      */
-    fun move(here: String, there: String, last: Pair<String, String>?): Move = when {
+    fun move(here: String, there: String, last: Pair<String, String>?, asItCame: Boolean = false): Move = when {
         here == there -> Move.NOTHING
-        last == null -> Move.SEND
+        last == null -> if (asItCame) Move.TAKE else Move.BOTH
         here == last.first && there == last.second -> Move.NOTHING
         there == last.second -> Move.SEND
         here == last.first -> Move.TAKE

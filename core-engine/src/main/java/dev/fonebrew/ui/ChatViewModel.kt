@@ -207,6 +207,8 @@ data class ChatUiState(
     val noModelActive: Boolean = false,
     /** The active "model" is the debug build's echo stand-in, which only repeats the message back. */
     val standInActive: Boolean = false,
+    /** The last few messages alone, which shortening leaves word for word, are more than the model can read. */
+    val newestTooLong: Boolean = false,
     /** With no model on this phone: one in the cloud that could answer, the last one picked first. It is only ever offered, because the cloud is a choice each time. */
     val cloudOffer: CloudVoice? = null,
     /** …and the user picked it by name, so sending to it is what they asked for. */
@@ -284,7 +286,8 @@ data class ChatUiState(
 
 private data class Transient(
     val stream: StreamState = StreamState(),
-    val context: ContextCheck? = null,
+    val newestTooLong: Boolean = false,
+        val context: ContextCheck? = null,
     val tokenStats: TokenStats? = null,
     /** THREAD_TOPOLOGY_PLAN.md WP7 — see [ChatUiState.lastTurnTokens]. */
     val lastTurnTokens: List<GeneratedToken> = emptyList(),
@@ -1120,7 +1123,7 @@ class ChatViewModel(
                 models = registry.allSpecs().map { it.toOption() },
                 activeModelId = spec?.id ?: "",
                 activeModelLabel = spec?.let { readableName(it) } ?: "No model",
-                context = t.context,
+                context = t.context, newestTooLong = t.newestTooLong,
                 tokenStats = t.tokenStats,
                 lastTurnTokens = t.lastTurnTokens,
                 instrumentsAssembly = t.instrumentsAssembly,
@@ -1579,9 +1582,13 @@ class ChatViewModel(
         viewModelScope.launch {
             val asked = activeLeafId.value?.let { repository.node(it) }?.takeIf { it.role == Role.USER } ?: return@launch
             if (askedOtherwise(asked, null)) return@launch
-            if (!choosing()) { regenerate(null, null); return@launch }
-            letPhoneChoose(asked.content, Attachments.decode(asked.metadata[Conversations.ATTACHMENTS_KEY]).isNotEmpty(), spoken = false, giveBack = null) { spec, v -> regenerate(spec, v) }
+            if (transient.value.councilMode) sendCouncil(asked.content, asked) else answerAlone(asked)
         }
+    }
+
+    private fun answerAlone(asked: MessageNode) {
+        if (!choosing()) { regenerate(null, null); return }
+        letPhoneChoose(asked.content, Attachments.decode(asked.metadata[Conversations.ATTACHMENTS_KEY]).isNotEmpty(), spoken = false, giveBack = null) { spec, v -> regenerate(spec, v) }
     }
 
     /**
@@ -1914,12 +1921,13 @@ class ChatViewModel(
      * sequential — one phone cannot truly run N models at once (§4b) — streamed
      * into separate panes as each completes.
      */
-    private fun sendCouncil(text: String) {
-        val allVoices = councilVoices()
+    private fun sendCouncil(text: String, again: MessageNode? = null, only: String? = null) {
+        val allVoices = councilVoices().filter { only == null || it.label == only }
         if (allVoices.isEmpty()) {
             transient.value = transient.value.copy(
                 error = if (transient.value.modelDiversity) "There is no model on this phone to ask. Get one, or turn on a cloud model under Who answers." else "The model for this chat can't run on this phone.",
             )
+            if (again == null) _givenBack.value = text
             return
         }
         // A leading "@Name" addresses one participant only — same fan-out machinery, just
@@ -1931,20 +1939,20 @@ class ChatViewModel(
         // path, adapted for a fan-out — block the whole turn (not a per-voice partial send)
         // when nothing in this council can see it, rather than sending the images to some
         // voices and silently dropping them for the rest.
-        val attachments = _pendingAttachments.value
-        if (attachments.isNotEmpty() && voices.none { it.spec.supportsVision }) {
+        val attachments = if (again == null) _pendingAttachments.value else emptyList()
+        if ((attachments.isNotEmpty() || again != null && again.metadata[Conversations.ATTACHMENTS_KEY] != null) && voices.none { it.spec.supportsVision }) {
             transient.value = transient.value.copy(
                 error = "None of the voices here can see pictures. Take the photo off, or give one a model that can.",
             )
-            _givenBack.value = text
+            if (again == null) _givenBack.value = text
             return
         }
 
         viewModelScope.launch {
             transient.value = transient.value.copy(error = null)
-            voices.firstOrNull { !it.spec.isOnDevice }?.let { if (limitReached(it.spec)) { sayLimitReached(); _givenBack.value = text; return@launch } }
+            voices.firstOrNull { !it.spec.isOnDevice }?.let { if (limitReached(it.spec)) { sayLimitReached(); if (again == null) _givenBack.value = text; return@launch } }
             val parent = activeLeafId.value?.let { repository.node(it) }
-            val userNode = Nodes.child(
+            val userNode = again ?: Nodes.child(
                 parent, Role.USER, text, System.currentTimeMillis(),
                 metadata = buildMap {
                     addressee?.let { put("addressedTo", it) }
@@ -1963,7 +1971,7 @@ class ChatViewModel(
                     }
                 },
             )
-            try {
+            if (again == null) try {
                 repository.insert(userNode)
                 embeddingLogger.onMessageInserted(userNode)
             } catch (t: Throwable) {
@@ -1972,7 +1980,7 @@ class ChatViewModel(
                 return@launch
             }
             moveLeaf(userNode.id)
-            clearPendingAttachments()
+            if (again == null) clearPendingAttachments()
 
             startGenerationService()
             stopRequested = false
@@ -2135,7 +2143,7 @@ class ChatViewModel(
                     val key = imageProviders.apiKey(cloud!!.id)
                         ?: throw IllegalStateException("There is no key for ${cloud.displayName}. Add it in Settings, Models.")
                     val engine = ImageEngineFactory.create(cloud, key, imageStore)
-                    engine.generate(prompt, ImageParams()) to "cloud:image:${cloud.kind.name.lowercase()}"
+                    dev.fonebrew.domain.net.paidFor(cloud.displayName) { engine.generate(prompt, ImageParams()) } to "cloud:image:${cloud.kind.name.lowercase()}"
                 }
                 val imageNode = Nodes.child(
                     parent = userNode,
@@ -2486,8 +2494,11 @@ class ChatViewModel(
             val answer = repository.node(assistantId) ?: return@launch
             val question = answer.parentId?.let { repository.node(it) }?.takeIf { it.role == Role.USER } ?: return@launch
             if (askedOtherwise(question, answer)) return@launch
+            // One voice of several is asked again itself, as long as it is still among them.
+            val voice = answer.metadata["agent"]?.takeIf { answer.metadata.containsKey(Voices.KEY) }
+            if (voice != null && transient.value.councilMode && councilVoices().any { it.label == voice }) { sendCouncil(question.content, question, only = voice); return@launch }
             moveLeaf(question.id)
-            regenerate()
+            answerAlone(question)
         }
     }
 
@@ -3244,12 +3255,13 @@ class ChatViewModel(
 
         // Context fit needs an engine to tokenize the templated prompt.
         val engine = engines.engineFor(spec)
-        val context = if (engine == null) {
-            null
-        } else {
-            val rendered = ChatTemplates.forId(spec.templateId).render(path)
-            checkContext(engine.countTokens(rendered), spec.contextWindow)
-        }
+        suspend fun fits(of: List<MessageNode>) = engine?.let { checkContext(it.countTokens(ChatTemplates.forId(spec.templateId).render(of)), spec.contextWindow) }
+        var context = fits(path)
+        val newest = path.takeLast(dev.fonebrew.domain.curation.CompactionContract.NEWEST_KEPT)
+        // The last answer ended because this model's window was full, so there is no room for another, though the count may say it just fits.
+        val full = path.lastOrNull()?.takeIf { it.modelId == spec.id }?.metadata?.get(CutShort.WHY_KEY) == CutShort.FULL
+        if (full && context != null && context.fits && context.usedTokens > context.window * 9 / 10) context = context.copy(usedTokens = context.window + 1)
+        val newestTooLong = context?.fits == false && (newest.size == path.size || fits(newest)?.fits == false)
 
         // THREAD_TOPOLOGY_PLAN.md WP7: "what does the model see" — wire Doc 03's
         // ContextAssembly floor over the same effective path, for the Instruments panel.
@@ -3282,7 +3294,7 @@ class ChatViewModel(
         val delegationCounts = recomputeDelegationOutcomes(chatId, path)
 
         transient.value = transient.value.copy(
-            context = context, tokenStats = stats, instrumentsAssembly = assembled,
+            context = context, newestTooLong = newestTooLong, tokenStats = stats, instrumentsAssembly = assembled,
             delegationCounts = delegationCounts,
         )
     }

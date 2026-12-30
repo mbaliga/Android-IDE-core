@@ -124,6 +124,15 @@ class TermuxExecutionProviderTest {
         assertTrue(events.filterIsInstance<ExecutionEvent.StateChanged>().last().reason!!.contains("1 second limit"))
     }
 
+    @Test fun `a command that ended by itself while the app was closed is not called timed out, however late the look`() {
+        val first = provider(); val h = go(first, request("sleep 0.3; echo done", wallClock = 1))
+        scopes.first().cancel()
+        Thread.sleep(1_500)
+        val second = provider()
+        val back = runBlocking { second.reconnect(ReconnectTokenHandle(h.reconnectToken!!.token)) }!!
+        assertEquals(ExecutionExitState.SUCCEEDED_UNVERIFIED, finish(second, back).second.exitState)
+    }
+
     @Test fun `an unreachable Termux is TARGET_STATE_UNKNOWN while the command keeps running - then recovers`() {
         val p = provider(); val h = go(p, request("sleep 2; echo finished"))
         runBlocking { delay(300) }

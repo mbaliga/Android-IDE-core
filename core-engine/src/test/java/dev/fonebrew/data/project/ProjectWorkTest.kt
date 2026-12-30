@@ -230,6 +230,15 @@ class ProjectWorkTest {
         assertTrue(runBlocking { git.status(dir.path) }.files.isEmpty())
     }
 
+    @Test fun `it says which files Git ignores, and counts only what is in the commit`() {
+        File(dir, ".gitignore").writeText("*.log\n"); runBlocking { git.stage(dir.path, listOf(".gitignore")); git.commit(dir.path, "Ignore", me) }
+        val orders = WorkOrders(true, commitsAllowed = true)
+        go(tool("write_file", "path" to "a.log", body = "x"), tool("commit", body = "Add it"), "Done.", orders = orders)
+        assertTrue(told.last(), told.any { "keeps a.log out of Git" in it })
+        go(tool("write_file", "path" to "b.log", body = "x"), tool("write_file", "path" to "b.txt", body = "x"), tool("commit", body = "Add both"), "Done.", orders = orders)
+        assertTrue(told.last(), told.any { "with 1 file. Git ignores b.log, so it isn't in it" in it })
+    }
+
     @Test fun `text that isn't there exactly once is not replaced`() {
         val out = go(tool("replace_in_file", "path" to "test.sh", body = "check\n=======\nskip"), tool("replace_in_file", "path" to "test.sh", body = "nowhere\n=======\nx"), finish)
         assertTrue(out.steps[0].calls.single().summary.contains("more than once"))

@@ -17,9 +17,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
-import java.net.ConnectException
-import java.net.NoRouteToHostException
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 private val httpJson = "application/json; charset=utf-8".toMediaType()
@@ -171,12 +168,7 @@ private class GenericCloudObject3dEngine(
     override suspend fun carryOn(jobId: String): ByteArray = withContext(Dispatchers.IO) { wait(jobId, Object3dJobMode.TEXT_TO_3D) }
 
     private suspend fun runLifecycle(createRequest: Object3dHttpRequest, mode: Object3dJobMode, started: (jobId: String) -> Unit): ByteArray {
-        val createBody = try {
-            execute(createRequest)
-        } catch (e: IOException) {
-            if (generateSequence<Throwable>(e) { it.cause }.any { it is UnknownHostException || it is ConnectException || it is NoRouteToHostException }) throw e
-            error("The connection dropped before ${provider.label} answered. It may still have charged you, so look there before you try again.")
-        }
+        val createBody = dev.fonebrew.domain.net.paidFor(provider.label) { execute(createRequest) }
         val providerJobId = responses.providerJobId(createBody)
             ?: error("${provider.label} didn't start it. Try again.")
         started(providerJobId)

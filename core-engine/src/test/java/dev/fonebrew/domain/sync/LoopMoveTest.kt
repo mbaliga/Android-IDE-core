@@ -19,5 +19,9 @@ class LoopMoveTest {
 
     @Test fun `when theirs came in beside ours, ours may be sent`() = assertEquals(Move.SEND, LoopSync.move("ours", "theirs", "" to "theirs"))
 
-    @Test fun `with nothing remembered ours is sent, as Git keeps the other`() = assertEquals(Move.SEND, LoopSync.move("a", "b", null))
+    @Test fun `two phones that never met keep both, except where one has only what came with the app`() {
+        assertEquals(Move.BOTH, LoopSync.move("a", "b", null))
+        assertEquals(Move.TAKE, LoopSync.move("a", "b", null, asItCame = true))
+        assertEquals("edited since they agreed, so not as it came", Move.SEND, LoopSync.move("a", "b", "x" to "b"))
+    }
 }

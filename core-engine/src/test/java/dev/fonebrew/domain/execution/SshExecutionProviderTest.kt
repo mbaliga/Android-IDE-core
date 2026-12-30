@@ -22,6 +22,8 @@ import dev.fonebrew.domain.remote.RemoteTransport
 import dev.fonebrew.domain.remote.SftpEntry
 import dev.fonebrew.domain.remote.SftpOp
 import dev.fonebrew.domain.remote.ShellSession
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -93,6 +95,35 @@ class SshExecutionProviderTest {
         assertEquals(ExecutionExitState.SUCCEEDED_UNVERIFIED, receiptEvent.receipt.exitState)
         assertTrue(receiptEvent.receipt.logs.excerpt!!.contains("hello from remote"))
         assertTrue(transport.closed) // the SSH session was closed once the exec finished
+    }
+
+    @Test
+    fun `however many look on, the command runs once and each of them sees how it went`() = runBlocking {
+        var ran = 0
+        val transport = object : RemoteTransport by FakeRemoteTransport() {
+            override suspend fun exec(request: ExecRequest, onChunk: (ExecChunk) -> Unit): ExecResult {
+                ran++; onChunk(ExecChunk(ExecChunk.StdStream.OUT, "deploying".toByteArray())); kotlinx.coroutines.delay(200); return ExecResult(0)
+            }
+        }
+        val p = provider(transport)
+        val handle = p.start(p.prepare(request("./deploy")))
+        val seen = List(2) { async { withTimeout(5_000) { p.observe(handle).toList() } } }.awaitAll() + listOf(withTimeout(5_000) { p.observe(handle).toList() })
+        assertEquals(1, ran)
+        for (one in seen) {
+            assertEquals("deploying", one.filterIsInstance<ExecutionEvent.OutputChunk>().joinToString("") { it.text })
+            assertEquals(ExecutionExitState.SUCCEEDED_UNVERIFIED, one.filterIsInstance<ExecutionEvent.ReceiptReady>().single().receipt.exitState)
+        }
+    }
+
+    @Test
+    fun `a connection that is lost says nothing about how the command ended`() = runBlocking {
+        val transport = object : RemoteTransport by FakeRemoteTransport() {
+            override suspend fun exec(request: ExecRequest, onChunk: (ExecChunk) -> Unit): ExecResult = throw java.io.IOException("reset")
+        }
+        val p = provider(transport)
+        val handle = p.start(p.prepare(request()))
+        val receipt = withTimeout(5_000) { p.observe(handle).toList().filterIsInstance<ExecutionEvent.ReceiptReady>().single().receipt }
+        assertEquals(ExecutionExitState.TARGET_STATE_UNKNOWN, receipt.exitState)
     }
 
     @Test

@@ -25,7 +25,8 @@ sealed interface WriteBackState {
     object Pending : WriteBackState
     /** The run did not end in a way that makes its files worth bringing back (failed, cancelled, unknown). [left] are the files it had changed; null when that isn't known. */
     data class Skipped(val why: String, val left: List<String>? = null) : WriteBackState
-    data class Done(val report: WorkspaceMirror.WriteBackReport) : WriteBackState
+    /** [kept] is where Termux still has what didn't come back. */
+    data class Done(val report: WorkspaceMirror.WriteBackReport, val kept: String? = null) : WriteBackState
     data class Failed(val why: String) : WriteBackState
 
     /** What became of the files, for whoever asked for the run: a person, the agent or a loop. Null when there is nothing to tell. */
@@ -44,6 +45,7 @@ sealed interface WriteBackState {
             report.skipped.takeIf { it.isNotEmpty() }?.let { all ->
                 all.groupBy { reason(it.reason) }.map { (why, files) -> "Not brought back, because $why: ${some(files.map { it.path })}." }.joinToString(" ")
             },
+            kept?.let { "Termux keeps its copy for a day, in $it." },
         ).joinToString(" ").ifEmpty { null }
     }
 
@@ -182,8 +184,9 @@ class ProjectRunner(
             ExecutionExitState.SUCCEEDED_UNVERIFIED, ExecutionExitState.SUCCEEDED -> {
                 state.value = try {
                     val report = m.writeBack(project.workspace, mirrored, writeBackPolicy)
-                    if (report.conflicts.isEmpty()) m.discard(mirrored.runId)
-                    WriteBackState.Done(report)
+                    val whole = report.conflicts.isEmpty() && report.skipped.isEmpty()
+                    if (whole) m.discard(mirrored.runId)
+                    WriteBackState.Done(report, if (whole) null else mirrored.scratchDir)
                 } catch (e: WorkspaceMirror.MirrorException) {
                     over = false // Termux keeps its copy for a day, and the next start of the app tries again
                     WriteBackState.Failed((e.message ?: "The results couldn't be copied back.").trimEnd('.') + ". Fonebrew tries again the next time it starts")

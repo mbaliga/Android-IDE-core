@@ -39,7 +39,8 @@ data class WorkOrders(
     val testTarget: String = "phone",
     val testsAllowed: Boolean = false,
     val commitsAllowed: Boolean = false,
-    val waitSeconds: Int = 300,
+    /** A long suite is still a suite. Stop ends it at any time. */
+    val waitSeconds: Int = 1800,
 ) {
     /** The tools these orders answer for, by name. */
     val allowedTools: Set<String> get() = buildSet {
@@ -385,11 +386,13 @@ class ProjectWork(
                 val known = stands.files.mapTo(HashSet()) { it.path }
                 val going = uncommitted.filter { done.now[it] != null || it in known }
                 if (going.isEmpty()) { done.nothingLeft(); return@ToolSpec ToolResult.error("$COMMIT: the files are as they were at the last commit, so there is nothing to commit", next = "Finish now.") }
-                git.stage(projectPath, going)
+                val ignored = git.stage(projectPath, going).filter { it in going }
+                val left = if (ignored.isEmpty()) "" else " Git ignores ${ignored.joinToString()}, so ${if (ignored.size == 1) "it isn't" else "they aren't"} in it."
+                if (ignored.size == going.size) return@ToolSpec ToolResult.error("$COMMIT: nothing was committed. This project's .gitignore keeps ${ignored.joinToString()} out of Git", next = "The files stay in the project. Finish now and say so.")
                 val id = git.commit(projectPath, msg, who)
-                val n = going.size
+                val n = going.size - ignored.size
                 done.committed(id)
-                ToolResult.ok("committed ${id.take(10)} with $n file${if (n == 1) "" else "s"}", committed = id, next = "That is committed. If nothing is left to do, finish now.")
+                ToolResult.ok("committed ${id.take(10)} with $n file${if (n == 1) "" else "s"}.$left".trimEnd('.'), committed = id, next = "That is committed. If nothing is left to do, finish now.")
             } catch (e: CancellationException) { throw e
             } catch (e: GitClientException) { ToolResult.error(e.failure.explanation)
             } catch (e: GitException) { ToolResult.error(e.message ?: "git error") }

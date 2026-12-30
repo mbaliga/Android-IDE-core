@@ -174,7 +174,8 @@ class ProjectGit(
 
     // ------------------------------------------------------------------ index / commit
 
-    suspend fun stage(path: String, paths: List<String>) { repo(path) { it.add(paths) } }
+    /** Gives back those that the project's `.gitignore` keeps out. */
+    suspend fun stage(path: String, paths: List<String>): List<String> = repo(path) { it.add(paths).skippedIgnored }
 
     suspend fun unstage(path: String, paths: List<String>) { repo(path) { it.restoreStaged(paths) } }
 

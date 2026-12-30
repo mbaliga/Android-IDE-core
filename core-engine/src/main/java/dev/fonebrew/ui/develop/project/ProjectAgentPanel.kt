@@ -143,7 +143,7 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     if (settingUp) dev.fonebrew.ui.develop.TermuxSetupSheet(termuxState, test, { target = "termux" }) { settingUp = false }
     SettingsSwitch(
         "Work without asking each time", choices.withoutAsking, { container.agentChoices.set(choices.copy(withoutAsking = it)) },
-        info = "It may change files, run the test command above and commit. The tests run the code it has just written, so on this phone alone it still asks before it tests changed code. It always asks when it has changed how the tests are run, before any other command, and before it pulls or pushes.",
+        info = "It may change files, run the test command above, for up to half an hour, and commit. The tests run the code it has just written, so on this phone alone it still asks before it tests changed code. It always asks when it has changed how the tests are run, before any other command, and before it pulls or pushes.",
     )
     SettingsSwitch(
         "Keep to its own branch", choices.ownBranch, { container.agentChoices.set(choices.copy(ownBranch = it)) },

@@ -146,7 +146,7 @@ class ImagesViewModel(
             viewModelScope.launch {
                 val key = providerStore.apiKey(p.id) ?: return@launch
                 val engine = ImageEngineFactory.create(p, key, imageStore)
-                runCatching { engine.generate(text, ImageParams()) }
+                runCatching { dev.fonebrew.domain.net.paidFor(p.displayName) { engine.generate(text, ImageParams()) } }
                     .onSuccess { setTile(p.id) { t -> t.copy(generating = false, path = it) }; refreshGallery() }
                     .onFailure { setTile(p.id) { t -> t.copy(generating = false, error = dev.fonebrew.domain.net.Trouble.of(it, "The picture couldn't be made. Try again.")) } }
             }

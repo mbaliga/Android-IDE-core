@@ -48,6 +48,8 @@ class OverlayService : Service() {
                 .setOngoing(true)
                 .build(),
         )
+        // Android may start this again after the permission was taken back.
+        if (!android.provider.Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         if (bubble == null) addBubble()
         return START_STICKY
     }
@@ -128,7 +130,7 @@ class OverlayService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "fonebrew.overlay"
-        private const val NOTIF_ID = 1002
+        private const val NOTIF_ID = 1005
 
         /** Whether the bubble is on the screen now. */
         @Volatile var on = false

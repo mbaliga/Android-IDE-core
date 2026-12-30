@@ -102,3 +102,11 @@ internal inline fun <T> reaching(work: () -> T): T = try {
 } catch (e: IOException) {
     throw IOException(Trouble.of(e, "The connection was lost part of the way. Try again."), e)
 }
+
+/** Does [work] at a service that is paid for each time. Once the question may have got there, asking again may cost twice, so that is said. */
+internal inline fun <T> paidFor(name: String, work: () -> T): T = try {
+    work()
+} catch (e: IOException) {
+    if (generateSequence<Throwable>(e) { it.cause }.any { it is java.net.UnknownHostException || it is java.net.ConnectException || it is java.net.NoRouteToHostException }) throw e
+    error("The connection dropped before $name answered. It may still have charged you, so look there before you try again.")
+}

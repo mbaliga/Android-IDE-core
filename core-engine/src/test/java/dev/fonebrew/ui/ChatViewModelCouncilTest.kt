@@ -62,6 +62,22 @@ class ChatViewModelCouncilTest {
         assertEquals(1, h.echoB.generateCalls)
     }
 
+    @Test fun `asking again asks the voices that didn't answer, not the chat's own model`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.personas(ada, bo)
+        h.echoA.script = emptyList(); h.echoB.script = emptyList()
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.setComposerMode(ComposerMode.PERSONAS)
+        vm.send("what now?"); settle()
+        assertEquals(listOf(Role.USER), h.nodes().map { it.role })
+
+        h.echoA.script = toks("from ", "A"); h.echoB.script = toks("from ", "B")
+        vm.regenerate(); settle()
+
+        assertEquals(listOf(Role.USER, Role.ASSISTANT, Role.ASSISTANT), h.nodes().map { it.role })
+        assertEquals(listOf("Ada", "Bo"), h.nodes().drop(1).map { it.metadata["agent"] })
+    }
+
     @Test fun `the next question is asked with what all of them said`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         h.personas(ada, bo)

@@ -180,7 +180,7 @@ fun RunPanel() {
         if (termux.value.step != dev.fonebrew.domain.runtime.termux.TermuxStep.READY && (target is RunTarget.Termux || !termuxInstalled && target is RunTarget.Local))
             SettingsLink(if (termuxInstalled) "Finish setting up Termux" else "Set up Termux", { settingUp = true }, "For Python, Node and compilers")
         if (settingUp) TermuxSetupSheet(termux, command) { settingUp = false }
-        if (target is RunTarget.Termux) Hint("Each run works on a copy. What it made, changed or deleted comes back when it succeeds, never over a file you edited meanwhile. Packages it installs, such as node_modules, stay in Termux for the next run.")
+        if (target is RunTarget.Termux) Hint("Each run works on a copy. What it made, changed or deleted comes back when it succeeds, never over a file you edited meanwhile. A file over 8 MB stays there, and Fonebrew says where. Packages it installs, such as node_modules, stay in Termux for the next run.")
         if (usesProject) {
             if (projects.isEmpty()) Hint("Clone a project under Projects first.")
             else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -277,7 +277,7 @@ fun RunPanel() {
 private fun OutcomeBox(o: RunOutcome) = WireBox {
     val gone = o.missing
     Text(
-        when { o.succeeded -> "It worked"; gone != null -> "It couldn't run"; else -> "It did not work: " + o.exitState.name.lowercase().replace('_', ' ') },
+        when { o.succeeded -> "It worked"; o.exitState == dev.fonebrew.contracts.execution.ExecutionExitState.TARGET_STATE_UNKNOWN -> "It isn't known how it ended. Look there before you run it again"; gone != null -> "It couldn't run"; else -> "It did not work: " + o.exitState.name.lowercase().replace('_', ' ') },
         style = MaterialTheme.typography.bodyMedium,
     )
     if (gone != null) SelectionContainer { Text(gone.words, style = MaterialTheme.typography.bodyMedium) }

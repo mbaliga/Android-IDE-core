@@ -696,12 +696,12 @@ fun ChatScreen(
                             if (offer == null) ComposerNotice("There is no model on this phone to answer.", "Get one") { open.models = true }
                             else ComposerNotice("There is no model on this phone to answer. ${offer.name} is in the cloud, with your key.", "Use it") { viewModel.switchModel(offer.modelId) }
                         }
-                    state.genPhase == GenPhase.IDLE && tooLong(state) -> if (state.steps.size > dev.fonebrew.domain.curation.CompactionContract.NEWEST_KEPT)
+                    state.genPhase == GenPhase.IDLE && state.context?.fits == false -> if (!state.newestTooLong)
                         ComposerNotice("This chat is longer than the model can read at once.", "Shorten it") { viewModel.openCompactionPreview() }
                         else ComposerNotice("This is longer than the model can read at once. Send less of it, or use one that reads more.", "Choose another model") { open.models = true }
                     state.canRegenerate && state.engineAvailable && !state.imageMode && !state.object3dMode ->
                         ComposerNotice(if (unanswered == state.steps.lastOrNull()?.node?.id) "The app was closed before this was answered." else "This has no answer yet.", "Ask again") { viewModel.answerNow() }
-                    cutShort(state) != null -> ComposerNotice(cutShort(state).orEmpty(), "Go on") { viewModel.goOn() }
+                    cutShort(state) != null && !state.imageMode && !state.object3dMode -> ComposerNotice(cutShort(state).orEmpty(), "Go on") { viewModel.goOn() }
                     state.unavailableReason != null ->
                         ComposerNotice(state.unavailableReason.orEmpty(), "Choose another model") { open.models = true }
                     spending.notice != null -> ComposerNotice(spending.notice, if (spending.reached) "Choose" else "Change") { open.limit = true }
@@ -1122,10 +1122,6 @@ private fun ModesOfTheChat(viewModel: ChatViewModel, state: ChatUiState, open: O
     onChooseVoices = { open.participants = true },
     onWebSearchOff = { viewModel.toggleWebSearch() },
 )
-
-/** The model can't read all of this chat, or its last answer ended for want of room: going on as it is would only fail again. */
-private fun tooLong(state: ChatUiState): Boolean =
-    state.context?.fits == false || state.steps.lastOrNull()?.node?.metadata?.get(CutShort.WHY_KEY) == CutShort.FULL
 
 /** The newest answer ended before it was done, and the model that would go on with it is there. */
 private fun cutShort(state: ChatUiState): String? =

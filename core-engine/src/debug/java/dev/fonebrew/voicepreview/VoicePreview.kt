@@ -16,7 +16,7 @@ fun showVoicePreview(activity: Activity, phase: VoicePhase, words: String) {
     (activity as ComponentActivity).setContent {
         FonebrewTheme {
             VoiceFace(
-                model = "Qwen3 4B", cloud = false, phase = phase, words = words, line = voiceLine(phase, false),
+                model = "Qwen3 4B, on this phone", cloud = false, phase = phase, words = words, line = voiceLine(phase, false),
                 level = 0.6f, silent = false, muted = false, action = null, onAction = {}, onTap = {}, onMute = {}, onEnd = {},
             )
         }

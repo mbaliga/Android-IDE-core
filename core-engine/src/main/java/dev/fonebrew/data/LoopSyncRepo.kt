@@ -37,7 +37,7 @@ class LoopSyncRepo(
             val xml = loop.bpmnXml?.toByteArray() ?: continue
             val path = LoopSync.pathFor(loop.id)
             val there = mirror.read(path)?.let(::sum); val here = sum(xml)
-            when (if (there == null) LoopSync.Move.SEND else LoopSync.move(here, there, last(host, loop.id))) {
+            when (if (there == null) LoopSync.Move.SEND else LoopSync.move(here, there, last(host, loop.id), asItCame(loop))) {
                 LoopSync.Move.NOTHING -> if (there == here) sent += loop.id to here
                 LoopSync.Move.SEND -> { changed[path] = xml; sent += loop.id to here }
                 LoopSync.Move.TAKE -> Unit // only theirs is new, and sending would undo it
@@ -51,6 +51,8 @@ class LoopSyncRepo(
     }
 
     private fun sum(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+    private val came by lazy { dev.fonebrew.domain.loop.LoopCatalog.reference().associate { it.id to it.bpmnXml } }
+    private fun asItCame(l: Loop) = l.bpmnXml != null && came[l.id] == l.bpmnXml
     private fun last(host: GitHost, id: String) = agreed.getString("${host.id}/$id", null)?.split(' ')?.takeIf { it.size == 2 }?.let { it[0] to it[1] }
     private fun keep(host: GitHost, id: String, here: String, there: String) = agreed.edit().putString("${host.id}/$id", "$here $there").apply()
 
@@ -65,7 +67,8 @@ class LoopSyncRepo(
             val there = sum(bytes); val xml = bytes.toString(Charsets.UTF_8)
             val mine = loopStore.loops.value.firstOrNull { it.id == id }
             val here = mine?.bpmnXml?.let { sum(it.toByteArray()) }
-            val move = if (mine == null) LoopSync.Move.TAKE else if (here == null) LoopSync.Move.NOTHING else LoopSync.move(here, there, last(host, id))
+            val move = if (mine == null) LoopSync.Move.TAKE else if (here == null) LoopSync.Move.NOTHING else LoopSync.move(here, there, last(host, id), asItCame(mine))
+            if (here == there) keep(host, id, there, there)
             if (move == LoopSync.Move.NOTHING || move == LoopSync.Move.SEND) continue
             // A file that isn't a loop diagram stays where it is.
             val graph = runCatching { BpmnArchive.read(xml) }.getOrNull() ?: continue

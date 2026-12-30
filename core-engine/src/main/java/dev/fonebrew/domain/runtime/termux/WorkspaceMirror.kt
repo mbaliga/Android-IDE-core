@@ -130,6 +130,12 @@ class WorkspaceMirror(
                 continue
             }
             if (base == null && !policy.includeNewFiles) continue
+            // It is here already, from a time the app was closed while it was copying.
+            if (try { ws.revisionOf(path) } catch (_: WorkspaceException) { null } == rec.sha256) {
+                if (rec.executable != (base?.executable ?: false)) try { ws.setExecutable(path, rec.executable) } catch (_: WorkspaceException) { }
+                if (base != null) updated += path else created += path
+                continue
+            }
             if (rec.size > policy.maxFileBytes) { skipped += Skip(path, "not copied back: ${rec.size} bytes is over the per-file limit"); continue }
             total += rec.size
             if (total > policy.maxTotalBytes) { skipped += Skip(path, "not copied back: total size limit reached"); continue }

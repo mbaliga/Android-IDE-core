@@ -173,7 +173,7 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         env->DeleteLocalRef(jmsg);
     };
 
-    if (h == nullptr) { fail("No model is loaded. Pick one and try again."); return; }
+    if (h == nullptr) { fail("no model loaded"); return; }
     h->stop.store(false);
 
     const llama_vocab* vocab = llama_model_get_vocab(h->model);

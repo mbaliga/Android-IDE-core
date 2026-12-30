@@ -117,9 +117,28 @@ class ProjectRunnerTest {
         val again = startAgain()
         ws.write("mine.txt", "newer".toByteArray())
         val state = withTimeout(30_000) { again.filesOf(id)!!.first { it != WriteBackState.Pending } }
-        assertEquals("Changed: a.txt. New: built.txt. Not brought back, because they were changed here while it ran: mine.txt.", state.said())
+        state.said()!!.let { assertTrue(it, it.startsWith("Changed: a.txt. New: built.txt. Not brought back, because they were changed here while it ran: mine.txt. Termux keeps its copy for a day, in ")) }
         assertEquals("newer", File(projectDir, "mine.txt").readText())
         withTimeout(5_000) { while (away.all().isNotEmpty()) kotlinx.coroutines.delay(20) }
+    }
+
+    @Test fun `what can't come back stays in Termux, and it is said where`() = runBlocking<Unit> {
+        ws.write("a.txt", "A".toByteArray()); allow(RunTarget.Termux)
+        val l = runner.run(project(), LaunchSource.RUN_PANEL, RunTarget.Termux, "echo B > a.txt; head -c 9000000 /dev/zero > big.bin") as ProjectLaunch.Started
+        finish(l)
+        val done = settled(l) as WriteBackState.Done
+        assertEquals(listOf("a.txt"), done.report.updated)
+        assertTrue(done.said()!!, "big.bin" in done.said()!! && done.kept!! in done.said()!!)
+        assertEquals(9_000_000L, File(done.kept!!, "big.bin").length())
+    }
+
+    @Test fun `files that came back before the app was closed are not taken for edits`() = runBlocking<Unit> {
+        ws.write("a.txt", "v1".toByteArray()); allow(RunTarget.Termux)
+        val l = runner.run(project(), LaunchSource.RUN_PANEL, RunTarget.Termux, "sleep 1; echo v2 > a.txt; echo n > new.txt") as ProjectLaunch.Started
+        val again = startAgain()
+        ws.write("a.txt", "v2\n".toByteArray())
+        val state = withTimeout(30_000) { again.filesOf(l.started.handle.handleId)!!.first { it != WriteBackState.Pending } }
+        assertEquals("Changed: a.txt. New: new.txt.", state.said())
     }
 
     @Test fun `the app is held open while a run goes on and let go when its files are back`() = runBlocking<Unit> {
@@ -152,7 +171,7 @@ class ProjectRunnerTest {
         val l = runner.run(project(), LaunchSource.RUN_PANEL, RunTarget.Termux, "rm -r old mine.txt; echo n > new.txt; sleep 1") as ProjectLaunch.Started
         Thread.sleep(300); ws.write("mine.txt", "newer".toByteArray())
         finish(l)
-        assertEquals("New: new.txt. Deleted: old/a.txt, old/b.txt. Not brought back, because they were changed here while it ran: mine.txt.", settled(l).said())
+        settled(l).said()!!.let { assertTrue(it, it.startsWith("New: new.txt. Deleted: old/a.txt, old/b.txt. Not brought back, because they were changed here while it ran: mine.txt. Termux keeps its copy for a day, in ")) }
         assertFalse(File(projectDir, "old").exists()); assertEquals("newer", File(projectDir, "mine.txt").readText())
     }
 
