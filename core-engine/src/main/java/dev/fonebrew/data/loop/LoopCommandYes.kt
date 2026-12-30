@@ -24,7 +24,7 @@ class LoopCommandYes(private val file: File) {
     /** Adds a yes to [commands]. One whose project isn't here can't have been looked at, so it is left out. */
     @Synchronized fun allow(loopId: String, commands: Collection<LoopCommand>) {
         val new = commands.filter { it.projectId != null }
-        if (new.isEmpty()) return
+        if (new.all { it in of(loopId) }) return
         write(_kept.value + (loopId to (new + of(loopId)).distinctBy { it.key }.take(MOST)))
     }
 
@@ -43,11 +43,14 @@ class LoopCommandYes(private val file: File) {
                 o.put(id, JSONArray().also { a -> list.forEach { a.put(JSONObject().put("command", it.command).put("place", it.place).put("project", it.projectId).put("name", it.projectName)) } })
             }
         }.toString()
-        file.parentFile?.mkdirs()
-        val half = File(file.path + ".new")
-        half.writeText(text)
-        if (!half.renameTo(file)) { file.writeText(text); half.delete() }
         _kept.value = next
+        // With no room to write it down, a yes holds until the app closes, and one that was taken back must not return.
+        try {
+            file.parentFile?.mkdirs()
+            val half = File(file.path + ".new")
+            half.writeText(text)
+            if (!half.renameTo(file)) { file.writeText(text); half.delete() }
+        } catch (_: java.io.IOException) { file.delete() }
     }
 
     /** What can't be read counts as no yes at all. */
