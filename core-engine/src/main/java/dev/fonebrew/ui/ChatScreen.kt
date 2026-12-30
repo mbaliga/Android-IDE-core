@@ -1283,7 +1283,7 @@ private fun SheetsOfTheChat(viewModel: ChatViewModel, state: ChatUiState) {
     compactionPreview?.let { rows ->
         CompactionSheet(
             rows = rows,
-            running = compactionRunning,
+            running = compactionRunning, done = viewModel.compactionDone.collectAsState().value, onStop = viewModel::stopCompaction,
             onRun = { viewModel.runCompaction() },
             onDismiss = { viewModel.closeCompactionPreview() },
         )
@@ -1508,16 +1508,15 @@ private fun PendingAttachmentStrip(attachments: List<PendingAttachment>, onRemov
                     path = attachment.path,
                     modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)),
                 )
-                Surface(
-                    modifier = Modifier.align(Alignment.TopEnd).size(20.dp)
-                        .clickable { onRemove(attachment.id) },
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                Box(
+                    Modifier.align(Alignment.TopEnd).size(48.dp).clickable(onClickLabel = "Take this picture off", role = androidx.compose.ui.semantics.Role.Button) { onRemove(attachment.id) }
+                        .semantics { contentDescription = "Take this picture off" },
+                    contentAlignment = Alignment.TopEnd,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("✕", style = MaterialTheme.typography.labelSmall)
-                    }
+                    Surface(
+                        modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.surface, shape = CircleShape,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    ) { Box(contentAlignment = Alignment.Center) { Text("✕", style = MaterialTheme.typography.labelSmall) } }
                 }
             }
         }
@@ -1536,14 +1535,18 @@ private fun PendingAttachmentStrip(attachments: List<PendingAttachment>, onRemov
 private fun CompactionSheet(
     rows: List<dev.fonebrew.domain.curation.CompactionPreviewPresenter.Row>,
     running: Boolean,
+    done: Pair<Int, Int>?,
+    onStop: () -> Unit,
     onRun: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val nothing = rows.all { it.fate == dev.fonebrew.domain.curation.MessageFate.KEPT_VERBATIM }
     dev.fonebrew.ui.chat.ChatSheet({ if (!running) onDismiss() }) {
         val c = LocalHyleColors.current
         dev.fonebrew.ui.chat.SheetTitle("Shorten this chat")
         Text(
-            (if (rows.size == 1) "One message" else "${rows.size} messages") + ", and what happens to each. Your model gets them once you say so. Every message stays in the chat; only what the model reads gets shorter.",
+            if (nothing) "There is nothing to shorten yet. The last few messages always stay word for word, and so does what you marked to keep."
+            else (if (rows.size == 1) "One message" else "${rows.size} messages") + ", and what happens to each. Your model gets them once you say so. Every message stays in the chat; only what the model reads gets shorter.",
             style = MaterialTheme.typography.bodyMedium, color = c.textMid, modifier = Modifier.padding(horizontal = 24.dp),
         )
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp).padding(vertical = 12.dp)) {
@@ -1563,9 +1566,10 @@ private fun CompactionSheet(
         Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Shortening it", style = MaterialTheme.typography.bodyMedium, color = c.textMid)
+                Text(done?.let { (n, of) -> "Shortening it, ${minOf(n + 1, of)} of $of" } ?: "Shortening it", style = MaterialTheme.typography.bodyMedium, color = c.textMid, modifier = Modifier.weight(1f))
+                HylePill("Stop", onStop, tone = HylePillTone.TEXT)
             } else {
-                HylePill("Shorten it", onClick = onRun, enabled = rows.isNotEmpty())
+                HylePill("Shorten it", onClick = onRun, enabled = !nothing)
                 HylePill("Take me back", onDismiss, tone = HylePillTone.TEXT)
             }
         }

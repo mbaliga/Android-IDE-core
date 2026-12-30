@@ -62,6 +62,19 @@ class ChatViewModelCouncilTest {
         assertEquals(1, h.echoB.generateCalls)
     }
 
+    @Test fun `the next question is asked with what all of them said`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.personas(ada, bo)
+        h.echoA.script = toks("tea"); h.echoB.script = toks("coffee")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.setComposerMode(ComposerMode.PERSONAS)
+        vm.send("what to drink?"); settle()
+
+        vm.send("and why?"); settle()
+
+        assertEquals(listOf("what to drink?", "Ada: tea\n\nBo: coffee", "and why?"), h.echoB.prompts.last().filter { it.role != Role.SYSTEM }.map { it.content })
+    }
+
     @Test fun `the roster order decides the reply order, not the model order`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         h.personas(bo, ada) // reversed

@@ -11,6 +11,8 @@ import dev.fonebrew.domain.remote.RemoteTransport
 import dev.fonebrew.domain.remote.SftpEntry
 import dev.fonebrew.domain.remote.SftpOp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
@@ -75,8 +77,12 @@ class SshjTransport(
                 if (request.pty) session.allocateDefaultPTY()
                 val fullCmd = request.cwd?.let { "cd '${it.replace("'", "'\\''")}' && ${request.command}" } ?: request.command
                 val cmd = session.exec(fullCmd)
-                streamInto(cmd.inputStream, ExecChunk.StdStream.OUT, onChunk)
-                streamInto(cmd.errorStream, ExecChunk.StdStream.ERR, onChunk)
+                // Both at once: a command that fills one of them waits until somebody reads it.
+                val one = Any()
+                coroutineScope {
+                    launch { streamInto(cmd.errorStream, ExecChunk.StdStream.ERR) { synchronized(one) { onChunk(it) } } }
+                    streamInto(cmd.inputStream, ExecChunk.StdStream.OUT) { synchronized(one) { onChunk(it) } }
+                }
                 cmd.join()
                 ExecResult(cmd.exitStatus ?: -1)
             }

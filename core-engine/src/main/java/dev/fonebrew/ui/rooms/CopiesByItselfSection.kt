@@ -32,7 +32,7 @@ internal fun CopiesByItselfSection() {
 
     SettingsSection(
         "Save copies by itself",
-        info = "The same copy, saved into a folder you choose when the battery isn't low. The folder keeps the last ${CopySchedule.KEEP}. " +
+        info = "The same copy, saved into a folder you choose when the battery isn't low. The folder keeps the last ${CopySchedule.KEEP}. After the phone restarts, open Fonebrew once so they go on. " +
             "If something sends that folder to a cloud, the copies go with it, and they aren't locked.",
     ) {
         SettingsChoice(

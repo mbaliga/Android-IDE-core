@@ -6,14 +6,18 @@ import org.json.JSONObject
  * Providers someone can name without knowing an address. Picking one fills in how to reach it and does
  * nothing else: no key is asked for elsewhere, nothing is contacted, and nothing here is a recommendation.
  */
-enum class KnownProvider(val label: String, val kind: ProviderKind, val baseUrl: String) {
-    ANTHROPIC("Anthropic", ProviderKind.ANTHROPIC, ProviderKind.ANTHROPIC.defaultBaseUrl),
-    OPENAI("OpenAI", ProviderKind.OPENAI_COMPATIBLE, "https://api.openai.com/v1"),
-    GOOGLE("Google", ProviderKind.GEMINI, ProviderKind.GEMINI.defaultBaseUrl),
+enum class KnownProvider(
+    val label: String, val kind: ProviderKind, val baseUrl: String,
+    /** What its models usually read at once, for when its own list doesn't say. The owner can change it. */
+    val contextWindow: Int = CloudProvider.SMALL_WINDOW,
+) {
+    ANTHROPIC("Anthropic", ProviderKind.ANTHROPIC, ProviderKind.ANTHROPIC.defaultBaseUrl, 200_000),
+    OPENAI("OpenAI", ProviderKind.OPENAI_COMPATIBLE, "https://api.openai.com/v1", 128_000),
+    GOOGLE("Google", ProviderKind.GEMINI, ProviderKind.GEMINI.defaultBaseUrl, 1_000_000),
     OPENROUTER("OpenRouter", ProviderKind.OPENAI_COMPATIBLE, "https://openrouter.ai/api/v1"),
     GROQ("Groq", ProviderKind.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1"),
-    MISTRAL("Mistral", ProviderKind.OPENAI_COMPATIBLE, "https://api.mistral.ai/v1"),
-    DEEPSEEK("DeepSeek", ProviderKind.OPENAI_COMPATIBLE, "https://api.deepseek.com/v1"),
+    MISTRAL("Mistral", ProviderKind.OPENAI_COMPATIBLE, "https://api.mistral.ai/v1", 32_000),
+    DEEPSEEK("DeepSeek", ProviderKind.OPENAI_COMPATIBLE, "https://api.deepseek.com/v1", 64_000),
 
     /** Anything else that speaks the same way, a computer on the owner's own network included. */
     OTHER("Another, or your own computer", ProviderKind.OPENAI_COMPATIBLE, ""),
@@ -22,6 +26,10 @@ enum class KnownProvider(val label: String, val kind: ProviderKind, val baseUrl:
     companion object {
         fun of(p: CloudProvider): KnownProvider =
             entries.firstOrNull { it.kind == p.kind && it.baseUrl.isNotEmpty() && it.baseUrl == p.baseUrl.trimEnd('/') } ?: OTHER
+
+        /** [p] as it was kept. The app used to write down the small number for a provider that hadn't said, so that one counts as not said. */
+        fun withWindow(p: CloudProvider): CloudProvider =
+            if (p.contextWindow != CloudProvider.SMALL_WINDOW) p else p.copy(contextWindow = of(p).contextWindow)
     }
 }
 
@@ -59,7 +67,7 @@ object ModelList {
             } else {
                 val id = m.optString("id")
                 if (id.isBlank()) continue
-                val window = listOf("context_length", "context_window", "max_context_length").map { m.optInt(it) }.firstOrNull { it > 0 }
+                val window = listOf("max_input_tokens", "context_length", "context_window", "max_context_length").map { m.optInt(it) }.firstOrNull { it > 0 }
                 out += OfferedModel(id, m.optString("display_name").ifBlank { m.optString("name") }.ifBlank { id }, window)
             }
         }

@@ -27,6 +27,8 @@ class ApkInstaller(@Suppress("UNUSED_PARAMETER") context: Context) {
     suspend fun downloadAndInstall(
         url: String,
         fileName: String,
+        headers: Map<String, String> = emptyMap(),
+        build: String = "",
         onProgress: suspend (Progress) -> Unit,
     ) {
         onProgress(Progress(0L, 0L, error = "APK install not available in this build"))
@@ -43,5 +45,6 @@ class ApkInstaller(@Suppress("UNUSED_PARAMETER") context: Context) {
         dev.fonebrew.domain.builds.InstallDecision(null, null)
 
     /** No-op in the play flavor. */
-    fun discardPart(fileName: String) = Unit
+    @Suppress("UNUSED_PARAMETER")
+    fun discardPart(url: String, build: String = "") = Unit
 }

@@ -41,6 +41,14 @@ object BuildsApi {
         return GitRequest("GET", "${repoBase(host)}/$path", headers(host, token), null)
     }
 
+    /** What to send along when fetching [url]. The token goes to the host it is for and to nobody else. */
+    fun download(host: GitHost, url: String, token: String): GitRequest {
+        fun server(u: String) = runCatching { java.net.URI(u).let { "${it.scheme}://${it.host}:${it.port}".lowercase() } }.getOrNull()
+        val own = url.startsWith("https://") && server(url) == server(repoBase(host))
+        val file = mapOf("Accept" to "application/octet-stream")
+        return GitRequest("GET", url, if (own && token.isNotBlank()) file + ("Authorization" to host.kind.authorization(token)) else file, null)
+    }
+
     // ---- parsers ----
 
     /** All `.apk` assets across the repo's releases, newest-release-first as returned. */
@@ -75,7 +83,8 @@ object BuildsApi {
                         name = name,
                         branch = branch,
                         createdAt = created,
-                        downloadUrl = a.optString("browser_download_url"),
+                        // The address for browsers wants a browser's sign-in on a private repository; GitHub's own one takes the token.
+                        downloadUrl = a.optString("url").takeIf { "/releases/assets/" in it } ?: a.optString("browser_download_url"),
                         sizeBytes = a.optLong("size"),
                         source = BuildSource.RELEASE_ASSET,
                     ),

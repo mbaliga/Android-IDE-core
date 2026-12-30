@@ -70,6 +70,13 @@ class CompactionPreviewPresenterTest {
         assertEquals(MessageFate.DROPPED, rows.single().fate)
     }
 
+    @Test fun `the newest messages stay word for word, unless the person said otherwise`() {
+        val chat = (1..6).map { node("m$it", "content") }
+        val newest = CompactionContract.newestOf(chat)
+        val rows = CompactionPreviewPresenter.build(chat, mapOf("m6" to CompactionDirective("m6", mustInclude = false, fidelity = Fidelity.F0)), mapOf("m5" to Verdict("m5", -2, 0L)), emptySet(), emptySet(), newest)
+        assertEquals(listOf(MessageFate.GIST, MessageFate.GIST, MessageFate.KEPT_VERBATIM, MessageFate.KEPT_VERBATIM, MessageFate.TOMBSTONE, MessageFate.DROPPED), rows.map { it.fate })
+    }
+
     @Test fun `must-include floors an F0 directive to a GIST instead of vanishing`() {
         val rows = CompactionPreviewPresenter.build(
             listOf(node("m1", "content")),

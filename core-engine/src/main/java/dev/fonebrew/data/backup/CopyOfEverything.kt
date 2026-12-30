@@ -37,9 +37,10 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
     private val more = CopyMoreStores(container)
     val busy: StateFlow<Boolean> = _busy
 
-    fun save(open: () -> OutputStream?) = go("Saving a copy", "That copy couldn't be saved.") {
+    /** [undo] takes away a file that was only half written, which nobody should take for a copy. */
+    fun save(undo: () -> Unit = {}, open: () -> OutputStream?) = go("Saving a copy", "That copy couldn't be saved.") {
         val out = open() ?: error("That place couldn't be opened.")
-        write(out)
+        try { write(out) } catch (t: Throwable) { undo(); throw t }
         dev.fonebrew.domain.backup.saidOfCopy(container.projectRegistry.projects.value.map { it.name })
     }
 

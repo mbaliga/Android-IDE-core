@@ -220,6 +220,16 @@ class ProjectWorkTest {
         assertTrue(runBlocking { git.status(dir.path) }.files.isEmpty())
     }
 
+    @Test fun `a file it made and took away again doesn't stand in the way of the commit`() {
+        val scratch = arrayOf(tool("write_file", "path" to "try.sh", body = "echo hi"), tool("delete_file", "path" to "try.sh"))
+        go(*scratch, fix, tool("run_tests"), tool("commit", body = "fix"), finish)
+        assertEquals(1, work.commits.size)
+        go(tool("write_file", "path" to "NOTE.md", body = "a"), tool("run_tests"), tool("commit", body = "note"), *scratch,
+            tool("replace_in_file", "path" to "NOTE.md", body = "a\n=======\nb"), tool("run_tests"), tool("commit", body = "again"), finish)
+        assertEquals("a commit in between changes nothing about that", 2, work.commits.size)
+        assertTrue(runBlocking { git.status(dir.path) }.files.isEmpty())
+    }
+
     @Test fun `text that isn't there exactly once is not replaced`() {
         val out = go(tool("replace_in_file", "path" to "test.sh", body = "check\n=======\nskip"), tool("replace_in_file", "path" to "test.sh", body = "nowhere\n=======\nx"), finish)
         assertTrue(out.steps[0].calls.single().summary.contains("more than once"))

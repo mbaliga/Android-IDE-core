@@ -57,6 +57,8 @@ class ProjectController(
     private val now: () -> Long = System::currentTimeMillis,
     /** Whether the agent is at work on this project, which would lose its place if the files moved under it. */
     private val agentOn: (projectId: String) -> Boolean = { false },
+    /** Keeps the app alive while a clone, a push or a big file is on its way and the person has gone elsewhere. */
+    private val hold: (Boolean) -> Unit = {},
 ) {
     val projects: StateFlow<List<ProjectRecord>> get() = registry.projects
 
@@ -271,15 +273,18 @@ class ProjectController(
     // ------------------------------------------------------------------ to a file and back
 
     /** Everything in [p], its history too, in one zip: for a project that was never pushed there is no other way out. */
-    fun saveToFile(p: ProjectRecord, open: () -> java.io.OutputStream?) {
+    /** [undo] takes away a file that was only half written. */
+    fun saveToFile(p: ProjectRecord, undo: () -> Unit = {}, open: () -> java.io.OutputStream?) {
         launch("Saving ${p.name}") {
             // Words in the editor that aren't saved yet belong to the project as much as the rest.
             if (_selected.value?.id == p.id) file?.keep(now())
             val unsaved = draftsOf(p).paths().size
-            val done = withContext(Dispatchers.IO) {
-                val out = open() ?: throw java.io.IOException("That place couldn't be opened.")
-                dev.fonebrew.domain.project.ProjectZip.write(registry.directoryOf(p), p.name, out) { ensureActive() }
-            }
+            val done = try {
+                withContext(Dispatchers.IO) {
+                    val out = open() ?: throw java.io.IOException("That place couldn't be opened.")
+                    dev.fonebrew.domain.project.ProjectZip.write(registry.directoryOf(p), p.name, out) { ensureActive() }
+                }
+            } catch (t: Throwable) { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { undo() }; throw t }
             _message.value = listOfNotNull(
                 "Saved ${p.name} and its history to a file.",
                 if (unsaved == 0) null else if (unsaved == 1) "What you hadn't saved in 1 file isn't in it." else "What you hadn't saved in $unsaved files isn't in it.",
@@ -428,11 +433,12 @@ class ProjectController(
     private fun launch(label: String, body: suspend () -> Unit) {
         if (_busy.value != null) { _message.value = "Wait for \"${_busy.value}\" to finish."; return }
         _busy.value = label; _message.value = null
+        hold(true)
         job = scope.launch {
             try { body() }
             catch (c: CancellationException) { _message.value = "Cancelled."; throw c }
             catch (t: Throwable) { _message.value = describe(t); _selected.value?.let { runCatching { refreshNow(it) } } }
-            finally { _busy.value = null; _progress.value = null }
+            finally { _busy.value = null; _progress.value = null; hold(false) }
         }
     }
 

@@ -30,6 +30,15 @@ class BuildsApiTest {
         assertEquals("token t", g.headers["Authorization"])
     }
 
+    @Test fun `a build of a private repository is fetched with the token, which goes to that host alone`() {
+        val b = BuildsApi.parseReleases("""[{"tag_name":"v1","assets":[{"id":7,"name":"a.apk","url":"https://api.github.com/repos/acme/mobile-llm/releases/assets/7","browser_download_url":"https://github.com/acme/mobile-llm/releases/download/v1/a.apk"}]}]""").single()
+        val r = BuildsApi.download(github, b.downloadUrl, "tok")
+        assertEquals("https://api.github.com/repos/acme/mobile-llm/releases/assets/7", r.url)
+        assertEquals("Bearer tok", r.headers["Authorization"]); assertEquals("application/octet-stream", r.headers["Accept"])
+        for (other in listOf("https://raw.githubusercontent.com/acme/x/a.apk", "http://api.github.com/a.apk", "https://api.github.com.evil.example/a.apk", "not an address"))
+            assertEquals(other, null, BuildsApi.download(github, other, "tok").headers["Authorization"])
+    }
+
     @Test fun `parses apk assets out of releases and ignores non-apk`() {
         val json = """
             [

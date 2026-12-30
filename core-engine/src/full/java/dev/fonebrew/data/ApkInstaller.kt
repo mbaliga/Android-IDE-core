@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import dev.fonebrew.domain.net.Trouble
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -59,18 +60,24 @@ class ApkInstaller(
     suspend fun downloadAndInstall(
         url: String,
         fileName: String,
+        /** What the user's own host asks for, its token among it. OkHttp drops that when it is sent on to another server. */
+        headers: Map<String, String> = emptyMap(),
+        /** Which build this is. Two can have the same file name, and half of one must never be finished with the other. */
+        build: String = "",
         onProgress: suspend (Progress) -> Unit,
     ) {
-        val target = File(installDir, fileName)
-        val part = File(installDir, "$fileName.part")
+        val target = File(installDir, fileName.substringAfterLast('/'))
+        val part = File(installDir, partName(url, build))
+        installDir.listFiles().orEmpty().filter { it.name.endsWith(".part") && it != part && System.currentTimeMillis() - it.lastModified() > 86_400_000 }.forEach { it.delete() }
         val partBytes = if (part.exists()) part.length() else 0L
 
         val request = try {
             Request.Builder().url(url)
+                .apply { headers.forEach { (k, v) -> header(k, v) } }
                 .apply { if (partBytes > 0) header("Range", "bytes=$partBytes-") }
                 .build()
         } catch (e: Exception) {
-            onProgress(Progress(0L, 0L, error = "bad URL: ${e.message}"))
+            onProgress(Progress(0L, 0L, error = "The address of this file can't be used."))
             return
         }
 
@@ -78,11 +85,11 @@ class ApkInstaller(
             try {
                 client.newCall(request).execute().use { response ->
                     if (response.code !in 200..299) {
-                        onProgress(Progress(partBytes, 0L, error = "HTTP ${response.code}"))
+                        onProgress(Progress(partBytes, 0L, error = Trouble.answered("Your Git host", response.code)))
                         return@withContext
                     }
                     val body = response.body ?: run {
-                        onProgress(Progress(partBytes, 0L, error = "empty response"))
+                        onProgress(Progress(partBytes, 0L, error = "Your Git host sent nothing."))
                         return@withContext
                     }
                     // Determine whether we're resuming or starting fresh.
@@ -138,14 +145,14 @@ class ApkInstaller(
                         }
                     } else {
                         withContext(Dispatchers.Main) {
-                            onProgress(Progress(downloaded, total, error = "could not finalize APK"))
+                            onProgress(Progress(downloaded, total, error = "The file couldn't be put in place. Try again."))
                         }
                     }
                 }
             } catch (e: Exception) {
                 // .part is kept for a future resume attempt.
                 withContext(Dispatchers.Main) {
-                    onProgress(Progress(partBytes, 0L, error = e.message ?: "download failed"))
+                    onProgress(Progress(partBytes, 0L, error = Trouble.of(e, "It couldn't be downloaded. Try again to go on from here.")))
                 }
             }
         }
@@ -180,7 +187,10 @@ class ApkInstaller(
     }
 
     /** Delete a cached .part file (explicit user cancel). */
-    fun discardPart(fileName: String) {
-        runCatching { File(installDir, "$fileName.part").delete() }
+    fun discardPart(url: String, build: String = "") {
+        runCatching { File(installDir, partName(url, build)).delete() }
     }
+
+    private fun partName(url: String, build: String) =
+        java.security.MessageDigest.getInstance("SHA-256").digest("$url\n$build".toByteArray()).joinToString("") { "%02x".format(it) }.take(24) + ".part"
 }

@@ -80,6 +80,14 @@ class ProjectRegistryTest {
         assertEquals(1, ProjectRegistry(dir).projects.value.size)
     }
 
+    @Test fun `half a clone is found again, and nothing else is taken for one`() {
+        val dir = root(); val r = ProjectRegistry(dir); val a = r.add("A")
+        File(dir, "trees/b-123456.fonebrew-clone-1f/.git").mkdirs()
+        assertEquals(listOf("b-123456.fonebrew-clone-1f"), r.leftovers().map { it.name })
+        r.clear(r.leftovers())
+        assertEquals(listOf(a.dirName), File(dir, "trees").list()!!.toList())
+    }
+
     @Test fun `a corrupt registry file with no project is an empty list not a crash and credentials in a url are refused`() {
         val dir = root(); File(dir, "projects.json").writeText("{not json")
         val r = ProjectRegistry(dir)

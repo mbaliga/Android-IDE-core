@@ -385,7 +385,7 @@ private fun GeneralSettings(
         val note by copies.note.collectAsState()
         val app = context.applicationContext
         val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-            if (uri != null) copies.save { app.contentResolver.openOutputStream(uri, "wt") }
+            if (uri != null) copies.save({ runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri) } }) { app.contentResolver.openOutputStream(uri, "wt") }
         }
         val bringFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) copies.bringBack { app.contentResolver.openInputStream(uri) }
@@ -785,15 +785,6 @@ private fun GitConnect() {
     val transport = container.gitTransport
     val hosts by store.hosts.collectAsState()
     val scope = rememberCoroutineScope()
-    // The spec CodeLens actually runs on, kept alongside its generator so the "watched" badge is
-    // derived from the same model (binding rule 2) — it can be a cloud model.
-    val generatorSpec = remember {
-        container.modelRegistry.allSpecs().firstOrNull { container.engineProvider.isRunnable(it) }
-    }
-    val generator: Generator? = remember {
-        generatorSpec?.let { s -> container.engineProvider.engineFor(s)?.let { engine -> EngineGenerator(engine, s.modelPath, markCut = true) } }
-    }
-    val generatorWatched = codeLensWatched(generatorSpec)
     val gate = rememberChatSendGate()
     gate.Sheet()
 
@@ -802,7 +793,12 @@ private fun GitConnect() {
         var browsing by remember(h.id) { mutableStateOf(false) }
         var ciOpen by remember(h.id) { mutableStateOf(false) }
         if (browsing) {
-            GitBrowser(h, store.token(h.id).orEmpty(), container.gitBrowse, generator, generatorWatched) { browsing = false }
+            // The lens reads as it is moved, with no tap in between, so only a model on this phone is ever behind it.
+            val generator: Generator? = remember {
+                container.modelRegistry.allSpecs().firstOrNull { reads(it) && container.engineProvider.isRunnable(it) }
+                    ?.let { s -> container.engineProvider.engineFor(s)?.let { engine -> EngineGenerator(engine, s.modelPath, markCut = true) } }
+            }
+            GitBrowser(h, store.token(h.id).orEmpty(), container.gitBrowse, generator, container.gitFileCommit) { browsing = false }
         }
         if (ciOpen) {
             CiPanel(h, store.token(h.id).orEmpty(), transport) { ciOpen = false }
@@ -1031,7 +1027,7 @@ private fun BuildsSection() {
                                         installProgress = 0f
                                         installError = null
                                         scope.launch {
-                                            container.apkInstaller.downloadAndInstall(url, build.name) { p ->
+                                            container.apkInstaller.downloadAndInstall(url, build.name, container.buildsRepo.headersFor(host, url), build.id) { p ->
                                                 installProgress = if (p.error != null) { installError = p.error; -1f } else if (p.done) null else p.fraction
                                             }
                                         }
@@ -1053,6 +1049,9 @@ private fun BuildsSection() {
     }
 }
 
+/** A model that may read a file nobody asked it about: one on this phone, and one that reads at all. */
+private fun reads(spec: ModelSpec): Boolean = !codeLensWatched(spec) && spec.runtime != dev.fonebrew.domain.model.Runtime.ECHO_DEV
+
 /** Full-screen repo browser: the desktop-class kit's `HyleTree` (docs/design/desktop-class-kit.md
  *  §3) — the whole fetched-so-far tree stays visible (not a single-level drill-down); a
  *  directory's chevron fetches + expands it lazily via the same [GitBrowse.list] call the old
@@ -1063,13 +1062,16 @@ private fun BuildsSection() {
  *  attach a named custom action to; see the inline note at the `HyleTree` call). [generator] is
  *  optional — if null the Lens shows the code without explanations. */
 @Composable
-private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generator: Generator?, watched: Boolean, onClose: () -> Unit) {
+private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generator: Generator?, commit: dev.fonebrew.data.GitFileCommit, onClose: () -> Unit) {
     // path ("" = root) -> that directory's listing, populated lazily as chevrons open it.
     val childrenByPath = remember { mutableStateMapOf<String, List<GitBrowse.Entry>>() }
     var expandedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var file by remember { mutableStateOf<Pair<String, String>?>(null) }
     var status by remember { mutableStateOf("") }
     var menuPath by remember { mutableStateOf<String?>(null) }
+    var unsaved by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun leave(how: () -> Unit) { if (unsaved) leaving = how else how() }
     // The header breadcrumb: the last path the user actually interacted with — a directory
     // they toggled (open OR closed; see [toggle]), or the parent directory of a file they
     // opened (see [openFile]). Unlike the old drill-down, "current location" is no longer a
@@ -1117,7 +1119,13 @@ private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generato
         }
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { leave(if (file == null) onClose else { { file = null } }) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        leaving?.let { go ->
+            dev.fonebrew.ui.develop.AskSheet(
+                "Leave without committing?", "What you changed in this file is lost.",
+                "Leave it", { leaving = null; unsaved = false; go() }, { leaving = null }, safeFirst = true,
+            )
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Row(
@@ -1139,7 +1147,7 @@ private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generato
                             maxLines = 1,
                         )
                     }
-                    HylePill("Close", onClose, tone = HylePillTone.TEXT)
+                    HylePill("Close", { leave(onClose) }, tone = HylePillTone.TEXT)
                 }
                 HorizontalDivider()
                 // Up removed: chevron collapse on each row is the visible replacement affordance
@@ -1147,29 +1155,23 @@ private fun GitBrowser(host: GitHost, token: String, browse: GitBrowse, generato
                 // chevron does what "Up" used to (steps back out of that directory) without
                 // discarding the rest of the tree the old single-pane drill-down had to.
                 if (file != null) {
-                    HylePill("Back", { file = null }, tone = HylePillTone.TEXT)
+                    HylePill("Back", { leave { file = null } }, tone = HylePillTone.TEXT)
                 }
                 if (status.isNotBlank()) {
                     Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val f = file
                 if (f != null) {
-                    val editTransport = remember { dev.fonebrew.data.GitEdit(dev.fonebrew.data.GitTransport()) }
                     CodeLensScreen(
                         code = f.second,
                         fileName = f.first.substringAfterLast('/'),
                         filePath = f.first,
-                        explain = { lines, ext -> generator?.let { g -> CodeLens.explain(lines, ext, g) } },
-                        watched = watched,
+                        explain = generator?.let { g -> { lines, ext -> CodeLens.explain(lines, ext, g) } },
+                        onUnsaved = { unsaved = it },
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         onCommit = { newText, message ->
-                            runCatching {
-                                val st = editTransport.open(host, token, f.first).getOrThrow()
-                                val id = editTransport.commit(host, token, st, newText, message).getOrThrow()
-                                // Reflect the committed text locally so the lens shows the new state.
-                                file = f.first to newText
-                                id
-                            }
+                            // On success the lens shows what is there now.
+                            commit.commit(host, token, f.first, f.second, newText, message).onSuccess { file = f.first to newText }
                         },
                     )
                 } else {
@@ -1696,7 +1698,7 @@ private fun ProviderForm(
     var name by remember(editing) { mutableStateOf(editing?.displayName ?: "") }
     var baseUrl by remember(editing) { mutableStateOf(editing?.baseUrl ?: "") }
     var model by remember(editing) { mutableStateOf(editing?.model ?: "") }
-    var contextWindow by remember(editing) { mutableStateOf((editing?.contextWindow ?: 8192).toString()) }
+    var contextWindow by remember(editing) { mutableStateOf(editing?.contextWindow?.toString().orEmpty()) }
     var supportsVision by remember(editing) { mutableStateOf(editing?.supportsVision ?: true) }
     var apiKey by remember(editing) { mutableStateOf("") }
     var details by remember(editing) { mutableStateOf(false) }
@@ -1710,7 +1712,7 @@ private fun ProviderForm(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsChoice(null, KnownProvider.entries.map { it to it.label }, known) { pick ->
             if (pick != known && pick != null) {
-                known = pick; kind = pick.kind; baseUrl = pick.baseUrl; offered = null; trouble = null; model = ""
+                known = pick; kind = pick.kind; baseUrl = pick.baseUrl; offered = null; trouble = null; model = ""; contextWindow = ""
                 if (name.isBlank() || KnownProvider.entries.any { it.label == name }) name = if (pick == KnownProvider.OTHER) "" else pick.label
             }
         }
@@ -1753,7 +1755,7 @@ private fun ProviderForm(
             }
             DesktopHyleField(
                 contextWindow, { contextWindow = it.filter(Char::isDigit) },
-                label = "How much it can hold at once, in tokens",
+                label = "How much it can hold at once, in tokens", placeholder = who.contextWindow.toString(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1765,9 +1767,9 @@ private fun ProviderForm(
                 onClick = {
                     onSave(
                         editing?.id, name.ifBlank { model }, kind, baseUrl, model,
-                        contextWindow.toIntOrNull() ?: 8192, supportsVision, apiKey.trim(),
+                        contextWindow.toIntOrNull()?.takeIf { it > 0 } ?: who.contextWindow, supportsVision, apiKey.trim(),
                     )
-                    known = null; name = ""; model = ""; apiKey = ""; contextWindow = "8192"; supportsVision = true; offered = null
+                    known = null; name = ""; model = ""; apiKey = ""; contextWindow = ""; supportsVision = true; offered = null
                 },
                 enabled = model.isNotBlank() && usable && (apiKey.isNotBlank() || keyOptional),
             )
@@ -1783,7 +1785,7 @@ private fun ProviderForm(
             // A few hundred names is normal for some providers; the rest are one more letter away.
             shown.take(40).forEach { m ->
                 dev.fonebrew.ui.chat.SheetRow(m.name, null, m.id.takeIf { it != m.name }, onClick = {
-                    model = m.id; m.contextWindow?.let { contextWindow = it.toString() }; choosing = false
+                    model = m.id; contextWindow = m.contextWindow?.toString().orEmpty(); choosing = false
                 })
             }
             if (shown.size > 40) SettingsNote("${shown.size - 40} more. Type to narrow it down.", Modifier.padding(horizontal = 24.dp))

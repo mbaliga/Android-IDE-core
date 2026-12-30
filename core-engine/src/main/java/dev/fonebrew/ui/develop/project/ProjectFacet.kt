@@ -152,7 +152,7 @@ private fun rememberSaveToFile(c: ProjectController): (ProjectRecord) -> Unit {
     val projects by c.projects.collectAsState()
     var which by rememberSaveable { mutableStateOf<String?>(null) }
     val place = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        projects.firstOrNull { it.id == which }?.let { p -> if (uri != null) c.saveToFile(p) { files.openOutputStream(uri, "wt") } }
+        projects.firstOrNull { it.id == which }?.let { p -> if (uri != null) c.saveToFile(p, { runCatching { android.provider.DocumentsContract.deleteDocument(files, uri) } }) { files.openOutputStream(uri, "wt") } }
         which = null
     }
     return { p -> which = p.id; place.launch("${dev.fonebrew.domain.project.ProjectZip.folderName(p.name)} ${java.time.LocalDate.now()}.zip") }

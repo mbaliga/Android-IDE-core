@@ -400,7 +400,7 @@ private fun Coverflow(count: Int, card: @Composable (Int) -> Unit) {
             state = state,
             contentPadding = PaddingValues(horizontal = CoverflowPeek),
             pageSpacing = 16.dp,
-            modifier = Modifier.fillMaxWidth().height(CoverflowHeight),
+            modifier = Modifier.fillMaxWidth().height(CoverflowHeight * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 2f)),
         ) { page ->
             val offset = ((state.currentPage - page) + state.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
             Box(
@@ -626,6 +626,11 @@ private fun DownloadAction(
 
 @Composable
 private fun LocalRow(name: String, size: Long, modifier: Modifier = Modifier, onDelete: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    if (asking) dev.fonebrew.ui.develop.AskSheet(
+        "Delete $name?", "Its %.1f GB leave this phone. To have it again it has to be downloaded or brought in again. Your chats stay.".format(size / 1_000_000_000.0),
+        "Delete it", { asking = false; onDelete() }, { asking = false }, safeFirst = true,
+    )
     HylePanel(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -640,7 +645,7 @@ private fun LocalRow(name: String, size: Long, modifier: Modifier = Modifier, on
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            HylePill("Delete", onDelete, tone = HylePillTone.TEXT)
+            HylePill("Delete", { asking = true }, tone = HylePillTone.TEXT)
         }
     }
 }

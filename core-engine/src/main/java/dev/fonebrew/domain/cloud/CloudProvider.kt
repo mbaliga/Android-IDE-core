@@ -26,7 +26,12 @@ data class CloudProvider(
      *  (`SettingsRoom.kt` `ProviderForm`), so vision support can't be inferred from
      *  a catalog. Default on for cloud; the owner unchecks it for a blind model. */
     val supportsVision: Boolean = true,
-)
+) {
+    companion object {
+        /** What a server is taken to read at once when neither it nor the owner says. */
+        const val SMALL_WINDOW = 8192
+    }
+}
 
 /** Which way the length and the free choices of an answer are asked for: the one word most servers know, OpenAI's own, or not at all. */
 enum class AskingStyle {

@@ -62,6 +62,10 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
         save(next); state.value = next
     }
 
+    /** Half a clone that the app was closed in the middle of. Ask before any clone starts. */
+    fun leftovers(): List<File> = File(root, "trees").listFiles().orEmpty().filter { it.isDirectory && CLONING in it.name }
+    fun clear(leftovers: List<File>) = leftovers.forEach(::deleteTree)
+
     fun find(id: String): ProjectRecord? = state.value.firstOrNull { it.id == id }
 
     /** [whole] is false when something in it couldn't be read, so a project may be missing. */
@@ -123,6 +127,9 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
     companion object {
         /** How much of a project's id its folder's name ends with. */
         private const val MARK = 6
+
+        /** In the name of the folder a clone is written into until all of it is there. */
+        private const val CLONING = ".fonebrew-clone-"
 
         /** An address is kept in the open, so it can't carry a password. */
         fun checkAddress(url: String?) = require(url == null || !url.contains('@') || url.startsWith("ssh://") || url.substringAfter("://").substringBefore('/').let { !it.contains('@') }) {

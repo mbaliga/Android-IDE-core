@@ -116,6 +116,9 @@ class BuildsRepo(
      */
     fun findApkUrl(build: Build): String? = build.downloadUrl.takeIf { it.isNotBlank() }
 
+    /** What fetching [url] needs, as [BuildsApi.download] has it. */
+    fun headersFor(host: GitHost, url: String): Map<String, String> = BuildsApi.download(host, url, tokenProvider(host.id).orEmpty()).headers
+
     /** Revalidate the exact Actions run and keep verified bytes in internal app storage. */
     suspend fun retrieveArtifact(
         context: Context,

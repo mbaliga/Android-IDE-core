@@ -64,6 +64,9 @@ import dev.fonebrew.domain.tree.Nodes
 import dev.fonebrew.domain.tree.PathView
 import dev.fonebrew.domain.tree.Sources
 import dev.fonebrew.domain.tree.TreeOutline
+import dev.fonebrew.domain.tree.Voices
+import dev.fonebrew.domain.tree.forModel
+import dev.fonebrew.domain.text.Thinking
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -792,14 +795,21 @@ class ChatViewModel(
     private suspend fun billOf(spec: ModelSpec, engine: InferenceEngine, asked: String, said: String, free: Boolean = onFree()): CloudBill? {
         if (spec.isOnDevice) return null
         val told = (engine as? dev.fonebrew.inference.cloud.CloudEngine)?.lastUsage?.takeIf { it.totalTokens > 0 }
-        val usage = told ?: said.takeIf { it.isNotEmpty() }?.let {
+        val guessed = said.takeIf { it.isNotEmpty() }?.let {
             runCatching { dev.fonebrew.domain.cost.UsageReport(engine.countTokens(asked).toLong(), engine.countTokens(it).toLong()) }.getOrNull()
-        } ?: return null
+        }
+        // Some say a number at the start and the real one at the end, so one that was stopped has far too little.
+        val early = told != null && guessed != null && told.outputTokens < guessed.outputTokens / 2
+        val usage = when {
+            told == null -> guessed ?: return null
+            early -> told.copy(outputTokens = guessed!!.outputTokens)
+            else -> told
+        }
         spec.providerId?.let { freeTierUsage.record(it, usage.inputTokens.toLong(), usage.outputTokens.toLong()) }
         // On a free allowance no money changes hands, whatever the price list says the model costs.
         val price = if (free) dev.fonebrew.domain.cost.UsagePricing.FREE else pricingStore.book.value.priceFor(engine.tokenizerId)
         val till = pricingStore.till(activeLeafId.value?.let { rootIdFor(it) } ?: "chat")
-        return CloudBill(usage, till.take(usage, price), price.millionthsFor(usage), estimated = told == null)
+        return CloudBill(usage, till.take(usage, price), price.millionthsFor(usage), estimated = told == null || early)
     }
 
     /** One line in the usage record for something other than the plain turn, such as one voice of several. Never fails the turn. */
@@ -1026,11 +1036,11 @@ class ChatViewModel(
 
     private suspend fun summarizeActivePath(leafId: String? = activeLeafId.value): String {
         val leaf = leafId ?: return "(no conversation yet)"
-        val path = repository.tree().pathToRoot(leaf)
+        val path = withVoices(repository.tree().pathToRoot(leaf))
         val transcript = path.filter { it.role != Role.SYSTEM && it.content.isNotBlank() }
             .joinToString("\n") {
                 val who = if (it.role == Role.USER) "User" else "Assistant"
-                "$who: ${it.content.take(800)}"
+                "$who: ${it.forModel().take(800)}"
             }
         if (transcript.isBlank()) return "(no conversation yet)"
         val spec = activeModelId.value?.let { registry.byId(it) }
@@ -1048,7 +1058,7 @@ class ChatViewModel(
                     MessageNode("sum-usr", "sum-sys", Role.USER, asked, createdAt = now + 1),
                 )
                 engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
-                sb.toString().trim().takeIf { it.isNotEmpty() }?.let { return it }
+                Thinking.answer(sb.toString()).trim().takeIf { it.isNotEmpty() }?.let { return it }
             } catch (stopped: CancellationException) {
                 throw stopped // Then nothing starts from it, so it isn't filled in either.
             } catch (_: Throwable) {
@@ -1195,7 +1205,9 @@ class ChatViewModel(
         viewModelScope.launch {
             val bytes = withContext(Dispatchers.IO) { runCatching { File(path).readBytes() }.getOrNull() }
             attachmentStore.delete(path) // the downscaled copy is the one we keep
+            val before = _pendingAttachments.value.size
             bytes?.let { addPendingAttachmentFromBytes(it) }
+            if (_pendingAttachments.value.size == before) transient.value = transient.value.copy(error = "That photo couldn't be read. Take it again.")
         }
     }
 
@@ -1231,7 +1243,12 @@ class ChatViewModel(
      *  token cost across providers regardless of source resolution. Decode+scale is real CPU
      *  work on a full-res photo, so this always runs off the main thread (caller is on IO). */
     private fun downscaleAndStore(bytes: ByteArray): String? = runCatching {
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        // A photo of a modern camera takes hundreds of megabytes at full size, for a picture that is made smaller right after.
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+        var skip = 1
+        while (maxOf(size.outWidth, size.outHeight) / (skip * 2) >= ATTACHMENT_MAX_EDGE) skip *= 2
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = skip }) ?: return null
         val original = dev.fonebrew.data.docs.Upright.of(decoded, dev.fonebrew.data.docs.Upright.turn(bytes.inputStream()))
         val longestEdge = maxOf(original.width, original.height)
         val scaled = if (longestEdge > ATTACHMENT_MAX_EDGE) {
@@ -1385,7 +1402,7 @@ class ChatViewModel(
             val tree = repository.tree()
             val leaf = tree.descendToLeaf(at) ?: return@launch
             // The newest branch may not be the one that holds the words this was found by.
-            moveLeaf(if (words.isBlank()) leaf else tree.leafSaying(rootId, leaf) { dev.fonebrew.ui.search.InChatFindPresenter.find(listOf("" to it.content), words, dev.fonebrew.ui.search.InChatFindPresenter.FindOptions()).hits.isNotEmpty() })
+            moveLeaf(if (words.isBlank()) Voices.leafFor(tree, leaf) else tree.leafSaying(rootId, leaf) { dev.fonebrew.ui.search.InChatFindPresenter.find(listOf("" to it.content), words, dev.fonebrew.ui.search.InChatFindPresenter.FindOptions()).hits.isNotEmpty() })
             recomputeStatusAsync()
         }
     }
@@ -2000,7 +2017,7 @@ class ChatViewModel(
                             parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(),
                             now = System.currentTimeMillis(), modelId = voice.spec.id,
                             metadata = buildMap {
-                                put("council", userNode.id)
+                                put(Voices.KEY, userNode.id)
                                 put("agent", voice.label)
                                 if (stopRequested) put("stopped", "true") else cut?.let { putAll(CutShort.brokeOff(it)) }
                                 putAll(grounded.metadata)
@@ -2020,7 +2037,7 @@ class ChatViewModel(
                         val kept = if (sb.isBlank()) null else runCatching {
                             Nodes.child(
                                 parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(), now = System.currentTimeMillis(), modelId = voice.spec.id,
-                                metadata = mapOf("council" to userNode.id, "agent" to voice.label) + CutShort.brokeOff(why) + given + bill?.metadata.orEmpty(),
+                                metadata = mapOf(Voices.KEY to userNode.id, "agent" to voice.label) + CutShort.brokeOff(why) + given + bill?.metadata.orEmpty(),
                             ).also { repository.insert(it) }
                         }.getOrNull()
                         recordBill(voice.spec, bill, basePath.firstOrNull()?.id, kept?.id ?: java.util.UUID.randomUUID().toString(), startedAt, voice.label, broke = true)
@@ -2442,8 +2459,8 @@ class ChatViewModel(
                 val sb = StringBuilder()
                 engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
                 recordBill(spec, billOf(spec, engine, msgs.joinToString("\n") { it.content }, sb.toString()), activeLeafId.value?.let { rootIdFor(it) }, java.util.UUID.randomUUID().toString(), now)
-                if (sb.isBlank()) throw IllegalStateException(NO_ANSWER)
-                transient.value = transient.value.copy(rewriting = false, promptSuggestion = sb.toString().trim())
+                val said = Thinking.answer(sb.toString()).trim().ifEmpty { throw IllegalStateException(NO_ANSWER) }
+                transient.value = transient.value.copy(rewriting = false, promptSuggestion = said)
             } catch (e: Throwable) {
                 transient.value = transient.value.copy(rewriting = false, error = Trouble.of(e, "The message couldn't be reworded. Try again."))
             }
@@ -2540,7 +2557,7 @@ class ChatViewModel(
                     engine.generate(msgs, SamplingParams()).collect { sb.append(it.text) }
                 }
                 recordBill(spec, billOf(spec, engine, msgs.joinToString("\n") { it.content }, sb.toString()), rootIdFor(branchNodeId), java.util.UUID.randomUUID().toString(), now)
-                val idx = dev.fonebrew.domain.thread.DelegationPrompts.parseChoice(sb.toString(), compare.alternatives.size)
+                val idx = dev.fonebrew.domain.thread.DelegationPrompts.parseChoice(Thinking.answer(sb.toString()), compare.alternatives.size)
                 if (idx == null) {
                     transient.value = transient.value.copy(genPhase = GenPhase.IDLE, error = "The model didn't say clearly which one it picks. Choose one yourself, or try again.")
                     return@launch
@@ -2772,17 +2789,30 @@ class ChatViewModel(
     private val _compactionFailure = MutableStateFlow<List<dev.fonebrew.domain.curation.F3Violation>?>(null)
     val compactionFailure: StateFlow<List<dev.fonebrew.domain.curation.F3Violation>?> = _compactionFailure.asStateFlow()
 
+    /** How many of the messages to shorten are done, and of how many. Null when nothing is being shortened. */
+    private val _compactionDone = MutableStateFlow<Pair<Int, Int>?>(null)
+    val compactionDone: StateFlow<Pair<Int, Int>?> = _compactionDone.asStateFlow()
+    private var compactionJob: Job? = null
+
+    /** Ends a shortening that is under way. Nothing is kept of it, and the chat is as it was. */
+    fun stopCompaction() { compactionJob?.cancel() }
+
+    /** The last messages of the chat as it is open now stay word for word, wherever the shortening starts. */
+    private suspend fun newestIds(): Set<String> =
+        activeLeafId.value?.let { dev.fonebrew.domain.curation.CompactionContract.newestOf(withVoices(repository.path(it))) }.orEmpty()
+
     fun openCompactionPreview(anchorMsgId: String? = activeLeafId.value) {
         val anchor = anchorMsgId ?: return
         compactionAnchorId = anchor
         viewModelScope.launch {
-            val messages = repository.path(anchor)
+            val messages = withVoices(repository.path(anchor))
             _compactionPreview.value = dev.fonebrew.domain.curation.CompactionPreviewPresenter.build(
                 messages = messages,
                 directives = curationStore.directives.first().associateBy { it.msgId },
                 verdicts = curationStore.verdicts.first().associateBy { it.msgId },
                 bookmarkedIds = curationStore.bookmarks.first().mapTo(mutableSetOf()) { it.ref.msgId },
                 versionSpineIds = versionSpineIds(),
+                newestIds = newestIds(),
             )
         }
     }
@@ -2818,12 +2848,15 @@ class ChatViewModel(
         val anchor = anchorMsgId ?: return
         val spec = activeModelId.value?.let { registry.byId(it) } ?: return
         val engine = engines.engineFor(spec) ?: return
-        viewModelScope.launch {
+        val toDo = _compactionPreview.value.orEmpty().count { it.fate != dev.fonebrew.domain.curation.MessageFate.KEPT_VERBATIM && it.fate != dev.fonebrew.domain.curation.MessageFate.DROPPED }
+        _compactionRunning.value = true
+        compactionJob = viewModelScope.launch {
             if (limitReached(spec)) { sayLimitReached(); return@launch }
-            _compactionRunning.value = true
+            _compactionDone.value = if (toDo > 0) 0 to toDo else null
+            startGenerationService()
             try {
                 val rootId = rootIdFor(anchor) ?: return@launch
-                val messages = repository.path(anchor)
+                val messages = withVoices(repository.path(anchor))
                 val now = System.currentTimeMillis()
                 engine.loadModel(spec.modelPath ?: "(dev)", spec.contextWindow)
                 val result = dev.fonebrew.domain.curation.CompactionEngine.run(
@@ -2835,8 +2868,10 @@ class ChatViewModel(
                     agent = dev.fonebrew.inference.EngineCompactionAgent(engine) { asked, said ->
                         recordBill(spec, billOf(spec, engine, asked, said), rootId, java.util.UUID.randomUUID().toString(), now)
                         if (limitReached(spec)) error("This chat has used what you allowed it, so shortening stopped and nothing was changed.")
+                        _compactionDone.value = _compactionDone.value?.let { (n, of) -> n + 1 to of }
                     },
                     now = now,
+                    newestIds = newestIds(),
                 )
                 when (result) {
                     is dev.fonebrew.domain.curation.CompactionRunResult.Failure -> {
@@ -2866,12 +2901,14 @@ class ChatViewModel(
                         recomputeStatusAsync(spec)
                     }
                 }
+            } catch (stopped: CancellationException) {
+                throw stopped
             } catch (t: Throwable) {
                 transient.value = transient.value.copy(error = Trouble.of(t, "The chat couldn't be shortened, and nothing was changed. Try again."))
             } finally {
-                _compactionRunning.value = false
+                stopGenerationService()
             }
-        }
+        }.also { it.invokeOnCompletion { _compactionRunning.value = false; _compactionDone.value = null } }
     }
 
     /**
@@ -2883,7 +2920,8 @@ class ChatViewModel(
      * boundary must never block sending a turn, it just means this turn resends more context than
      * strictly necessary.
      */
-    private suspend fun effectivePromptPath(fullPath: List<MessageNode>): List<MessageNode> {
+    private suspend fun effectivePromptPath(onPath: List<MessageNode>): List<MessageNode> {
+        val fullPath = withVoices(onPath)
         val rootId = fullPath.firstOrNull()?.id ?: return fullPath
         val markers = runCatching { threadMarkerStore.forRoot(rootId) }.getOrDefault(emptyList())
         val pathIds = fullPath.map { it.id }
@@ -2900,6 +2938,10 @@ class ChatViewModel(
         val receipt = loadReceipt(objectId) ?: return fullPath
         return dev.fonebrew.domain.curation.CompactionBoundary.effectivePath(fullPath, boundaryAnchorId, receipt.entries)
     }
+
+    /** [path] with what several voices said along the way, which lies beside it and not on it. */
+    private suspend fun withVoices(path: List<MessageNode>): List<MessageNode> =
+        if (!Voices.mayBeIn(path)) path else repository.tree().let { t -> Voices.into(path, t::childrenOf) }
 
     /** A changed set of documents travels on the message that first uses it, so a branch, an export
      *  and a reopened chat all know which documents a turn had. */

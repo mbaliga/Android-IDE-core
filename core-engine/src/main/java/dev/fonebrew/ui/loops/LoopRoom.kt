@@ -258,14 +258,10 @@ fun LoopRoom(
     fun pushLoops() {
         syncNote = "Sending"
         scope.launch {
-            container.operationWorker.enqueue("loop.push", "")
-            container.operationWorker.drainOnce()
-            val q = container.operationQueueStore.queue.value
-            syncNote = when {
-                q.hasFailures -> "Couldn't send. ${q.pending().lastOrNull()?.lastError.orEmpty()}".trim()
-                q.pending().isNotEmpty() -> "Waiting to send when you're online"
-                else -> "Sent to your Git host"
-            }
+            container.loopSyncRepo.push().fold(
+                { n -> syncNote = if (n == 0) "Your Git host already has them all" else if (n == 1) "Sent 1 loop to your Git host" else "Sent $n loops to your Git host" },
+                { syncNote = dev.fonebrew.domain.net.Trouble.of(it, "Your loops couldn't be sent. Try again.") },
+            )
         }
     }
 

@@ -89,16 +89,16 @@ class ProviderStore(context: Context) {
         val out = ArrayList<CloudProvider>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            out += CloudProvider(
+            out += dev.fonebrew.domain.cloud.KnownProvider.withWindow(CloudProvider(
                 id = o.getString("id"),
                 displayName = o.getString("displayName"),
                 kind = runCatching { ProviderKind.valueOf(o.getString("kind")) }
                     .getOrDefault(ProviderKind.OPENAI_COMPATIBLE),
                 baseUrl = o.getString("baseUrl"),
                 model = o.getString("model"),
-                contextWindow = o.optInt("contextWindow", 8192),
+                contextWindow = o.optInt("contextWindow", CloudProvider.SMALL_WINDOW),
                 supportsVision = o.optBoolean("supportsVision", true),
-            )
+            ))
         }
         return out.sortedBy { it.displayName.lowercase() }
     }

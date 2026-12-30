@@ -124,14 +124,7 @@ class RunSessionDriver(
         approveTrust = { verdict -> verdict is Trust.Vetted },
     )
 
-    private fun identityFor(alias: String): Identity {
-        val ref = remoteHostStore.hostSecret(alias)
-        return when {
-            ref == null -> Identity.Agent
-            ref.isKey -> Identity.PublicKey(ref.id)
-            else -> Identity.Password(ref.id)
-        }
-    }
+    private fun identityFor(alias: String): Identity = remoteHostStore.identityOf(alias)
 
     private fun ciProviderFor(target: RunTarget.Ci): CiActionsExecutionProvider? {
         val token = gitHostStore.token(target.host.id) ?: return null

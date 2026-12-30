@@ -40,8 +40,13 @@ class RunChanges(
 
     fun wrote(path: String, old: String?, new: String?) {
         if (path !in _asFound) _asFound[path] = old
-        _now[path] = new; _uncommitted += path; lastTestPassed = null
+        _now[path] = new; waiting(path); lastTestPassed = null
         saved(this)
+    }
+
+    /** A file the run made and took away again was never there as far as a commit goes, and asking for it would stop the commit. */
+    private fun waiting(path: String) {
+        if (_asFound[path] == null && _now[path] == null && _commits.isEmpty()) _uncommitted -= path else _uncommitted += path
     }
 
     /**
@@ -53,7 +58,7 @@ class RunChanges(
         for (c in found.changes) {
             if (c.path !in _asFound) _asFound[c.path] = c.old
             _now[c.path] = c.new
-            if (mine) _uncommitted += c.path
+            if (mine) waiting(c.path)
         }
         _unseen += found.unseen
         if (mine) lastTestPassed = null
@@ -67,6 +72,9 @@ class RunChanges(
     fun broughtIn() { pulled = true; saved(this) }
 
     fun tested(passed: Boolean) { lastTestPassed = passed; saved(this) }
+
+    /** What was waiting turned out to be nothing. */
+    fun nothingLeft() { _uncommitted.clear(); saved(this) }
 
     fun committed(id: String) { _commits += id; _uncommitted.clear(); saved(this) }
 

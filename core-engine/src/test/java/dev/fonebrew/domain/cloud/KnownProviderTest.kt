@@ -39,6 +39,13 @@ class KnownProviderTest {
         assertEquals(listOf(OfferedModel("chatty", "Chatty", 1000)), google)
     }
 
+    @Test fun `a provider that didn't say how much it reads isn't taken for a small one`() {
+        assertEquals(200_000, KnownProvider.withWindow(saved(ProviderKind.ANTHROPIC, "https://api.anthropic.com")).contextWindow)
+        assertEquals("a number somebody chose stays", 32_000, KnownProvider.withWindow(saved(ProviderKind.ANTHROPIC, "https://api.anthropic.com").copy(contextWindow = 32_000)).contextWindow)
+        assertEquals(8192, KnownProvider.withWindow(saved(ProviderKind.OPENAI_COMPATIBLE, "http://192.168.1.4:11434/v1")).contextWindow)
+        assertEquals(1000, ModelList.read(ProviderKind.ANTHROPIC, """{"data":[{"id":"a","display_name":"A","max_input_tokens":1000}]}""").single().contextWindow)
+    }
+
     @Test fun `something that is not a list says so`() {
         assertThrows(IllegalStateException::class.java) { ModelList.read(ProviderKind.ANTHROPIC, """{"error":{}}""") }
     }

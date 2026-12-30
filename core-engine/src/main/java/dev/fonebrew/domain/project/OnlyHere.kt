@@ -19,8 +19,9 @@ object OnlyHere {
             "Some changes aren't committed.".takeIf { !s.isClean },
             when (val n = s.newFiles) { 0 -> null; 1 -> "1 new file was never committed."; else -> "$n new files were never committed." },
         )
-        return (open + if (open.isEmpty()) "What you pushed is still at your Git host. Other branches, and files Git leaves out, may be only here."
-            else "All that is only here. What you pushed is still at your Git host.").joinToString(" ")
+        // Only the branch that is open was looked at.
+        return (open + (if (open.isEmpty()) "" else "All that is only here. ") + "What you pushed is still at your Git host. Other branches, and files Git leaves out, may be only here.")
+            .joinToString(" ").replace("  ", " ").trim()
     }
 
     /** The same at the top of an open project, in a few words; null with nothing to say. */

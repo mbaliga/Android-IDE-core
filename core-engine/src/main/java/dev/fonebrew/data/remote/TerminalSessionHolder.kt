@@ -234,14 +234,7 @@ class TerminalSessionHolder(
 
     // Same identity resolution as DevicesFacet: a pinned key/password secret if present, else
     // the ssh-agent - the host's trust decision belongs to the Remote screen, not this action.
-    private fun identityFor(h: RemoteHost): Identity {
-        val ref = hostStore.hostSecret(h.alias)
-        return when {
-            ref == null -> Identity.Agent
-            ref.isKey -> Identity.PublicKey(ref.id)
-            else -> Identity.Password(ref.id)
-        }
-    }
+    private fun identityFor(h: RemoteHost): Identity = hostStore.identityOf(h.alias)
 
     /** Records a launch failure for the screens, then lets the manager report it in the transcript. */
     private fun reporting(launcher: SessionLauncher, fallback: String) = SessionLauncher { size, io ->

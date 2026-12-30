@@ -201,7 +201,7 @@ internal fun BuildsFacet() {
                         p == null -> WireButton("Install") {
                             prog = 0f
                             scope.launch {
-                                container.apkInstaller.downloadAndInstall(url, build.name) { pr ->
+                                container.apkInstaller.downloadAndInstall(url, build.name, container.buildsRepo.headersFor(host, url), build.id) { pr ->
                                     prog = if (pr.error != null) -1f else if (pr.done) null else pr.fraction
                                 }
                             }
@@ -310,14 +310,7 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
     var espIp by remember { mutableStateOf("") }
     var espBin by remember { mutableStateOf("") }
 
-    fun identityFor(host: dev.fonebrew.domain.remote.RemoteHost): dev.fonebrew.domain.remote.Identity {
-        val ref = store.hostSecret(host.alias)
-        return when {
-            ref == null -> dev.fonebrew.domain.remote.Identity.Agent
-            ref.isKey -> dev.fonebrew.domain.remote.Identity.PublicKey(ref.id)
-            else -> dev.fonebrew.domain.remote.Identity.Password(ref.id)
-        }
-    }
+    fun identityFor(host: dev.fonebrew.domain.remote.RemoteHost) = store.identityOf(host.alias)
     fun runRecipe(recipe: dev.fonebrew.domain.remote.ExecRequest, parse: ((String, Int) -> String)?) {
         val host = hosts.firstOrNull { it.alias == selected } ?: return
         running = true; outputBuf.setLength(0); output = ""; summary = null

@@ -24,6 +24,8 @@ class ProviderUsageTest {
     @Test fun `gemini usageMetadata`() {
         val json = """{"usageMetadata":{"promptTokenCount":500,"candidatesTokenCount":120,"totalTokenCount":620}}"""
         assertEquals(UsageReport(500, 120), ProviderUsage.fromGemini(json))
+        assertEquals("what it thought first is paid for too", UsageReport(500, 1020), ProviderUsage.fromGemini("""{"usageMetadata":{"promptTokenCount":500,"candidatesTokenCount":120,"thoughtsTokenCount":900}}"""))
+        assertEquals(UsageReport(500, 900), ProviderUsage.fromGemini("""{"usageMetadata":{"promptTokenCount":500,"thoughtsTokenCount":900}}"""))
     }
 
     @Test fun `no usage present returns null`() {

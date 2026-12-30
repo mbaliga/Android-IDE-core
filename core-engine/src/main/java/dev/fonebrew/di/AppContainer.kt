@@ -29,6 +29,7 @@ import dev.fonebrew.inference.echoDevSpecs
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Manual, constructor-based dependency wiring — deliberately no annotation-
@@ -485,7 +486,7 @@ class AppContainer(context: Context) {
 
     /** Projects: Git working trees in app-private storage (not shared storage; see ProjectWorkspace). */
     val projectRegistry: dev.fonebrew.data.project.ProjectRegistry by lazy {
-        dev.fonebrew.data.project.ProjectRegistry(java.io.File(context.applicationContext.filesDir, "projects"))
+        dev.fonebrew.data.project.ProjectRegistry(java.io.File(context.applicationContext.filesDir, "projects")).also { r -> r.leftovers().takeIf { it.isNotEmpty() }?.let { old -> workScope.launch(kotlinx.coroutines.Dispatchers.IO) { r.clear(old) } } }
     }
     private val draftsDir = java.io.File(context.applicationContext.filesDir, "projects/drafts")
     /** Crash journal for a project's unsaved editor buffers; lives beside, never inside, the working trees. */
@@ -501,6 +502,7 @@ class AppContainer(context: Context) {
             dev.fonebrew.data.project.ProjectPlaceStore(java.io.File(context.applicationContext.filesDir, "projects/place.json")),
             filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id); projectSuggestions.forget(p) },
             agentOn = { id -> projectAgentWork.worksOn(id) },
+            hold = { on -> if (on) dev.fonebrew.service.GenerationService.start(context, "project") else dev.fonebrew.service.GenerationService.stop(context, "project") },
         )
     }
     /** What a person may do by hand to a project's files. Its trash is beside the working trees, where no search or commit sees it. */
@@ -515,6 +517,11 @@ class AppContainer(context: Context) {
     val projectGit: dev.fonebrew.domain.project.ProjectGit by lazy { dev.fonebrew.domain.project.ProjectGit(gitClient) }
     fun projectWorkspace(p: dev.fonebrew.data.project.ProjectRecord): dev.fonebrew.domain.project.ProjectWorkspace =
         dev.fonebrew.data.project.PrivateProjectWorkspace(p.id, projectRegistry.directoryOf(p))
+    /** Commits a file changed by hand in the Git host browser. */
+    val gitFileCommit: dev.fonebrew.data.GitFileCommit by lazy {
+        val publisher = dev.fonebrew.data.AgentPublisher(gitTransport, mirrors = gitMirrors)
+        dev.fonebrew.data.GitFileCommit({ h, t -> dev.fonebrew.data.agentRepoFor(gitTransport, gitMirrors, h, t) }, publisher::commitTo)
+    }
     val buildsRepo: BuildsRepo = BuildsRepo(gitTransport, gitHostStore)
     /** Push/pull loop .bpmn files to the user's Git host (P6 made real). */
     val loopSyncRepo: dev.fonebrew.data.LoopSyncRepo by lazy { dev.fonebrew.data.LoopSyncRepo(gitMirrors, gitHostStore, loopStore) { loopCommandYes.forget(it) } }

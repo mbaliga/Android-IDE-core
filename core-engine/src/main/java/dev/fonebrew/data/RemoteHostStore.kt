@@ -2,6 +2,7 @@ package dev.fonebrew.data
 
 import android.content.Context
 import dev.fonebrew.domain.remote.HostKey
+import dev.fonebrew.domain.remote.Identity
 import dev.fonebrew.domain.remote.KnownHosts
 import dev.fonebrew.domain.remote.RemoteHost
 import dev.fonebrew.security.KeystoreSecret
@@ -40,22 +41,32 @@ class RemoteHostStore(context: Context) {
     }
 
     fun remove(alias: String) {
-        hostSecret(alias)?.let { removeSecret(it.id) }
-        prefs.edit().remove(hostSecKey(alias)).apply()
+        hostSecret(alias)?.let { removeSecret(it.id); it.passphraseId?.let(::removeSecret) }
+        prefs.edit().remove(hostSecKey(alias)).remove(hostPassKey(alias)).apply()
         val list = _hosts.value.filter { it.alias != alias }
         persistHosts(list)
         _hosts.value = list
     }
 
     /** A host's auth reference: the encrypted-secret id + whether it's a key (vs password). */
-    data class SecretRef(val id: String, val isKey: Boolean)
+    data class SecretRef(val id: String, val isKey: Boolean, /** What opens the key, when it is locked. */ val passphraseId: String? = null)
+
+    /** How to sign in to [alias] with what is saved for it. */
+    fun identityOf(alias: String): Identity = hostSecret(alias).let { ref ->
+        when {
+            ref == null -> Identity.Agent
+            ref.isKey -> Identity.PublicKey(ref.id, ref.passphraseId)
+            else -> Identity.Password(ref.id)
+        }
+    }
 
     /** Save a host's secret (PEM key or password), encrypted, and index it by alias. */
-    fun setHostSecret(alias: String, plaintext: String, isKey: Boolean) {
-        val previous = hostSecret(alias)?.id
+    fun setHostSecret(alias: String, plaintext: String, isKey: Boolean, passphrase: String = "") {
+        val previous = hostSecret(alias)
         val id = putSecret(plaintext)
-        prefs.edit().putString(hostSecKey(alias), "${if (isKey) "key" else "pwd"}:$id").apply()
-        if (previous != null && previous != id) removeSecret(previous)
+        val pass = passphrase.takeIf { isKey && it.isNotEmpty() }?.let(::putSecret)
+        prefs.edit().putString(hostSecKey(alias), "${if (isKey) "key" else "pwd"}:$id").putString(hostPassKey(alias), pass).apply()
+        previous?.let { removeSecret(it.id); it.passphraseId?.let(::removeSecret) }
     }
 
     /** The host's saved auth reference, or null (→ agent/none). */
@@ -64,10 +75,11 @@ class RemoteHostStore(context: Context) {
         val kind = raw.substringBefore(":")
         val id = raw.substringAfter(":", "")
         if (id.isEmpty()) return null
-        return SecretRef(id, kind == "key")
+        return SecretRef(id, kind == "key", prefs.getString(hostPassKey(alias), null))
     }
 
     private fun hostSecKey(alias: String) = "hostsec_$alias"
+    private fun hostPassKey(alias: String) = "hostpass_$alias"
 
     // ---- trust (known hosts) ----
 

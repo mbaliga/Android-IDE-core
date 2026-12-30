@@ -57,11 +57,12 @@ object ProviderUsage {
         return UsageReport(input.coerceAtLeast(0), output.coerceAtLeast(0))
     }
 
-    /** Gemini `usageMetadata` (`promptTokenCount` / `candidatesTokenCount`). */
+    /** Gemini `usageMetadata` (`promptTokenCount` / `candidatesTokenCount`). What it thought first comes apart from the answer, and is paid for like it. */
     fun fromGemini(json: String): UsageReport? {
         val meta = runCatching { JSONObject(json) }.getOrNull()?.optJSONObject("usageMetadata") ?: return null
         val input = meta.optLong("promptTokenCount", -1)
-        val output = meta.optLong("candidatesTokenCount", -1)
+        val thought = meta.optLong("thoughtsTokenCount", 0).coerceAtLeast(0)
+        val output = meta.optLong("candidatesTokenCount", -1).let { if (it < 0 && thought > 0) thought else if (it < 0) it else it + thought }
         if (input < 0 && output < 0) return null
         return UsageReport(input.coerceAtLeast(0), output.coerceAtLeast(0))
     }

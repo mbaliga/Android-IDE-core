@@ -138,9 +138,9 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(12.dp))
 
-        AddHostForm(taken = hosts.mapTo(HashSet()) { it.alias.lowercase() }, onAdd = { host, secretPlain, isKey ->
+        AddHostForm(taken = hosts.mapTo(HashSet()) { it.alias.lowercase() }, onAdd = { host, secretPlain, isKey, passphrase ->
             store.upsert(host)
-            if (secretPlain.isNotBlank()) store.setHostSecret(host.alias, secretPlain, isKey)
+            if (secretPlain.isNotBlank()) store.setHostSecret(host.alias, secretPlain, isKey, passphrase)
         })
         Spacer(Modifier.height(12.dp))
 
@@ -155,13 +155,7 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WireButton("Connect", onClick = {
-                        val ref = store.hostSecret(host.alias)
-                        val identity = when {
-                            ref == null -> Identity.Agent
-                            ref.isKey -> Identity.PublicKey(ref.id)
-                            else -> Identity.Password(ref.id)
-                        }
-                        connect(host, identity)
+                        connect(host, store.identityOf(host.alias))
                     })
                     // Points the shared session at this host, with its own connection.
                     WireButton("Open in terminal", onClick = {
@@ -214,12 +208,13 @@ fun RemoteScreen(onClose: () -> Unit, onOpenTerminal: () -> Unit) {
 }
 
 @Composable
-private fun AddHostForm(taken: Set<String>, onAdd: (RemoteHost, String, Boolean) -> Unit) {
+private fun AddHostForm(taken: Set<String>, onAdd: (RemoteHost, String, Boolean, String) -> Unit) {
     var alias by remember { mutableStateOf("") }
     var hostname by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("22") }
     var username by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
+    var passphrase by remember { mutableStateOf("") }
     var isKey by remember { mutableStateOf(true) }
 
     WireBox {
@@ -235,6 +230,7 @@ private fun AddHostForm(taken: Set<String>, onAdd: (RemoteHost, String, Boolean)
             WireButton("Password", onClick = { isKey = false }, selected = !isKey)
         }
         WireField(if (isKey) "Private key, the whole text of its file" else "Password", secret, { secret = it }, secret = true)
+        if (isKey) WireField("What unlocks the key, if it has a passphrase", passphrase, { passphrase = it }, secret = true)
         Spacer(Modifier.height(8.dp))
         val used = alias.trim().lowercase() in taken
         if (used) Text("There is already a machine called ${alias.trim()}. Pick another name, or forget that one first.", style = MaterialTheme.typography.bodySmall)
@@ -246,8 +242,9 @@ private fun AddHostForm(taken: Set<String>, onAdd: (RemoteHost, String, Boolean)
                     RemoteHost(alias.trim(), hostname.trim(), port.toIntOrNull() ?: 22, username.trim()),
                     secret,
                     isKey,
+                    passphrase,
                 )
-                alias = ""; hostname = ""; port = "22"; username = ""; secret = ""
+                alias = ""; hostname = ""; port = "22"; username = ""; secret = ""; passphrase = ""
             },
         )
     }

@@ -678,4 +678,14 @@ goes out as an empty message (`forModel`); trying again asks whoever answered, n
 newest three snapshots of what a model had read stay, and none when room is short (`KvCacheStore`); two voices never share a
 name; pictures and 3D objects have ways out of the app (`MadeFiles`).
 
+An eighth reading, by two readers with half the app each, found twelve, fixed: the lens in the Git host browser reads with a model
+on this phone or not at all, since it reads as it is moved; what is written there is committed on every kind of host, only over the
+version that was opened, and is asked about before it is lost (`GitFileCommit`); a prompt never starts from a snapshot's memory with
+the last run's words beside it (`llama_jni.cpp`); the next question is asked with what several voices said (`Voices`); a chat is
+shortened with its last four messages word for word, shows how far it is and can be stopped; a provider that doesn't say how much
+its models read isn't taken for a small one; what Gemini thinks first is counted; loops are sent when asked and say how it went;
+builds of a private repository are fetched with its token, which goes to that host alone; and a file a run made and took away again
+doesn't stand in the way of its commit. With them: a lock left by an app that was closed is taken away, keys with a passphrase work
+for SSH, a clone goes on in the background, half a saved file is removed, and deleting a model is asked about.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

@@ -381,9 +381,13 @@ class ProjectWork(
                 if (branch != null && stands.branch != branch) return@ToolSpec ToolResult.error("$COMMIT: the project is on ${stands.branch ?: "no branch"} now, and this work belongs on $branch; nothing was committed", next = "Finish now and say so.")
                 val others = stands.files.filter { it.staged != null && it.path !in uncommitted }.map { it.path }
                 if (others.isNotEmpty()) return@ToolSpec ToolResult.error("$COMMIT: the user has put other files up for a commit (${others.take(3).joinToString()}); leave the commit to them")
-                git.stage(projectPath, uncommitted.toList())
+                // Made in this run and taken away again: Git never knew it, and asking for it by name would stop the commit.
+                val known = stands.files.mapTo(HashSet()) { it.path }
+                val going = uncommitted.filter { done.now[it] != null || it in known }
+                if (going.isEmpty()) { done.nothingLeft(); return@ToolSpec ToolResult.error("$COMMIT: the files are as they were at the last commit, so there is nothing to commit", next = "Finish now.") }
+                git.stage(projectPath, going)
                 val id = git.commit(projectPath, msg, who)
-                val n = uncommitted.size
+                val n = going.size
                 done.committed(id)
                 ToolResult.ok("committed ${id.take(10)} with $n file${if (n == 1) "" else "s"}", committed = id, next = "That is committed. If nothing is left to do, finish now.")
             } catch (e: CancellationException) { throw e

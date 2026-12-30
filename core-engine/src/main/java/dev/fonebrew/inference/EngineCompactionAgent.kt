@@ -35,9 +35,15 @@ class EngineCompactionAgent(
             MessageNode("compact-usr-${original.id}", sysId, Role.USER, original.content, createdAt = now + 1),
         )
         val sb = StringBuilder()
-        engine.generate(messages, SamplingParams()).collect { sb.append(it.text) }
+        try {
+            engine.generate(messages, SamplingParams()).collect { sb.append(it.text) }
+        } catch (ended: Throwable) {
+            // Stopped or broken off: what it had said by then was still paid for.
+            if (sb.isNotEmpty()) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { runCatching { after(instruction + original.content, sb.toString()) } }
+            throw ended
+        }
         after(instruction + original.content, sb.toString())
-        return sb.toString().trim().ifBlank { "$FALLBACK_PREFIX${fate.name}]" }
+        return dev.fonebrew.domain.text.Thinking.answer(sb.toString()).trim().ifBlank { "$FALLBACK_PREFIX${fate.name}]" }
     }
 
     /**

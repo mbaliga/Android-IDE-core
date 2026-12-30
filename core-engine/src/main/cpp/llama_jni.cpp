@@ -275,6 +275,9 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
             std::vector<llama_token> cached(llama_n_ctx(h->ctx));
             size_t n_cached = 0;
             if (llama_state_load_file(h->ctx, loadPath, cached.data(), cached.size(), &n_cached)) {
+                // The memory now holds what was in the file, and nothing of the run before it.
+                cached.resize(n_cached);
+                h->held = cached;
                 bool isPrefix = n_cached <= tokens.size();
                 for (size_t k = 0; isPrefix && k < n_cached; ++k) {
                     if (cached[k] != tokens[k]) isPrefix = false;
@@ -288,6 +291,8 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
                 // does a clean full-prefill instead of crashing again.
                 LOGI("session load failed — deleting corrupt file: %s", loadPath);
                 std::remove(loadPath);
+                llama_memory_clear(llama_get_memory(h->ctx), true); // it may have been written over in part
+                h->held.clear();
             }
         }
     }

@@ -190,7 +190,11 @@ fun VoiceScreen(viewModel: ChatViewModel, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         VoiceFace(
             model = chat.activeModelLabel, cloud = chat.activeIsCloud, phase = phase,
-            words = problem?.let { problemText(it, PhoneEars.canFetchLanguage) } ?: state.words,
+            words = problem?.let {
+                // Why it didn't answer is said in the chat, and the chat is behind this screen.
+                val why = if (it != VoiceProblem.REPLY) null else chat.error ?: chat.steps.lastOrNull()?.node?.metadata?.let(CutShort::line)
+                why ?: problemText(it, PhoneEars.canFetchLanguage)
+            } ?: state.words,
             line = if (fetching) "Android is getting it. Tap to talk when it is done" else voiceLine(phase, chat.genPhase == GenPhase.LOADING),
             level = level, silent = !hasVoice,
             action = when (problem) {

@@ -142,7 +142,7 @@ class RefStore(private val fs: FileSystemPort, val gitDir: String, private val a
 
     private inline fun <T> locked(name: String, body: () -> T): T {
         val lock = path("$name.lock")
-        if (!fs.createExclusive(lock, ByteArray(0))) throw GitException(GitErrorKind.LOCKED, "'$name' is locked by another writer")
+        if (!fs.lock(lock)) throw GitException(GitErrorKind.LOCKED, "'$name' is locked by another writer")
         try { return body() } finally { fs.delete(lock) }
     }
 
@@ -213,7 +213,7 @@ class RefStore(private val fs: FileSystemPort, val gitDir: String, private val a
 
     private fun rewritePacked(map: Map<String, ObjectId>) {
         val lock = path("packed-refs.lock")
-        if (!fs.createExclusive(lock, ByteArray(0))) throw GitException(GitErrorKind.LOCKED, "packed-refs is locked")
+        if (!fs.lock(lock)) throw GitException(GitErrorKind.LOCKED, "packed-refs is locked")
         try {
             val text = buildString {
                 append("# pack-refs with: sorted \n")

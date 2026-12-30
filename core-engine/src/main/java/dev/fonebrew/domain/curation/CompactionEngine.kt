@@ -79,6 +79,7 @@ object CompactionEngine {
         versionSpineIds: Set<String>,
         agent: CompactionAgent,
         now: Long,
+        newestIds: Set<String> = emptySet(),
     ): CompactionRunResult {
         val entries = messages.map { message ->
             val resolution = CompactionContract.resolve(
@@ -87,6 +88,7 @@ object CompactionEngine {
                 verdict = verdicts[message.id],
                 isBookmarked = message.id in bookmarkedIds,
                 isOnVersionSpine = message.id in versionSpineIds,
+                isNewest = message.id in newestIds,
             )
             val fate = Fates.forResolution(resolution)
             val text = when (fate) {
