@@ -63,10 +63,15 @@ class IncognitoChatTest {
     }
 
     @Test fun `a failure is said and can be tried again`() {
-        val c = chat(Engine(emptyList(), fail = "no room")).apply { open("cloud"); draft("q"); send() }
-        assertEquals("no room", c.state.value!!.problem); assertEquals(1, c.state.value!!.turns.size)
+        val c = chat(Engine(emptyList(), fail = "There is no room for that here.")).apply { open("cloud"); draft("q"); send() }
+        assertEquals("There is no room for that here.", c.state.value!!.problem); assertEquals(1, c.state.value!!.turns.size)
         c.again(); assertEquals(1, c.state.value!!.turns.size)
         assertEquals("cloud use is counted each time, failures included", listOf("cloud", "cloud"), counted)
+    }
+
+    @Test fun `a failure only a program would understand is put in plain words`() {
+        val c = chat(Engine(emptyList(), fail = "llama_decode returned -3")).apply { open("cloud"); draft("q"); send() }
+        assertEquals("It couldn't answer. Try again.", c.state.value!!.problem)
     }
 
     @Test fun `it waits its turn for the model on this phone`() {

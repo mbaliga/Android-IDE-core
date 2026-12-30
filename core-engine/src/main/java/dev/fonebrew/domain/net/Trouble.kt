@@ -53,7 +53,7 @@ object Trouble {
     fun of(t: Throwable?, otherwise: String): String {
         val chain = generateSequence(t) { it.cause }.take(6).toList()
         for (e in chain) when (e) {
-            is OutOfMemoryError -> return "This phone ran out of memory for that. Close other apps, or use a smaller model."
+            is OutOfMemoryError -> return NO_MEMORY
             is UnknownHostException, is NoRouteToHostException -> return "It couldn't be reached. Check the connection and the address."
             is ConnectException -> return "Nothing answered at that address. Check that it is right and switched on."
             is SocketTimeoutException -> return TOO_LONG
@@ -75,6 +75,7 @@ object Trouble {
             has("Failed to connect", "Connection refused") -> "Nothing answered at that address. Check that it is right and switched on."
             has("CLEARTEXT") -> "That address isn't a safe one. It has to start with https."
             has("ENOSPC", "No space left") -> "This phone is full. Make some room and try again."
+            has("out of memory", "ENOMEM") -> NO_MEMORY
             has("timeout", "timed out") -> TOO_LONG
             has("unexpected end of stream", "connection abort", "Connection reset", "stream was reset", "Broken pipe", "Socket closed") -> CUT
             else -> otherwise
@@ -90,6 +91,7 @@ object Trouble {
 
     private val NOT_WORDS = listOf("Exception", "CLEARTEXT", "{", "</", "null object", "()")
 
+    private const val NO_MEMORY = "This phone ran out of memory for that. Close other apps, or use a smaller model."
     private const val TOO_LONG = "No answer came in time. Check the connection and try again."
     private const val CUT = "The connection was lost part of the way. Try again."
 }
