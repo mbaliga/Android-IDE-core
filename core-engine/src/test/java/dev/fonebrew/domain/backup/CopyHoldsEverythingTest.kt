@@ -142,6 +142,7 @@ class CopyHoldsEverythingTest {
         "data/remote/TerminalSessionHolder.kt" to "terminal",
         "data/backup/CopyOfEverything.kt" to "the copy itself", "data/backup/CopyProfile.kt" to "the copy itself",
         "di/AppContainer.kt" to "LocalWorkspaceProvider, which nothing opens yet, the terminal and the copy",
+        "FonebrewApp.kt" to "SetAside, what a reset put aside, which stays on this phone", "ui/MainActivity.kt" to "SetAside, as above", "ui/SetAsideUi.kt" to "SetAside, as above",
         "com/asystemofcells/crashrecovery/CrashRecovery.kt" to "crash screen", "com/asystemofcells/crashrecovery/Quarantine.kt" to "crash screen",
     )
 

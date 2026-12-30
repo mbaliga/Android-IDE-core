@@ -144,7 +144,8 @@ fun ComposerModes(state: ChatUiState, onLeaveMode: () -> Unit, onChooseMaker: ()
         val cloud = state.object3dScope == Object3dGenScope.CLOUD
         ModeLine(HyleGlyph.SOLID, if (cloud) "This makes a 3D object with ${state.object3dMaker ?: "a service"}, in the cloud" else "This makes a 3D object on this phone", onLeaveMode.takeIf { still }, cloud)
     }
-    if (state.webSearchOn && state.activeSupportsSearch) ModeLine(HyleGlyph.GLOBE, "Replies here can search the web", onWebSearchOff, cloud = true)
+    // Several voices don't search, and neither does whoever makes a picture or an object.
+    if (state.webSearchOn && state.activeSupportsSearch && !state.councilEnabled && !state.imageMode && !state.object3dMode) ModeLine(HyleGlyph.GLOBE, "Replies here can search the web", onWebSearchOff, cloud = true)
     if (state.councilEnabled) {
         ModeLine(
             HyleGlyph.CELL, SeveralModels.before(state.modelDiversity, state.cloudVoices.map { it.name }), null, cloud = state.cloudVoices.isNotEmpty(),

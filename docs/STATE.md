@@ -779,4 +779,16 @@ The smaller ones: pictures and objects no longer change who answers, a video can
 how much is there, a commit message survives a look at the files, the trash writes its note before it takes a file, half-made projects
 are cleaned up, a merge settled by hand can be taken as it is, and command logs that nothing read are no longer kept.
 
+The nineteenth reading, again five readers, found one critical and thirteen serious faults, all of them fixed. Critical: after a reset,
+"Restore" on the crash screen put the old data back and deleted whatever had been made since. Everything a reset sets aside is now moved
+out of that screen's reach at the next start, a second reset no longer hides the first, and the screen's words say what happens. Serious,
+in loops: a new step was joined on after the end, the map could not be moved, a connection could not be removed, a loop could be timed with
+no purpose, and every step read the whole transcript, which outgrew models on the phone (`LoopTranscript`, `MapSight`). Serious, in runs and
+Git: Stop ended only the first process of a command (`ProcessTree`), a note that didn't fit on a full phone made a finished publish read as
+failed, a clash in an ignored but tracked file could not be settled, and a branch that became a folder stopped every fetch. Serious, in chats:
+what a model thought was missing from the chat's limit, "Let this phone choose" measured what would not be sent, and words that waited for that
+choice were lost when Android closed the app. The smaller ones: a stopped answer that had said nothing yet is entered with what it cost, a model
+that can't see is told that a photo was there, tool output is looked through for keys before a cloud step reads it, half-made clones are cleared,
+and a first push to a repository that isn't empty says so.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

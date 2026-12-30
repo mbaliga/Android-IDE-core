@@ -68,21 +68,21 @@ class CopyOfEverything(private val container: AppContainer, private val filesDir
         _note.value = doing
         container.keepAlive("copy", true)
         container.workScope.launch {
-            _note.value = try {
-                withContext(Dispatchers.IO) { work() }
+            var said = failed
+            try {
+                said = withContext(Dispatchers.IO) { work() }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: ZipException) {
-                failed
-            } catch (e: org.json.JSONException) {
-                failed
-            } catch (e: java.io.EOFException) {
-                failed // it was broken off when it was made or copied
+            } catch (_: ZipException) {
+            } catch (_: org.json.JSONException) {
+            } catch (_: java.io.EOFException) { // it was broken off when it was made or copied
             } catch (e: java.io.IOException) {
-                dev.fonebrew.domain.net.Trouble.of(e, failed)
+                said = dev.fonebrew.domain.net.Trouble.of(e, failed)
             } catch (e: Exception) {
-                e.message ?: failed
+                said = e.message ?: failed
             } finally {
+                // First what became of it, then that it is over: whoever waits for the end reads it right after.
+                _note.value = said
                 _busy.value = false
                 container.keepAlive("copy", false)
             }

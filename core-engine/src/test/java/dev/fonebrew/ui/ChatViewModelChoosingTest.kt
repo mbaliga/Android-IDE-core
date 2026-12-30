@@ -55,6 +55,33 @@ class ChatViewModelChoosingTest {
         assertTrue(vm.uiState.value.choosing)
     }
 
+    @Test fun `words that wait for the choice are a draft until they are in the chat`() = runTest(main.dispatcher) {
+        val vm = open("2")
+        fun kept() = dev.fonebrew.data.PickUpStore(h.context).draft(dev.fonebrew.data.PickUpStore.NEW)
+        val box = vm.draftKey.value
+        vm.keepDraft(box, "prove it"); vm.send("prove it"); vm.keepDraft(box, "")
+        assertEquals("the app may be closed while it is chosen", "prove it", kept()); assertTrue(h.choosing)
+        assertEquals("the box itself is empty", "", vm.draft())
+        settle()
+        assertNotNull(vm.cloudSuggestion.value); assertEquals("prove it", kept()); assertFalse(h.choosing)
+        vm.keepDraft(box, "and then"); assertEquals("prove it\n\nand then", kept())
+        vm.acceptCloud(); settle()
+        assertEquals("only what was typed since stays", "and then", vm.draft())
+        vm.send("one more"); settle(); assertNotNull(vm.cloudSuggestion.value)
+        vm.newChat(); settle()
+        assertNull("the question was about the other chat", vm.cloudSuggestion.value)
+    }
+
+    @Test fun `what is thought and not sent again makes no chat too long`() = runTest(main.dispatcher) {
+        h.chooser.setAskFirst(false)
+        val vm = open("2")
+        h.cloud.script = toks("<think>" + "hm ".repeat(20_000) + "</think>", "ok")
+        vm.send("prove it"); settle()
+        vm.send("and again"); settle()
+        assertEquals(null, vm.uiState.value.error)
+        assertEquals(2, h.cloud.generateCalls)
+    }
+
     @Test fun `it can stay here, or go back to the box unsent`() = runTest(main.dispatcher) {
         val vm = open("2")
         vm.send("prove it"); settle()
