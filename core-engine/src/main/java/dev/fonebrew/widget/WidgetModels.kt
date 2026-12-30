@@ -101,7 +101,7 @@ object WidgetFits {
     private fun narrow(kind: WidgetKind): Pair<Need, Need> = when (kind) {
         WidgetKind.NEXT_UP, WidgetKind.LOOP_RUNS -> Need(126f, 80f) to Need(188f, 128f)
         WidgetKind.MODEL -> Need(153f, 110f) to Need(216f, 168f)
-        WidgetKind.DOWNLOADS -> Need(124f, 84f) to Need(198f, 134f)
+        WidgetKind.DOWNLOADS -> Need(124f, 114f) to Need(198f, 176f)
         WidgetKind.AGENT_REVIEW -> Need(135f, 146f) to Need(210f, 162f)
         WidgetKind.QUICK_START -> error("pads have no header")
     }

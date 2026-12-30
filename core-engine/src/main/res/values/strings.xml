@@ -148,7 +148,7 @@
     <string name="widget_preview_task_3">Flash the Uno</string>
     <string name="widget_preview_in_days">in 3d</string>
     <string name="widget_preview_model_value">● Ready</string>
-    <string name="widget_preview_model_name">⌂ Chats use an on-device model</string>
+    <string name="widget_preview_model_name">⌂ A model on this phone</string>
     <string name="widget_preview_download_name">model-q4_k_m.gguf</string>
     <string name="widget_preview_download_meta">Downloading · 58% · 1.2 GB of 2.1 GB</string>
     <string name="widget_preview_agent_title">◆ 3 changes to review</string>

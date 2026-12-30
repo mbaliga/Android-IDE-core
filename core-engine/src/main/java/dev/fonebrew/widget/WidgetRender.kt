@@ -100,9 +100,17 @@ internal object WidgetRender {
     private fun wrapIfNarrow(rv: RemoteViews, fit: WidgetFit, @IdRes vararg ids: Int) =
         ids.forEach { rv.setInt(it, "setMaxLines", if (fit.narrow) 2 else 1) }
 
+    /** A time under or in place of a longer line stops growing at 16 dp: "Wed 11:51 …" would lose its AM or PM. */
+    private fun timeSize(context: Context, rv: RemoteViews, fit: WidgetFit, @IdRes id: Int) {
+        val capped = fit.narrow && context.resources.configuration.fontScale > 1.3f
+        rv.setTextViewTextSize(id, if (capped) TypedValue.COMPLEX_UNIT_DIP else TypedValue.COMPLEX_UNIT_SP, if (capped) 16f else 12f)
+    }
+
     /** The widget's name and its time: side by side, or the time under the name where they don't both fit. */
-    private fun bindHeader(context: Context, rv: RemoteViews, fit: WidgetFit, title: String, now: Long) {
+    private fun bindHeader(context: Context, rv: RemoteViews, fit: WidgetFit, title: String, now: Long, titleLines: Int = 1) {
         rv.setTextViewText(R.id.header_title, title)
+        rv.setInt(R.id.header_title, "setMaxLines", titleLines)
+        timeSize(context, rv, fit, R.id.header_time)
         showIf(rv, R.id.header_meta, !fit.narrow)
         showIf(rv, R.id.header_time, fit.narrow)
         if (fit.narrow) rv.setTextViewText(R.id.header_time, clock(context, now)) else rv.setTextViewText(R.id.header_meta, asOf(context, now))
@@ -116,6 +124,7 @@ internal object WidgetRender {
         rv.setTextViewText(titleId, if (fit.lines == 1) sep(context, title, mustSay) else title)
         rv.setInt(titleId, "setMaxLines", if (fit.lines == 3) 2 else 1)
         showIf(rv, metaId, fit.lines > 1)
+        timeSize(context, rv, fit, metaId)
         rv.setTextViewText(metaId, sep(context, mustSay, if (fit.narrow) clock(context, now) else asOf(context, now)))
         rv.setTextViewTextSize(titleId, TypedValue.COMPLEX_UNIT_SP, if (fit.narrow) 14f else titleSp)
     }
@@ -460,7 +469,7 @@ internal object WidgetRender {
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, "$header. $word. $meta")
                 }
                 WidgetSize.MEDIUM -> views(context, R.layout.widget_progress_medium).also { rv ->
-                    bindHeader(context, rv, fit, header, now)
+                    bindHeader(context, rv, fit, header, now, titleLines = if (fit.narrow) 2 else 1)
                     rv.setTextViewText(R.id.empty_text, empty)
                     showIf(rv, R.id.empty_text, m.rows.isEmpty())
                     bindDownload(rv, fit, DOWNLOADS[0], m.rows.firstOrNull(), metas.firstOrNull())
@@ -468,7 +477,7 @@ internal object WidgetRender {
                     opens(context, rv, widgetId, WidgetRoutes.SLOT_MAIN, route, spoken)
                 }
                 WidgetSize.LARGE -> views(context, R.layout.widget_progress_large).also { rv ->
-                    bindHeader(context, rv, fit, header, now)
+                    bindHeader(context, rv, fit, header, now, titleLines = if (fit.narrow) 2 else 1)
                     rv.setTextViewText(R.id.empty_text, empty)
                     showIf(rv, R.id.empty_text, m.rows.isEmpty())
                     val shown = if (fit.narrow) 2 else DOWNLOADS.size
