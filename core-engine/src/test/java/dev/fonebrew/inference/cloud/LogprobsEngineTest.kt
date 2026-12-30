@@ -63,4 +63,14 @@ class LogprobsEngineTest {
         ask(server, looking = true, kind = ProviderKind.ANTHROPIC)
         assertFalse("logprob" in server.requests.single().body)
     }
+
+    @Test fun `a model that refuses how it was asked is asked plainly, once and from then on`() =
+        FakeProviderServer(refusal("Unsupported parameter: 'max_tokens' is not supported with this model."), plain).use { server ->
+            assertEquals("Hi", ask(server, looking = false).getOrThrow().joinToString("") { it.text })
+            assertEquals(2, server.requests.size)
+            assertTrue("max_tokens" in server.requests[0].body && "temperature" in server.requests[0].body)
+            assertFalse("max_tokens" in server.requests[1].body || "temperature" in server.requests[1].body || "top_p" in server.requests[1].body)
+            ask(server, looking = false).getOrThrow()
+            assertEquals(3, server.requests.size)
+        }
 }

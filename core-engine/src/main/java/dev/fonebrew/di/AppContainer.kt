@@ -961,7 +961,7 @@ class AppContainer(context: Context) {
                     projectOf = { chatId -> sessionStore.conversationProjects.value[chatId] },
                     kv = dev.fonebrew.data.watch.KvSnapshots(
                         loadPathFor = { nodeId -> if (kvCacheStore.exists(nodeId)) kvCacheStore.pathFor(nodeId) else null },
-                        savePathFor = { nodeId -> kvCacheStore.pathFor(nodeId) },
+                        savePathFor = { nodeId -> kvCacheStore.pathToSave(nodeId) },
                     ),
                     keepAlive = dev.fonebrew.data.watch.ProcessKeepAlive { spec ->
                         if (dev.fonebrew.data.watch.ProcessKeepAlive.needsBoost(spec)) {

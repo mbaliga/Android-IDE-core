@@ -93,5 +93,5 @@ fun interface ProcessKeepAlive {
  */
 class KvSnapshots(
     val loadPathFor: (nodeId: String) -> String?,
-    val savePathFor: (nodeId: String) -> String,
+    val savePathFor: (nodeId: String) -> String?,
 )

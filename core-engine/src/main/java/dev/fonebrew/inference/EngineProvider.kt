@@ -71,7 +71,13 @@ class EngineProvider(
         }
     }
 
-    fun isRunnable(spec: ModelSpec): Boolean = engineFor(spec) != null
+    /** The same answer as [engineFor] would give, without making an engine: screens ask this for every model, many times over. */
+    fun isRunnable(spec: ModelSpec): Boolean = when (spec.runtime) {
+        Runtime.ECHO_DEV -> true
+        Runtime.LOCAL_GGUF -> spec.modelPath != null && llama != null
+        Runtime.AICORE_NANO -> aiCore != null
+        Runtime.CLOUD -> spec.providerId?.let { providers.byId(it) }?.let { ServerAddress.keyOptional(it.baseUrl) || providers.canReadKey(it.id) } ?: false
+    }
 
     /** Free the resident local LLM so an on-device image model can use the RAM (§4c). */
     suspend fun unloadLocalModel() {

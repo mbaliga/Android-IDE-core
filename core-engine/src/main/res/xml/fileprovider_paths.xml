@@ -11,11 +11,13 @@
     (mirrors ImageStore's filesDir/images/ shape) saves camera captures for
     W1 vision input — TakePicture needs a content:// Uri to write full-res
     photos to.
-  - videos: Context.filesDir/videos/, made by a provider the person added; shared
+  - videos, images, objects3d: what was made in a chat, under Context.filesDir; shared
     only when they tap Share under one.
 -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="apk_install" path="apk-install/" />
     <files-path name="attachments" path="attachments/" />
     <files-path name="videos" path="videos/" />
+    <files-path name="images" path="images/" />
+    <files-path name="objects3d" path="objects3d/" />
 </paths>

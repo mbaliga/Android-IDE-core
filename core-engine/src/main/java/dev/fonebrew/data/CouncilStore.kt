@@ -66,6 +66,14 @@ class CouncilStore(context: Context) {
     /** Keeps one member's changes, adding it when it is new. */
     fun put(p: Participant) {
         val now = _participants.value
+        // Each is called by its name, with @ and in the answers, so no two have the same.
+        val others = now.filter { it.id != p.id }.mapTo(HashSet()) { it.name.trim().lowercase() }
+        val name = p.name.trim()
+        val free = if (name.lowercase() !in others) name else generateSequence(2) { it + 1 }.map { "$name $it" }.first { it.lowercase() !in others }
+        put(now, p.copy(name = free))
+    }
+
+    private fun put(now: List<Participant>, p: Participant) {
         setAll(if (now.any { it.id == p.id }) now.map { if (it.id == p.id) p else it } else now + p)
     }
 

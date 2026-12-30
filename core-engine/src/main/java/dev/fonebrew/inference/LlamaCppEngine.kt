@@ -2,12 +2,14 @@ package dev.fonebrew.inference
 
 import dev.fonebrew.domain.GeneratedToken
 import dev.fonebrew.domain.tree.CutShort
+import dev.fonebrew.domain.tree.forModel
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.stream.pieces
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 /**
@@ -88,7 +90,7 @@ class LlamaCppEngine : InferenceEngine {
             // Text crosses the JNI boundary as real UTF-8 bytes in both directions:
             // jstrings carry Modified UTF-8, which garbles emoji on the way in and
             // aborts the process (NewStringUTF) on the way out.
-            val contents = messages.map { it.content.toByteArray(Charsets.UTF_8) }.toTypedArray()
+            val contents = messages.map { it.forModel().toByteArray(Charsets.UTF_8) }.toTypedArray()
             val sink = object : TokenSink {
                 override fun onToken(utf8: ByteArray, logprob: Float, entropy: Float) {
                     trySend(
@@ -122,12 +124,12 @@ class LlamaCppEngine : InferenceEngine {
 
             awaitClose {
                 nativeRequestStop(handle)
-                worker.interrupt()
-                // Let the native call unwind before the lock (and so a free) is released.
-                worker.join(NATIVE_UNWIND_WAIT_MS)
+                // However long it takes: while the native call runs, the lock holds the next answer off the
+                // same context and nobody frees the model under it. This is never the main thread, see flowOn.
+                while (worker.isAlive) try { worker.join() } catch (_: InterruptedException) { }
             }
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     private fun SamplingParams.toNativeArgs(): FloatArray =
         floatArrayOf(temperature, topP, topK.toFloat(), minP, repeatPenalty, maxTokens.toFloat())
@@ -161,8 +163,6 @@ class LlamaCppEngine : InferenceEngine {
     private external fun nativeRequestStop(handle: Long)
 
     companion object {
-        private const val NATIVE_UNWIND_WAIT_MS = 5_000L
-
         init {
             // The native build targets armv8.2-a+dotprod+i8mm+fp16 with no runtime dispatch, so a
             // CPU lacking one of those would die with SIGILL the moment the library runs. Refuse

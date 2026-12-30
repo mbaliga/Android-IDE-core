@@ -174,4 +174,13 @@ class ChatViewModelShellEscapeTest {
 
         assertEquals(listOf("!echo 42", "42", "what was that?"), h.echoA.prompts.single().map { it.content })
     }
+
+    @Test fun `trying a command again runs the command, and no model hears of it`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.sendAndRun("!ls"); settle()
+        vm.tryAgain(h.nodes().last().id); settle()
+        assertEquals(2, h.shell.calls.size)
+        assertEquals(0, h.echoA.generateCalls)
+    }
 }

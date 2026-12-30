@@ -1,6 +1,8 @@
 package dev.fonebrew.inference.cloud
 
+import dev.fonebrew.domain.cloud.AskingStyle
 import dev.fonebrew.domain.tree.CutShort
+import dev.fonebrew.domain.tree.forModel
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.SamplingParams
 import dev.fonebrew.domain.cloud.CloudProvider
@@ -24,6 +26,7 @@ class OpenAiCompatEngine(provider: CloudProvider, apiKey: String) :
     CloudEngine(provider, apiKey) {
 
     override val asksForLogprobs = true
+    override val ownStyle = AskingStyle.of(provider.baseUrl)
 
     override fun tokensOf(data: String, text: String) = ProviderLogprobs.fromOpenAi(data, text)
 
@@ -35,6 +38,7 @@ class OpenAiCompatEngine(provider: CloudProvider, apiKey: String) :
             supportsSampling = provider.kind.supportsSampling,
             supportsVision = provider.supportsVision,
             askLogprobs = askLogprobs,
+            style = style,
         )
         return Request.Builder()
             .url(provider.baseUrl.trimEnd('/') + "/chat/completions")
@@ -102,20 +106,26 @@ internal fun buildOpenAiCompatRequestBody(
     supportsSampling: Boolean,
     supportsVision: Boolean = false,
     askLogprobs: Boolean = false,
+    style: AskingStyle = AskingStyle.USUAL,
 ): JSONObject {
     val msgs = JSONArray()
     for (m in messages) {
-        msgs.put(JSONObject().put("role", m.role.wire).put("content", contentFor(m, supportsVision)))
+        msgs.put(JSONObject().put("role", m.role.wire).put("content", contentFor(m.copy(content = m.forModel()), supportsVision)))
     }
     val body = JSONObject()
         .put("model", model)
         .put("messages", msgs)
         .put("stream", true)
-        .put("max_tokens", params.maxTokens)
         // Without this OpenAI-style servers never send the final `usage` chunk, so the real
         // token counts ProviderUsage.fromOpenAi reads would never arrive (Cost epic).
         .put("stream_options", JSONObject().put("include_usage", true))
-    if (supportsSampling) {
+    when (style) {
+        AskingStyle.USUAL -> body.put("max_tokens", params.maxTokens)
+        // What the model thinks to itself counts too, so an ordinary answer is given twice the room.
+        AskingStyle.OPENAI -> body.put("max_completion_tokens", if (params.maxTokens == SamplingParams().maxTokens) params.maxTokens * 2 else params.maxTokens)
+        AskingStyle.PLAIN -> Unit
+    }
+    if (supportsSampling && style == AskingStyle.USUAL) {
         body.put("temperature", params.temperature.toDouble())
         body.put("top_p", params.topP.toDouble())
     }

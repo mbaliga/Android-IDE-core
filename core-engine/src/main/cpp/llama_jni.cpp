@@ -118,6 +118,8 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeLoadModel(
     }
 
     auto* h = new FonebrewCtx{model, ctx};
+    // Reading a long prompt works through big batches; without this a stop waits for the one under way.
+    llama_set_abort_callback(ctx, [](void* data) { return static_cast<FonebrewCtx*>(data)->stop.load(); }, h);
     LOGI("model loaded, n_ctx=%u", cp.n_ctx);
     return reinterpret_cast<jlong>(h);
 }
@@ -307,18 +309,25 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         return;
     }
 
+    // After a stop: what was read whole before it stays, so the next prompt goes on from there.
+    auto keepOnly = [&](size_t n) {
+        if (n > 0 && llama_memory_seq_rm(llama_get_memory(h->ctx), 0, static_cast<llama_pos>(n), -1)) h->held.assign(tokens.begin(), tokens.begin() + static_cast<long>(n));
+        else llama_memory_clear(llama_get_memory(h->ctx), true);
+    };
+
     // Prefill the (remaining) prompt, a batch at a time: llama.cpp ends the whole process when it is given
     // more than n_batch tokens at once.
     const size_t n_batch = llama_n_batch(h->ctx);
     for (size_t at = n_prefilled; at < tokens.size(); at += n_batch) {
         size_t n = std::min(n_batch, tokens.size() - at);
+        const bool read = !h->stop.load() && llama_decode(h->ctx, llama_batch_get_one(tokens.data() + at, static_cast<int>(n))) == 0;
         if (h->stop.load()) {
             freeSamplers();
-            llama_memory_clear(llama_get_memory(h->ctx), true);
+            keepOnly(at);
             env->CallVoidMethod(sink, onDone);
             return;
         }
-        if (llama_decode(h->ctx, llama_batch_get_one(tokens.data() + at, static_cast<int>(n))) != 0) {
+        if (!read) {
             freeSamplers();
             llama_memory_clear(llama_get_memory(h->ctx), true);
             fail("decode failed on prompt (context may be too small)");
@@ -404,6 +413,15 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
         allTokens.push_back(id);
         llama_batch next = llama_batch_get_one(&id, 1);
         if (llama_decode(h->ctx, next) != 0) {
+            if (h->stop.load()) { // stopped inside this word: it isn't in what the context holds
+                allTokens.pop_back();
+                if (!llama_memory_seq_rm(llama_get_memory(h->ctx), 0, static_cast<llama_pos>(allTokens.size()), -1)) {
+                    llama_memory_clear(llama_get_memory(h->ctx), true);
+                    allTokens.clear();
+                }
+                how = ENDED;
+                break;
+            }
             freeSamplers();
             llama_memory_clear(llama_get_memory(h->ctx), true);
             fail("decode failed during generation");
@@ -423,7 +441,8 @@ Java_dev_fonebrew_inference_LlamaCppEngine_nativeGenerate(
     // Snapshot the KV/session so a future branch from here can resume (§8.3).
     // Write to a .tmp file first, then rename — atomically so an interrupted
     // save never leaves a partial file that crashes llama_state_load_file.
-    if (sessionSavePath) {
+    // Not after a stop: it can take seconds, and someone is waiting for the stop.
+    if (sessionSavePath && !h->stop.load()) {
         const char* savePath = env->GetStringUTFChars(sessionSavePath, nullptr);
         if (savePath && savePath[0] != '\0') {
             std::string tmpPath = std::string(savePath) + ".tmp";

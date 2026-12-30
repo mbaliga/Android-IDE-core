@@ -671,4 +671,11 @@ dropped (`ProjectGit.changeOf`). With them: a question put differently has its d
 is in the usage record, suggested loops outlive a look elsewhere, a refused commit keeps its message, and what a command prints
 is looked through for keys before a cloud model sees it.
 
+A seventh reading found seven, fixed: stopping a model on this phone never holds the screen up, ends inside a batch, and the next
+answer waits until the last one has let go (`LlamaCppEngine`, `llama_jni.cpp`); OpenAI's own models are asked in the words they
+take, and a server that refuses how it was asked is asked plainly (`AskingStyle`); a picture or object made in a chat no longer
+goes out as an empty message (`forModel`); trying again asks whoever answered, never the text model for a picture; only the
+newest three snapshots of what a model had read stay, and none when room is short (`KvCacheStore`); two voices never share a
+name; pictures and 3D objects have ways out of the app (`MadeFiles`).
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

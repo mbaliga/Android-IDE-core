@@ -52,6 +52,12 @@ class ProviderStore(context: Context) {
             runCatching { KeystoreSecret.decrypt(it) }.getOrNull()
         }
 
+    /** Whether [apiKey] would have one. Remembered for each stored key, because taking one out of the Keystore is slow and this is asked all the time. */
+    fun canReadKey(id: String): Boolean = prefs.getString(keyEntry(id), null)?.let { kept ->
+        readable.getOrPut(kept) { !runCatching { KeystoreSecret.decrypt(kept) }.getOrNull().isNullOrBlank() }
+    } ?: false
+    private val readable = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
     fun hasApiKey(id: String): Boolean = prefs.contains(keyEntry(id))
 
     fun byId(id: String): CloudProvider? = _providers.value.firstOrNull { it.id == id }

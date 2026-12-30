@@ -234,5 +234,46 @@ class ChatViewModelVisionAndMediaTest {
         assertNull(h.nodes().ofRole(Role.ASSISTANT).single().metadata[Object3dNodeMeta.KEY_FILE])
         assertEquals(0, h.service.starts)
     }
-}
 
+    @Test fun `trying a failed 3D object again asks for a 3D object, under the same question`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.echoA.script = toks("sorry, I cannot draw")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.enterObject3dMode(Object3dGenScope.ON_DEVICE)
+        vm.send("a triangle"); settle()
+        h.echoA.script = toks(triangleObj)
+
+        vm.regenerate(); settle()
+
+        val nodes = h.nodes()
+        assertEquals("asked once, answered once", listOf(Role.USER, Role.ASSISTANT), nodes.map { it.role })
+        assertTrue(Object3dNodeMeta.isObject3dNode(nodes[1].metadata))
+    }
+
+    @Test fun `another go at a picture or an object is never a text answer`() = runTest(main.dispatcher) {
+        val h = ChatHarness()
+        h.echoA.script = toks(triangleObj)
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.enterObject3dMode(Object3dGenScope.ON_DEVICE)
+        vm.send("a triangle"); settle()
+        val calls = h.echoA.generateCalls
+
+        vm.tryAgain(h.nodes().last().id); settle()
+
+        assertEquals("the mode was left, so it waits to be sent", calls, h.echoA.generateCalls)
+        assertEquals("a triangle", vm.givenBack.value)
+        assertTrue(vm.uiState.value.object3dMode)
+        assertEquals(2, h.nodes().size)
+
+        val image = ChatHarness(); image.addImageProvider()
+        val question = dev.fonebrew.ui.chatharness.seedNode("q", null, Role.USER, "a red fox", 1)
+        image.repository.insert(question)
+        image.repository.insert(dev.fonebrew.ui.chatharness.seedNode("a", "q", Role.ASSISTANT, "", 2).copy(metadata = mapOf(dev.fonebrew.domain.tree.Conversations.IMAGE_KEY to "/gone.png")))
+        image.session.setActiveLeafId("a")
+        val vm2 = image.newViewModel(); observe(vm2); settle()
+        vm2.tryAgain("a"); settle()
+        assertEquals("a red fox", vm2.givenBack.value)
+        assertTrue(vm2.uiState.value.imageMode)
+        assertEquals(0, image.echoA.generateCalls + image.cloud.generateCalls)
+    }
+}

@@ -5,7 +5,9 @@ import dev.fonebrew.data.net.NearbyHttp
 import dev.fonebrew.domain.GeneratedToken
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.SamplingParams
+import dev.fonebrew.domain.cloud.AskingStyle
 import dev.fonebrew.domain.cloud.CloudProvider
+import dev.fonebrew.domain.cloud.ProviderKind
 import dev.fonebrew.domain.cloud.ServerAddress
 import dev.fonebrew.domain.cloud.Source
 import dev.fonebrew.domain.cost.UsageAccumulator
@@ -51,6 +53,10 @@ abstract class CloudEngine(
     /** Whether this kind of provider documents a way to ask how sure the model was. */
     protected open val asksForLogprobs: Boolean = false
 
+    /** How this provider wants its answers asked for, until it refuses that. */
+    protected open val ownStyle: AskingStyle = AskingStyle.USUAL
+    protected val style: AskingStyle get() = if (refusalKey in REFUSED_STYLE) AskingStyle.PLAIN else ownStyle
+
     private val refusalKey get() = "${provider.baseUrl} ${provider.model}"
     private val refused: Boolean get() = refusalKey in REFUSED_LOGPROBS
     override val supportsSamplingParams: Boolean = provider.kind.supportsSampling
@@ -67,7 +73,8 @@ abstract class CloudEngine(
         provider.baseUrl,
         OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.SECONDS) // streaming: no read timeout
+            // Between two pieces, not for the whole answer. A computer at home may read a long prompt for many minutes.
+            .readTimeout(if (ServerAddress.keyOptional(provider.baseUrl)) 30 else 5, TimeUnit.MINUTES)
             .build(),
     )
 
@@ -201,6 +208,11 @@ abstract class CloudEngine(
                     ask()
                     return
                 }
+                if (!said && style != AskingStyle.PLAIN && provider.kind == ProviderKind.OPENAI_COMPATIBLE && AskingStyle.refused(response?.code, detail)) {
+                    REFUSED_STYLE += refusalKey
+                    ask()
+                    return
+                }
                 if (response == null && t is IOException && ServerAddress.keyOptional(provider.baseUrl) && !said) {
                     close(IllegalStateException(ServerAddress.silent(provider.baseUrl), t))
                     return
@@ -256,6 +268,7 @@ abstract class CloudEngine(
     private companion object {
         /** The models that refused to say how sure they were, for as long as the app is running. */
         val REFUSED_LOGPROBS: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        val REFUSED_STYLE: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     }
 }
 

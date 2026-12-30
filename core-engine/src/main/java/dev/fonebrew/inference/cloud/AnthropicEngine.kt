@@ -1,6 +1,7 @@
 package dev.fonebrew.inference.cloud
 
 import dev.fonebrew.domain.tree.CutShort
+import dev.fonebrew.domain.tree.forModel
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.SamplingParams
@@ -186,7 +187,7 @@ internal fun buildAnthropicRequestBody(
     val msgs = JSONArray()
     for (m in messages) {
         if (m.role == Role.SYSTEM) continue
-        msgs.put(JSONObject().put("role", m.role.wire).put("content", contentOf(m, supportsVision)))
+        msgs.put(JSONObject().put("role", m.role.wire).put("content", contentOf(m.copy(content = m.forModel()), supportsVision)))
     }
     val body = JSONObject()
         .put("model", model)

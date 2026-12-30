@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -607,7 +608,7 @@ fun ChatScreen(
 
                         // Council panel: the lateral set of voices held simultaneously (§4b).
                         if (state.councilCards.isNotEmpty()) {
-                            items(state.councilCards, key = { "council-${it.agent}" }) { card ->
+                            itemsIndexed(state.councilCards, key = { i, it -> "council-$i-${it.agent}" }) { _, card ->
                                 CouncilCardView(
                                     card = card,
                                     enabled = state.genPhase == GenPhase.IDLE,
@@ -1989,13 +1990,16 @@ private fun CouncilCardView(card: CouncilCard, enabled: Boolean, onContinue: () 
  *  WebGL render inside the message list (that's what the locked-down ObjectViewerRoom is for),
  *  just an honest label naming the format and a button to open it. */
 @Composable
-private fun Object3dTurnCard(format: String?, onOpen: () -> Unit) {
-    Column {
+private fun Object3dTurnCard(path: String, format: String?, onOpen: () -> Unit) {
+    val store = (LocalContext.current.applicationContext as dev.fonebrew.FonebrewApp).container.object3dStore
+    val file = remember(path) { java.io.File(store.dir, path.substringAfterLast('/')) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "3D object" + (format?.let { ", $it" } ?: ""),
             style = MaterialTheme.typography.bodyLarge,
         )
-        HylePill("Open it", onOpen, secondary = true, glyph = HyleGlyph.SOLID, modifier = Modifier.padding(top = 8.dp))
+        HylePill("Open it", onOpen, secondary = true, glyph = HyleGlyph.SOLID)
+        if (file.isFile) dev.fonebrew.ui.components.KeepOrShare(file)
     }
 }
 
@@ -2211,15 +2215,12 @@ private fun MessageBubble(
                             }
                             when {
                                 // An image turn: the node's payload is the generated file (§6).
-                                imagePath != null -> FileImage(
-                                    path = imagePath,
-                                    modifier = Modifier.fillMaxWidth(0.8f).heightIn(max = 320.dp),
-                                )
+                                imagePath != null -> dev.fonebrew.ui.components.MadePicture(imagePath)
                                 // A 3D-object turn (docs/design/objects-3d.md §1/§8): no inline
                                 // render (WebGL needs the locked-down ObjectViewerRoom, §3) — a
                                 // tappable card opens it.
                                 video != null -> video()
-                                object3dPath != null -> Object3dTurnCard(format = object3dFormat, onOpen = onOpenObject3d)
+                                object3dPath != null -> Object3dTurnCard(object3dPath, format = object3dFormat, onOpen = onOpenObject3d)
                                 role == Role.SYSTEM -> Text(content, style = MaterialTheme.typography.bodyMedium, color = c.textMid)
                                 fromUser -> Text(content, style = MaterialTheme.typography.bodyLarge)
                                 // Persisted model turns render as markdown (legibility); the

@@ -1,6 +1,7 @@
 package dev.fonebrew.inference.cloud
 
 import dev.fonebrew.domain.tree.CutShort
+import dev.fonebrew.domain.tree.forModel
 import dev.fonebrew.domain.MessageNode
 import dev.fonebrew.domain.Role
 import dev.fonebrew.domain.SamplingParams
@@ -180,7 +181,7 @@ internal fun buildGeminiRequestBody(
         contents.put(
             JSONObject()
                 .put("role", role)
-                .put("parts", partsFor(m, supportsVision)),
+                .put("parts", partsFor(m.copy(content = m.forModel()), supportsVision)),
         )
     }
     val body = JSONObject().put("contents", contents)
