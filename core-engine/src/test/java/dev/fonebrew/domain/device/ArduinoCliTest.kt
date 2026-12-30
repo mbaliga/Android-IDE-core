@@ -61,4 +61,14 @@ class ArduinoCliTest {
         val out = "Writing at 0x00010000... (100 %)\nHash of data verified.\nLeaving...\nHard resetting via RTS pin..."
         assertTrue(ArduinoCli.parseUpload(out).ok)
     }
+
+    @Test fun `nothing is called compiled or uploaded unless the tool ended well`() {
+        assertEquals("It did not compile. That machine couldn't find arduino-cli. Install it there, or put it where commands are looked for", ArduinoCli.compiled("bash: arduino-cli: command not found", 127))
+        assertEquals("It did not compile. It ended with code 1", ArduinoCli.compiled("Can't open sketch: no such file", 1))
+        assertEquals("Compiled, 924 bytes", ArduinoCli.compiled("Sketch uses 924 bytes (2%) of program storage space.", 0))
+        assertTrue(ArduinoCli.compiled("/b/blink.ino:3:3: error: 'pinMod' was not declared", 1).startsWith("It did not compile. /b/blink.ino, line 3: "))
+        assertEquals("a flasher can end well without a word", "Uploaded", ArduinoCli.uploaded("", 0))
+        assertEquals("The upload failed. It ended with code 1", ArduinoCli.uploaded("avrdude: can't open device", 1))
+        assertTrue(ArduinoCli.uploaded("/b/blink.ino:3:3: error: no", 1).startsWith("It did not compile, so nothing was uploaded"))
+    }
 }

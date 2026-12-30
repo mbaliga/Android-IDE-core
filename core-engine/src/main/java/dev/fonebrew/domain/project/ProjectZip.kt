@@ -69,6 +69,7 @@ object ProjectZip {
                     val e = zip.nextEntry ?: break
                     val parts = e.name.replace('\\', '/').trimEnd('/').split('/')
                     if (parts.any { it.isEmpty() || it == "." || it == ".." || '\u0000' in it }) throw IOException("That file has a name in it that leads outside the project.")
+                    if (parts[0] == "__MACOSX") continue // what a Mac puts beside a folder it packs
                     if (top == null) top = parts[0] else if (top != parts[0]) throw IOException("That zip isn't one project. A project's files are all in one folder.")
                     val path = parts.drop(1)
                     if (path.isEmpty()) { if (!e.isDirectory) throw IOException("That zip isn't one project. A project's files are all in one folder."); continue }

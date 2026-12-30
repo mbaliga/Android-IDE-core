@@ -330,5 +330,7 @@ class ProjectGitFlowTest {
         assertEquals("https://h.test/o/x/y", ProjectGit.resolveSubmoduleUrl("./x/y", "https://h.test/o"))
         assertEquals("https://h.test/z", ProjectGit.resolveSubmoduleUrl("../../z", "https://h.test/o/parent"))
         assertEquals("https://other.test/s.git", ProjectGit.resolveSubmoduleUrl("https://other.test/s.git", null))
+        assertEquals("git@h.test:o/sub", ProjectGit.resolveSubmoduleUrl("../sub", "git@h.test:o/parent.git"))
+        assertEquals("git@h.test:other/sub", ProjectGit.resolveSubmoduleUrl("../../other/sub", "git@h.test:o/parent.git"))
     }
 }

@@ -216,7 +216,7 @@ fun LoopRoom(
         show(p.now)
         loopId = p.loopId; draftToken = p.token; loopName = p.name; asSaved = p.before; base = p.base
         cameBack = p.now.takeIf { p.before != null && p.changed }
-        savedNote = null; packageNote = null; inLibrary = false
+        savedNote = null; packageNote = null; notKept = null; inLibrary = false
         if (work.owner != (p.loopId ?: p.token)) work.clear()
     }
 
@@ -442,9 +442,10 @@ fun LoopRoom(
                 initialDocId = making.docId,
                 onBack = { makingFrom = null },
                 onMade = { made ->
-                    notKept = NOT_KEPT.takeIf { !made.map(store::save).all { it } }
+                    val kept = made.map(store::save).all { it }
                     makingFrom = null
                     if (made.size == 1) loadLoop(made.first()) else inLibrary = true
+                    notKept = (if (made.size == 1) NOT_KEPT else NOT_ALL_KEPT).takeIf { !kept }
                 },
                 onAsk = onAskDocument?.let { ask -> { doc -> makingFrom = null; ask(doc) } },
                 onDescribe = { makingFrom = null; describing = true },
@@ -453,7 +454,7 @@ fun LoopRoom(
             DescribeMethodScreen(
                 runnable = runnable,
                 onBack = { describing = false; makingFrom = MakingFrom(null) },
-                onMade = { notKept = NOT_KEPT.takeIf { _ -> !store.save(it) }; describing = false; loadLoop(it) },
+                onMade = { val kept = store.save(it); describing = false; loadLoop(it); notKept = NOT_KEPT.takeIf { !kept } },
             )
         } else if (trying != null) {
             LoopTrialScreen(loopName, remember { currentGraph() }, objective, trying.orEmpty(), onBack = { trying = null })
@@ -466,7 +467,7 @@ fun LoopRoom(
                 loops = savedLoops.sortedByDescending { it.updatedAt },
                 drafts = shelf.unsaved, onDraft = ::openDraft, onDropDraft = { letGo(it.key) },
                 canDistill = runnable.isNotEmpty(),
-                syncNote = syncNote,
+                syncNote = notKept.takeIf { it == NOT_ALL_KEPT } ?: syncNote,
                 runningId = work.owner.takeIf { work.running },
                 onOpen = ::loadLoop,
                 onDuplicate = { store.duplicate(it.id) },
@@ -841,3 +842,4 @@ fun LoopRoom(
 }
 
 private const val NOT_KEPT = "This phone couldn't keep it, so it isn't saved yet. Make some room and save it again"
+private const val NOT_ALL_KEPT = "This phone couldn't keep all of them. Make some room and make them from the document again."

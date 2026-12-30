@@ -315,6 +315,7 @@ class TerminalSessionHolder(
             }
             ok
         }
+        if (driver.state == dev.fonebrew.domain.remote.SessionState.Closed) throw IllegalStateException("You didn't trust this machine's key, so nothing was connected.")
         fun hangUp() { scope.launch { runCatching { driver.close() } } }
         val shell = try {
             driver.shell({ chunk: ExecChunk -> io.onOutput(chunk.bytes, chunk.bytes.size) }, onEnd = { hangUp(); io.onExit(null) })

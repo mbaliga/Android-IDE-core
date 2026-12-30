@@ -126,4 +126,9 @@ class ProjectZipTest {
         assertFalse(got.toString(), "evil" in got.toString())
         assertTrue("sub/.git/HEAD" in got)
     }
+
+    @Test fun whatAMacPutsBesideAFolderIsLeftOut() {
+        val files = filesOf("p/a.txt" to "a", "__MACOSX/p/._a.txt" to "x", "p/b.txt" to "b")
+        assertEquals(setOf("a.txt", "b.txt"), files.keys)
+    }
 }

@@ -12,6 +12,27 @@ import dev.fonebrew.domain.text.Thinking
 object Voices {
     /** On an answer one of several voices gave: the id of the question they were all asked. */
     const val KEY = "council"
+    /** Beside [KEY]: whether these were several models ([MODELS]) or one asked as several ([PERSONAS]). */
+    const val KIND = "council.kind"
+    /** On the place where a chat was changed over to one, several or personas. */
+    const val SWITCH = "interactionSwitch"
+    const val SINGLE = "SINGLE"
+    const val PERSONAS = "PERSONAS"
+    const val MODELS = "MODELS"
+
+    /** Who answers in the chat that ends at [leaf], by what happened in it: [SINGLE], [PERSONAS] or [MODELS]. */
+    fun answering(tree: MessageTree, leaf: String): String {
+        for (node in tree.pathToRoot(leaf).asReversed()) {
+            node.metadata[SWITCH]?.let { return if (it == PERSONAS || it == MODELS) it else SINGLE }
+            val question = node.metadata[KEY] ?: node.id.takeIf { node.role == Role.USER }
+            val voices = question?.let { q -> tree.childrenOf(q).filter { it.metadata[KEY] == q } }.orEmpty()
+            if (voices.isNotEmpty()) return voices.firstNotNullOfOrNull { it.metadata[KIND] }
+                // From before this was written down: as many models as voices.
+                ?: if (voices.size > 1 && voices.mapNotNull { it.modelId }.toSet().size == voices.size) MODELS else PERSONAS
+            if (node.role == Role.ASSISTANT) return SINGLE
+        }
+        return SINGLE
+    }
 
     private fun asked(path: List<MessageNode>, i: Int) = path[i].role == Role.USER && path.getOrNull(i + 1)?.role == Role.USER
 

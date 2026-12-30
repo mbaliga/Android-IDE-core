@@ -749,4 +749,12 @@ board and publishing changes show how they stand when their page is opened again
 kept; the question about a machine's key names the machine, and belongs only to the connection that asked it; a name with a backslash
 is refused; and finding in a chat starts again when another chat comes up.
 
+A sixteenth reading found nothing critical and four serious faults, all older than the last fixes, and fixed: a new chat is answered as
+Settings says at once, and a chat that is opened is answered as it was, so several models never carry over into another chat;
+"Compiled" and "Uploaded" are said only when the tool ended well, and `~/` works in a path on another machine; the address a Git host
+gives for SSH (`git@host:you/repo.git`) is taken; and after a run in Termux the panel says what became of the files. Also: a text file
+shared from another app is read in; opening a picture opens its chat afresh; loops that couldn't be kept say so where one looks; a full
+phone is no longer called a broken connection during a clone; a deleted project takes the agent's last run with it; where a change was
+published is still there after its page was left; a zip made on a Mac is one project; and saying no to a machine's key says that.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.

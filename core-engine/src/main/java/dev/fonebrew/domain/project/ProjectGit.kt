@@ -515,11 +515,12 @@ class ProjectGit(
             while (true) {
                 when {
                     rel.startsWith("./") -> rel = rel.removePrefix("./")
-                    rel.startsWith("../") -> { rel = rel.removePrefix("../"); b = b.substringBeforeLast('/') }
+                    rel.startsWith("../") -> { rel = rel.removePrefix("../"); b = if ('/' in b) b.substringBeforeLast('/') else b.substringBeforeLast(':') }
                     else -> break
                 }
             }
-            return "$b/$rel"
+            // you@host:folder, gone up to the host itself
+            return if ("://" !in b && ':' !in b && '@' in b) "$b:$rel" else "$b/$rel"
         }
     }
 }

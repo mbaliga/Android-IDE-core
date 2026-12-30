@@ -247,7 +247,7 @@ fun ChatsRoom(
                         ChatsTab.IMAGES -> items(imageNodes, key = { it.id }) { node ->
                             ImageRow(
                                 node, projects[node.id], node.id in starred, enabled = !busy,
-                                onOpen = { viewModel.branchFrom(node.id); onClose() },
+                                onOpen = { viewModel.openWhere(node.id); onClose() },
                                 onMore = { picked = Picked.Image(node) },
                             )
                         }

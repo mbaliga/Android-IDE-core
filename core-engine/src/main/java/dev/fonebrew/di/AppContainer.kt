@@ -512,7 +512,7 @@ class AppContainer(context: Context) {
         dev.fonebrew.ui.develop.project.ProjectController(
             workScope, projectRegistry, projectGit, gitAccessStore, ::projectWorkspace, ::draftJournal,
             dev.fonebrew.data.project.ProjectPlaceStore(java.io.File(context.applicationContext.filesDir, "projects/place.json")),
-            filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id); projectSuggestions.forget(p) },
+            filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id); projectSuggestions.forget(p); projectAgentWork.forget(p.id) },
             agentOn = { id -> projectAgentWork.worksOn(id) },
             hold = { on -> keepAlive("project", on) },
         )
@@ -526,9 +526,9 @@ class AppContainer(context: Context) {
     /** "Use my own key" was pressed, so Settings opens where a key goes in. */
     val ownKeyWanted = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** Writing to a board, over the network and over the cable, and publishing what an agent made. */
-    val boardWork by lazy { dev.fonebrew.ui.develop.PageWork { keepAlive("board", it) } }
-    val cableWork by lazy { dev.fonebrew.ui.develop.PageWork { keepAlive("cable", it) } }
-    val publishWork by lazy { dev.fonebrew.ui.develop.PageWork { keepAlive("publish", it) } }
+    val boardWork by lazy { dev.fonebrew.ui.develop.PageWork<Unit> { keepAlive("board", it) } }
+    val cableWork by lazy { dev.fonebrew.ui.develop.PageWork<Unit> { keepAlive("cable", it) } }
+    val publishWork by lazy { dev.fonebrew.ui.develop.PageWork<dev.fonebrew.ui.develop.Published> { keepAlive("publish", it) } }
     /** What the Run panel started. It goes on, and stays to be seen, when its page is left. */
     val panelRun: dev.fonebrew.ui.develop.PanelRun by lazy { dev.fonebrew.ui.develop.PanelRun(workScope) { keepAlive("panel run", it) } }
     /** What to ask the agent about a project, by its id, until that project's agent page has taken it up. */

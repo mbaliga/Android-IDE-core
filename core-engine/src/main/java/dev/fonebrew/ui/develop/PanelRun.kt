@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 
 /**
@@ -39,16 +40,19 @@ class PanelRun(val scope: CoroutineScope, private val hold: (Boolean) -> Unit) {
     var unsure by mutableStateOf(false)
         private set
     private var following: Job? = null
+    private var files: Job? = null
 
     /** Lets go of a run that can't be heard any more. It may still be going where it is. */
     fun letGo() { following?.cancel() }
 
-    fun clear() { output = ""; outcome = null; error = null; writeBack = null; status = null; leftOut = null }
+    fun clear() { files?.cancel(); files = null; output = ""; outcome = null; error = null; writeBack = null; status = null; leftOut = null }
 
     /** Takes in what [l] says until it is over. */
     suspend fun follow(l: Launch.Started, t: RunTarget?, command: String, wb: StateFlow<WriteBackState>?, missing: (String) -> MissingTool? = { null }) {
         live = l; busy = true; unsure = false; following = currentCoroutineContext()[Job]
-        val files = wb?.let { scope.launch { it.collect { s -> writeBack = s } } }
+        // They come back after the run has ended, so this goes on until it is known what became of them.
+        files?.cancel()
+        files = wb?.let { scope.launch { it.transformWhile { s -> emit(s); s == WriteBackState.Pending }.collect { s -> writeBack = s } } }
         // The connection to another machine is this app's, and with the app gone nobody hears the rest.
         // One on this phone ends with it.
         val far = t is RunTarget.Ssh || t is RunTarget.Local
@@ -63,7 +67,6 @@ class PanelRun(val scope: CoroutineScope, private val hold: (Boolean) -> Unit) {
                 }
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { error = "Fonebrew lost sight of the run, so it may still be going. " + Trouble.of(e, "Look at the machine it runs on.") } finally {
-            files?.cancel()
             if (far) hold(false)
             busy = false; live = null; unsure = false; following = null
         }

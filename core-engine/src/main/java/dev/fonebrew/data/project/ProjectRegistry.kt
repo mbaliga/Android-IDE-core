@@ -132,9 +132,14 @@ class ProjectRegistry(private val root: File, private val clock: () -> Long = Sy
         private const val CLONING = ".fonebrew-clone-"
 
         /** An address is kept in the open, so it can't carry a password. */
-        fun checkAddress(url: String?) = require(url == null || !url.contains('@') || url.startsWith("ssh://") || url.substringAfter("://").substringBefore('/').let { !it.contains('@') }) {
-            "Put your sign-in under Git access, not in the address."
+        fun checkAddress(url: String?) {
+            val u = url?.trim() ?: return
+            val who = u.substringAfter("://").substringBefore('/').substringBefore('@', "")
+            // Over SSH a name in front is how it is written, as in git@github.com:you/repo.git, and the key is the sign-in.
+            val ssh = u.startsWith("ssh://", ignoreCase = true) || "://" !in u && SSH.containsMatchIn(u)
+            require(who.isEmpty() || ssh && ':' !in who) { "Put your sign-in under Git access, not in the address." }
         }
+        private val SSH = Regex("^[^@:/]+@[^:/]+:.")
 
         /** `https://github.com/o/r.git` → `r` (a friendly default project name). */
         fun nameFromUrl(url: String): String = url.trim().trimEnd('/').removeSuffix(".git").substringAfterLast('/').substringAfterLast(':').ifEmpty { "project" }

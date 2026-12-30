@@ -171,7 +171,7 @@ fun AgentFacet() {
     val ap = approved
     if (ap != null && resolvedHost != null && !ap.isEmpty && (now.ask?.from ?: resolvedHost.id) == resolvedHost.id) {
         Spacer(Modifier.height(10.dp))
-        if (now.sent && !sentNow) {
+        if (now.sent && !sentNow && container.publishWork.result?.of !== ap) {
             Hint("These changes have been sent.")
             WireButton("Done", onClick = work::clear)
         } else AgentPublishSheet(

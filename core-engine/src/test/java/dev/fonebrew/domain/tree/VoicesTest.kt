@@ -39,4 +39,18 @@ class VoicesTest {
         assertEquals("(No words.)", n("a", "q", Role.ASSISTANT, "<think>never got further").forModel())
         assertEquals("<think>is a tag", n("q", null, Role.USER, "<think>is a tag").forModel())
     }
+
+    @Test fun `who answers in a chat is read from what happened in it`() {
+        fun v(id: String, q: String, kind: String?, model: String) = MessageNode(id, q, Role.ASSISTANT, id, createdAt = at++, modelId = model, metadata = mapOf(Voices.KEY to q) + kind?.let { mapOf(Voices.KIND to it) }.orEmpty())
+        val q = n("q", null, Role.USER)
+        assertEquals(Voices.SINGLE, Voices.answering(MessageTree(listOf(q)), "q"))
+        assertEquals(Voices.SINGLE, Voices.answering(MessageTree(listOf(q, n("a", "q", Role.ASSISTANT))), "a"))
+        val models = MessageTree(listOf(q, v("a", "q", Voices.MODELS, "m1"), v("b", "q", Voices.MODELS, "m2"), n("q2", "q", Role.USER)))
+        for (leaf in listOf("q", "a", "q2")) assertEquals(leaf, Voices.MODELS, Voices.answering(models, leaf))
+        assertEquals(Voices.PERSONAS, Voices.answering(MessageTree(listOf(q, v("a", "q", Voices.PERSONAS, "m1"), v("b", "q", Voices.PERSONAS, "m2"))), "q"))
+        assertEquals("an older chat", Voices.MODELS, Voices.answering(MessageTree(listOf(q, v("a", "q", null, "m1"), v("b", "q", null, "m2"))), "q"))
+        assertEquals("an older chat", Voices.PERSONAS, Voices.answering(MessageTree(listOf(q, v("a", "q", null, "m1"), v("b", "q", null, "m1"))), "q"))
+        val over = MessageNode("s", "b", Role.SYSTEM, "s", createdAt = at++, metadata = mapOf(Voices.SWITCH to Voices.SINGLE))
+        assertEquals("changed over since", Voices.SINGLE, Voices.answering(MessageTree(models.allNodes() + over + n("q3", "s", Role.USER)), "q3"))
+    }
 }

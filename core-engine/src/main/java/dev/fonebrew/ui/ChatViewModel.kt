@@ -503,13 +503,14 @@ class ChatViewModel(
         val runOnDevice: Boolean?,
     )
 
+    /** Who answers from here on: one, personas or several models. An image or an object is made by one. */
+    private fun Transient.answeredBy(who: String): Transient = (who != Voices.SINGLE && !imageMode && !object3dMode).let { several ->
+        copy(councilMode = several, modelDiversity = several && who == Voices.MODELS)
+    }
+
     private val transient = MutableStateFlow(
-        // New conversations start in the owner's preferred council mode (Settings → Global).
-        when (session.councilDefault.value) {
-            "PERSONAS" -> Transient(councilMode = true, modelDiversity = false)
-            "MODELS" -> Transient(councilMode = true, modelDiversity = true)
-            else -> Transient()
-        },
+        // A chat that is opened again is set to its own in a moment, below.
+        Transient().answeredBy(session.councilDefault.value),
     )
 
     init {
@@ -518,6 +519,7 @@ class ChatViewModel(
         viewModelScope.launch {
             val leaf = activeLeafId.value
             if (leaf != null && repository.node(leaf) == null) moveLeaf(null)
+            else if (leaf != null) Voices.answering(repository.tree(), leaf).let { who -> transient.value = transient.value.answeredBy(who) }
             pickUp?.let { pickUpWhereItStopped(it) }
         }
         // When a download lands and no real model is active yet, adopt it. On-device
@@ -666,7 +668,7 @@ class ChatViewModel(
             documents = null,
             // A provider is picked for the chat it was picked in.
             imageMode = transient.value.imageMode && transient.value.pictureMaker?.cloud != true,
-        )
+        ).answeredBy(session.councilDefault.value) // and so is who answers
     }
 
     /** Let this chat answer from [doc] too. It counts from the next message on. */
@@ -1029,7 +1031,7 @@ class ChatViewModel(
                     content = "Interaction model → $label. Summary of the conversation so far:\n\n$summary",
                     now = System.currentTimeMillis(),
                     metadata = mapOf(
-                        "interactionSwitch" to mode.name,
+                        Voices.SWITCH to mode.name,
                         "summary" to "true",
                         dev.fonebrew.domain.bridge.BridgeCodec.BRIDGE_KEY to "interaction_switch",
                         dev.fonebrew.domain.bridge.BridgeCodec.BRIDGE_PAYLOAD_KEY to dev.fonebrew.domain.bridge.BridgeCodec.encode(bridge),
@@ -1449,10 +1451,17 @@ class ChatViewModel(
             val tree = repository.tree()
             val leaf = tree.descendToLeaf(at) ?: return@launch
             // The newest branch may not be the one that holds the words this was found by.
-            moveLeaf(if (words.isBlank()) Voices.leafFor(tree, leaf) else tree.leafSaying(rootId, leaf) { dev.fonebrew.ui.search.InChatFindPresenter.find(listOf("" to it.content), words, dev.fonebrew.ui.search.InChatFindPresenter.FindOptions(anyWord = true)).hits.isNotEmpty() })
+            val end = if (words.isBlank()) Voices.leafFor(tree, leaf) else tree.leafSaying(rootId, leaf) { dev.fonebrew.ui.search.InChatFindPresenter.find(listOf("" to it.content), words, dev.fonebrew.ui.search.InChatFindPresenter.FindOptions(anyWord = true)).hits.isNotEmpty() }
+            transient.value = transient.value.answeredBy(Voices.answering(tree, end))
+            moveLeaf(end)
             recomputeStatusAsync()
         }
         return true
+    }
+
+    /** Opens the chat that [nodeId] is in, at it: a picture, say. */
+    fun openWhere(nodeId: String) {
+        viewModelScope.launch { rootIdFor(nodeId)?.let { openConversation(it, at = nodeId) } }
     }
 
     /** A question put differently: its words go back to the box, and the answer to them starts a branch beside the old one. */
@@ -1973,6 +1982,7 @@ class ChatViewModel(
      * into separate panes as each completes.
      */
     private fun sendCouncil(text: String, again: MessageNode? = null, only: String? = null) {
+        val kind = if (transient.value.modelDiversity) Voices.MODELS else Voices.PERSONAS
         val allVoices = councilVoices().filter { only == null || it.label == only }
         if (allVoices.isEmpty()) {
             transient.value = transient.value.copy(
@@ -2084,7 +2094,7 @@ class ChatViewModel(
                             parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(),
                             now = System.currentTimeMillis(), modelId = voice.spec.id,
                             metadata = buildMap {
-                                put(Voices.KEY, userNode.id)
+                                put(Voices.KEY, userNode.id); put(Voices.KIND, kind)
                                 put("agent", voice.label)
                                 if (stopRequested) put("stopped", "true") else cut?.let { putAll(CutShort.brokeOff(it)) }
                                 putAll(grounded.metadata)
@@ -2104,7 +2114,7 @@ class ChatViewModel(
                         val kept = if (sb.isBlank()) null else runCatching {
                             Nodes.child(
                                 parent = userNode, role = Role.ASSISTANT, content = sb.toString().trim(), now = System.currentTimeMillis(), modelId = voice.spec.id,
-                                metadata = mapOf(Voices.KEY to userNode.id, "agent" to voice.label) + CutShort.brokeOff(why) + given + bill?.metadata.orEmpty(),
+                                metadata = mapOf(Voices.KEY to userNode.id, Voices.KIND to kind, "agent" to voice.label) + CutShort.brokeOff(why) + given + bill?.metadata.orEmpty(),
                             ).also { repository.insert(it) }
                         }.getOrNull()
                         recordBill(voice.spec, bill, basePath.firstOrNull()?.id, kept?.id ?: java.util.UUID.randomUUID().toString(), startedAt, voice.label, broke = true)

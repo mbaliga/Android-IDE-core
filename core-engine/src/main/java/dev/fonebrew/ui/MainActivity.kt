@@ -112,19 +112,19 @@ class MainActivity : ComponentActivity() {
         val container = (application as FonebrewApp).container
         when (intent.action) {
             Intent.ACTION_SEND -> {
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-                val image = if (intent.type?.startsWith("image/") == true) {
-                    @Suppress("DEPRECATION")
-                    (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri)?.toString()
+                // Words can come with a style of their own, and then they aren't a String.
+                val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                @Suppress("DEPRECATION")
+                val given = (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri)?.toString()
+                val picture = intent.type?.startsWith("image/") == true
+                if (!text.isNullOrBlank() || given != null) {
+                    container.sharedIntake.offer(Intake(text = text, imageUri = given.takeIf { picture }, fileUri = given.takeIf { !picture }, source = "share"))
                 } else {
-                    null
-                }
-                if (!text.isNullOrBlank() || image != null) {
-                    container.sharedIntake.offer(Intake(text = text, imageUri = image, source = "share"))
+                    android.widget.Toast.makeText(this, "There was nothing in that to bring here.", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
             Intent.ACTION_PROCESS_TEXT -> {
-                val text = intent.getStringExtra(Intent.EXTRA_PROCESS_TEXT)
+                val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
                 if (!text.isNullOrBlank()) {
                     container.sharedIntake.offer(Intake(text = text, source = "selection"))
                 }

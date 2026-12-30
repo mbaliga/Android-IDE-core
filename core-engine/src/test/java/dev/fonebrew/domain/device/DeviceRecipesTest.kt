@@ -46,4 +46,10 @@ class DeviceRecipesTest {
         val req = DeviceRecipes.compile(uno, "/home/pi/My Sketch")
         assertTrue(req.command.contains("'/home/pi/My Sketch'"))
     }
+
+    @Test fun `the home folder is left for the shell to find and the rest is quoted`() {
+        assertTrue(DeviceRecipes.compile(uno, "~/sketches/my blink").command.endsWith(" ~/'sketches/my blink'"))
+        assertTrue(DeviceRecipes.compile(uno, "~root").command.endsWith(" '~root'"))
+        assertTrue(DeviceRecipes.compile(uno, "~/a; rm -rf ~").command.endsWith(" ~/'a; rm -rf ~'"))
+    }
 }

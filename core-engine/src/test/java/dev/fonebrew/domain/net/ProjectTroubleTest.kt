@@ -48,4 +48,11 @@ class ProjectTroubleTest {
         assertEquals("Another merge is unfinished here. Finish it first.", ProjectTrouble.of(IllegalStateException("Another merge is unfinished here. Finish it first.")))
         assertEquals("That zip has too many files in it.", ProjectTrouble.of(java.io.IOException("That zip has too many files in it.")))
     }
+
+    @Test fun `a full phone is said to be full and not the connection to be broken`() {
+        val full = java.io.IOException("write failed: ENOSPC (No space left on device)")
+        for (t in listOf(full, GitException(GitErrorKind.IO, "open for write failed: IOException", emptyList(), full), GitClientException(GitFailure.Network("IOException"), full)))
+            assertTrue(ProjectTrouble.of(t), "full" in ProjectTrouble.of(t))
+        assertTrue("the server's own trouble", "server" in ProjectTrouble.of(GitClientException(GitFailure.RemoteError("No space left on device"), java.io.IOException("No space left on device"))))
+    }
 }

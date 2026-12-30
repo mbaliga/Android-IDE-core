@@ -103,4 +103,10 @@ class ProjectRegistryTest {
         File(dir, "projects.json").writeText("""[{"id":"1","name":"evil","dir":"../../x"},{"id":"2","name":"good","dir":"good-abc123"}]""")
         assertEquals(listOf("good"), ProjectRegistry(dir).projects.value.map { it.name })
     }
+
+    @Test fun `the address a Git host gives for SSH is taken and one that holds a sign-in isn't`() {
+        for (ok in listOf("git@github.com:you/repo.git", "ssh://git@h.test/o/r.git", "git@h.test:r.git", "https://h.test/o/r.git", "https://h.test/@you/r", null)) ProjectRegistry.checkAddress(ok)
+        for (no in listOf("https://tok@h.test/o/r.git", "HTTPS://user:tok@h.test/o/r", "ssh://git:pw@h.test/o/r.git", "user:tok@h.test/o/r.git", "tok@h.test/o/r.git"))
+            try { ProjectRegistry.checkAddress(no); fail(no) } catch (_: IllegalArgumentException) {}
+    }
 }

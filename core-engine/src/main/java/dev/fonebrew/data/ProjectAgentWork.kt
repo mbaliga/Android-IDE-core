@@ -338,6 +338,9 @@ class ProjectAgentWork(
         lastRun?.clear()
     }
 
+    /** [projectId] was deleted, and with it whatever this has of it. */
+    fun forget(projectId: String) { if (_state.value.ask?.project?.id == projectId) clear() }
+
     /** The same work again from where it stopped. */
     fun goOn(): Boolean = _state.value.ask?.let { start(it.copy(goesOn = true)) } ?: false
 

@@ -16,7 +16,13 @@ import dev.fonebrew.domain.project.WorkspaceException
  * that Git words for itself comes through: an unknown message gets the sentence for its kind.
  */
 object ProjectTrouble {
-    fun of(t: Throwable): String = when (t) {
+    fun of(t: Throwable): String = when {
+        // Whatever it stopped, and not when it is the server that has no room.
+        Trouble.isFull(t) && (t as? GitClientException)?.failure?.remoteReason == null -> Trouble.words("ENOSPC")
+        else -> said(t)
+    }
+
+    private fun said(t: Throwable): String = when (t) {
         is GitClientException -> failure(t.failure)
         is GitException -> git(t.kind, t.message, t.paths)
         is WorkspaceException -> Trouble.words(t.message, file(t.kind))

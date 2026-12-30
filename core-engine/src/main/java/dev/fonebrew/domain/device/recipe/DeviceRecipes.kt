@@ -16,12 +16,15 @@ object DeviceRecipes {
 
     private fun q(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
+    /** A path, where `~/` is the home folder there: inside quotes the shell would take it for a folder called ~. */
+    private fun path(s: String): String = if (s.startsWith("~/") && s.length > 2) "~/" + q(s.drop(2)) else q(s)
+
     // ---- Raspberry Pi / generic remote ----
 
     /** Run a script/interpreter on a [DeployTarget.Remote], e.g. `python3 app.py`. */
     fun run(target: DeployTarget.Remote, interpreter: String, scriptPath: String, args: List<String> = emptyList()): ExecRequest {
         val tail = if (args.isEmpty()) "" else " " + args.joinToString(" ") { q(it) }
-        return ExecRequest("$interpreter ${q(scriptPath)}$tail")
+        return ExecRequest("$interpreter ${path(scriptPath)}$tail")
     }
 
     /** A bare shell command on a remote (kept explicit so callers don't hand-roll [ExecRequest]). */
@@ -31,12 +34,12 @@ object DeviceRecipes {
 
     /** Compile a sketch directory for the target board. */
     fun compile(target: DeployTarget.Arduino, sketchPath: String): ExecRequest =
-        ExecRequest("arduino-cli compile --fqbn ${q(target.fqbn.value)} ${q(sketchPath)}")
+        ExecRequest("arduino-cli compile --fqbn ${q(target.fqbn.value)} ${path(sketchPath)}")
 
     /** Upload a compiled sketch to the board on the remote's serial port. */
     fun upload(target: DeployTarget.Arduino, sketchPath: String): ExecRequest =
         ExecRequest(
-            "arduino-cli upload -p ${q(target.port.path)} --fqbn ${q(target.fqbn.value)} ${q(sketchPath)}",
+            "arduino-cli upload -p ${q(target.port.path)} --fqbn ${q(target.fqbn.value)} ${path(sketchPath)}",
         )
 
     /** Compile then upload in one shell invocation (`&&` so upload only runs on a clean build). */
@@ -54,6 +57,6 @@ object DeviceRecipes {
      */
     fun espOta(deviceIp: String, binPath: String, espotaPath: String = "espota.py", port: Int = 3232): ExecRequest {
         require(deviceIp.isNotBlank()) { "empty device ip" }
-        return ExecRequest("python3 ${q(espotaPath)} -i ${q(deviceIp)} -p $port -f ${q(binPath)}")
+        return ExecRequest("python3 ${path(espotaPath)} -i ${q(deviceIp)} -p $port -f ${path(binPath)}")
     }
 }

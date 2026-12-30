@@ -394,17 +394,17 @@ private fun HardwareFacet(onOpenTerminal: () -> Unit) {
                 })
                 WireButton("Compile", enabled = !running, onClick = {
                     arduinoTarget()?.let { t ->
-                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.compile(t, sketch.trim())) { o, _ -> compileSummary(o) }
+                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.compile(t, sketch.trim()), dev.fonebrew.domain.device.ArduinoCli::compiled)
                     }
                 })
                 WireButton("Upload", enabled = !running, onClick = {
                     arduinoTarget()?.let { t ->
-                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.upload(t, sketch.trim())) { o, _ -> uploadSummary(o) }
+                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.upload(t, sketch.trim()), dev.fonebrew.domain.device.ArduinoCli::uploaded)
                     }
                 })
                 WireButton("Compile and upload", enabled = !running, onClick = {
                     arduinoTarget()?.let { t ->
-                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.compileAndUpload(t, sketch.trim())) { o, _ -> uploadSummary(o) }
+                        runRecipe(dev.fonebrew.domain.device.recipe.DeviceRecipes.compileAndUpload(t, sketch.trim()), dev.fonebrew.domain.device.ArduinoCli::uploaded)
                     }
                 })
             }
@@ -622,18 +622,3 @@ private fun hexDisplayName(context: android.content.Context, uri: android.net.Ur
             if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
         }
     }.getOrNull() ?: uri.lastPathSegment
-
-private fun compileSummary(out: String): String {
-    val r = dev.fonebrew.domain.device.ArduinoCli.parseCompile(out)
-    return if (r.ok) {
-        "Compiled" + (r.size?.programBytes?.let { ", $it bytes" } ?: "")
-    } else {
-        val first = r.errors.firstOrNull()
-        "It did not compile" + (first?.let { ". ${it.file}, line ${it.line}: ${it.message}" } ?: "")
-    }
-}
-
-private fun uploadSummary(out: String): String {
-    val r = dev.fonebrew.domain.device.ArduinoCli.parseUpload(out)
-    return if (r.ok) "Uploaded" else "The upload failed"
-}

@@ -419,4 +419,27 @@ class ChatViewModelCouncilTest {
         assertTrue(vm.pendingAttachments.value.isEmpty())
         assertEquals("seen", h.nodes().ofRole(Role.ASSISTANT).single().content)
     }
+
+    @Test fun `a new chat is answered as Settings says, and a chat that is opened as it was`() = runTest(main.dispatcher) {
+        val h = ChatHarness(specs = listOf(LOCAL_SPEC, CLOUD_SPEC))
+        h.extraEngines.getValue(LOCAL_SPEC.id).script = toks("local says"); h.cloud.script = toks("cloud says")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.switchModel(LOCAL_SPEC.id); settle()
+        vm.send("just one"); settle()
+        val one = h.nodes().first().id
+        h.session.setCouncilDefault("MODELS"); vm.newChat(); settle()
+        assertEquals(ComposerMode.MODELS, vm.uiState.value.composerMode)
+        vm.send("several"); settle()
+        val several = h.nodes().last { it.role == Role.USER }.id
+
+        vm.openConversation(one); settle()
+        assertEquals(ComposerMode.SINGLE, vm.uiState.value.composerMode)
+        vm.openConversation(several); settle()
+        assertEquals(ComposerMode.MODELS, vm.uiState.value.composerMode)
+        h.session.setCouncilDefault("SINGLE")
+        val back = h.newViewModel(); observe(back); settle()
+        assertEquals("the same after a restart", ComposerMode.MODELS, back.uiState.value.composerMode)
+        back.newChat(); settle()
+        assertEquals(ComposerMode.SINGLE, back.uiState.value.composerMode)
+    }
 }

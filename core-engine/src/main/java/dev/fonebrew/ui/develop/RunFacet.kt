@@ -223,7 +223,7 @@ fun RunPanel() {
         OutcomeBox(o)
     }
     leftOut?.let { Spacer(Modifier.height(6.dp)); Hint(it) }
-    writeBack?.let { wb -> if (wb == WriteBackState.Pending) "Waiting for the run to end before its files come back." else wb.said() }?.let {
+    writeBack?.let { wb -> if (wb == WriteBackState.Pending && run.busy) "Waiting for the run to end before its files come back." else wb.said() }?.let {
         Spacer(Modifier.height(6.dp))
         Hint(it)
     }

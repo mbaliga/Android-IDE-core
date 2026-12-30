@@ -387,6 +387,7 @@ fun ChatScreen(
             // What was typed already stays, with this under it.
             given.text?.takeIf { it.isNotBlank() }?.let { input = if (input.isBlank()) it else input.trimEnd() + "\n\n" + it }
             given.imageUri?.let(viewModel::addSharedPicture)
+            given.fileUri?.let { documentAdder.take(android.net.Uri.parse(it)) }
             viewModel.consumeIntake()
         }
     }

@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * Frame honestly as "shared-in or captured," not "magically lifted": a 3rd-party
  * app cannot reach into other apps the way an OEM can (§7).
  */
-data class Intake(val text: String? = null, val imageUri: String? = null, val source: String = "share")
+data class Intake(val text: String? = null, val imageUri: String? = null, val fileUri: String? = null, val source: String = "share")
 
 class SharedIntake {
     private val _pending = MutableStateFlow<Intake?>(null)

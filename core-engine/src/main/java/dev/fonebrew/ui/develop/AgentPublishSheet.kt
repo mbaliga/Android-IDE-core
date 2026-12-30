@@ -16,7 +16,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.fonebrew.data.AgentPublisher
 import dev.fonebrew.data.AgentRepoRunner
 import dev.fonebrew.domain.agent.DispatchPlanner
 import dev.fonebrew.domain.agent.EngineBadge
@@ -58,8 +57,8 @@ fun AgentPublishSheet(
     // One at a time, also after this page was left and opened again.
     val work = app.publishWork
     var busy by work::busy
-    var error by remember { mutableStateOf<String?>(null) }
-    var outcome by remember { mutableStateOf<AgentPublisher.Outcome?>(null) }
+    val sent = work.result?.takeIf { it.of === approved }
+    val error = sent?.error; val outcome = sent?.outcome
     var ci by remember { mutableStateOf<CiState?>(null) }
     var ciNote by remember { mutableStateOf<String?>(null) }
     var workflow by remember { mutableStateOf("") }
@@ -91,12 +90,12 @@ fun AgentPublishSheet(
                     enabled = !busy && plan is PublishPlanner.PlanResult.Ready,
                     onClick = {
                         val p = (plan as PublishPlanner.PlanResult.Ready).plan
-                        busy = true; error = null
+                        busy = true; work.result = null
                         // Not this page's own: a branch without its commit is what leaving in the middle would make.
                         app.workScope.launch {
                             try {
                                 runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId).fold(
-                                    { outcome = it; onSent() }, { error = "It was not published. ${it.message}" },
+                                    { work.result = Published(approved, it, null); onSent() }, { work.result = Published(approved, null, "It was not published. ${it.message}") },
                                 )
                             } finally { busy = false }
                         }
@@ -151,7 +150,7 @@ fun AgentPublishSheet(
                 }, { confirmText = null; pending = null })
             }
             Spacer(Modifier.height(6.dp))
-            WireButton("Done", onClick = onDone)
+            WireButton("Done", onClick = { work.result = null; onDone() })
         }
     }
 }

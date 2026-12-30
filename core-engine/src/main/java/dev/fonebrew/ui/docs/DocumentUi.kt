@@ -75,6 +75,8 @@ class DocumentAdder internal constructor(
     private val state: () -> State,
     private val clear: () -> Unit,
     private val stop: () -> Unit,
+    /** Reads a file that is already picked, as one shared from another app. */
+    val take: (Uri) -> Unit = {},
 ) {
     internal data class State(val reading: Boolean = false, val problem: String? = null)
 
@@ -111,6 +113,7 @@ fun rememberDocumentAdder(store: DocumentStore, onAdded: (DocRecord) -> Unit): D
             state = { state },
             clear = { state = DocumentAdder.State() },
             stop = { job?.cancel(); state = DocumentAdder.State() },
+            take = ::take,
         )
     }
 }
