@@ -3,8 +3,8 @@ package dev.fonebrew.domain.audit
 /**
  * Audit — a **to-do list of checks, not a scanner**. Fonebrew deliberately does *not* embed
  * heavy static analysers, linters, or crawlers; each item is a piece of honest advice the
- * owner can *act on*, and its action fires a chat prompt that runs the real tool
- * ([AuditChecklist.promptFor]). The result is recorded by hand (or, later, by an external
+ * owner can *act on*. For a project here its action hands the question to the agent, which can
+ * run the real tool ([AuditChecklist.promptFor]). The result is recorded by hand (or, later, by an external
  * QA app) — the app never claims a check passed on its own.
  *
  * The whole surface is legible for the same reason the rest of Fonebrew is: the checklist is
@@ -105,43 +105,39 @@ object AuditChecklist {
         ),
     )
 
-    /**
-     * The chat-prompt text that would actually **run** [check] — actionable and specific to
-     * the check's [AuditCategory]. This is the whole point of Audit-as-to-do-list: tapping
-     * Run pastes one of these into Chat, where the model (with repo/agent access) does the
-     * real work and reports back. Never blank.
-     */
     fun promptFor(check: AuditCheck, projectName: String): String = "This is about my project $projectName. " + promptFor(check)
 
+    /**
+     * What the agent is asked to do for [check] on a project. It can read the files and, with a yes, run
+     * commands, so the words ask for that and no more: what only shows on a screen is left to the person.
+     */
     fun promptFor(check: AuditCheck): String = when (check.category) {
         AuditCategory.TESTS ->
-            "Run the project's own tests and " +
-                "report any failures with the offending test name + the smallest fix."
+            "Run the project's own tests. For each one that fails, say its name, the cause and the smallest fix."
         AuditCategory.LINT ->
-            "Run the project's lint task and report each error/warning with its " +
-                "file:line and a suggested fix; call out anything newly introduced."
+            "Run the project's code checker. List each error and warning with its file, its line and a fix."
         AuditCategory.BUILD ->
-            "Build the version that would be released, the way the project's own instructions say, " +
-                "and report any build error with the failing task and the cause."
+            "Build the version that would be released, the way the project's own instructions say. If it fails, say at which step and why."
         AuditCategory.ACCESSIBILITY ->
-            "Do a TalkBack / non-gesture sweep: walk every screen with the screen reader, list any " +
-                "control that is unreachable, unlabelled, or relies on colour or a gesture alone, and propose the fix."
+            "Read the code of each screen. List every control that has no name for a screen reader, or that relies on color or a gesture alone, with its file, its line and a fix."
         AuditCategory.I18N ->
-            "Enable RTL and pseudolocalization, then report any clipped, overlapping, or mirrored-wrong " +
-                "layout. Look for words written into the code that should be resources."
+            "Read the code of each screen. List the words written into the code that should be kept apart so they can be translated, and any layout with a fixed width or a fixed left and right."
         AuditCategory.SECURITY ->
-            "Audit that API keys stay Keystore-encrypted and never appear in logs or any default export: " +
-                "grep for key material in logging and export paths and report every leak with its location."
+            "Read the code that handles keys and passwords. List every place where one could be stored unencrypted, written to a log or put into an export, with its file and line."
         AuditCategory.OFFLINE ->
-            "Turn off the network and walk each screen: report any surface missing an honest " +
-                "loading / empty / error / offline state, or stuck in a dead spinner, with the fix."
+            "Read the code of each screen that uses the network. List every one that doesn't say when it is loading, empty, offline or failing, with its file and a fix."
         AuditCategory.PERFORMANCE ->
-            "Profile for jank: confirm generation and heavy work never run on the main thread, report any " +
-                "frame drops or ANRs during scroll/typing, and name the offending call site."
+            "Read the code for heavy work that holds up the screen: files, network, databases or long sums on the main thread. List each place with its file and line."
         AuditCategory.PROVENANCE ->
-            "Trace every off-device path (cloud providers, remote hosts) and confirm each is visibly marked a " +
-                "watched object with no hidden fallback; list any place provenance is unmarked or wrong."
-    }
+            "Read the code and list everything that sends something off the phone. For each, say where it goes and whether the person is told at that place."
+    } + " Only report. Don't change any files."
+
+    /**
+     * For work that isn't a project here, where nothing can be run or read. A model in Chat can only explain,
+     * so that is what it is asked for.
+     */
+    fun howTo(check: AuditCheck): String =
+        "How do I check this in my app myself? ${check.title}: ${check.description} You can't see my code or run anything, so don't guess at a result. Tell me the steps, and what a good and a bad result look like."
 
     /** A tally of the checklist by [AuditStatus] — the header summary line reads from this. */
     data class Counts(

@@ -507,6 +507,8 @@ class AppContainer(context: Context) {
     private fun projectFiles(p: dev.fonebrew.data.project.ProjectRecord) = dev.fonebrew.domain.project.ProjectFiles(
         p.id, p.name, projectRegistry.directoryOf(p), dev.fonebrew.domain.workspace.files.Trash(projectRegistry.trashOf(p)), draftJournal(p),
     )
+    /** What to ask the agent about a project, by its id, until that project's agent page has taken it up. */
+    val forTheAgent = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
     /** How the checks under Develop, Audit went, for as long as the app runs. */
     val auditBook = kotlinx.coroutines.flow.MutableStateFlow(dev.fonebrew.domain.audit.AuditBook())
     /** The single door for project Git: Develop → Project and the agent's git_* tools both call this. */

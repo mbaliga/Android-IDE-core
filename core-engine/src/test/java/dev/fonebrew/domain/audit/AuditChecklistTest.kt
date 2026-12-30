@@ -32,6 +32,14 @@ class AuditChecklistTest {
         }
     }
 
+    @Test fun `a model that can't run anything is only asked how a check is done`() {
+        for (check in AuditChecklist.default()) {
+            val how = AuditChecklist.howTo(check)
+            assertTrue(how, how.startsWith("How do I") && check.title in how && "can't see my code or run anything" in how)
+            assertTrue("the agent only reports", "Don't change any files" in AuditChecklist.promptFor(check))
+        }
+    }
+
     @Test fun `summary counts each status correctly on a mixed list`() {
         val checks = listOf(
             AuditCheck("a", "a", "a", AuditCategory.TESTS, AuditStatus.PASSED),

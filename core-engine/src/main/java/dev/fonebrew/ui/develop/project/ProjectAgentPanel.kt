@@ -97,6 +97,8 @@ private fun StartPanel(c: ProjectController, project: ProjectRecord, ws: Project
     var settingUp by rememberSaveable { mutableStateOf(false) }
 
     var objective by rememberSaveable(project.id) { mutableStateOf(if (practice) PracticeProject.OBJECTIVE else "") }
+    val handed by container.forTheAgent.collectAsState()
+    LaunchedEffect(handed) { handed?.takeIf { it.first == project.id }?.let { objective = it.second; container.forTheAgent.value = null } }
     var modelId by rememberSaveable(project.id) { mutableStateOf(AgentModelDefault.defaultModelId(runnable, ::bytesOf)) }
     var test by rememberSaveable(project.id) { mutableStateOf(RunCommandPresets.detect(root).orEmpty()) }
     var target by rememberSaveable(project.id) { mutableStateOf(if (termux && !test.startsWith("sh ")) "termux" else "phone") }

@@ -55,10 +55,9 @@ import kotlinx.coroutines.launch
  * consumer — see [dev.fonebrew.data.execution.RunSessionDriver]). Lives inside the Audit tab
  * rather than a fifth top-level tab: the free-core Develop surface is deliberately exactly
  * Hardware/Files/Terminal/Audit (see [DevelopRoom]'s own doc comment), and Audit is already the
- * "run a check for real" surface — its existing per-item **Run** buttons fire a chat prompt
- * ([AuditChecklist.promptFor]); this panel is the one place in Audit where "Run" instead means
- * *actually execute a command on a real target and record what happened*, which is why it keeps
- * its own distinct label ("Run command") rather than colliding with those buttons' wording.
+ * "run a check for real" surface — its per-item buttons hand a question to the agent
+ * ([AuditChecklist.promptFor]); this panel is the one place in Audit where "Run" means
+ * *actually execute a command on a real target and record what happened*.
  *
  * Only the providers that exist are offered: [RunTargetCatalog] lists this phone plus whatever
  * SSH hosts / Git hosts are actually connected — never a target with nothing behind it.
