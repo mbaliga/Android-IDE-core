@@ -55,7 +55,7 @@ class SshjTransport(
     override suspend fun authenticate(identity: Identity) = withContext(Dispatchers.IO) {
         val ssh = client ?: error("The connection to the machine is gone. Connect again.")
         val username = currentUsername ?: error("The connection to the machine is gone. Connect again.")
-        when (identity) {
+        try { when (identity) {
             is Identity.Password -> {
                 val pw = secretProvider(identity.secretId) ?: error("The password for this machine isn't on the phone any more. Add the machine again in Settings, Dev.")
                 ssh.authPassword(username, pw)
@@ -67,6 +67,8 @@ class SshjTransport(
                 ssh.authPublickey(username, kp)
             }
             Identity.Agent -> error("This machine has no password or key saved. Add the machine again in Settings, Dev, with one of them.")
+        } } catch (e: net.schmizz.sshj.userauth.UserAuthException) {
+            throw IllegalStateException("The machine answered, but it didn't accept the sign-in. Check the user name and the password or key in Settings, Dev.", e)
         }
     }
 

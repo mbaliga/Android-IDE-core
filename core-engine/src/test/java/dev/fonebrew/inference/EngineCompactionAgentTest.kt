@@ -18,7 +18,7 @@ import org.junit.Test
 /** A scriptable [InferenceEngine] that records the exact messages it was asked to generate from
  *  and replies with a fixed [reply], so tests can assert on both the prompt EngineCompactionAgent
  *  built and the text it hands back — no native/network dependency, pure JVM. */
-private class RecordingEngine(private val reply: String) : InferenceEngine {
+private class RecordingEngine(private val reply: String, private val cut: String? = null) : InferenceEngine {
     override val tokenizerId: String = "recording"
     override val supportsLogprobs: Boolean = false
     override val supportsSamplingParams: Boolean = false
@@ -36,7 +36,7 @@ private class RecordingEngine(private val reply: String) : InferenceEngine {
         sessionSavePath: String?,
     ): Flow<GeneratedToken> {
         calls += messages
-        return flow { emit(GeneratedToken(text = reply)) }
+        return flow { emit(GeneratedToken(text = reply)); if (cut != null) emit(GeneratedToken(text = "", cut = cut)) }
     }
 }
 
@@ -78,12 +78,18 @@ class EngineCompactionAgentTest {
         assertTrue(instructions[2].contains("wrong", ignoreCase = true))
     }
 
-    @Test fun `a blank reply falls back to a labelled placeholder, never an empty string`() = runTest {
-        val engine = RecordingEngine(reply = "   ")
-        val agent = EngineCompactionAgent(engine)
-        val result = agent.compact(original("c"), MessageFate.GIST, resolution(Fidelity.F1))
-        assertTrue(result.isNotBlank())
-        assertTrue(result.contains("GIST"))
+    @Test fun `with nothing said, or a retelling that breaks off, the message stays as it was`() = runTest {
+        assertEquals("c", EngineCompactionAgent(RecordingEngine(reply = "   ")).compact(original("c"), MessageFate.GIST, resolution(Fidelity.F1)))
+        val broken = RecordingEngine(reply = "the first half", cut = "room")
+        assertEquals("c", EngineCompactionAgent(broken).compact(original("c"), MessageFate.FAITHFUL, resolution(Fidelity.F2)))
+        assertEquals("the first half", EngineCompactionAgent(broken).compact(original("c"), MessageFate.GIST, resolution(Fidelity.F1)))
+    }
+
+    @Test fun `a message longer than the model can read goes in by its beginning and its end`() = runTest {
+        val engine = RecordingEngine(reply = "x")
+        EngineCompactionAgent(engine, window = 2_048).compact(original("START " + "word ".repeat(20_000) + "END"), MessageFate.GIST, resolution(Fidelity.F1))
+        val asked = engine.calls.single().last().content
+        assertTrue(asked.length < 2_048 * 4); assertTrue(asked.startsWith("START")); assertTrue(asked.trimEnd().endsWith("END"))
     }
 
     @Test fun `compact throws for KEPT_VERBATIM -- CompactionEngine must never call it for this fate`() = runTest {

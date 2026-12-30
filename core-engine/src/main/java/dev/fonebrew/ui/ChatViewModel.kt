@@ -639,6 +639,7 @@ class ChatViewModel(
         carryDraft = false
         moveLeaf(null)
         transient.value = transient.value.copy(
+            webSearchOn = false,
             context = null,
             tokenStats = null,
             error = null,
@@ -1367,7 +1368,8 @@ class ChatViewModel(
                 )
                 repository.insert(made)
                 moveLeaf(made.id)
-                clearPendingAttachments()
+                // Only the one it starts from has gone with it.
+                if (picture != null) _pendingAttachments.value = _pendingAttachments.value - picture
             } catch (t: Throwable) {
                 transient.value = transient.value.copy(error = Trouble.of(t, "The video wasn't started. Try again."))
             }
@@ -1635,6 +1637,10 @@ class ChatViewModel(
         viewModelScope.launch {
             val leafId = activeLeafId.value ?: return@launch
             val userNode = repository.node(leafId)?.takeIf { it.role == Role.USER } ?: return@launch
+            if (!spec.supportsVision && userNode.metadata[Conversations.ATTACHMENTS_KEY] != null) {
+                transient.value = transient.value.copy(error = "${readableName(spec)} can't see pictures, and this question has one. Pick a model that can, and ask again.")
+                return@launch
+            }
             transient.value = transient.value.copy(error = null)
             runTurn(spec, engine, userNode, webSearchEnabled = webSearchOn, verdict = verdict)
         }
@@ -2277,7 +2283,9 @@ class ChatViewModel(
 
     private suspend fun kept3d(bytes: ByteArray, kind: dev.fonebrew.domain.object3d.Object3dCloudProvider): Object3dGeneration {
         val format = Object3dFormatSniffer.sniff(bytes) ?: Object3dFormat.GLB
-        val relativePath = object3dStore.save(bytes, format.extensions.first())
+        val relativePath = try { object3dStore.save(bytes, format.extensions.first()) } catch (e: java.io.IOException) {
+            throw dev.fonebrew.inference.object3d.StillBeingMade("Your object is made, but this phone has no room to keep it. Make room, then come back to this chat. Fetching it again costs nothing.")
+        }
         return Object3dGeneration(relativePath, format.name, Object3dSource.CLOUD_GENERATED, kind, "object3d:${kind.name.lowercase()}")
     }
 
@@ -2872,8 +2880,9 @@ class ChatViewModel(
     fun runCompaction(anchorMsgId: String? = compactionAnchorId) {
         if (_compactionRunning.value) return
         val anchor = anchorMsgId ?: return
-        val spec = activeModelId.value?.let { registry.byId(it) } ?: return
-        val engine = engines.engineFor(spec) ?: return
+        val spec = activeModelId.value?.let { registry.byId(it) }
+        val engine = spec?.let { engines.engineFor(it) }
+        if (spec == null || engine == null) { transient.value = transient.value.copy(error = "Shortening needs a model to write the short versions. Get one, or pick one, and try again."); return }
         val toDo = _compactionPreview.value.orEmpty().count { it.fate != dev.fonebrew.domain.curation.MessageFate.KEPT_VERBATIM && it.fate != dev.fonebrew.domain.curation.MessageFate.DROPPED }
         _compactionRunning.value = true
         compactionJob = viewModelScope.launch {
@@ -2891,7 +2900,7 @@ class ChatViewModel(
                     verdicts = curationStore.verdicts.first().associateBy { it.msgId },
                     bookmarkedIds = curationStore.bookmarks.first().mapTo(mutableSetOf()) { it.ref.msgId },
                     versionSpineIds = versionSpineIds(),
-                    agent = dev.fonebrew.inference.EngineCompactionAgent(engine) { asked, said ->
+                    agent = dev.fonebrew.inference.EngineCompactionAgent(engine, spec.contextWindow) { asked, said ->
                         recordBill(spec, billOf(spec, engine, asked, said), rootId, java.util.UUID.randomUUID().toString(), now)
                         if (limitReached(spec)) error("This chat has used what you allowed it, so shortening stopped and nothing was changed.")
                         _compactionDone.value = _compactionDone.value?.let { (n, of) -> n + 1 to of }
@@ -3038,7 +3047,7 @@ class ChatViewModel(
                 return@launch
             }
             result.nodes.forEach { repository.insert(it) }
-            moveLeaf(result.nodes.last().id)
+            moveLeaf(result.idMap.getValue(nodeId))
             threadMarkerStore.markLineageSource(
                 newRootId = result.newRootId,
                 srcRootId = srcRootId,

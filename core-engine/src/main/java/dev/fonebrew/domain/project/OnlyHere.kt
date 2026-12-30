@@ -18,6 +18,7 @@ object OnlyHere {
             },
             "Some changes aren't committed.".takeIf { !s.isClean },
             when (val n = s.newFiles) { 0 -> null; 1 -> "1 new file was never committed."; else -> "$n new files were never committed." },
+            inner(s)?.let { "There are changes in $it, which can't be committed here." },
         )
         // Only the branch that is open was looked at.
         return (open + (if (open.isEmpty()) "" else "All that is only here. ") + "What you pushed is still at your Git host. Other branches, and files Git leaves out, may be only here.")
@@ -28,7 +29,10 @@ object OnlyHere {
     fun short(s: ProjectStatus): String? = listOfNotNull(
         "changes not committed".takeIf { !s.isClean },
         when (val n = s.newFiles) { 0 -> null; 1 -> "1 new file"; else -> "$n new files" },
+        inner(s)?.let { "changes in $it" },
     ).joinToString(", ").ifEmpty { null }
+
+    private fun inner(s: ProjectStatus) = s.inner.filter { it.edited }.joinToString { it.path }.ifEmpty { null }
 
     private val ProjectStatus.newFiles get() = files.count { it.unstaged == Change.UNTRACKED }
 }

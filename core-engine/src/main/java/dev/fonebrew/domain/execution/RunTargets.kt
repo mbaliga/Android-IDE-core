@@ -94,7 +94,7 @@ object RunTargetCatalog {
         if (localAvailable) add(RunTarget.Local)
         if (termuxAvailable) add(RunTarget.Termux)
         sshHosts.forEach { add(RunTarget.Ssh(it)) }
-        // A run is started by naming a workflow file, which only these two have.
-        ciHosts.filter { it.kind == GitHostKind.GITHUB || it.kind == GitHostKind.GITEA }.forEach { add(RunTarget.Ci(it)) }
+        // A run is started by naming a workflow file, and only GitHub says which run came of it.
+        ciHosts.filter { it.kind == GitHostKind.GITHUB }.forEach { add(RunTarget.Ci(it)) }
     }
 }

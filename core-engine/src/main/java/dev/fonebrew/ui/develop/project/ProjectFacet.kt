@@ -293,13 +293,13 @@ private fun ProjectScreen(c: ProjectController, project: ProjectRecord) {
         ).joinToString(", ") + ".",
     )
     val toFile = rememberSaveToFile(c)
-    val missingParts by c.missingParts.collectAsState()
-    if (missingParts.isNotEmpty()) Hint("Not here: ${missingParts.joinToString()}. ${if (missingParts.size == 1) "It is a project of its own that couldn't" else "They are projects of their own that couldn't"} be reached. If one needs a sign-in, add it under Git access.")
+    val behind = st?.inner.orEmpty().filter { !it.atItsVersion }
+    if (behind.isNotEmpty()) Hint("Not here, or not at the version this project asks for: ${behind.joinToString { it.path }}. If one needs a sign-in, add it under Git access.")
     if (project.remoteUrl == null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         SendTo(c, enabled = busy == null)
         WireButton("Save to a file", enabled = busy == null, onClick = { toFile(project) })
     } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (missingParts.isNotEmpty()) WireButton("Get what is missing", enabled = busy == null, onClick = { c.getMissingParts() })
+        if (behind.isNotEmpty()) WireButton("Get what is missing", enabled = busy == null, onClick = { c.getInner() })
         WireButton("Fetch", enabled = busy == null, onClick = { c.fetch() })
         WireButton("Pull", enabled = busy == null && st?.operation == null, onClick = { c.pull() })
         WireButton("Push", enabled = busy == null && st?.operation == null, onClick = { c.push() })
@@ -343,7 +343,9 @@ private fun ChangesSection(c: ProjectController, st: ProjectStatus?) {
     val unstaged = st.files.filter { it.unstaged != null }
     var confirmDiscard by remember { mutableStateOf<FileState?>(null) }
     var looking by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    if (staged.isEmpty() && unstaged.isEmpty()) Hint("Nothing has changed since the last commit.") else Hint("Tap a file to see what changed in it.")
+    val inside = st.inner.filter { it.edited }
+    if (inside.isNotEmpty()) Hint("There are changes in ${inside.joinToString { it.path }}. ${if (inside.size == 1) "That is a project of its own" else "Those are projects of their own"} inside this one, and Fonebrew can't commit there yet. To keep them, use Save to a file.")
+    if (staged.isEmpty() && unstaged.isEmpty()) if (inside.isEmpty()) Hint("Nothing has changed since the last commit.") else Unit else Hint("Tap a file to see what changed in it.")
     if (staged.isNotEmpty()) {
         Text("Goes into the next commit", style = MaterialTheme.typography.labelMedium)
         staged.forEach { f ->

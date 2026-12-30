@@ -18,6 +18,8 @@ import dev.fonebrew.domain.gitcore.transport.GitHttpFixture
 import dev.fonebrew.domain.gitcore.merge.OperationKind
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import dev.fonebrew.domain.project.InnerProject
+import dev.fonebrew.domain.project.OnlyHere
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -239,6 +241,29 @@ class ProjectGitFlowTest {
         // re-running update is idempotent
         git.updateSubmodules(dir.path, fx.url("parent.git")).toList()
         assertEquals(pinned, rev(sub, "HEAD"))
+        assertEquals(listOf(InnerProject("libs/sub", atItsVersion = true, edited = false)), git.status(dir.path).inner)
+
+        // the parent asks for a newer one: a pull alone leaves the old files, and following brings them
+        val tip = rev(subSeed, "HEAD")
+        GitTestSupport.git(p, "update-index", "--cacheinfo", "160000,$tip,libs/sub"); GitTestSupport.git(p, "commit", "-q", "-m", "newer"); GitTestSupport.git(p, "push", "-q", parentBare.absolutePath, "main")
+        git.pull(dir.path, identity = me)
+        assertFalse(git.status(dir.path).inner.single().atItsVersion)
+        assertEquals(emptyMap<String, String>(), git.innerFollow(dir.path))
+        assertEquals(tip, rev(sub, "HEAD")); assertTrue(git.status(dir.path).inner.single().atItsVersion)
+
+        // what somebody changed in there is said, and never moved over
+        File(sub, "f1.txt").writeText("mine\n")
+        assertTrue(git.status(dir.path).inner.single().edited)
+        assertTrue(OnlyHere.short(git.status(dir.path))!!.contains("changes in libs/sub"))
+        GitTestSupport.git(p, "update-index", "--cacheinfo", "160000,$pinned,libs/sub"); GitTestSupport.git(p, "commit", "-q", "-m", "older again"); GitTestSupport.git(p, "push", "-q", parentBare.absolutePath, "main")
+        git.pull(dir.path, identity = me)
+        assertEquals(setOf("libs/sub"), git.innerFollow(dir.path).keys)
+        assertEquals("mine\n", File(sub, "f1.txt").readText()); assertEquals(tip, rev(sub, "HEAD"))
+        // the same for commits that are nowhere else
+        GitTestSupport.git(sub, "commit", "-q", "-am", "own")
+        val own = rev(sub, "HEAD")
+        assertEquals(setOf("libs/sub"), git.innerFollow(dir.path).keys)
+        assertEquals(own, rev(sub, "HEAD")); assertTrue(git.status(dir.path).inner.single().edited)
     }
 
     @Test fun aProjectInsideThatCannotBeReachedDoesNotTakeTheRestAway() = runBlocking<Unit> {
@@ -256,7 +281,8 @@ class ProjectGitFlowTest {
         assertEquals("mine\n", File(dir, "own.txt").readText())
         assertEquals("nothing looks deleted", "", GitTestSupport.git(dir, "status", "--porcelain").trim())
         assertTrue(git.status(dir.path).isClean)
-        assertEquals(listOf("libs/gone"), git.missingParts(dir.path))
+        assertEquals(listOf(InnerProject("libs/gone", atItsVersion = false, edited = false)), git.status(dir.path).inner)
+        assertEquals(setOf("libs/gone"), git.innerFollow(dir.path).keys); assertTrue("its empty folder stays", File(dir, "libs/gone").isDirectory)
     }
 
     @Test fun relativeSubmoduleUrlsResolveAgainstTheParent() {

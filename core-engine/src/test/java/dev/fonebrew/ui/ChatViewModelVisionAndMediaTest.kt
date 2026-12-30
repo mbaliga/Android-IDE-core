@@ -68,6 +68,22 @@ class ChatViewModelVisionAndMediaTest {
         assertEquals("a cat", h.nodes().ofRole(Role.ASSISTANT).single().content)
     }
 
+    @Test fun `asking again about a photo with a model that can't see it is refused, and the answer that is there stays`() = runTest(main.dispatcher) {
+        val h = ChatHarness(specs = listOf(VISION_SPEC, ECHO_A))
+        h.extraEngines.getValue(VISION_SPEC.id).script = toks("a cat")
+        val vm = h.newViewModel(); observe(vm); settle()
+        vm.switchModel(VISION_SPEC.id); settle()
+        vm.addPendingAttachmentFromBytes(photo); settle()
+        vm.send("what is this?"); settle()
+
+        vm.switchModel(ECHO_A.id); settle()
+        vm.regenerate(); settle()
+
+        assertTrue(vm.uiState.value.error!!.contains("can't see pictures"))
+        assertEquals(0, h.echoA.generateCalls)
+        assertEquals(listOf("a cat"), h.nodes().ofRole(Role.ASSISTANT).map { it.content })
+    }
+
     @Test fun `removing a pending photo drops it and deletes its stored file`() = runTest(main.dispatcher) {
         val h = ChatHarness()
         val vm = h.newViewModel(); observe(vm); settle()

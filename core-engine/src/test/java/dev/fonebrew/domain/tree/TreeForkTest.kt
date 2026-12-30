@@ -148,6 +148,18 @@ class TreeForkTest {
     }
 
     @Test
+    fun copySubtree_bringsWhatTheVoicesSaidBesideTheWay() {
+        val tree = MessageTree(listOf(
+            node("q", null), node("v1", "q", Role.ASSISTANT, mapOf("council" to "q", "agent" to "A")), node("v2", "q", Role.ASSISTANT, mapOf("council" to "q", "agent" to "B")),
+            node("other", "q", Role.ASSISTANT), node("next", "q"),
+        ))
+        val result = TreeFork.copySubtree(tree, "next", "q", now = 5L)
+        assertEquals(listOf("content-q", "content-next", "content-v1", "content-v2"), result.nodes.map { it.content })
+        val q = result.idMap.getValue("q")
+        assertTrue(result.nodes.drop(2).all { it.parentId == q && it.metadata["council"] == q })
+    }
+
+    @Test
     fun copySubtree_isDeterministicGivenTheSameIdGen() {
         // One shared tree: sampleTree() stamps createdAt from the test class's own clock counter,
         // so calling it twice would (correctly) produce two trees with different timestamps — not

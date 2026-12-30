@@ -364,8 +364,8 @@ class ProjectController(
 
     // ------------------------------------------------------------------ branches / network
 
-    fun checkout(branch: String) = move("Switching to $branch") { git.checkout(it, branch) }
-    fun openRemote(remoteBranch: String) = move("Opening ${remoteBranch.substringAfter('/')}") { git.openRemote(it, remoteBranch) }
+    fun checkout(branch: String) = move("Switching to $branch") { git.checkout(it, branch); alsoInner(it) }
+    fun openRemote(remoteBranch: String) = move("Opening ${remoteBranch.substringAfter('/')}") { git.openRemote(it, remoteBranch); alsoInner(it) }
 
     /** Joins [branch] into [into], or into the open branch. */
     fun bringIn(branch: String, into: String? = null) { if (canJoin()) move("Joining $branch") { p ->
@@ -375,28 +375,18 @@ class ProjectController(
             is PullResult.FastForwarded, is PullResult.Merged -> "$branch is in $here now. You're on $here."
             is PullResult.Conflicts -> clash(r.paths.size)
         }
+        if (git.operation(p) == null) alsoInner(p)
     } }
     /** Joining two branches makes a commit, and finding out in the middle that it can't leaves the project half joined. */
     private fun canJoin(): Boolean = (identity != null).also { if (!it) _message.value = "Set your name and email under Git access first. Joining their work with yours makes a commit that carries them." }
     private fun clash(n: Int) = "${if (n == 1) "1 file clashes" else "$n files clash"} with yours. Settle that below. Nothing is lost, and you can still go back."
 
     fun createBranch(name: String) = move("Creating $name") { git.createBranch(it, name.trim()) }
-    private val _missingParts = MutableStateFlow<List<String>>(emptyList())
-    /** Projects inside this one that couldn't be brought along when it was cloned. */
-    val missingParts: StateFlow<List<String>> = _missingParts
-
-    fun getMissingParts() {
-        val url = _selected.value?.remoteUrl
-        act("Getting what is missing") { p ->
-            val left = LinkedHashMap<String, String>()
-            git.updateSubmodules(p, url, missingOnly = true).collect { ev ->
-                if (ev is ProjectEvent.PartMissing) left[ev.path.orEmpty()] = ev.why
-                if (ev is ProjectEvent.Transfer) _progress.value = transferText(ev.event)
-            }
-            _message.value = if (left.isEmpty()) "Everything is here now." else notHere(left)
-        }
-    }
-    private fun notHere(missing: Map<String, String>) = "${missing.keys.joinToString()} couldn't be brought along, so ${if (missing.size == 1) "its folder is" else "their folders are"} empty. ${missing.values.first()}"
+    /** Brings along what couldn't be before, or isn't at the version this project asks for. */
+    fun getInner() = act("Getting what is missing") { p -> val left = git.innerFollow(p) { _progress.value = transferText(it) }; _message.value = if (left.isEmpty()) "Everything is here now." else notHere(left) }
+    private fun notHere(left: Map<String, String>) = "${left.keys.joinToString()} couldn't be brought to the version this project asks for. ${left.values.first()}"
+    /** After a pull or a switch, the projects inside this one go along. */
+    private suspend fun alsoInner(p: String) { val left = git.innerFollow(p) { _progress.value = transferText(it) }; if (left.isNotEmpty()) _message.value = listOfNotNull(_message.value, notHere(left)).joinToString(" ") }
     fun fetch() = act("Fetching") { git.fetch(it) { e -> _progress.value = transferText(e) }; _message.value = "Fetched." }
     fun push() = act("Pushing") { git.push(it, onEvent = { e -> _progress.value = transferText(e) }); _message.value = "Pushed." }
 
@@ -422,6 +412,7 @@ class ProjectController(
                 is PullResult.Merged -> "Yours and theirs are joined, ${r.head.take(10)}. Push when you're ready."
                 is PullResult.Conflicts -> clash(r.paths.size)
             }
+            if (git.operation(p) == null) alsoInner(p)
         }
     }
 
@@ -446,10 +437,9 @@ class ProjectController(
     }
 
     private suspend fun refreshNow(p: ProjectRecord) {
-        val missing = runCatching { git.missingParts(path(p)) }.getOrDefault(emptyList())
         val s = git.status(path(p)); val b = git.branches(path(p)); val c = if (s.operation != null) git.conflicts(path(p)) else null
         // Another project may have been opened meanwhile, and what is shown is acted on.
-        if (_selected.value?.id == p.id) { _status.value = s; _branches.value = b; _conflicts.value = c; _missingParts.value = missing }
+        if (_selected.value?.id == p.id) { _status.value = s; _branches.value = b; _conflicts.value = c }
     }
 
     private fun launch(label: String, body: suspend () -> Unit) {

@@ -219,7 +219,7 @@ fun DownloadProgress(
         )
         Text(
             when {
-                state.failed -> "The download stopped: ${state.progress.error}. What arrived is kept."
+                state.failed -> "The download stopped: ${state.progress.error.orEmpty().trimEnd('.')}." + if (state.progress.downloadedBytes > 0) " What arrived is kept." else ""
                 state.paused -> "Paused at ${gb(state.progress.downloadedBytes)} of ${gb(total)}"
                 else -> "${gb(state.progress.downloadedBytes)} of ${gb(total)}. You can leave this screen."
             },

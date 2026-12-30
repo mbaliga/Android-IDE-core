@@ -106,6 +106,12 @@ object TreeFork {
             }
             original.copy(id = newId, parentId = newParentId, metadata = metadata)
         }
-        return ForkResult(nodes = copied, idMap = idMap)
+        // What several voices said stands beside the way through the chat, under the question they were asked.
+        val beside = path.flatMap { question -> tree.childrenOf(question.id).filter { it.metadata[Voices.KEY] == question.id && it.id !in idMap } }.map { said ->
+            val newId = idGen()
+            idMap[said.id] = newId
+            said.copy(id = newId, parentId = idMap.getValue(said.parentId!!), metadata = said.metadata + (Voices.KEY to idMap.getValue(said.parentId)))
+        }
+        return ForkResult(nodes = copied + beside, idMap = idMap)
     }
 }

@@ -158,7 +158,7 @@ object ProjectGitTools {
             Asking("From ${o.address}\ninto ${o.branch}", "It fetches what is new there and joins it with the files here.")
         }) { _ ->
             if (identity() == null) ToolResult.error("git_pull: no name and email are set for commits, and joining two branches makes one; the user has to set them first") else guard {
-                when (val r = git.pull(projectPath, identity = identity()).also { onPulled() }) {
+                when (val r = git.pull(projectPath, identity = identity()).also { if (it !is PullResult.Conflicts) git.innerFollow(projectPath); onPulled() }) {
                     PullResult.UpToDate -> ToolResult.ok("already up to date")
                     is PullResult.FastForwarded -> ToolResult.ok("fast-forwarded to ${r.head.take(10)}")
                     is PullResult.Merged -> ToolResult.ok("merged cleanly as ${r.head.take(10)}")

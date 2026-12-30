@@ -158,6 +158,7 @@ class ProjectGit(
             upstream = upstream,
             ahead = ahead,
             behind = behind,
+            inner = innerOf(path),
             files = st.entries.filter { it.unstaged != Change.IGNORED }
                 .map { FileState(it.path, it.staged, it.unstaged) },
             operation = op,
@@ -391,46 +392,76 @@ class ProjectGit(
      * [parentUrl]); an existing one is fetched if it lacks the pinned commit. The pinned commit —
      * never the branch tip — is what ends up checked out (detached), exactly like `git submodule update`.
      */
-    fun updateSubmodules(path: String, parentUrl: String?, depth: Int = 0, missingOnly: Boolean = false): Flow<ProjectEvent> = flow {
+    fun updateSubmodules(path: String, parentUrl: String?, depth: Int = 0): Flow<ProjectEvent> = flow {
         if (depth > MAX_SUBMODULE_DEPTH) throw GitException(GitErrorKind.INVALID_ARGUMENT, "submodules nested deeper than $MAX_SUBMODULE_DEPTH")
         val subs = withContext(io) { pinnedSubmodules(path) }
         for (sm in subs) {
             val target = "$path/${sm.path}"
-            if (missingOnly && isHere(target)) continue
+            if (withContext(io) { isAt(target, sm.commit) }) { updateSubmodules(target, resolveSubmoduleUrl(sm.url, parentUrl), depth + 1).collect { emit(it) }; continue }
             val why = try {
-            emit(ProjectEvent.Submodule(sm.path, "checking out ${sm.commit.take(10)}"))
-            val url = resolveSubmoduleUrl(sm.url, parentUrl)
-            val present = withContext(io) { fs.stat("$target/.git")?.kind == FileKind.DIRECTORY }
-            if (!present) {
-                withContext(io) { fs.stat(target)?.let { if (fs.list(target).isEmpty()) fs.delete(target) } }
-                client.clone(url, target, CloneOptions()).collect { ev -> if (ev is CloneEvent.Progress) emit(ProjectEvent.Transfer(ev.event)) }
-            }
-            val has = withContext(io) { hasObject(target, sm.commit) }
-            if (!has) client.fetch(target, "origin", FetchOptions()) { }
-            withContext(io) {
-                open(target).use { r ->
-                    if (!hasObjectIn(r, sm.commit)) throw GitException(GitErrorKind.NOT_FOUND, "submodule '${sm.path}' does not contain its pinned commit ${sm.commit.take(10)}")
-                    r.checkout(sm.commit, force = false)
+                val present = withContext(io) { isHere(target) }
+                // Moving it on would take its own changes along, or lose them.
+                if (present && withContext(io) { open(target).use { edited(it) || committed(it) } }) "It has changes of its own, so it stays at the version it is at."
+                else {
+                    emit(ProjectEvent.Submodule(sm.path, "checking out ${sm.commit.take(10)}"))
+                    val url = resolveSubmoduleUrl(sm.url, parentUrl)
+                    if (!present) {
+                        withContext(io) { fs.stat(target)?.let { if (fs.list(target).isEmpty()) fs.delete(target) } }
+                        client.clone(url, target, CloneOptions()).collect { ev -> if (ev is CloneEvent.Progress) emit(ProjectEvent.Transfer(ev.event)) }
+                    }
+                    if (!withContext(io) { hasObject(target, sm.commit) }) client.fetch(target, "origin", FetchOptions()) { }
+                    withContext(io) {
+                        open(target).use { r ->
+                            if (!hasObjectIn(r, sm.commit)) throw GitException(GitErrorKind.NOT_FOUND, "Its Git host no longer has the version this project asks for, ${sm.commit.take(10)}.")
+                            r.checkout(sm.commit, force = false)
+                        }
+                    }
+                    emit(ProjectEvent.Submodule(sm.path, "at ${sm.commit.take(10)}"))
+                    updateSubmodules(target, url, depth + 1).collect { emit(it) }
+                    null
                 }
-            }
-            emit(ProjectEvent.Submodule(sm.path, "at ${sm.commit.take(10)}"))
-            updateSubmodules(target, url, depth + 1).collect { emit(it) }
-            null
             } catch (e: GitException) { e.message.orEmpty()
-            } catch (e: dev.fonebrew.domain.gitcore.client.GitClientException) { e.failure.explanation }
-            if (why != null) {
+            } catch (e: dev.fonebrew.domain.gitcore.client.GitClientException) { e.failure.explanation
+            } finally {
                 // Its empty folder is what Git has for one that isn't here. With none, it looks as if somebody deleted it.
-                withContext(io) { if (fs.stat(target) == null) fs.mkdirs(target) }
-                emit(ProjectEvent.PartMissing(sm.path, why))
+                withContext(kotlinx.coroutines.NonCancellable + io) { if (fs.stat(target) == null) fs.mkdirs(target) }
             }
+            if (why != null) emit(ProjectEvent.PartMissing(sm.path, why))
         }
     }.flowOn(io)
 
+    /** After a pull or another branch: brings the projects inside this one to the version it asks for now. Gives back those that couldn't be, and why. */
+    suspend fun innerFollow(path: String, onTransfer: (TransferEvent) -> Unit = {}): Map<String, String> {
+        if (withContext(io) { fs.stat("$path/.gitmodules") } == null) return emptyMap()
+        val left = LinkedHashMap<String, String>()
+        try {
+            updateSubmodules(path, repo(path) { it.config.remoteUrl("origin") }).collect { ev ->
+                if (ev is ProjectEvent.PartMissing) left[ev.path.orEmpty()] = ev.why
+                if (ev is ProjectEvent.Transfer) onTransfer(ev.event)
+            }
+        } catch (e: GitException) { left[".gitmodules"] = e.message.orEmpty() }
+        return left
+    }
+
     private fun isHere(target: String) = fs.stat("$target/.git")?.kind == FileKind.DIRECTORY
 
-    /** The projects inside this one that aren't here, by path. */
-    suspend fun missingParts(path: String): List<String> = withContext(io) {
-        if (fs.stat("$path/.gitmodules") == null) emptyList() else pinnedSubmodules(path).map { it.path }.filterNot { isHere("$path/$it") }
+    private fun isAt(target: String, commit: String) = isHere(target) && try { open(target).use { it.headCommitId()?.hex == commit } } catch (_: GitException) { false }
+    private fun edited(r: Repository) = r.status(includeUntracked = true).entries.any { it.staged != null || it.unstaged != null && it.unstaged != Change.IGNORED }
+
+    /** Whether it stands on commits that its Git host doesn't have, as far as is known here. */
+    private fun committed(r: Repository): Boolean {
+        val there = (r.refs.list("refs/remotes/").keys + r.refs.list("refs/tags/").keys).filterNot { it.endsWith("/HEAD") }.mapNotNull(r.refs::resolve)
+        return r.headCommitId()?.let { r.log(listOf(it), LogOptions(limit = 1, hide = there)).isNotEmpty() } == true
+    }
+
+    /** How the projects inside this one stand. One that can't be read counts as not here. */
+    private fun innerOf(path: String): List<InnerProject> {
+        if (fs.stat("$path/.gitmodules") == null) return emptyList()
+        return try { pinnedSubmodules(path) } catch (_: GitException) { emptyList() }.map { sm ->
+            val target = "$path/${sm.path}"
+            val at = isAt(target, sm.commit)
+            InnerProject(sm.path, at, edited = isHere(target) && try { open(target).use { edited(it) || !at && committed(it) } } catch (_: GitException) { false })
+        }
     }
 
     /** The submodules recorded in HEAD: a gitlink entry in the tree joined with its `.gitmodules` url. */
@@ -534,9 +565,13 @@ data class ProjectStatus(
     val behind: Int,
     val files: List<FileState>,
     val operation: PendingOperation?,
+    val inner: List<InnerProject> = emptyList(),
 ) {
     val isClean: Boolean get() = files.none { it.staged != null || (it.unstaged != null && it.unstaged != Change.UNTRACKED) }
 }
+
+/** A project of its own inside another one, which Git calls a submodule. Its files are not in the outer one's commits. */
+data class InnerProject(val path: String, val atItsVersion: Boolean, val edited: Boolean)
 
 /** What a push would send: [total] commits, the newest of them in [commits]. */
 data class Outgoing(val address: String, val branch: String, val isNew: Boolean, val commits: List<CommitLine>, val total: Int) {

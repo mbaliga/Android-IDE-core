@@ -134,7 +134,8 @@ class SshExecutionProvider(
 
         val host = hostResolver(request.targetId)
         val identity = identityResolver(request.targetId)
-        driver.open(host, identity, approveTrust)
+        var met: Trust? = null
+        driver.open(host, identity) { met = it; approveTrust(it) }
         knownHosts = driver.knownHosts // pick up any newly-pinned/re-pinned key from this open()
 
         // RemoteSessionDriver.open() throws on a real connect/auth failure (propagates naturally),
@@ -143,6 +144,7 @@ class SshExecutionProvider(
         if (driver.state !is dev.fonebrew.domain.remote.SessionState.Ready) {
             runsByHandle.remove(handleId)
             handleByReconnectToken.remove(reconnectTok)
+            if (met is Trust.Changed) error("This machine shows another key than the one you trusted, so nothing was sent. Connect to it from the terminal and read the warning there before you go on.")
             error("Fonebrew doesn't know this machine's key yet. Connect to it once from the terminal, check the key, and then run it here.")
         }
 

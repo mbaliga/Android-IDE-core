@@ -92,7 +92,11 @@ class Object3dStore(context: Context) {
     fun save(bytes: ByteArray, extension: String): String {
         val name = fileNameFor(bytes, extension)
         val file = File(dir, name)
-        if (!file.exists()) file.writeBytes(bytes)
+        if (file.length() != bytes.size.toLong()) {
+            // Half a file under this name would be taken for the whole one the next time.
+            val part = File(dir, "$name.part")
+            try { part.writeBytes(bytes); if (!part.renameTo(file)) throw java.io.IOException("couldn't be kept") } finally { part.delete() }
+        }
         return name
     }
 
@@ -100,7 +104,7 @@ class Object3dStore(context: Context) {
 
     fun exists(relativePath: String): Boolean = runCatching { resolve(relativePath).exists() }.getOrDefault(false)
 
-    fun list(): List<File> = dir.listFiles { f -> f.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
+    fun list(): List<File> = dir.listFiles { f -> f.isFile && !f.name.endsWith(".part") }?.sortedByDescending { it.lastModified() } ?: emptyList()
 
     fun delete(relativePath: String) {
         runCatching { resolve(relativePath).delete() }

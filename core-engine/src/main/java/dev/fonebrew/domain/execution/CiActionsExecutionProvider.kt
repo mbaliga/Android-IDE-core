@@ -90,7 +90,7 @@ class CiActionsExecutionProvider(
         val request = preparedRequests.remove(prepared.requestId) ?: error("No prepared CI request")
         require(prepared.targetId == request.targetId)
 
-        val workflow = metadata(CiTrigger.workflow(host, token, request.operation.command))
+        val workflow = metadata(CiTrigger.workflow(host, token, request.operation.command), "There is no workflow file called ${request.operation.command} in this repository, or the token may not see it.")
             .optLong("id").also { require(it > 0) { "Invalid workflow ID" } }
         val actor = metadata(CiTrigger.actor(host, token)).optLong("id")
             .also { require(it > 0) { "The Actions token did not resolve to a user" } }
@@ -219,9 +219,10 @@ class CiActionsExecutionProvider(
             null
         }
 
-    private suspend fun metadata(request: GitRequest): JSONObject {
-        val response = execute(request)
-        require(response?.code == 200) { "Actions metadata unavailable" }
+    private suspend fun metadata(request: GitRequest, missing: String? = null): JSONObject {
+        val response = execute(request) ?: throw IllegalStateException("${host.displayName} can't be reached. Check the connection and try again.")
+        if (response.code == 404 && missing != null) throw IllegalStateException(missing)
+        check(response.code == 200) { dev.fonebrew.domain.net.Trouble.answered(host.displayName, response.code, dev.fonebrew.domain.net.Trouble.reasonIn(response.body)) }
         return JSONObject(response.body)
     }
 

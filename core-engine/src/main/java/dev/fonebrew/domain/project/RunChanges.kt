@@ -87,9 +87,9 @@ class RunChanges(
      */
     fun keep(kept: ChangeSet, applier: ProjectEditApplier): List<ProjectEditApplier.Result> {
         val want = kept.effective.associate { it.path to it.newText }
-        val back = _asFound.keys.map { p -> FileChange(p, _now[p].orEmpty(), if (p in want) want.getValue(p) else _asFound[p].orEmpty()) }
+        val back = _asFound.keys.map { p -> FileChange(p, _now[p].orEmpty(), if (p in want) want.getValue(p) else _asFound[p].orEmpty(), leavesEmpty = p !in want && _asFound[p] == "") }
         return applier.apply(ChangeSet(back)).also { done ->
-            for (r in done) if (r is ProjectEditApplier.Result.Applied) _now[r.path] = (if (r.path in want) want.getValue(r.path) else _asFound[r.path])?.ifEmpty { null }
+            for (r in done) if (r is ProjectEditApplier.Result.Applied) _now[r.path] = if (r.path in want) want.getValue(r.path).ifEmpty { null } else _asFound[r.path]
             saved(this)
         }
     }

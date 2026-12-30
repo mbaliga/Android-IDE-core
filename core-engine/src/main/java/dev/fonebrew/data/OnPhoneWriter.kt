@@ -38,7 +38,7 @@ class OnPhoneWriter(
         .let { l -> l.firstOrNull { it.id == preferred() } ?: l.firstOrNull() }
 
     /** Null when nobody can write it now, or a chat needed the model first. With [load] false, only a model that is already loaded is asked. */
-    suspend fun write(prompt: String, maxTokens: Int, spec: ModelSpec? = null, load: Boolean = true): Written? = one.withLock {
+    suspend fun write(prompt: String, maxTokens: Int, spec: ModelSpec? = null, load: Boolean = true, onTrouble: (Throwable) -> Unit = {}): Written? = one.withLock {
         val who = spec ?: here() ?: return null
         val engine = engineFor(who) ?: return null
         if (!load && who.runtime == Runtime.LOCAL_GGUF && !engine.isLoaded) return null
@@ -49,13 +49,13 @@ class OnPhoneWriter(
             coroutineScope {
                 val work = launch {
                     engine.loadWhenFree(who.modelPath ?: "(dev)", who.contextWindow)
-                    engine.generate(listOf(MessageNode("write-0", null, Role.USER, prompt, createdAt = 0)), SamplingParams(temperature = 0.2f, topK = 1, maxTokens = maxTokens + THINKING_ROOM))
+                    engine.generate(listOf(MessageNode("write-0", null, Role.USER, prompt, createdAt = 0)), SamplingParams(temperature = 0.2f, topK = 1, maxTokens = maxTokens + if (who.isOnDevice) THINKING_ROOM else CLOUD_THINKING_ROOM))
                         .collect { said.append(it.text) }
                 }
                 val watch = launch { chatBusy.first { it }; gaveWay = true; work.cancel() }
                 work.join(); watch.cancel()
             }
-        } catch (e: CancellationException) { throw e } catch (_: Throwable) { return null } finally {
+        } catch (e: CancellationException) { throw e } catch (e: Throwable) { onTrouble(e); return null } finally {
             if (!who.isOnDevice) runCatching { count(who, engine) }
         }
         if (gaveWay) null else Thinking.answer(said.toString()).trim().takeIf { it.isNotEmpty() }?.let { Written(it, who.displayName.removePrefix("\u2601").trim()) }
@@ -64,5 +64,6 @@ class OnPhoneWriter(
     private companion object {
         /** Some small models think out loud first; without room for it the answer would be cut off. */
         const val THINKING_ROOM = 400
+        const val CLOUD_THINKING_ROOM = 2_000
     }
 }

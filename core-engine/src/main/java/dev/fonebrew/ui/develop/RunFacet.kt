@@ -47,6 +47,7 @@ import dev.fonebrew.domain.execution.RunTargetCatalog
 import dev.fonebrew.ui.components.ProvenanceBadge
 import dev.fonebrew.ui.rooms.SettingsLink
 import dev.fonebrew.ui.rooms.SettingsSection
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /**
@@ -139,7 +140,8 @@ fun RunPanel() {
         scope.launch {
             val req = request(t)
             val r: ProjectLaunch = if (usesProject && project != null) {
-                container.projectRunner.run(ProjectRef(project.name, container.projectRegistry.directoryOf(project).absolutePath, container.projectWorkspace(project)), LaunchSource.RUN_PANEL, t, req.command, wallClockSeconds = req.wallClockSeconds, confirmation = confirmation)
+                // Not this page's own: leaving it while the project is copied to Termux would drop the run without a word.
+                container.workScope.async { container.projectRunner.run(ProjectRef(project.name, container.projectRegistry.directoryOf(project).absolutePath, container.projectWorkspace(project)), LaunchSource.RUN_PANEL, t, req.command, wallClockSeconds = req.wallClockSeconds, confirmation = confirmation) }.await()
             } else when (val l = driver.launch(req, confirmation)) {
                 is Launch.Started -> ProjectLaunch.Started(l, kotlinx.coroutines.flow.MutableStateFlow(WriteBackState.NotApplicable))
                 is Launch.Refused -> ProjectLaunch.Refused(l.why)
@@ -149,7 +151,7 @@ fun RunPanel() {
                 is ProjectLaunch.Started -> { leftOut = r.leftOut; follow(r.started, t, r.writeBack, r.missing) }
                 is ProjectLaunch.Refused -> { gate = r.why; busy = false }
                 is ProjectLaunch.Unavailable -> {
-                    error = r.reason + (if (t is RunTarget.Ci) ". Add a token for this host in Settings, Dev." else "")
+                    error = r.reason.trimEnd('.') + "." + (if (t is RunTarget.Ci && container.gitHostStore.token(t.host.id) == null) " Add a token for this host in Settings, Dev." else "")
                     busy = false
                 }
             }

@@ -289,7 +289,7 @@ class TerminalSessionHolder(
             _connectError.value = "There is no saved machine called $alias."
             return
         }
-        start(alias, remoteLauncher(host), "It didn't connect. Connect to it once in Settings, Dev, to say that you trust it.")
+        start(alias, remoteLauncher(host), "It didn't connect. Check that the machine is on and its address is right, and try again.")
     }
 
     private fun remoteLauncher(host: RemoteHost) = SessionLauncher { size, io ->
@@ -329,7 +329,7 @@ class TerminalSessionHolder(
         }
     }
 
-    fun switchTo(newMode: String, alias: String? = null) = unlessBusy {
+    fun switchTo(newMode: String, alias: String? = null) = if (_mode.value == newMode && _remoteAlias.value == alias && _shell.value != null) Unit else unlessBusy {
         closeShell()
         pty.reset()
         _mode.value = newMode
@@ -338,6 +338,7 @@ class TerminalSessionHolder(
         // Switching target reconnects immediately (ensureOpen) - never show the "closed"
         // interstitial for that path, only for an explicit Close.
         _closedByUser.value = false
+        ensureOpen()
     }
 
     /** Entering Remote with no alias picked and exactly one saved host: use it, no extra pick. */

@@ -714,4 +714,14 @@ leave the rest of the file; and a project inside a project that couldn't be clon
 fetched later. With them: deleting a to-do can be undone, Tidy up doesn't call a chat tidy that nobody read, and a Termux run says
 which files it didn't have.
 
+A twelfth reading found nothing critical, nothing serious in the chats and two serious faults in the projects, fixed: what was
+changed or committed inside a project within a project (a Git submodule) is said wherever the project says how it stands, and before
+it is deleted (`ProjectStatus.inner`), and a pull or another branch brings such projects along, except one with work of its own
+(`ProjectGit.innerFollow`); a workflow run that can't start says which of the reasons it is, and Gitea, where every run was refused,
+isn't offered. Also: a run started from the Run panel goes on when its page is left; putting everything back leaves an empty file
+empty; a refused sign-in, an unknown machine and a machine whose key changed each say so; asking again about a photo needs a model
+that sees; a 3D object or a picture that the phone has no room for is said to be made and not kept, and never half kept; shortening
+reads a message that is too long by its beginning and end, and leaves one alone that no model shortened; a copy of a chat brings what
+several voices said; tidying up no longer pays twice for a chat and goes on past those it had nothing for.
+
 Checked on the JVM and in CI. Android's limit, Termux's answer and the Android file pickers are owner-verified.
