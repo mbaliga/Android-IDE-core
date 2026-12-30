@@ -118,6 +118,24 @@ class AgentEngineTurnSourceTest {
         assertFalse(out.steps.single().note.isNullOrEmpty())
     }
 
+    @Test fun `stopping ends the wait for a model that says nothing`() = runTest {
+        for (said in listOf(null, "<<<TOOL list_dir>>>\n")) {
+            val cancel = CancelToken()
+            var let = false
+            val engine = object : InferenceEngine by ScriptedEngine(listOf("")) {
+                override fun generate(messages: List<MessageNode>, params: SamplingParams, sessionLoadPath: String?, sessionSavePath: String?) = flow {
+                    said?.let { emit(GeneratedToken(it)) }
+                    try { cancel.cancel(); kotlinx.coroutines.awaitCancellation() } finally { let = true }
+                }
+            }
+            val src = AgentEngineTurnSource(engine, spec(true), cancel, priceFor = { UsagePricing.ON_DEVICE })
+            val ws = AgentWorkspace(FakeRepo(emptyMap()))
+            val out = AgentSession(BuiltinTools.registry(ws), src, cancel = cancel).run("o", emptyMap(), ws)
+            assertEquals(StopReason.CANCELLED, out.stop)
+            assertTrue("the connection is let go", let)
+        }
+    }
+
     @Test fun `an answer cut off for a chat is no step, and is asked for again once the chat is done`() = runTest {
         val whole = block("finish", "summary" to "whole")
         var asked = 0; var quiet = 0

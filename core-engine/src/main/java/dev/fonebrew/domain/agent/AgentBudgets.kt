@@ -1,5 +1,9 @@
 package dev.fonebrew.domain.agent
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
 /**
  * Every cap the session loop enforces. The step cap is user-visible and clamped to
  * [HARD_MAX_STEPS] no matter what a caller passes. Defaults are conservative starting points, not
@@ -66,11 +70,25 @@ enum class StopReason(val glyph: String, val label: String) {
     OFF_COURSE("■", "Stopped because it left its course"),
 }
 
-/** A cooperative cancel flag, checked between steps, between calls and while streaming. */
+/** Set when the person stops the run. Looked at between steps and calls, and it ends a wait for the model at once. */
 class CancelToken {
-    @Volatile var isCancelled: Boolean = false
-        private set
-    fun cancel() { isCancelled = true }
+    private val stopped = CompletableDeferred<Unit>()
+    val isCancelled: Boolean get() = stopped.isCompleted
+    fun cancel() { stopped.complete(Unit) }
+
+    /**
+     * Does [work] until it is done or the person stops the run, whichever is first. A model that says nothing
+     * would otherwise never notice, since nothing comes in on which to look. What [work] throws is thrown here.
+     */
+    suspend fun untilStopped(work: suspend () -> Unit) {
+        if (isCancelled) return
+        coroutineScope {
+            val doing = launch { work() }
+            val watching = launch { stopped.await(); doing.cancel() }
+            doing.join()
+            watching.cancel()
+        }
+    }
 }
 
 data class AgentMessage(val role: dev.fonebrew.domain.Role, val text: String)
