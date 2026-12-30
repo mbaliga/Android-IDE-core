@@ -35,6 +35,12 @@ class WorkNoticesTest {
         assertEquals("The agent stopped", WorkNotices.of(job("a", "agent", done = true, failed = true)).title)
     }
 
+    @Test fun `suggestions for a project lead back to the projects`() {
+        assertEquals(WorkNotice.Opens.PROJECTS, WorkNotices.of(job("a", "agent-suggest", done = true)).opens)
+        assertEquals("The agent stopped", WorkNotices.of(job("a", "agent-suggest", done = true, failed = true)).title)
+        assertEquals(WorkNotice.Opens.PROJECTS, WorkNotices.paused(listOf(job("a", "agent-suggest")), answering = false, downloading = false)?.opens)
+    }
+
     @Test fun `a locked phone never shows the name`() {
         for (failed in listOf(true, false)) {
             val n = WorkNotices.of(job("a", done = true, failed = failed))

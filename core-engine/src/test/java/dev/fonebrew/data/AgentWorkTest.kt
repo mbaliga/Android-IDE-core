@@ -43,6 +43,35 @@ class AgentWorkTest {
         assertEquals(listOf(true, false), awake)
     }
 
+    private fun kept(file: java.io.File) = dev.fonebrew.data.project.SuggestionFile(file)
+    private fun reopened(file: java.io.File, holder: AgentReviewHolder = AgentReviewHolder(), restored: (AgentWork.Ask) -> Unit = {}) = AgentWork(
+        CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), run = { _, _, _ -> answer.await() }, jobs = jobs, review = holder,
+        kept = kept(file), restored = restored, io = Dispatchers.Unconfined, clock = { 77 },
+    )
+
+    @Test fun `a proposal comes back after the app was closed, for the host it was read from, until it is sent`() {
+        val file = java.io.File.createTempFile("suggestion", ".json").apply { delete(); deleteOnExit() }
+        val change = ChangeSet(listOf(dev.fonebrew.domain.diff.FileChange("a.txt", "a", "b")))
+        reopened(file).start(ask().copy(from = "host-2"))
+        answer.complete(Result.success(AgentRepoRunner.Proposal(change, listOf("a.txt"), "raw", null, "rec")))
+
+        var host: String? = null
+        val holder = AgentReviewHolder()
+        val again = reopened(file, holder) { host = it.from }
+        assertEquals("host-2", host)
+        assertTrue(again.state.value.waiting)
+        assertEquals(change, again.state.value.proposal?.changeSet)
+        assertEquals("rec", again.state.value.proposal?.recordId)
+        assertEquals("the widget says so too", 77L, holder.pending.value?.proposedAt)
+
+        again.approve(change); again.unapprove()
+        assertTrue("going back lets nothing go", reopened(file).state.value.waiting)
+        again.approve(change); again.sent()
+        assertFalse(again.state.value.waiting)
+        assertNull(holder.pending.value)
+        assertNull(reopened(file).state.value.ask)
+    }
+
     @Test fun `a second ask waits its turn, and a run in hand can't be put away`() {
         work.start(ask())
         assertFalse(work.start(ask("Something else")))

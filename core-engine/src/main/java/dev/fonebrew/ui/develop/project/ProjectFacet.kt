@@ -72,6 +72,7 @@ fun ProjectFacet() {
             { controller.open(p, ProjectPart.AGENT) }, p.name,
         )
     }
+    SuggestionsElsewhere(controller, selected)
     message?.let {
         HylePanel(Modifier.fillMaxWidth()) {
             Text(it, style = MaterialTheme.typography.bodySmall, color = LocalHyleColors.current.textHigh)

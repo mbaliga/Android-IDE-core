@@ -27,6 +27,9 @@ object WorkNotices {
         "agent-project" ->
             if (job.failed) WorkNotice("The agent stopped", "It ended before the work was done. What it changed is there to look at.", "Work has stopped", WorkNotice.Opens.PROJECTS)
             else WorkNotice("The agent has finished", "Its changes are ready to look at.", "Work has finished", WorkNotice.Opens.PROJECTS)
+        "agent-suggest" ->
+            if (job.failed) WorkNotice("The agent stopped", "It ended before it had something to suggest. Nothing was changed.", "Work has stopped", WorkNotice.Opens.PROJECTS)
+            else WorkNotice("The agent has finished", "What it suggests is there to look at. Nothing is written until you say so.", "Work has finished", WorkNotice.Opens.PROJECTS)
         "video" ->
             if (job.failed) WorkNotice("Your video wasn't made", "The chat says why.", "Work has stopped", WorkNotice.Opens.CHAT)
             else WorkNotice("Your video is ready", "It is in the chat you asked in.", "Work has finished", WorkNotice.Opens.CHAT)
@@ -50,7 +53,7 @@ object WorkNotices {
     fun paused(jobs: List<BackgroundJobs.Job>, answering: Boolean, downloading: Boolean): WorkNotice? {
         val going = jobs.filter { it.finishedAt == null && !it.waiting }
         val opens = when {
-            going.any { it.kind == "agent-project" } -> WorkNotice.Opens.PROJECTS
+            going.any { it.kind == "agent-project" || it.kind == "agent-suggest" } -> WorkNotice.Opens.PROJECTS
             going.any { it.kind == "loop" } -> WorkNotice.Opens.LOOPS
             going.any { it.kind == "agent" } -> WorkNotice.Opens.AGENT
             going.isNotEmpty() || answering || downloading -> WorkNotice.Opens.CHAT

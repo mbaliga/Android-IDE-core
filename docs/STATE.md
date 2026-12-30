@@ -627,6 +627,10 @@ Checked on the JVM and the CI emulator with a stand-in model; a real phone, a re
   downloads, loops and the agent, says so, and goes on when the app is next open. Waiting for a yes lets go after ten minutes.
 - **The agent's run outlives the app.** Its last run, its changes and its record are in `projects/agent-run.json`, so
   they can still be looked at and kept, and a run that was cut off can go on.
+- **What the agent only suggests outlives the page and the app** (`data/AgentWork.kt`, `data/ProjectSuggestions.kt`). It waits in
+  `agent/suggestion.json` and `projects/suggestions/`, and each file has to read as the agent read it before anything is written or sent.
+- **The Agent tab keeps the spending rule** of projects and loops: a cloud run needs a limit, or "No limit" said.
+- **An image is made by whoever the line above the box names.** A provider has to be picked, and its images carry the cloud mark.
 - **Questions show the whole answer.** A push shows the address, branch and commits, and a repeated question says why.
 - **Tests on this phone alone** run inside Fonebrew with its reach, so changed code is asked about before each run.
 - **A project saves to a file and opens from one** (`domain/project/ProjectZip.kt`), history included. Hooks, programs

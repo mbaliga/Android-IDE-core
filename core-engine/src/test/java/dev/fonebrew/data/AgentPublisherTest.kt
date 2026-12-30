@@ -38,7 +38,12 @@ class AgentPublisherTest {
     private val engine = EngineBadge("Claude X", cloud = true)
     private fun ok(o: JSONObject, code: Int = 200) = GitTransport.Resp(code, o.toString())
 
+    /** What the host has now, by path: as the agent read it, unless a test says otherwise. */
+    private var onHost = mapOf("a.txt" to "a", "gone.txt" to "bye")
+
     private fun flow(req: GitRequest, prStatus: Int = 201, treeStatus: Int = 200): GitTransport.Resp = when {
+        req.method == "GET" && req.url.contains("/contents/") -> onHost[req.url.substringAfter("/contents/").substringBefore('?')]
+            ?.let { ok(JSONObject().put("content", java.util.Base64.getEncoder().encodeToString(it.toByteArray()))) } ?: GitTransport.Resp(404, "{}")
         req.method == "GET" && req.url.contains("/git/ref") -> ok(JSONObject().put("object", JSONObject().put("sha", sha)))
         req.method == "POST" && (req.url.endsWith("/git/refs") || req.url.endsWith("/branches")) ->
             ok(JSONObject().put("ref", "refs/heads/fonebrew/agent/x-1").put("name", "fonebrew/agent/x-1"), 201)
@@ -63,6 +68,16 @@ class AgentPublisherTest {
         assertTrue(t.seen.none { it.url.endsWith("/pulls") || it.url.endsWith("/git/refs") || it.url.endsWith("/branches") })
         val tree = JSONObject(t.seen.first { it.url.endsWith("/git/trees") }.body!!).getJSONArray("tree")
         assertEquals(2, tree.length()) // the approved delete is carried too
+    }
+
+    @Test fun `a file that changed since the agent read it stops all of it before anything is made`() = runTest {
+        onHost = mapOf("a.txt" to "somebody else's", "gone.txt" to "bye")
+        for (choice in listOf(PublishChoice.Direct, PublishChoice.BranchAndPr("fonebrew/agent/x-1"))) {
+            val t = FakeTransport(::flow)
+            val e = runCatching { AgentPublisher(t).publish(host(), token, plan(choice), "m", engine, null) }.exceptionOrNull()
+            assertTrue(e!!.message!!.startsWith("a.txt changed since the agent read it"))
+            assertTrue("it only looked", t.seen.all { it.method == "GET" })
+        }
     }
 
     @Test fun `branch plus PR creates the branch, commits onto it, then opens a draft PR with an honest body`() = runTest {

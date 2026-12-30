@@ -51,7 +51,7 @@ class AgentPublisher(
     }
 
     /**
-     * One commit made and pushed with Git, on top of what the agent read. [onto] may be a branch that
+     * One commit made and pushed with Git, on top of the branch as [publish] has just found it. [onto] may be a branch that
      * isn't there yet: it appears with this commit on it. Someone else's newer push is never written
      * over; it is said, and nothing changes on the host.
      */
@@ -68,8 +68,12 @@ class AgentPublisher(
      * Direct = one commit on the host's branch. BranchAndPr = create the branch from the base head,
      * commit onto it, open the pull request. A failure midway states exactly what already exists on
      * the host; nothing is rolled back or deleted automatically.
+     *
+     * The changes may have waited a while for their yes, so each file is looked at once more first, and
+     * nothing at all is sent when one of them has changed.
      */
     suspend fun publish(host: GitHost, token: String, plan: PublishPlan, message: String, engine: EngineBadge, summary: String?): Outcome {
+        dev.fonebrew.domain.agent.StillAsRead.problem(agentRepoFor(transport, mirrors, host, token), plan.approved)?.let { error(it) }
         return when (plan.choice) {
             is PublishChoice.Direct -> Outcome(host.branch, commitTo(host, token, plan.approved, message), null, null)
             is PublishChoice.BranchAndPr -> {

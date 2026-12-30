@@ -24,6 +24,7 @@ import dev.fonebrew.FonebrewApp
 import dev.fonebrew.domain.agent.AgentBudgets
 import dev.fonebrew.domain.agent.ContextPick
 import dev.fonebrew.domain.agent.EngineBadge
+import dev.fonebrew.domain.cost.CloudSpend
 import dev.fonebrew.domain.diff.ChangeSet
 import dev.fonebrew.domain.format.LocaleFormat
 import java.util.Locale
@@ -55,15 +56,23 @@ fun AgentFacet() {
     val busy = now.busy
     var reviewing by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
+    var startingOver by remember { mutableStateOf(false) }
+    // The page that says where they went is this visit's; after another one only the fact is left.
+    var sentNow by remember { mutableStateOf(false) }
 
     val hosts by container.gitHostStore.hosts.collectAsState()
-    var chosenId by remember { mutableStateOf(runner.chosenHostId) }
+    // Changes that waited while the app was closed bring back the host they were read from.
+    var chosenId by remember(now.ask?.from) { mutableStateOf(runner.chosenHostId) }
     val target = dev.fonebrew.domain.git.AgentTarget.resolve(hosts, chosenId)
     val resolvedHost = (target as? dev.fonebrew.domain.git.AgentTarget.Resolution.Resolved)?.host
     val targetLabel = resolvedHost?.let { dev.fonebrew.domain.git.AgentTarget.label(it) }
 
     if (hosts.isEmpty()) {
         Hint("To have the agent work on this phone, open a project under Projects. For a repository that isn't on it, connect a Git host in Settings, Dev.")
+        if (now.waiting) {
+            Hint("The agent's last changes still wait here, but the Git host they were for isn't connected any more.")
+            WireButton("Put them away", onClick = work::clear)
+        }
         return
     }
     dev.fonebrew.ui.rooms.SettingsSection(
@@ -74,7 +83,7 @@ fun AgentFacet() {
     if (runnable.isEmpty()) {
         Spacer(Modifier.height(6.dp))
         Hint("No model to run yet. Download one or add a cloud provider in Settings, Models.")
-        return
+        if (!now.waiting) return
     }
     Spacer(Modifier.height(8.dp))
     if (hosts.size > 1) {
@@ -84,7 +93,7 @@ fun AgentFacet() {
                 WireButton(
                     dev.fonebrew.domain.git.AgentTarget.label(h),
                     selected = h.id == resolvedHost?.id, enabled = !busy,
-                    onClick = { chosenId = h.id; runner.chosenHostId = h.id; picks.clear(); work.clear() },
+                    onClick = { chosenId = h.id; runner.chosenHostId = h.id; picks.clear() },
                 )
             }
         }
@@ -105,28 +114,38 @@ fun AgentFacet() {
         WireButton("Fewer", enabled = !busy && maxSteps > 1, onClick = { maxSteps-- })
         WireButton("More", enabled = !busy && maxSteps < AgentBudgets.HARD_MAX_STEPS, onClick = { maxSteps++ })
     }
+    // The same rule as a project and a loop: nothing starts in the cloud before what it may cost is settled.
+    val choices by container.agentChoices.state.collectAsState()
+    val cloud = spec?.isOnDevice == false
+    val priced = remember(modelId) { spec == null || container.isPriced(spec) }
+    if (cloud) SpendLimitField(choices.spendLimitMinor, choices.noSpendLimit, currencyCode, priced) { limit, none ->
+        container.agentChoices.set(choices.copy(spendLimitMinor = limit, noSpendLimit = none))
+    }
+    val settled = CloudSpend.settled(cloud, choices.spendLimitMinor, choices.noSpendLimit, priced)
     Spacer(Modifier.height(6.dp))
     if (!busy) AgentContextPicker(if (resolvedHost != null) runner.repoView() else null, picks, spec?.contextWindow ?: 4096)
     Spacer(Modifier.height(8.dp))
+    fun go() {
+        val s = spec ?: return
+        showLog = true
+        askToNotify()
+        work.start(
+            dev.fonebrew.data.AgentWork.Ask(
+                objective, picks.toList(), s.id, onDevice = s.isOnDevice,
+                budgets = AgentBudgets(maxSteps = maxSteps, maxSpendMinor = CloudSpend.limit(cloud, choices.spendLimitMinor, choices.noSpendLimit)),
+                from = resolvedHost?.id,
+            ),
+        )
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         WireButton(
             if (busy) "Working" else "Run",
-            enabled = !busy && objective.isNotBlank() && modelId != null && resolvedHost != null,
-            onClick = {
-                val mid = modelId ?: return@WireButton
-                showLog = true
-                askToNotify()
-                work.start(
-                    dev.fonebrew.data.AgentWork.Ask(
-                        objective, picks.toList(), mid,
-                        onDevice = container.modelRegistry.byId(mid)?.isOnDevice == true,
-                        budgets = AgentBudgets(maxSteps = maxSteps),
-                    ),
-                )
-            },
+            enabled = !busy && objective.isNotBlank() && spec != null && resolvedHost != null && settled,
+            onClick = { if (now.waiting) startingOver = true else go() },
         )
         if (busy) WireButton("Stop", onClick = work::stop)
     }
+    if (startingOver) StartOver({ startingOver = false; go() }, { startingOver = false })
     if (busy) Hint("You can leave. It carries on, and the changes wait here for you.")
     status?.let { Spacer(Modifier.height(8.dp)); Hint(it) }
     val badge = spec?.let { EngineBadge(it.displayName.removePrefix("☁").trim(), cloud = !it.isOnDevice) }
@@ -137,18 +156,29 @@ fun AgentFacet() {
             WireButton(if (showLog) "Hide the steps" else "Show the steps", onClick = { showLog = !showLog })
             if (showLog) AgentRunLogView(log, format)
         }
-        if (approved == null) WireButton("Look at the changes", enabled = !p.changeSet.isEmpty, onClick = { reviewing = true })
+        val from = now.ask?.from
+        // The changes go back to where they were read, and nowhere else.
+        if (now.waiting && from != null && from != resolvedHost?.id) {
+            Hint(hosts.firstOrNull { it.id == from }?.let { "These changes are for ${dev.fonebrew.domain.git.AgentTarget.label(it)}. Choose it above to go on with them." } ?: "The Git host these changes were for isn't connected any more.")
+            WireButton("Put them away", onClick = work::clear)
+        } else if (approved == null && now.waiting) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WireButton("Look at the changes", onClick = { reviewing = true })
+            WireButton("Put them away", onClick = work::clear)
+        }
     }
 
     val ap = approved
-    if (ap != null && resolvedHost != null && !ap.isEmpty) {
+    if (ap != null && resolvedHost != null && !ap.isEmpty && (now.ask?.from ?: resolvedHost.id) == resolvedHost.id) {
         Spacer(Modifier.height(10.dp))
-        AgentPublishSheet(
+        if (now.sent && !sentNow) {
+            Hint("These changes have been sent.")
+            WireButton("Done", onClick = work::clear)
+        } else AgentPublishSheet(
             runner, resolvedHost, ap, now.ask?.objective ?: objective,
             proposal?.log?.engine ?: badge ?: EngineBadge("unknown", cloud = false),
             proposal?.rawModelOutput,
             recordId = proposal?.recordId,
-            onDone = { work.clear() },
+            onSent = { sentNow = true; work.sent() }, onBack = work::unapprove, onDone = { sentNow = false; work.clear() },
         )
     }
 
@@ -166,6 +196,11 @@ fun AgentFacet() {
         }
     }
 }
+
+/** Asked before a new run when the changes of the last one are still waiting, for the new one takes their place. */
+@Composable
+internal fun StartOver(onYes: () -> Unit, onBack: () -> Unit) =
+    AskSheet("Let go of the changes that wait?", "What the agent suggested last time is still here, and nobody has written it. A new run takes its place.", "Start again", onYes, onBack)
 
 /** The size of a model's file on this phone; 0 for one that has none. */
 internal fun bytesOf(s: dev.fonebrew.domain.model.ModelSpec): Long = s.modelPath?.let { java.io.File(it).length() } ?: 0L

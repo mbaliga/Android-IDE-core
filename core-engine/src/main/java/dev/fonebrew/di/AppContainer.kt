@@ -486,7 +486,7 @@ class AppContainer(context: Context) {
         dev.fonebrew.ui.develop.project.ProjectController(
             workScope, projectRegistry, projectGit, gitAccessStore, ::projectWorkspace, ::draftJournal,
             dev.fonebrew.data.project.ProjectPlaceStore(java.io.File(context.applicationContext.filesDir, "projects/place.json")),
-            filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id) },
+            filesOf = ::projectFiles, whenGone = { p -> auditBook.value = auditBook.value.forget(p.id); projectSuggestions.forget(p) },
         )
     }
     /** What a person may do by hand to a project's files. Its trash is beside the working trees, where no search or commit sees it. */
@@ -760,7 +760,28 @@ class AppContainer(context: Context) {
             if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "agent")
             else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "agent")
         },
+        kept = dev.fonebrew.data.project.SuggestionFile(java.io.File(context.applicationContext.filesDir, "agent/suggestion.json")),
+        restored = { ask -> if (agentRepoRunner.chosenHostId == null) agentRepoRunner.chosenHostId = ask.from },
     )
+
+    /** The agent suggesting changes to the projects on this phone, and what it suggested. */
+    val projectSuggestions: dev.fonebrew.data.ProjectSuggestions by lazy {
+        dev.fonebrew.data.ProjectSuggestions(
+            workScope,
+            run = { repo, project, ask, cancel, observer ->
+                agentRepoRunner.runAgentOn(
+                    repo, ask.objective, emptyList(), ask.modelId, ask.budgets, cancel, observer, subject = dev.fonebrew.data.AgentRepoRunner.Subject(project.name),
+                )
+            },
+            jobs = backgroundJobs, workspaceOf = ::projectWorkspace, journalOf = ::draftJournal,
+            keptOf = { dev.fonebrew.data.project.SuggestionFile(projectRegistry.suggestionOf(it)) },
+            recordApplied = agentRepoRunner::recordApplied,
+            keepAlive = { on ->
+                if (on) dev.fonebrew.service.GenerationService.start(context.applicationContext, "agent-suggest")
+                else dev.fonebrew.service.GenerationService.stop(context.applicationContext, "agent-suggest")
+            },
+        )
+    }
 
     val agentChoices: dev.fonebrew.data.AgentChoiceStore by lazy { dev.fonebrew.data.AgentChoiceStore(context) }
 

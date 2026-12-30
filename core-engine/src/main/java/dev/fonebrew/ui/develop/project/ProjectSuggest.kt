@@ -5,98 +5,101 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.asystemofcells.hyle.cells.HylePill
 import dev.fonebrew.FonebrewApp
-import dev.fonebrew.data.AgentRepoRunner
 import dev.fonebrew.data.project.ProjectRecord
 import dev.fonebrew.domain.agent.AgentBudgets
-import dev.fonebrew.domain.agent.AgentObserver
-import dev.fonebrew.domain.agent.AgentStep
-import dev.fonebrew.domain.agent.CancelToken
 import dev.fonebrew.domain.agent.EngineBadge
-import dev.fonebrew.domain.agent.RunTotals
 import dev.fonebrew.domain.diff.ChangeSet
-import dev.fonebrew.domain.project.ProjectAgentRepo
-import dev.fonebrew.domain.project.ProjectEditApplier
+import dev.fonebrew.domain.format.LocaleFormat
+import dev.fonebrew.domain.project.ProjectPart
 import dev.fonebrew.domain.project.ProjectWorkspace
 import dev.fonebrew.ui.develop.AgentRunLogView
 import dev.fonebrew.ui.develop.Hint
+import dev.fonebrew.ui.develop.StartOver
 import dev.fonebrew.ui.develop.WholePage
 import dev.fonebrew.ui.develop.WireButton
-import kotlinx.coroutines.launch
+import dev.fonebrew.ui.rooms.SettingsLink
+import java.util.Locale
 
-/** The agent reads and suggests; nothing is written until each change has been looked at and kept. */
+/**
+ * The agent reads and suggests; nothing is written until each change has been looked at and kept. This only
+ * shows the run and what came of it: both belong to the app ([dev.fonebrew.data.ProjectSuggestions]), so
+ * leaving the page ends neither.
+ */
 @Composable
 internal fun SuggestPanel(c: ProjectController, project: ProjectRecord, ws: ProjectWorkspace, objective: String, modelId: String?, engine: EngineBadge?, spendLimitMinor: Long?) {
     val container = (LocalContext.current.applicationContext as FonebrewApp).container
-    val runner = container.agentRepoRunner
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
-    var cancel by remember { mutableStateOf<CancelToken?>(null) }
-    var proposal by remember { mutableStateOf<AgentRepoRunner.Proposal?>(null) }
-    var totals by remember { mutableStateOf(RunTotals()) }
+    val suggestions = container.projectSuggestions
+    val work = suggestions.of(project)
+    val now by work.state.collectAsState()
+    val running by suggestions.running.collectAsState()
+    val currency by container.pricingStore.currencyCode.collectAsState()
+    val askToNotify = dev.fonebrew.ui.notice.rememberAskToNotify()
     var reviewing by remember { mutableStateOf(false) }
-    val steps = remember { mutableStateListOf<AgentStep>() }
-    val applied = remember { mutableStateListOf<String>() }
+    var startingOver by remember { mutableStateOf(false) }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HylePill(if (cancel != null) "Working" else "Suggest changes", enabled = cancel == null && objective.isNotBlank() && modelId != null, onClick = {
-            val id = modelId ?: return@HylePill
-            val token = CancelToken(); cancel = token; proposal = null; applied.clear(); steps.clear(); status = "Starting"
-            scope.launch {
-                try {
-                    runner.runAgentOn(
-                        ProjectAgentRepo(ws), objective, emptyList(), id, AgentBudgets(maxSpendMinor = spendLimitMinor), token,
-                        object : AgentObserver {
-                            override fun onStepStart(number: Int) { status = "Step $number" }
-                            override fun onStep(step: AgentStep, totals_: RunTotals) { steps += step; totals = totals_ }
-                        },
-                        subject = AgentRepoRunner.Subject(project.name),
-                    ).fold(
-                        { p -> proposal = p; val n = p.changeSet.effective.size; status = if (n == 0) "It suggests no changes." else "It suggests $n change${if (n == 1) "" else "s"}." },
-                        { status = "It stopped: ${it.message}" },
-                    )
-                } finally { cancel = null }
-            }
-        })
-        if (cancel != null) WireButton("Stop", onClick = { cancel?.cancel() })
+    fun go() {
+        val id = modelId ?: return
+        askToNotify()
+        suggestions.start(project, objective.trim(), id, container.modelRegistry.byId(id)?.isOnDevice == true, AgentBudgets(maxSpendMinor = spendLimitMinor))
     }
-    status?.let { Spacer(Modifier.height(6.dp)); Hint(it) }
-    if (steps.isNotEmpty() && engine != null) AgentRunLogView(engine, emptyList(), steps, totals, null) { it.toString() }
-    proposal?.let { p -> if (applied.isEmpty() && !p.changeSet.isEmpty) WireButton("Look at the changes", onClick = { reviewing = true }) }
-    applied.forEach { Hint(it) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HylePill(
+            if (now.busy) "Working" else "Suggest changes", enabled = running == null && !now.busy && objective.isNotBlank() && modelId != null,
+            onClick = { if (now.waiting) startingOver = true else go() },
+        )
+        if (now.busy) WireButton("Stop", onClick = work::stop)
+    }
+    running?.takeIf { it.id != project.id }?.let { Spacer(Modifier.height(6.dp)); Hint("The agent is looking at ${it.name}. It takes one project at a time.") }
+    if (now.busy) Hint("You can leave. It carries on, and what it suggests waits here for you.")
+    now.status?.let { Spacer(Modifier.height(6.dp)); Hint(it) }
+    if (now.waiting) now.ask?.objective?.takeIf { it != objective.trim() }?.let { Hint("You asked: $it") }
+    val log = now.proposal?.log
+    val money: (Long) -> String = { LocaleFormat.currencyMinor(it, currency, Locale.getDefault()) }
+    if (now.steps.isEmpty() && log != null) AgentRunLogView(log, money)
+    else if (now.steps.isNotEmpty()) (log?.engine ?: engine)?.let { AgentRunLogView(it, emptyList(), now.steps, now.totals, null, money) }
+    if (now.waiting) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        WireButton("Look at the changes", onClick = { reviewing = true })
+        WireButton("Put them away", onClick = work::clear)
+    }
+    now.said.forEach { Hint(it) }
+    LaunchedEffect(now.said) { if (now.said.isNotEmpty()) c.refresh() }
 
+    if (startingOver) StartOver({ startingOver = false; go() }, { startingOver = false })
     if (reviewing) WholePage({ reviewing = false }) {
         dev.fonebrew.ui.ide.ReviewSheet(
-            changeSet = proposal?.changeSet ?: ChangeSet(emptyList()), title = "What the agent suggests for ${project.name}", commitLabel = "Write to the project", busy = false,
+            changeSet = now.proposal?.changeSet ?: ChangeSet(emptyList()), title = "What the agent suggests for ${project.name}", commitLabel = "Write to the project", busy = false,
             onCancel = { reviewing = false },
             onCommit = { approved ->
                 reviewing = false
-                if (approved.isEmpty) status = "Nothing was ticked, so nothing was written."
-                else {
-                    val results = ProjectEditApplier(ws, container.draftJournal(project)).apply(approved)
-                    val done = results.filterIsInstance<ProjectEditApplier.Result.Applied>().map { it.path }.toSet()
-                    runner.recordApplied(proposal?.recordId, approved, dev.fonebrew.domain.record.AgentRunRecording.written(approved).filter { it.path in done })
-                    applied.clear()
-                    results.forEach { r ->
-                        applied += when (r) {
-                            is ProjectEditApplier.Result.Applied -> "${r.path} is written"
-                            is ProjectEditApplier.Result.Stale -> "${r.path} changed since the agent read it, so it was left alone"
-                            is ProjectEditApplier.Result.Failed -> "${r.path} was not written: ${r.reason}"
-                        }
-                    }
-                    c.refresh()
-                }
+                if (approved.isEmpty) work.say("Nothing was ticked, so nothing was written.") else suggestions.write(project, approved)
             },
+        )
+    }
+}
+
+/** The way to what the agent is suggesting, or has suggested, for the projects that aren't [open]. */
+@Composable
+internal fun SuggestionsElsewhere(c: ProjectController, open: ProjectRecord?) {
+    val container = (LocalContext.current.applicationContext as FonebrewApp).container
+    val projects by c.projects.collectAsState()
+    val choices by container.agentChoices.state.collectAsState()
+    for (p in projects) if (p.id != open?.id) key(p.id) {
+        val now by container.projectSuggestions.of(p).state.collectAsState()
+        if (now.busy || now.waiting) SettingsLink(
+            if (now.busy) "The agent is looking for changes" else "The agent suggests changes",
+            { container.agentChoices.set(choices.copy(works = false)); c.open(p, ProjectPart.AGENT) }, p.name,
         )
     }
 }

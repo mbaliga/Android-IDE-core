@@ -44,6 +44,10 @@ fun AgentPublishSheet(
     summary: String?,
     /** The run these changes came from, so what becomes of them is on its record. */
     recordId: String? = null,
+    /** They are where they were sent, so they no longer wait for anybody. */
+    onSent: () -> Unit,
+    /** Nothing was sent, and the changes go on waiting. */
+    onBack: () -> Unit,
     onDone: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -87,13 +91,13 @@ fun AgentPublishSheet(
                         busy = true; error = null
                         scope.launch {
                             runner.publish(p, PublishPlanner.commitMessage(objective), engine, summary, recordId).fold(
-                                { outcome = it }, { error = "It was not published. ${it.message}" },
+                                { outcome = it; onSent() }, { error = "It was not published. ${it.message}" },
                             )
                             busy = false
                         }
                     },
                 )
-                WireButton("Cancel", enabled = !busy, onClick = onDone)
+                WireButton("Back", enabled = !busy, onClick = onBack)
             }
         }
         error?.let { Hint(it) }

@@ -113,7 +113,7 @@ fun RunningSheet(
 internal fun waitingLine(kind: String): String = if (kind == "loop") "Waiting for your answer, in Loops" else "Waiting for your answer, in Develop"
 
 private fun jobGlyph(kind: String): HyleGlyph = when (kind) {
-    "agent", "agent-project" -> HyleGlyph.EDIT
+    "agent", "agent-project", "agent-suggest" -> HyleGlyph.EDIT
     "distill" -> HyleGlyph.DOCUMENT
     else -> HyleGlyph.LOOP
 }
